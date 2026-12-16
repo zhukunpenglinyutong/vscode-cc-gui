@@ -393,7 +393,12 @@ export class CodexRuntime {
     for (const complete of state.pending.values()) complete();
     this.finish(binding, state, false);
     state.dialogs.dispose();
-    this.modes.observe(binding, { kind: 'runtimeReset' });
+    if (this.sessions.get(binding.webview) === binding) {
+      // A lost daemon cannot send operationDone to clear the page's FIFO.
+      const reset = { kind: 'runtimeReset', provider: 'codex', threadId: binding.sessionId, payload: {} };
+      this.modes.observe(binding, reset);
+      callWindowFunction(binding.page.view, 'onCodexRuntimeEvent', reset);
+    }
     this.transcripts.get(binding)?.dispose();
     if (this.writers.get(binding.sessionId) === binding) this.writers.delete(binding.sessionId);
     this.pool.release(binding);

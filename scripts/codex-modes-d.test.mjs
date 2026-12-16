@@ -119,7 +119,7 @@ test('workspace diff reads staged, unstaged and untracked changes without accept
 });
 
 test('only matching live edits can undo, preserving dirty and partial-batch conflicts', async t => {
-  const { fire, send, cwd, messages, vscode } = fixture(t);
+  const { fire, send, cwd, messages, vscode, binding } = fixture(t);
   const files = ['one.txt', 'two.txt'].map(name => ({ filePath: join(cwd, name), status: 'M',
     operations: [{ toolUseId: 'file', oldString: 'old', newString: 'new' }] }));
   const item = { type: 'fileChange', id: 'file', changes: files.map(file => ({
@@ -133,6 +133,11 @@ test('only matching live edits can undo, preserving dirty and partial-batch conf
   const scope = { provider: 'codex', sessionId: 'native', requestId: 'undo' };
   await send('undo_file_changes', { ...scope, ...files[0], sessionId: 'elsewhere' });
   assert.equal(readFileSync(files[0].filePath, 'utf8'), 'mine\nnew\n');
+  binding.codexArchived = true;
+  await send('undo_file_changes', { ...scope, ...files[0] });
+  assert.equal(JSON.parse(messages.at(-1).content).status, 'conflict');
+  assert.equal(readFileSync(files[0].filePath, 'utf8'), 'mine\nnew\n');
+  binding.codexArchived = false;
   await send('undo_all_file_changes', { ...scope, files });
   const batch = JSON.parse(messages.findLast(m => m.type === 'undo_all_file_result').content);
   assert.equal(batch.success, false);

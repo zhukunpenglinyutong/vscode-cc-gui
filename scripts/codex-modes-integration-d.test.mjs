@@ -6,7 +6,7 @@ import test from 'node:test';
 import { activatePreview, openPage, waitFor } from './test/runtime-c-host.mjs';
 
 async function nativePage(t, legacy) {
-  const { bridge, vscode, root } = activatePreview(t, process.env.CCGUI_PACKAGED, legacy);
+  const { bridge, vscode, root, children } = activatePreview(t, process.env.CCGUI_PACKAGED, legacy);
   vscode.workspace.isTrusted = true;
   const page = openPage(bridge);
   await page.reload();
@@ -15,7 +15,7 @@ async function nativePage(t, legacy) {
     .map(message => JSON.parse(message.args[0]));
   const receipts = () => events('onCodexInteractionResponse');
   const done = () => waitFor('native operation to finish', () => !page.active().length);
-  return { ...page, events, receipts, done, native: bridge._codex, cwd: join(root, 'P') };
+  return { ...page, events, receipts, done, native: bridge._codex, children, bridge, cwd: join(root, 'P') };
 }
 
 test('native plan, execution, review and compact travel through the daemon with matching receipts', async t => {
@@ -111,3 +111,40 @@ test('a changed patch withdraws an outstanding approval and never edits the file
   assert.equal(readFileSync(filePath, 'utf8'), original);
   assert.ok(p.receipts().some(r => r.requestType === 'codex_preview_changed'));
 });
+
+for (const event of ['execute_codex_plan', 'codex_review', 'codex_compact']) {
+  test(event + ' settles a daemon loss exactly once while Claude retains its own turn', async t => {
+    const p = await nativePage(t, false);
+    assert.ok(await p.send('set_codex_collaboration_mode', 'plan'));
+    assert.ok(await p.send('send_message', { text: 'demo-plan-hold-control' }));
+    await p.done();
+    const plan = p.events().find(e => e.kind === 'planUpdated' && e.payload.authoritative);
+    assert.ok(plan);
+    const threadId = p.binding().sessionId;
+    const other = openPage(p.bridge);
+    await other.reload();
+    assert.ok(await other.send('send_message', { text: 'hold' }));
+    const claude = other.active()[0];
+    assert.ok(claude);
+    const requestId = event + '-disconnect';
+    const operation = p.send(event, {
+      threadId, requestId, planText: plan.payload.item.text, planItemId: plan.payload.item.id,
+    });
+    await waitFor('native control accepted', () => p.events().some(e => e.kind === 'turnStarted' && e.turnId !== plan.turnId));
+    const prior = p.events().length;
+    p.children[0].kill('SIGKILL');
+    assert.equal(await operation, false);
+    await p.done();
+    assert.ok(p.events().slice(prior).some(e => e.kind === 'runtimeReset' && e.threadId === threadId));
+    assert.equal(p.receipts().find(r => r.requestId === requestId)?.outcome, 'failed');
+    assert.equal(other.active()[0], claude);
+    await p.reload();
+    assert.equal(p.active().length, 0);
+    assert.ok(await p.send('send_message', { text: 'recover' }));
+    await p.done();
+    assert.equal(p.binding().sessionId, threadId);
+    assert.equal(p.receipts().filter(r => r.requestId === requestId).length, 1);
+    assert.equal(other.active()[0], claude);
+    assert.ok(await other.send('interrupt_session'));
+  });
+}

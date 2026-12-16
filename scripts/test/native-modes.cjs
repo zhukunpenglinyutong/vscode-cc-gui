@@ -43,8 +43,11 @@ module.exports = function modes(cwd, send, notify, complete) {
     cancel() { pending = undefined; },
     plan() { return plan; },
     start(method, params, text, threadId, turnId) {
+      const paused = plan?.pauseNext && (method !== 'turn/start' || text.startsWith('Implement the following plan:'));
       plan = undefined;
-      if (method === 'thread/compact/start') {
+      if (paused) {
+        notify('item/agentMessage/delta', { itemId: randomUUID(), delta: '等待手动停止' });
+      } else if (method === 'thread/compact/start') {
         const item = { type: 'contextCompaction', id: randomUUID(), status: 'completed', summary: '离线压缩摘要' };
         notify('item/completed', { item });
         complete('已压缩');
@@ -54,7 +57,7 @@ module.exports = function modes(cwd, send, notify, complete) {
         complete('离线计划执行完成');
       } else if (params.collaborationMode?.mode === 'plan' && /demo-plan/.test(text)) {
         const item = { id: randomUUID(), type: 'plan', text: '检查 one.js 的示例值。' };
-        plan = { id: turnId, status: 'completed', items: [item] };
+        plan = { id: turnId, status: 'completed', items: [item], pauseNext: text.includes('demo-plan-hold-control') };
         notify('item/completed', { item });
         complete('离线计划已生成');
       } else if (/demo-edit/.test(text)) {
