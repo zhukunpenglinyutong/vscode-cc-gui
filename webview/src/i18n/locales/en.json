@@ -112,6 +112,11 @@
     "optional": "Optional"
   },
   "chat": {
+    "codex_preconnect": "Connect Codex",
+    "codex_preconnect_done": "Connected",
+    "codex_release_thread": "Release thread",
+    "codex_release_thread_done": "Thread released",
+    "codexThreadFailed": "Check the CLI and pending work, then retry.",
     "sendMessage": "Send message to {{provider}}",
     "createNewSession": "Create New Session",
     "confirmNewSession": "Current session has messages. Are you sure you want to create a new session?",

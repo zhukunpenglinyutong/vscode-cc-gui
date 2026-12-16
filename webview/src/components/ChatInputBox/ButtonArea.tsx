@@ -330,13 +330,13 @@ export const ButtonArea = ({
           onOpenAgentSettings={onOpenAgentSettings}
           currentProvider={currentProvider}
         />
+        </>}
         <ProviderSelect
           value={currentProvider}
           onChange={handleProviderSelect}
-          onOpenCliSettings={onOpenCliSettings}
+          onOpenCliSettings={window.__ccguiPageState ? undefined : onOpenCliSettings}
           compact
         />
-        </>}
         <ModeSelect
           value={permissionMode}
           onChange={handleModeSelect}

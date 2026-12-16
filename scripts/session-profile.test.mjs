@@ -78,17 +78,17 @@ test('offline profile supports reply, hold, native cancellation and retry for Cl
   assert.match(text(await daemon.done('c')), /离线回复/);
 });
 
-test('the Claude preview rejects Codex before switching sessions or launching a process', async t => {
+test('the two-provider preview rejects Grok before switching sessions or launching a process', async t => {
   const { bridge, vscode, children } = activatePreview(t);
   vscode.workspace.isTrusted = true;
   const page = openPage(bridge);
   await page.reload();
   const initial = page.binding();
-  assert.equal(await page.send('create_new_session', { provider: 'codex' }), false);
+  assert.equal(await page.send('create_new_session', { provider: 'grok' }), false);
   for (const text of ['hello', 'hold', 'retry']) {
-    assert.equal(await page.send('send_message', { provider: 'codex', text }), false);
+    assert.equal(await page.send('send_message', { provider: 'grok', text }), false);
   }
-  assert.equal(await page.send('interrupt_session', { provider: 'codex' }), false);
+  assert.equal(await page.send('interrupt_session', { provider: 'grok' }), false);
   assert.equal(page.binding(), initial);
   assert.equal(page.binding().provider, 'claude');
   assert.deepEqual(page.active(), []);

@@ -739,7 +739,7 @@ export function useMessageSender({
   const interruptSession = useCallback(() => {
     if (window.__ccguiPageState) {
       // A successful postMessage only means the host received the request.
-      return window.__ccguiRequest?.('interrupt_session:').catch(() => false) ?? Promise.resolve(false);
+      return window.__ccguiRequest?.(currentProvider === 'codex' ? 'codex_abort_turn:' : 'interrupt_session:').catch(() => false) ?? Promise.resolve(false);
     }
     if (!sendBridgeEvent('interrupt_session')) {
       addToast(t('chat.bridgeUnavailable', { defaultValue: 'Bridge is not available right now' }), 'error');
@@ -754,7 +754,7 @@ export function useMessageSender({
       isStreamingRef.current = false;
     }
     return true;
-  }, [addToast, t, codexTurnActive, codexCompactionPending, setLoading, setLoadingStartTime, setStreamingActive, isStreamingRef]);
+  }, [addToast, t, currentProvider, codexTurnActive, codexCompactionPending, setLoading, setLoadingStartTime, setStreamingActive, isStreamingRef]);
 
   return {
     handleSubmit,

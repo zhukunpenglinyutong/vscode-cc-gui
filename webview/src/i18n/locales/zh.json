@@ -110,6 +110,11 @@
     "optional": "可选"
   },
   "chat": {
+    "codex_preconnect": "连接 Codex",
+    "codex_preconnect_done": "已连接",
+    "codex_release_thread": "释放线程",
+    "codex_release_thread_done": "已释放线程",
+    "codexThreadFailed": "请检查 CLI 和未完成的任务后重试。",
     "sendMessage": "给 {{provider}} 发送消息",
     "createNewSession": "创建新会话",
     "confirmNewSession": "当前会话已有消息，确定要创建新会话吗？",

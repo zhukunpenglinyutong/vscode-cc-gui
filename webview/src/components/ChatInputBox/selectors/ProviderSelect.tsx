@@ -56,7 +56,8 @@ export const ProviderSelect = ({ value, onChange, compact = false, onOpenCliSett
   // Hidden CLI providers stay usable when already active; they are only
   // removed from the switcher menu below.
   const hiddenProviders = useHiddenCliProviders();
-  const visibleProviders = AVAILABLE_PROVIDERS.filter((p) => !hiddenProviders.has(p.id));
+  const visibleProviders = AVAILABLE_PROVIDERS.filter((p) => window.__ccguiPageState
+    ? p.id === 'claude' || p.id === 'codex' : !hiddenProviders.has(p.id));
 
   // Helper function to get translated provider label
   const getProviderLabel = (providerId: string) => {
@@ -322,6 +323,16 @@ export const ProviderSelect = ({ value, onChange, compact = false, onOpenCliSett
                   />
                 ))}
               </div>
+              {window.__ccguiPageState && value === 'codex' && (['preconnect', 'release_thread'] as const).map(action => (
+                <button key={action} type="button" className="provider-cli-footer-btn" onClick={async () => {
+                  closeMenu();
+                  const binding = window.__ccguiBinding;
+                  const ok = await window.__ccguiRequest?.('codex_' + action + ':{}');
+                  if (binding === window.__ccguiBinding) {
+                    showToastMessage(ok ? t(`chat.codex_${action}_done`) : t('chat.codexThreadFailed'));
+                  }
+                }}>{t(`chat.codex_${action}`)}</button>
+              ))}
               {onOpenCliSettings && (
                 <div onFocus={() => handleActivate('')}>
                   <ProviderCliFooter

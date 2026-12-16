@@ -39,6 +39,7 @@ function callback(binding: ChatBinding, name: string, ...args: unknown[]) {
 export class ClaudeStream {
   private readonly conversations = new WeakMap<ChatBinding, Conversation>();
   private sequence = 0;
+  nextSequence() { return ++this.sequence; }
 
   constructor(private readonly sessions: ChatSessions, private readonly effects: Effects) {}
 

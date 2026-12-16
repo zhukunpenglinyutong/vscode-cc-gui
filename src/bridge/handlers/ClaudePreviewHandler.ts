@@ -33,7 +33,17 @@ export function restoreClaudeOptions(binding: ChatBinding) {
 export function previewRoute(message: BridgeMessage, binding: ChatBinding, cli: string,
   running: boolean): 'dispatch' | boolean {
   const { event, content, confirmed } = message;
-  if (binding.provider !== 'claude') return false;
+  if (binding.provider !== 'claude' && binding.provider !== 'codex') return false;
+  if (binding.provider === 'codex') {
+    if (event === 'set_provider') return content === 'codex';
+    if (event === 'set_mode') return content === binding.mode;
+    if (event === 'set_codex_fast_mode' && (content === 'fast' || content === 'normal')) {
+      binding.codexFastMode = content;
+      return true;
+    }
+    if (!shared.has(event) && !['set_model','set_reasoning_effort','open_browser','load_session',
+      'open_file','open_class','list_files','resolve_file_path','resolve_drop_paths','refresh_slash_commands'].includes(event)) return false;
+  }
   if (event === 'sync_loading_state' && !content) {
     callWindowArgs(message.webview, 'showLoading', [binding.status === 'Running' || !!binding.followUpId]);
     return true;
@@ -54,7 +64,8 @@ export function previewRoute(message: BridgeMessage, binding: ChatBinding, cli: 
     binding.mode = content;
     return true;
   }
-  if (event === 'set_reasoning_effort' && ['low','medium','high','xhigh','max'].includes(content)) {
+  if (event === 'set_reasoning_effort' && (['low','medium','high','xhigh','max'].includes(content)
+    || (binding.provider === 'codex' && content === 'ultra'))) {
     binding.effort = content;
     return true;
   }

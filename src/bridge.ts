@@ -10,6 +10,7 @@ import { isValidSessionId } from './bridge/services/historyEntrypoint';
 import { isRecord } from './bridge/services/fileUndoPlan';
 import { MessageDispatcher } from './bridge/MessageDispatcher';
 import type { BridgeContext, BridgeMessage, Reply } from './bridge/types';
+import { CodexRuntime } from './bridge/services/CodexRuntime';
 import { ClaudeStream } from './bridge/services/ClaudeStream';
 import { DaemonPool, type DaemonPacket } from './bridge/services/DaemonPool';
 import { chatRequest, transitionTarget } from './bridge/services/chatRequest';
@@ -86,12 +87,21 @@ export class BridgeServer {
         return;
       }
       if (packet.type === 'daemon' && packet.event === 'ready') owner.page.runtimeReady();
+      else if (this._preview && owner.provider === 'codex') this._codex.packet(owner, packet);
       else if (this._preview && this._claudeStream.packet(owner, packet)) return;
       else if (packet.type === 'daemon' ? owner.titleRequest === packet.id
         : this._sessions.request(packet.id)?.binding === owner) this._handleDaemonLine(packet);
     },
     owner => this._daemonExited(owner),
   );
+  private _native?: CodexRuntime;
+  private get _codex() {
+    return this._native ??= new CodexRuntime(this._sessions, this._daemons, this.context.extensionPath,
+      () => NodeDetector.find(this.context), () => this._claudeStream.nextSequence(),
+      data => this._runtimeContext.enrichSendParams(data, {
+        includeEditorContext: this._settingsStore.getAutoOpenFileEnabled(),
+      }));
+  }
   private _stream?: ClaudeStream;
   private get _claudeStream() {
     return this._stream ??= new ClaudeStream(this._sessions, {
@@ -536,6 +546,7 @@ export class BridgeServer {
 
   private _release(binding: ChatBinding) {
     binding.cancelTransition?.();
+    this._native?.dispose(binding);
     this._stream?.release(binding);
     this._daemons.release(binding);
     for (const id of this._sessions.ids(binding)) this._finishRequest(id);
@@ -594,11 +605,15 @@ export class BridgeServer {
         return incoming.reply?.(false, 'missing_identity');
       }
       try {
+        if (binding.provider === 'codex') {
+          const action = this._codex.handle(incoming, binding);
+          if (action !== undefined) return incoming.reply?.(await action);
+        }
         const result = previewRoute(incoming, binding, this._settingsStore.getClaudeCliPath(),
           !!binding.followUpId || this._sessions.ids(binding, true).length > 0);
         if (result !== 'dispatch') return incoming.reply?.(result, result ? 'accepted' : 'preview_unsupported');
       } catch {
-        return incoming.reply?.(false, 'invalid_claude_configuration');
+        return incoming.reply?.(false, 'invalid_runtime_configuration');
       }
     }
     this._logBridgeEvent(incoming.event, incoming.content);
@@ -671,9 +686,10 @@ export class BridgeServer {
     // replay pending dialogs (and unacknowledged closes) now that the page is ready.
     const binding = this._sessions.get(webview);
     if (!binding) return;
-    if (this._preview) restoreClaudeOptions(binding);
+    if (this._preview && binding.provider === 'claude') restoreClaudeOptions(binding);
     binding.page.restore();
-    if (this._preview) this._claudeStream.restore(binding);
+    if (this._preview && binding.provider === 'codex') this._codex.restore(binding);
+    else if (this._preview) this._claudeStream.restore(binding);
     if (binding.titleSource === 'generated' && binding.title) {
       callWindowArgs(webview, 'updateSessionTitle', [binding.sessionId, binding.title]);
     }
@@ -689,29 +705,38 @@ export class BridgeServer {
     const target = transitionTarget(content, load, binding.provider);
     const failed = (reason: string) => {
       if (this._preview && target?.token) callWindowArgs(webview, 'sessionTransitionFailed',
-        ['Cannot open this conversation. Refresh Claude history and retry.', target.token]);
+        ['Cannot open this conversation. Check pending work and refresh history before retrying.', target.token]);
       reply?.(false, reason);
     };
-    if (!target || (this._preview && target.provider !== 'claude') || (target.token && target.token === binding.previousToken)) {
+    if (!target || (this._preview && target.provider !== 'claude' && target.provider !== 'codex') || (target.token && target.token === binding.previousToken)) {
       return failed('invalid_target');
     }
     if (this._preview) {
-      if (load && !target.token && binding.sessionId === target.sessionId) {
-        // HistoryView reopens the live transcript without starting a transition.
-        return reply?.(true, 'unchanged');
-      }
-      const config = captureClaudeConfig(this._settingsStore.getClaudeCliPath());
+      if (load && target.provider !== binding.provider) return failed('wrong_provider');
+      if (load && !target.token && binding.sessionId === target.sessionId) return reply?.(true, 'unchanged');
+      if (target.provider === 'codex' && (load ||
+        !trustedClaudeDirectory(binding.workspace, binding.cwd, vscode.workspace.isTrusted))) return failed('unavailable');
+      if (binding.provider !== target.provider && this._sessions.hasWriter(binding)) return failed('busy');
+      const config = target.provider === 'claude' && captureClaudeConfig(this._settingsStore.getClaudeCliPath());
       const history = load ? this._historyFor(webview).readClaudePreview(target.sessionId) : { rows: [], title: '' };
-      if (!history || !config) return failed('history_unavailable');
+      if (!history || (target.provider === 'claude' && !config)) return failed('history_unavailable');
+      if (binding.provider === 'codex' && (!await this._codex.release(binding)
+        || this._sessions.get(webview) !== binding)) return failed('busy');
       reply?.(true);
-      const next = this._switch(binding, target.provider, { sessionId: target.sessionId,
-        cwd: binding.cwd });
-      freezeClaudeConfig(next, config);
+      const next = this._switch(binding, target.provider, { sessionId: target.sessionId, cwd: binding.cwd });
+      if (config) freezeClaudeConfig(next, config);
       next.previousToken = target.token;
       if (target.model) next.model = target.model;
       if (load) this._historyFor(next.page.view).recordSessionId(next.sessionId, next.page.view, next.provider);
       if (history.title) this.renameTab(next.page.view, history.title);
-      this._claudeStream.load(next, history.rows, target.token);
+      if (next.provider === 'codex') {
+        this._codex.transcript(next).load([], target.token);
+        this._codex.restore(next);
+      } else {
+        this._claudeStream.load(next, history.rows, target.token);
+        restoreClaudeOptions(next);
+      }
+      if (next.provider !== binding.provider) this._refreshSlashCommands(next.page.view);
       return;
     }
     binding.cancelTransition?.();
@@ -892,6 +917,7 @@ export class BridgeServer {
       this._textRequestResolvers.clear();
       return;
     }
+    if (this._preview && binding.provider === 'codex') return this._native?.dispose(binding);
     this._stream?.disconnect(binding);
     for (const id of this._sessions.ids(binding)) {
       this._handleDaemonLine({ id, done: true, success: false, error: 'AI bridge stopped. Check Node.js and retry.' });
@@ -1210,7 +1236,7 @@ export class BridgeServer {
     const effectiveWorkingDirectory = this._preview
       ? binding && trustedClaudeDirectory(binding.workspace, binding.cwd, vscode.workspace.isTrusted)
       : binding?.cwd ?? this.getEffectiveWorkingDirectory();
-    if (this._preview && (!effectiveWorkingDirectory || binding?.provider !== 'claude')) return;
+    if (this._preview && (!effectiveWorkingDirectory || (binding?.provider !== 'claude' && binding?.provider !== 'codex'))) return;
     if (!fs.existsSync(this._bridgePath)) {
       this._log.appendLine(`[BRIDGE] daemon unavailable`);
       return;
@@ -1238,7 +1264,9 @@ export class BridgeServer {
     const bridgeEnv: NodeJS.ProcessEnv = {
       ...process.env, ...this._permissionIpc.daemonEnvironment(this._preview ? binding : undefined),
     };
-    if (this._preview) {
+    if (this._preview && binding?.provider === 'codex') {
+      bridgeEnv.__AI_BRIDGE_ENV_PROBED = '1';
+    } else if (this._preview) {
       const config = binding && boundClaudeConfig(binding);
       if (!config) return;
       const { directory, cli: cliPath } = config;

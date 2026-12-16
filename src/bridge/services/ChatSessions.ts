@@ -22,6 +22,8 @@ export interface ChatBinding {
   titleRequest?: string;
   followUpId?: string;
   claudeUltracode?: boolean;
+  codexArchived?: boolean;
+  codexFastMode?: 'normal' | 'fast';
   cancelTransition?: () => void;
   previousToken?: string;
   title?: string;
@@ -98,7 +100,7 @@ export class ChatSessions {
       page: old.page, panelId: old.panelId, webview: old.webview, generation: old.generation + 1,
       workspace, cwd, provider, sessionId, status: 'Idle',
       model: provider === old.provider ? old.model : '',
-      mode: provider === old.provider ? old.mode : 'default', effort: old.effort,
+      mode: provider === old.provider ? old.mode : 'default', effort: provider === old.provider ? old.effort : '',
     };
     // On first mount set_provider and set_model arrive in the same JS task.
     // Selecting the provider for an unused panel retires no conversation.

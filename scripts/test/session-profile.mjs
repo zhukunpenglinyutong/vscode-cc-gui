@@ -1,6 +1,6 @@
 // Development only. Use the real loaders but resolve both providers entirely
 // inside a fresh disposable HOME. No patching of the installed VSIX.
-import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { loadHost } from './load-host.mjs';
 import { repairProfile } from './repair-profile.mjs';
@@ -34,6 +34,9 @@ export function sessionProfile({ preview = false, legacy = false } = {}) {
     writeFileSync(config, JSON.stringify({ ...settings, aiTitleGenerationEnabled: false }));
     env.CCGUI_OFFLINE_PREVIEW = legacy ? 'legacy' : 'current';
     writeFileSync(join(claude, 'manifest.json'), JSON.stringify({ version: legacy ? '2.1.182' : '2.1.311' }));
+    env.CODEX_BIN = join(env.HOME, 'codex');
+    copyFileSync(new URL('./native-codex.cjs', import.meta.url), env.CODEX_BIN);
+    chmodSync(env.CODEX_BIN, 0o700);
     return profile;
   }
 
