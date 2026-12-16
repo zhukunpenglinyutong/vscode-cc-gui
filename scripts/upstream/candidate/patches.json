@@ -1,0 +1,121 @@
+{
+  "raw": "25c7d523a8d7352ca5e73f0e1436929015a6a1f7",
+  "patched": {
+    "webview": "fe9a0d7c5730c04ccc7ecda4312ee2a50972f3f1",
+    "ai-bridge": "eda2b85173d116435e98e6e37f40cadd592cd46d"
+  },
+  "samples": {
+    "path": "docs/opencode/samples/opencode-1.18.32",
+    "tree": "95ae8de0ae51f9bf27fb0f9dfcbca0018404b724"
+  },
+  "groups": [
+    {
+      "responsibility": "Claude 发送与上下文",
+      "paths": [
+        "ai-bridge/services/claude/attachment-service.js",
+        "ai-bridge/services/system-prompts.js"
+      ],
+      "tests": "runtime-c、runtime-c-integration",
+      "retireWhen": "上游支持 VS 已注入上下文及原始附件块"
+    },
+    {
+      "responsibility": "Claude 审批路径",
+      "paths": [
+        "ai-bridge/services/claude/permission-mode.js"
+      ],
+      "tests": "runtime-c-plan、permission-mode",
+      "retireWhen": "上游复核实际 cwd、文件类型、链接及全部工具路径"
+    },
+    {
+      "responsibility": "Claude 原生历史归属",
+      "paths": [
+        "ai-bridge/services/claude/session-service.js"
+      ],
+      "tests": "transition-ownership、history-c",
+      "retireWhen": "上游直接写入时保留可信 cwd 且日志脱敏"
+    },
+    {
+      "responsibility": "页面种子、草稿、语言与审批",
+      "paths": [
+        "webview/src/components/ChatInputBox/hooks/useAttachmentPersistence.ts",
+        "webview/src/components/PlanApprovalDialog.tsx",
+        "webview/src/contexts/draftStorage.ts",
+        "webview/src/hooks/useDialogManagement.ts",
+        "webview/src/i18n/locales/en.json",
+        "webview/src/i18n/locales/zh.json",
+        "webview/src/main.tsx",
+        "webview/src/utils/dialogStateStorage.ts"
+      ],
+      "tests": "page-protocol、preview、chat、dialog-routing",
+      "retireWhen": "上游可注入 VS 页面存储、对话框令牌和本地化回执"
+    },
+    {
+      "responsibility": "输入引用、拖放和选区",
+      "paths": [
+        "webview/src/components/ChatInputBox/FileContextChip.tsx",
+        "webview/src/components/ChatInputBox/hooks/useCompletionTriggerDetection.ts",
+        "webview/src/components/ChatInputBox/hooks/useGlobalCallbacks.ts",
+        "webview/src/components/ChatInputBox/hooks/useNativeEventCapture.ts",
+        "webview/src/components/ChatInputBox/hooks/usePasteAndDrop.ts"
+      ],
+      "tests": "dropPathUtils、preview、runtime-c",
+      "retireWhen": "上游支持 VS 资源 URI、文件解析和选区"
+    },
+    {
+      "responsibility": "请求、队列、快照和历史",
+      "paths": [
+        "webview/src/components/ChatInputBox/MessageQueue.tsx",
+        "webview/src/components/ChatInputBox/hooks/useSubmitHandler.ts",
+        "webview/src/hooks/useMessageQueue.ts",
+        "webview/src/hooks/useMessageSender.ts",
+        "webview/src/hooks/useSessionManagement.ts",
+        "webview/src/hooks/windowCallbacks/registerCallbacks.ts",
+        "webview/src/hooks/windowCallbacks/registerCallbacks/sessionCallbacks.ts",
+        "webview/src/hooks/windowCallbacks/registerCallbacks/steerCallbacks.ts",
+        "webview/src/hooks/windowCallbacks/registerCallbacks/usageModeCallbacks.ts",
+        "webview/src/useAppChatController.ts"
+      ],
+      "tests": "chat、stream.integration、stream-c、steer-c、history-c",
+      "retireWhen": "上游支持有代次的确认、恢复、停止与插入协议"
+    },
+    {
+      "responsibility": "Claude 专属能力与状态",
+      "paths": [
+        "webview/src/components/ChatInputBox/SdkStatusBar.tsx",
+        "webview/src/components/ChatInputBox/selectors/ModelConfigSelect.tsx",
+        "webview/src/hooks/providers/useClaudeProvider.ts",
+        "webview/src/hooks/providers/useModelStatePersistence.ts",
+        "webview/src/hooks/providers/useProviderSettings.ts",
+        "webview/src/hooks/useModelProviderState.ts",
+        "webview/src/hooks/useSessionSuppliers.ts"
+      ],
+      "tests": "preview、chat、preview-host、session-profile",
+      "retireWhen": "按 D/F/G 各渠道适配进度拆掉对应开关"
+    },
+    {
+      "responsibility": "暂未适配的入口和平台能力",
+      "paths": [
+        "webview/src/components/AppHeader.tsx",
+        "webview/src/components/ChatHeader/ChatHeader.tsx",
+        "webview/src/components/ChatInputBox/ButtonArea.tsx",
+        "webview/src/components/ChatInputBox/ChatInputBoxHeader.tsx",
+        "webview/src/components/ChatInputBox/ContextToolsRight.tsx",
+        "webview/src/components/ChatScreen.tsx",
+        "webview/src/components/CliUpdate/useCliUpdate.ts",
+        "webview/src/components/StatusPanel/FileChangesList.tsx",
+        "webview/src/components/StatusPanel/SubagentList.tsx",
+        "webview/src/components/WelcomeScreen/WelcomeScreen.tsx",
+        "webview/src/components/history/HistoryActions.tsx",
+        "webview/src/components/history/HistoryItemActions.tsx",
+        "webview/src/components/toolBlocks/AgentGroupBlock.tsx",
+        "webview/src/components/toolBlocks/EditDiffTopBar.tsx",
+        "webview/src/components/toolBlocks/useEditToolState.ts",
+        "webview/src/components/toolBlocks/useTaskExecutionState.ts",
+        "webview/src/contexts/UIStateContext.tsx",
+        "webview/src/useAppGlobalEffects.ts"
+      ],
+      "tests": "preview、preview-host、runtime-provider",
+      "retireWhen": "E/G 恢复有权限校验及真实回执的操作，平台豁免保留"
+    }
+  ]
+}
