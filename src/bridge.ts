@@ -11,6 +11,7 @@ import { isRecord } from './bridge/services/fileUndoPlan';
 import { MessageDispatcher } from './bridge/MessageDispatcher';
 import type { BridgeContext, BridgeMessage, Reply } from './bridge/types';
 import { CodexRuntime } from './bridge/services/CodexRuntime';
+import { CodexHistory } from './bridge/services/CodexHistory';
 import { ClaudeStream } from './bridge/services/ClaudeStream';
 import { DaemonPool, type DaemonPacket } from './bridge/services/DaemonPool';
 import { chatRequest, transitionTarget } from './bridge/services/chatRequest';
@@ -102,6 +103,11 @@ export class BridgeServer {
         includeEditorContext: this._settingsStore.getAutoOpenFileEnabled(),
       }), () => this._settingsStore.getPermissionDialogTimeoutSeconds() * 1000,
       this._fileUndo, this._diffService, () => this._providerStore.isCodexLocalConfigAuthorized());
+  }
+  private _nativeHistory?: CodexHistory;
+  private get _codexHistory() {
+    return this._nativeHistory ??= new CodexHistory(this._codex.call,
+      (binding, id) => this._codex.ownedElsewhere(binding, id));
   }
   private _stream?: ClaudeStream;
   private get _claudeStream() {
@@ -607,6 +613,10 @@ export class BridgeServer {
       }
       try {
         if (binding.provider === 'codex') {
+          if (this._codexHistory.supports(incoming.event)) {
+            const trusted = trustedClaudeDirectory(binding.workspace, binding.cwd, vscode.workspace.isTrusted);
+            return incoming.reply?.(!!trusted && await this._codexHistory.handle(incoming, binding));
+          }
           const action = this._codex.handle(incoming, binding);
           if (action !== undefined) return incoming.reply?.(await action);
         }
@@ -700,6 +710,24 @@ export class BridgeServer {
     this._pushActiveFile(vscode.window.activeTextEditor, webview);
   }
 
+  private async _readCodexTarget(binding: ChatBinding, webview: vscode.Webview, sessionId: string) {
+    if (this._codex.busy(binding)) return;
+    const cancellation = new AbortController();
+    const cancel = () => cancellation.abort();
+    binding.cancelTransition = cancel;
+    const timeout = setTimeout(cancel, 25000);
+    try {
+      const cancelled = new Promise<undefined>(resolve =>
+        cancellation.signal.addEventListener('abort', () => resolve(undefined), { once: true }));
+      const read = this._historyFor(webview).readCodexPreview(this._codexHistory, binding, sessionId, cancellation.signal);
+      return await Promise.race([read, cancelled]);
+    } finally {
+      clearTimeout(timeout);
+      cancel();
+      if (binding.cancelTransition === cancel) binding.cancelTransition = undefined;
+    }
+  }
+
   private async _transition(content: string, load: boolean, webview: vscode.Webview, reply?: Reply) {
     const binding = this._sessions.get(webview);
     if (!binding) return reply?.(false, 'closed');
@@ -715,12 +743,16 @@ export class BridgeServer {
     if (this._preview) {
       if (load && target.provider !== binding.provider) return failed('wrong_provider');
       if (load && !target.token && binding.sessionId === target.sessionId) return reply?.(true, 'unchanged');
-      if (target.provider === 'codex' && (load ||
-        !trustedClaudeDirectory(binding.workspace, binding.cwd, vscode.workspace.isTrusted))) return failed('unavailable');
+      if (target.provider === 'codex' &&
+        !trustedClaudeDirectory(binding.workspace, binding.cwd, vscode.workspace.isTrusted)) return failed('unavailable');
       if (binding.provider !== target.provider && this._sessions.hasWriter(binding)) return failed('busy');
+      binding.cancelTransition?.();
       const config = target.provider === 'claude' && captureClaudeConfig(this._settingsStore.getClaudeCliPath());
-      const history = load ? this._historyFor(webview).readClaudePreview(target.sessionId) : { rows: [], title: '' };
-      if (!history || (target.provider === 'claude' && !config)) return failed('history_unavailable');
+      const history = !load ? { rows: [], title: '' }
+        : target.provider === 'codex' ? await this._readCodexTarget(binding, webview, target.sessionId)
+        : this._historyFor(webview).readClaudePreview(target.sessionId);
+      if (!history || this._sessions.get(webview) !== binding
+        || (target.provider === 'claude' && !config)) return failed('history_unavailable');
       if (binding.provider === 'codex' && (!await this._codex.release(binding)
         || this._sessions.get(webview) !== binding)) return failed('busy');
       reply?.(true);
@@ -731,11 +763,12 @@ export class BridgeServer {
       if (load) this._historyFor(next.page.view).recordSessionId(next.sessionId, next.page.view, next.provider);
       if (history.title) this.renameTab(next.page.view, history.title);
       if (next.provider === 'codex') {
-        this._codex.transcript(next).load([], target.token);
-        this._codex.restore(next);
+        next.codexArchived = 'archived' in history && history.archived === true;
+        this._codex.transcript(next).load(history.rows, target.token);
+        this._codex.options(next);
       } else {
         this._claudeStream.load(next, history.rows, target.token);
-        restoreClaudeOptions(next);
+        if (binding.provider !== next.provider) restoreClaudeOptions(next);
       }
       if (next.provider !== binding.provider) this._refreshSlashCommands(next.page.view);
       return;

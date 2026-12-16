@@ -6,6 +6,7 @@ import { useSession } from '../contexts/SessionContext';
 import { useUIState } from '../contexts/UIStateContext';
 
 interface AppHeaderProps {
+  currentProvider?: string;
   sessionTitle: string;
   onNewSession: () => void;
   onUpdateHistoryTitle: (sessionId: string, newTitle: string) => void;
@@ -20,7 +21,7 @@ interface AppHeaderProps {
  * actions, and inline title editing into ChatHeader. View/session state is
  * consumed from contexts directly (same convention as ChatScreen).
  */
-export const AppHeader = ({ sessionTitle, onNewSession, onUpdateHistoryTitle, onRegenerateTitle, regeneratingTitleSessionIds, canRegenerateTitle }: AppHeaderProps) => {
+export const AppHeader = ({ currentProvider, sessionTitle, onNewSession, onUpdateHistoryTitle, onRegenerateTitle, regeneratingTitleSessionIds, canRegenerateTitle }: AppHeaderProps) => {
   const { t } = useTranslation();
   const {
     currentView, setCurrentView,
@@ -61,7 +62,7 @@ export const AppHeader = ({ sessionTitle, onNewSession, onUpdateHistoryTitle, on
         setSettingsProviderSubTab(undefined);
         setCurrentView('settings');
       }}
-      titleEditable={!window.__ccguiPageState || !!currentSessionId}
+      titleEditable={!window.__ccguiPageState || (!!currentSessionId && currentProvider === 'claude')}
       onRegenerateTitle={handleRegenerateTitle}
       isRegeneratingTitle={currentSessionId != null && regeneratingTitleSessionIds.has(currentSessionId)}
       onTitleChange={(newTitle) => {

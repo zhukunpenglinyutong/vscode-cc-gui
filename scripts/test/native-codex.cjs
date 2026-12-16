@@ -13,10 +13,12 @@ if (process.argv.includes('--version')) {
 }
 const cwd = realpathSync(process.cwd());
 if (cwd !== join(home,'../P') || !process.argv.includes('app-server')) process.exit(1);
+const history = require('./native-history.cjs')(home, cwd);
 const send = value => console.log(JSON.stringify(value));
 let threadId, turnId;
 const notify = (method, params) => send({ method, params: { threadId, turnId, ...params } });
 function complete(text, status = 'completed') {
+  history.complete(text, status);
   if (text) {
     const itemId = randomUUID();
     notify('item/agentMessage/delta', {itemId, delta:text});
@@ -35,6 +37,7 @@ createInterface({input:process.stdin}).on('line', line => {
   if (method === 'thread/turns/list' && modes.plan() && params.threadId === threadId) {
     return result({ data: [modes.plan()], nextCursor: null });
   }
+  if (history.handle(method, params, result)) return;
   if (method === 'initialize') return result({userAgent:'codex-cli/0.163.0'});
   if (catalog(method, cwd, result, error => send({ id, error }), params)) return;
   if (method === 'config/read') return result({config:{model:'gpt-5.4'}});
@@ -58,6 +61,7 @@ createInterface({input:process.stdin}).on('line', line => {
   if (['turn/start', 'review/start', 'thread/compact/start'].includes(method)) {
     const text = params.input?.find(entry => entry.type === 'text')?.text || '';
     turnId = randomUUID();
+    history.begin(threadId, turnId, text);
     const turn = {id:turnId,status:'inProgress'};
     result({turn});
     notify('turn/started',{turn});

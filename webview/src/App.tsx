@@ -118,6 +118,7 @@ const App = () => {
       <RequestJournalProvider>
       <ToastContainer messages={toasts} onDismiss={dismissToast} />
       <AppHeader
+        currentProvider={model.currentProvider}
         sessionTitle={sessionTitle}
         onNewSession={createNewSession}
         onUpdateHistoryTitle={updateHistoryTitle}

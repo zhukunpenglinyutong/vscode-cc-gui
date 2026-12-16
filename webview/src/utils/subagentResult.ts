@@ -1,6 +1,10 @@
 import type { SubagentHistoryResponse, SubagentInfo, ToolResultBlock } from '../types';
 import type { GetToolResultRawFn } from '../contexts/SubagentContext';
 
+export function supportsSubagentHistory(provider: string) {
+  return !window.__ccguiPageState || provider === 'codex';
+}
+
 /**
  * Extract concatenated text content from a tool_result block.
  *

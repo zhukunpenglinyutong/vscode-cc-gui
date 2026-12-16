@@ -35,6 +35,7 @@ export function useHistoryLoader(options: UseHistoryLoaderOptions): void {
     let nativeCursor: unknown = null;
     let nativePartial = false;
     let nativePublished = false;
+    let firstPageTimer: ReturnType<typeof setTimeout> | undefined;
     let nativeStopped = false;
     let nativeRowSequence = 0;
     const requestId = `history-${crypto.randomUUID()}`;
@@ -162,6 +163,8 @@ export function useHistoryLoader(options: UseHistoryLoaderOptions): void {
       const isPage = payload.requestType === 'codex_native_list_threads_page';
       if (payload.requestId && payload.requestId !== (isPage ? pendingPage?.requestId : requestId)) return;
       if (nativeStopped) return;
+      if (window.__ccguiPageState && (!payload.requestId || (!isPage && nativePublished))) return;
+      clearTimeout(firstPageTimer);
       const nativeError = typeof payload.error === 'string' ? payload.error : null;
       clearPage();
       if (isPage) {
@@ -220,6 +223,7 @@ export function useHistoryLoader(options: UseHistoryLoaderOptions): void {
           favoritedAt: typeof row.favoritedAt === 'number' ? row.favoritedAt : undefined,
           running: active || row.running === true,
           ownedElsewhere: row.ownedElsewhere === true,
+          archived: row.archived === true,
           model: typeof row.model === 'string' ? row.model : undefined,
           messageCount: isKnownHistoryMessageCount(row.messageCount) ? row.messageCount
             : nativeRevision === previous?.nativeRevision && !active
@@ -279,6 +283,12 @@ export function useHistoryLoader(options: UseHistoryLoaderOptions): void {
         const sent = currentProvider === 'codex'
           ? sendBridgeEvent('codex_native_list_threads', JSON.stringify({ requestId }))
           : sendBridgeEvent('load_history_data', currentProvider);
+        if (sent && currentProvider === 'codex' && window.__ccguiPageState && !nativePublished) {
+          firstPageTimer = setTimeout(() => {
+            nativeStopped = true;
+            window.setHistoryData?.({ success: false, provider: 'codex', source: 'native' });
+          }, NATIVE_PAGE_TIMEOUT_MS);
+        }
         if (!sent && listRetryTimer === null) {
           // The bridge refused the send; retry shortly instead of dropping the
           // list request for the rest of the view session, like the count pipeline.
@@ -307,6 +317,7 @@ export function useHistoryLoader(options: UseHistoryLoaderOptions): void {
         clearTimeout(listRetryTimer);
         listRetryTimer = null;
       }
+      clearTimeout(firstPageTimer);
       window.removeEventListener('codex-native-data', handleNativeHistory);
       clearPage();
       clearCounts();

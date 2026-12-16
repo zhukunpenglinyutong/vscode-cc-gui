@@ -31,7 +31,9 @@ import { DshHistoryReader } from './DshHistoryReader';
 import { ZcodeHistoryReader } from './ZcodeHistoryReader';
 import { MiniMaxHistoryReader } from './MiniMaxHistoryReader';
 import { hasLocalHistorySupport, isRuntimeProvider, type RuntimeProviderId } from '../../cli/cliTools';
-import { inputKey } from './ChatSessions';
+import { inputKey, type ChatBinding } from './ChatSessions';
+import { normalizeCodexUserTextForHistory } from './codexHistoryUserText';
+import type { CodexHistory } from './CodexHistory';
 
 const USER_INPUT_BY_SESSION_KEY = 'ccg.userInputBySession';
 /** Head/tail lite-read window (64KB), matching jetbrains-cc-gui's SessionLiteReader.LITE_READ_BUF_SIZE. */
@@ -162,105 +164,8 @@ export class HistoryService {
     return blocks;
   }
 
-  private normalizeCodexUserTextForHistory(text: string): string {
-    const trimmed = String(text || '').trim();
-    if (!trimmed) return '';
-
-    // Codex auto-injects the project's AGENTS.md as a whole user turn at session
-    // start (e.g. "# AGENTS.md instructions for <path>\n\n<INSTRUCTIONS>…"). It is
-    // context, not something the user typed, so drop it entirely.
-    if (/^#\s*AGENTS\.md instructions for\b/i.test(trimmed)) return '';
-
-    let normalized = trimmed;
-    // Handle both singular (<agent-instructions>) and plural (<agents-instructions>) forms.
-    // See message-service.js — plural wraps AGENTS.md content, singular wraps agentPrompt.
-    normalized = normalized.replace(/<agents?-instructions>[\s\S]*?<\/agents?-instructions>\s*/gi, '');
-    normalized = normalized.replace(/<environment_context>[\s\S]*?<\/environment_context>\s*/gi, '');
-    normalized = normalized.replace(/<ide-context>[\s\S]*?<\/ide-context>\s*/gi, '');
-    // Codex CLI injects a <recommended_plugins> context block as the first user
-    // turn (upstream bdcf21b2): stripped here so it cannot become the session title.
-    normalized = normalized.replace(/<recommended_plugins>[\s\S]*?<\/recommended_plugins>\s*/gi, '');
-
-    // Fallback for malformed/truncated wrapper blocks without explicit closing tags.
-    normalized = normalized.replace(/<agents?-instructions>[\s\S]*$/i, '');
-    normalized = normalized.replace(/<environment_context>[\s\S]*$/i, '');
-    normalized = normalized.replace(/<ide-context>[\s\S]*$/i, '');
-    normalized = normalized.replace(/<recommended_plugins>[\s\S]*$/i, '');
-
-    // Codex rollout files store the fully augmented prompt (unlike Claude .jsonl),
-    // so the appended markdown context blocks land here too. Mirror IDEA's
-    // UserMessageSanitizer (CodexMessageConverter) and cut them off.
-    normalized = this.stripAppendedContextMarkers(normalized);
-
-    normalized = normalized.trim();
-    if (normalized) return normalized;
-
-    if (this.looksLikeCodexInjectedContext(trimmed)) {
-      return '';
-    }
-
-    const lines = trimmed.split('\n').map(line => line.trim()).filter(Boolean);
-    for (let i = lines.length - 1; i >= 0; i -= 1) {
-      const line = lines[i];
-      if (
-        line.startsWith('<') ||
-        line.startsWith('### ') ||
-        line.startsWith('Workspace folders:') ||
-        line.startsWith('Root: ') ||
-        line.startsWith('The following context was supplied by the IDE.')
-      ) {
-        continue;
-      }
-      return line;
-    }
-    return '';
-  }
-
-  // Ported from IDEA UserMessageSanitizer.APPENDED_CONTEXT_MARKERS: when the IDE
-  // bridge appends a markdown context block after the user's text, cut from the
-  // earliest marker so only the typed prompt remains.
-  private static readonly APPENDED_CONTEXT_MARKERS: readonly string[] = [
-    '\n\n## Agent Role and Instructions\n\n',
-    '\n\n## Workspace Context\n\n',
-    '\n\n## Project Modules\n\nThis project contains multiple modules:\n',
-    '\n\n## Active Terminal Session\n\nThe user is working in the following terminal context:\n\n',
-    '\n\n## Referenced Files\n\nThe following files were referenced by the user:\n\n',
-    '\n\n## IDE Context\n\n',
-    "\n\n## User's Current IDE Context\n\nThe user is viewing this file in their IDE.",
-    "\n\n## User's Current IDE Context\n\nThe user is working in an IDE.",
-    '\n\n## Runtime Context\n\n',
-    '\n\n### Multi-Project Workspace Structure\n\n',
-    '\n\n### Project Module Structure\n\nThis project contains multiple modules:\n',
-  ];
-
-  private stripAppendedContextMarkers(text: string): string {
-    let cutIndex = -1;
-    for (const marker of HistoryService.APPENDED_CONTEXT_MARKERS) {
-      const idx = text.indexOf(marker);
-      if (idx <= 0) continue;
-      if (text.slice(0, idx).trim() === '') continue;
-      if (cutIndex === -1 || idx < cutIndex) cutIndex = idx;
-    }
-    return cutIndex < 0 ? text : text.slice(0, cutIndex);
-  }
-
-  private looksLikeCodexInjectedContext(text: string): boolean {
-    const trimmed = String(text || '').trim();
-    if (!trimmed) return false;
-    return (
-      /^<environment_context>[\s\S]*<\/environment_context>$/i.test(trimmed) ||
-      /^<ide-context>[\s\S]*<\/ide-context>$/i.test(trimmed) ||
-      /^<agents?-instructions>[\s\S]*<\/agents?-instructions>$/i.test(trimmed) ||
-      /^<recommended_plugins>[\s\S]*<\/recommended_plugins>$/i.test(trimmed) ||
-      /^<environment_context>[\s\S]*$/i.test(trimmed) ||
-      /^<ide-context>[\s\S]*$/i.test(trimmed) ||
-      /^<agents?-instructions>[\s\S]*$/i.test(trimmed) ||
-      /^<recommended_plugins>[\s\S]*$/i.test(trimmed)
-    );
-  }
-
   private shouldApplyStoredCodexUserInput(text: string): boolean {
-    return this.normalizeCodexUserTextForHistory(text).trim().length > 0;
+    return normalizeCodexUserTextForHistory(text).trim().length > 0;
   }
 
   private buildCodexHistoryMessage(
@@ -291,7 +196,7 @@ export class HistoryService {
     // older builds (pre recommended_plugins stripping, upstream bdcf21b2) heal on
     // read instead of needing a persisted-index version bump. The normalizer is
     // idempotent over anything it produces, so fresh entries are unaffected.
-    const normalizedDisplay = this.normalizeCodexUserTextForHistory(explicitDisplay || normalizedRaw);
+    const normalizedDisplay = normalizeCodexUserTextForHistory(explicitDisplay || normalizedRaw);
     const contentSource: CodexHistorySource = normalizedDisplay ? 'user_input' : 'system_context';
     if (!normalizedDisplay) return null;
     const normalizedUserBlocks = normalizedBlocks.length > 0
@@ -347,7 +252,7 @@ export class HistoryService {
       return message.displayContent.trim();
     }
     if (message?.type === 'user' && typeof message?.content === 'string') {
-      return this.normalizeCodexUserTextForHistory(message.content);
+      return normalizeCodexUserTextForHistory(message.content);
     }
     if (typeof message?.content === 'string') {
       return message.content.trim();
@@ -834,6 +739,21 @@ export class HistoryService {
     }
   }
 
+  // Never let a native preview read fall back to the shared legacy transcript cache.
+  async readCodexPreview(history: CodexHistory, binding: ChatBinding, sessionId: string, signal: AbortSignal) {
+    const view = binding.page.view;
+    try {
+      const workspace = this.getWorkspacePath();
+      const root = workspace && fs.realpathSync(workspace);
+      if (!root || root !== fs.realpathSync(binding.cwd)) return;
+      const result = await history.read(binding, sessionId, signal);
+      if (!signal.aborted && binding.page.view === view && evidenceOwner(view)
+          && workspace === this.getWorkspacePath() && root === fs.realpathSync(binding.cwd)) return result;
+    } catch {
+      this.log.appendLine('[HISTORY] Codex session unavailable');
+    }
+  }
+
   private readClaudeHistory(sessionId: string, workspace: string) {
     const root = this.getClaudeProjectsDir();
     const file = path.join(root, sanitizeProjectPath(workspace), sessionId + '.jsonl');
@@ -1298,7 +1218,7 @@ export class HistoryService {
           if (!file.endsWith('.jsonl')) continue;
           const filePath = path.join(archivedDir, file);
           const summary = summarizeCodexHistoryRows(loadCodexHistoryRowsFromFile(filePath), { imageBlockFromLocalPath }, {
-            normalizeUserDisplayText: (text) => this.normalizeCodexUserTextForHistory(text),
+            normalizeUserDisplayText: (text) => normalizeCodexUserTextForHistory(text),
           });
           let sessionId = summary?.sessionId ?? '';
           if (!sessionId) {
@@ -1450,7 +1370,7 @@ export class HistoryService {
         const messages = transformCodexHistoryRows(rows, { imageBlockFromLocalPath }, {
           storedUserInputs: archived ? [] : this.getStoredUserInputs(sessionId, 'codex'),
           shouldApplyStoredUserInput: text => this.shouldApplyStoredCodexUserInput(text),
-          normalizeUserDisplayText: text => this.normalizeCodexUserTextForHistory(text),
+          normalizeUserDisplayText: text => normalizeCodexUserTextForHistory(text),
         });
         if (messages.length) return messages;
       } catch {
@@ -1761,7 +1681,7 @@ export class HistoryService {
       const summary = summarizeCodexHistoryRows(rows, { imageBlockFromLocalPath }, {
         storedUserInputs: sessionId ? this.getStoredUserInputs(sessionId, 'codex') : [],
         shouldApplyStoredUserInput: (text) => this.shouldApplyStoredCodexUserInput(text),
-        normalizeUserDisplayText: (text) => this.normalizeCodexUserTextForHistory(text),
+        normalizeUserDisplayText: (text) => normalizeCodexUserTextForHistory(text),
       });
 
       if (!sessionId) {

@@ -37,6 +37,7 @@ export function sessionProfile({ preview = false, legacy = false } = {}) {
     env.CODEX_BIN = join(env.HOME, 'codex');
     copyFileSync(new URL('./native-codex.cjs', import.meta.url), env.CODEX_BIN);
     copyFileSync(new URL('./native-catalog.cjs', import.meta.url), join(env.HOME, 'native-catalog.cjs'));
+    copyFileSync(new URL('./native-history.cjs', import.meta.url), join(env.HOME, 'native-history.cjs'));
     copyFileSync(new URL('./native-modes.cjs', import.meta.url), join(env.HOME, 'native-modes.cjs'));
     copyFileSync(new URL('./native-questions.cjs', import.meta.url), join(env.HOME, 'native-questions.cjs'));
     chmodSync(env.CODEX_BIN, 0o700);
