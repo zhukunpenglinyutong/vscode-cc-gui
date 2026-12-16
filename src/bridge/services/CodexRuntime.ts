@@ -9,6 +9,7 @@ import type { BridgeMessage } from '../types';
 import { isSend, type ChatBinding, type ChatSessions } from './ChatSessions';
 import { chatRequest, requestObject } from './chatRequest';
 import { claudeAttachments, trustedClaudeDirectory } from './ClaudeRuntime';
+import { CodexInteractions } from './CodexInteractions';
 import { CodexTranscript } from './CodexTranscript';
 import type { DaemonPacket, DaemonPool } from './DaemonPool';
 import { isRecord } from './fileUndoPlan';
@@ -31,6 +32,7 @@ interface Operation {
 }
 
 interface Runtime {
+  dialogs: CodexInteractions;
   epoch: string;
   generation: number;
   probe?: Promise<CodexProbe>;
@@ -56,7 +58,8 @@ export class CodexRuntime {
 
   constructor(private readonly sessions: ChatSessions, private readonly pool: DaemonPool,
     private readonly extension: string, private readonly node: () => string | undefined,
-    private readonly sequence: () => number, private readonly enrich: (data: Data) => void) {}
+    private readonly sequence: () => number, private readonly enrich: (data: Data) => void,
+    private readonly dialogTimeout: () => number) {}
 
   transcript(binding: ChatBinding) {
     let transcript = this.transcripts.get(binding);
@@ -70,7 +73,7 @@ export class CodexRuntime {
   private state(binding: ChatBinding) {
     let state = this.runtimes.get(binding);
     if (!state) {
-      state = { epoch: randomUUID(), generation: 0, pending: new Map() };
+      state = { dialogs: new CodexInteractions(binding, this.call, this.dialogTimeout()), epoch: randomUUID(), generation: 0, pending: new Map() };
       this.runtimes.set(binding, state);
     }
     return state;
@@ -101,7 +104,7 @@ export class CodexRuntime {
         clearTimeout(timer);
         this.pool.expireRead(binding, id);
         if (packet?.success) resolve(packet.result);
-        else reject(new Error(packet ? 'native_failure' : 'delivery_unconfirmed'));
+        else reject(new Error(packet?.code ?? (packet ? 'native_failure' : 'delivery_unconfirmed')));
       };
       const timer = setTimeout(complete, method === 'codex.abortTurn' ? 10000 : 20000);
       state.pending.set(id, complete);
@@ -181,17 +184,23 @@ export class CodexRuntime {
     return false;
   }
 
-  restore(binding: ChatBinding) {
+  options(binding: ChatBinding) {
     callWindowFunction(binding.page.view, 'applyBackendTabState', {
       provider: binding.provider, model: binding.model, permissionMode: binding.mode,
       reasoningEffort: binding.effort, codexFastMode: binding.codexFastMode ?? 'normal',
     });
+  }
+
+  restore(binding: ChatBinding) {
+    this.options(binding);
     this.transcript(binding).restore();
   }
 
   handle(message: BridgeMessage, binding: ChatBinding) {
     const { event, content, turnId } = message;
     if (!trustedClaudeDirectory(binding.workspace, binding.cwd, vscode.workspace.isTrusted)) return;
+    const dialogs = this.state(binding).dialogs;
+    if (dialogs.supports(event)) return dialogs.handle(message);
     if (isSend(event)) return this.send(binding, message);
     const data = requestObject(content);
     if (event === 'abort' || event === 'interrupt_session' || event === 'codex_abort_turn') {
@@ -271,6 +280,7 @@ export class CodexRuntime {
     const op = state.active;
     if (!op) return;
     state.active = undefined;
+    state.dialogs.finish(result === true);
     clearTimeout(op.timeout);
     if (op.temporary) {
       try { rmSync(op.temporary, { recursive:true, force:true }); }
@@ -317,6 +327,7 @@ export class CodexRuntime {
     if (typeof generation !== 'number' || !Number.isSafeInteger(generation) || generation < state.generation) return;
     if (generation > state.generation) {
       if (kind !== 'runtimeStateChanged') return;
+      state.dialogs.finish(false);
       state.generation = generation;
     }
     const op = state.active;
@@ -334,7 +345,13 @@ export class CodexRuntime {
     }
     if ((rootThreadId && rootThreadId !== binding.sessionId) || (threadId && threadId !== binding.sessionId)) return;
     if (kind === 'turnStarted' && op && clientOperationId && typeof turnId === 'string' && !op.turnId) op.turnId = turnId;
+    if (kind === 'interactionResolved') return state.dialogs.observe(event);
     if (turnId && turnId !== op?.turnId) return;
+    if (kind === 'runtimeReset') state.dialogs.finish(false);
+    if (kind === 'interactionRequested') {
+      if (op && turnId && threadId && this.sessions.request(op.id)?.phase === 'running') state.dialogs.observe(event);
+      return;
+    }
     if ((kind === 'turnStarted' || kind === 'operationAcked') && op && clientOperationId && threadId) this.accept(binding, op);
     if (kind === 'nativeWarning') return;
     if (kind === 'operationDone' && !op) return;
@@ -347,6 +364,7 @@ export class CodexRuntime {
     this.runtimes.delete(binding);
     for (const complete of state.pending.values()) complete();
     this.finish(binding, state, false);
+    state.dialogs.dispose();
     this.transcripts.get(binding)?.dispose();
     if (this.writers.get(binding.sessionId) === binding) this.writers.delete(binding.sessionId);
     this.pool.release(binding);

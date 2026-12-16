@@ -145,7 +145,7 @@ export function registerWindowCallbacks(
   registerPermissionCallbacks(options, () => tRef.current);
   const pageGeneration = (window.__codexFrontendPageGeneration ?? 0) + 1;
   window.__codexFrontendPageGeneration = pageGeneration;
-  if (!window.__ccguiPageState) sendBridgeEvent('codex_runtime_frontend_ready', JSON.stringify({ pageGeneration }));
+  sendBridgeEvent('codex_runtime_frontend_ready', JSON.stringify({ pageGeneration }));
   registerAgentAndSelectionCallbacks(options);
 
   window.onSubagentHistoryChunk = appendSubagentHistoryChunk;

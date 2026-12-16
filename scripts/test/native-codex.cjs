@@ -23,9 +23,11 @@ function complete(text, status = 'completed') {
   }
   notify('turn/completed', {turn:{id:turnId,status}});
 }
+const questions = require('./native-questions.cjs')(send,notify,complete);
 createInterface({input:process.stdin}).on('line', line => {
   const { id, method, params = {} } = JSON.parse(line);
   if (id === undefined) return;
+  if (questions.reply(JSON.parse(line))) return;
   const result = result => send({id,result});
   if (method === 'initialize') return result({userAgent:'codex-cli/0.163.0'});
   if (method === 'config/read') return result({config:{model:'gpt-5.4'}});
@@ -51,6 +53,7 @@ createInterface({input:process.stdin}).on('line', line => {
     const turn = {id:turnId,status:'inProgress'};
     result({turn});
     notify('turn/started',{turn});
+    if (questions.start(text,threadId,turnId)) return;
     if (/crash/.test(text)) process.exit(1);
     if (/hold/.test(text)) return notify('item/agentMessage/delta',{itemId:randomUUID(),delta:'等待停止'});
     return complete('Codex 离线回复 ' + threadId.slice(0,8));

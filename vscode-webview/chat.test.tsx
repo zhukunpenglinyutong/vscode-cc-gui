@@ -341,3 +341,23 @@ it('preserves a pending stop across the first session id and waits for confirmat
   expect(sent.mock.calls[1][0]).toContain('"text":"priority"');
   expect(page.result.current.controller.messageQueue).toEqual([original[0]]);
 });
+
+it('echoes native delivery identity for show, answer, close and malformed question errors', async () => {
+  const bridge = vi.fn<(payload: string) => boolean>().mockReturnValue(true);
+  window.sendToJava = bridge;
+  const page = mount();
+  await act(async () => {});
+  const identity = {interactionKey:'k',dialogToken:'t',deliverySequence:41};
+  const event = {kind:'interactionRequested',...identity,payload:{ method:'item/tool/requestUserInput',
+    params:{questions:[{id:'color',question:'color',options:[{label:'blue'}]}]}}};
+  act(() => window.onCodexRuntimeEvent?.(JSON.stringify(event)));
+  expect(page.result.current.dialogs.askUserQuestionDialogOpen).toBe(true);
+  await act(async () => { page.result.current.dialogs.handleAskUserQuestionSubmit('k', {color:'blue'}); });
+  act(() => window.onCodexRuntimeEvent?.(JSON.stringify({...event,resolved:true,deliverySequence:42})));
+  act(() => window.onCodexRuntimeEvent?.(JSON.stringify({...event,payload:{...event.payload,params:{}}})));
+  const sentEvents = bridge.mock.calls.map(([line])=>line).filter(line=>line.startsWith('codex_interaction_'));
+  expect(sentEvents.map(line=>line.split(':')[0])).toEqual(['codex_interaction_delivery_ack','codex_interaction_response',
+    'codex_interaction_delivery_ack','codex_interaction_error']);
+  expect(JSON.parse(sentEvents[1].slice(sentEvents[1].indexOf(':')+1))).toMatchObject(identity);
+  expect(sentEvents[2]).toContain('"phase":"close"');
+});

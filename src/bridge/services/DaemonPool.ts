@@ -13,6 +13,7 @@ export interface DaemonPacket {
   success?: boolean;
   cancelled?: boolean;
   error?: string;
+  code?: string;
   sessionId?: string;
   title?: string;
   result?: unknown;
@@ -35,6 +36,7 @@ function decode(text: string): DaemonPacket | undefined {
   if (type === 'heartbeat' || type === 'accepted') return { type, id };
   if (done === true && typeof success === 'boolean') {
     return { id, done, success, result, cancelled: cancelled === true || aborted === true,
+      code: typeof value.code === 'string' ? value.code : undefined,
       error: typeof error === 'string' ? error : undefined };
   }
   if (typeof line === 'string') return { id, line };

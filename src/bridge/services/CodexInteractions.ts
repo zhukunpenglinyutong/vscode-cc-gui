@@ -1,0 +1,187 @@
+import { randomUUID } from 'crypto';
+import { isDeepStrictEqual } from 'util';
+import { callWindowFunction } from '../handlers/helpers';
+import type { BridgeMessage } from '../types';
+import type { ChatBinding } from './ChatSessions';
+import type { CodexCall } from './CodexRuntime';
+import { requestObject } from './chatRequest';
+import { isRecord } from './fileUndoPlan';
+
+type Data = Record<string, unknown>;
+interface Entry {
+  event: Data;
+  method: string;
+  params: Data;
+  rpcId: string | number;
+  interactionKey: string;
+  dialogToken: string;
+  deliverySequence: number;
+  deadlineAt: number;
+  timer?: ReturnType<typeof setTimeout>;
+  delivered?: ChatBinding['webview'];
+  answering?: boolean;
+  closed?: boolean;
+  acknowledged?: boolean;
+}
+
+const asyncQuestion = 'item/agentMessage/requestUserInput';
+const methods = new Set([asyncQuestion, 'item/tool/requestUserInput', 'mcpServer/elicitation/request',
+  'item/commandExecution/requestApproval', 'item/fileChange/requestApproval', 'item/permissions/requestApproval']);
+const commands = new Set(['codex_interaction_delivery_ack','codex_interaction_response',
+  'codex_interaction_error','codex_runtime_frontend_ready']);
+
+// The native service validates each wire format. The host also constrains
+// decisions to what this specific question or permission actually offered.
+function offered(entry: Entry, result: Data) {
+  const { params, method } = entry;
+  if (method.endsWith('requestUserInput')) {
+    if (!Array.isArray(params.questions) || !isRecord(result.answers)) return false;
+    const ids = new Set(params.questions.filter(isRecord).map(q => q.id));
+    return Object.keys(result.answers).every(id => ids.has(id));
+  }
+  if (method === 'item/permissions/requestApproval') {
+    return isRecord(result.permissions) && (Object.keys(result.permissions).length === 0 ||
+      isDeepStrictEqual(result.permissions, params.permissions));
+  }
+  if (method === 'mcpServer/elicitation/request') return result._meta == null || isDeepStrictEqual(result._meta, params._meta);
+  const decision = result.decision;
+  if (decision === 'cancel' || decision === 'decline') return true;
+  const advertised = params.availableDecisions ?? params.available_decisions;
+  if (Array.isArray(advertised)) return advertised.some(choice => isDeepStrictEqual(choice, decision));
+  if (!isRecord(decision)) return decision === 'accept' || decision === 'acceptForSession';
+  const amendment = decision.acceptWithExecpolicyAmendment;
+  if (isRecord(amendment) && Array.isArray(params.proposedExecpolicyAmendment)) {
+    return isDeepStrictEqual(amendment.execpolicy_amendment, params.proposedExecpolicyAmendment);
+  }
+  const network = decision.applyNetworkPolicyAmendment;
+  return isRecord(network) && Array.isArray(params.proposedNetworkPolicyAmendments)
+    && params.proposedNetworkPolicyAmendments.some(rule => isDeepStrictEqual(rule, network.network_policy_amendment));
+}
+
+export class CodexInteractions {
+  private readonly entries = new Map<string, Entry>();
+  private sequence = 0;
+
+  constructor(private readonly binding: ChatBinding, private readonly call: CodexCall,
+    private readonly timeout: number) {}
+
+  private deliver(entry: Entry) {
+    const view = this.binding.page.view;
+    if (entry.delivered === view) return;
+    entry.delivered = view;
+    entry.deliverySequence = ++this.sequence;
+    entry.acknowledged = false;
+    const { event, method, params, deadlineAt, interactionKey, dialogToken, deliverySequence, closed } = entry;
+    callWindowFunction(view, 'onCodexRuntimeEvent', {
+      ...event, interactionKey, dialogToken, deliverySequence, resolved: !!closed,
+      payload: { method, params: closed ? {} : { ...params, deadlineAt } },
+    });
+  }
+
+  private close(entry: Entry) {
+    if (entry.closed) return;
+    entry.closed = true;
+    clearTimeout(entry.timer);
+    entry.delivered = undefined;
+    this.deliver(entry);
+    entry.timer = setTimeout(() => this.entries.delete(entry.interactionKey), 30000);
+  }
+
+  private expire(entry: Entry) {
+    this.close(entry);
+    if (entry.answering) return;
+    void this.call(this.binding, 'codex.respondInteractionError', {
+      rpcId:entry.rpcId, code:-32001, message:'Interaction expired',
+    }).catch(() => this.report(entry, {error:'Codex did not confirm expiry.', retryable:false}));
+  }
+
+  private report(entry: Entry, result: Data) {
+    callWindowFunction(this.binding.page.view, 'onCodexInteractionResponse',
+      { interactionKey:entry.interactionKey, ...result });
+  }
+
+  observe(event: Data) {
+    if (!isRecord(event.payload)) return;
+    const { rpcId, method, params } = event.payload;
+    if (typeof rpcId !== 'string' && !(typeof rpcId === 'number' && Number.isSafeInteger(rpcId))) return;
+    const existing = [...this.entries.values()].find(e => !e.closed && e.rpcId === rpcId);
+    if (event.kind === 'interactionResolved') {
+      if (existing && existing.event.threadId === event.threadId && existing.event.turnId === event.turnId) this.close(existing);
+      return;
+    }
+    if (existing || !isRecord(params) || typeof method !== 'string' || !methods.has(method)
+      || params.threadId !== event.threadId || params.turnId !== event.turnId) return;
+    const deadlineAt = Date.now() + this.timeout;
+    const entry: Entry = {event, rpcId, method, params, interactionKey:randomUUID(), dialogToken:randomUUID(),
+      deliverySequence:0, deadlineAt};
+    this.entries.set(entry.interactionKey,entry);
+    entry.timer = setTimeout(() => this.expire(entry),this.timeout);
+    this.deliver(entry);
+  }
+
+  supports(event: string) { return commands.has(event); }
+
+  async handle({event, content, webview}: BridgeMessage) {
+    const data = requestObject(content);
+    if (!data || webview !== this.binding.page.view) return false;
+    if (event === 'codex_runtime_frontend_ready') {
+      if (!Number.isSafeInteger(data.pageGeneration)) return false;
+      for (const entry of this.entries.values()) if (!entry.answering || entry.closed) this.deliver(entry);
+      return true;
+    }
+    const entry = typeof data.interactionKey === 'string' && this.entries.get(data.interactionKey);
+    if (!entry || data.dialogToken !== entry.dialogToken || entry.deliverySequence !== data.deliverySequence
+      || entry.delivered !== webview) return false;
+    if (event === 'codex_interaction_delivery_ack') {
+      if (data.phase !== (entry.closed ? 'close' : 'show')) return false;
+      entry.acknowledged = true;
+      if (entry.closed) {
+        clearTimeout(entry.timer);
+        this.entries.delete(entry.interactionKey);
+      }
+      return true;
+    }
+    if (entry.closed || entry.answering || Date.now() >= entry.deadlineAt) return false;
+    const error = event === 'codex_interaction_error';
+    if (!error && (!isRecord(data.result) || !offered(entry, data.result))) {
+      this.report(entry,{error:'Answer does not match this request.',retryable:true});
+      return false;
+    }
+    return this.answer(entry, error, data.result);
+  }
+
+  private async answer(entry: Entry, error: boolean, result: unknown) {
+    entry.answering = true;
+    const rpcId = entry.rpcId;
+    try {
+      const response = await (error
+        ? this.call(this.binding,'codex.respondInteractionError',{rpcId,code:-32001,message:'Unable to display interaction'})
+        : this.call(this.binding,'codex.respondInteraction',{rpcId,result}));
+      if (!isRecord(response) || response.replied !== true) throw new Error('delivery_unconfirmed');
+      const followUp = response.followUp;
+      this.report(entry,{replied:true, followUp: isRecord(followUp) && followUp.threadId === this.binding.sessionId
+        && typeof followUp.text === 'string' ? followUp : undefined});
+      this.close(entry);
+      return true;
+    } catch (cause) {
+      entry.answering = false;
+      const retryable = !entry.closed && cause instanceof Error && cause.message === 'INVALID_INTERACTION_RESULT';
+      this.report(entry,{error:'Check the current Codex request.',retryable,deliveryUnconfirmed:!retryable});
+      if (!retryable) this.close(entry);
+      else this.deliver(entry);
+      return false;
+    }
+  }
+
+  finish(completed: boolean) {
+    for (const entry of this.entries.values()) {
+      if (entry.method !== asyncQuestion || !completed) this.close(entry);
+    }
+  }
+
+  dispose() {
+    this.finish(false);
+    for (const entry of this.entries.values()) clearTimeout(entry.timer);
+    this.entries.clear();
+  }
+}

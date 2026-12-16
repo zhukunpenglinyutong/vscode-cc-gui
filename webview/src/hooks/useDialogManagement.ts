@@ -343,6 +343,7 @@ export function useDialogManagement({ t, addToast }: UseDialogManagementOptions)
   ): false | undefined => {
     if (sendBridgeEvent('codex_interaction_response', JSON.stringify({
       interactionKey: current.codexInteractionKey,
+      deliverySequence: current.deliverySequence,
       channelId: current.channelId,
       dialogToken: current.dialogToken,
       result,
@@ -361,6 +362,7 @@ export function useDialogManagement({ t, addToast }: UseDialogManagementOptions)
   ): false | undefined => {
     if (sendBridgeEvent('codex_interaction_response', JSON.stringify({
       interactionKey: current.codexInteractionKey,
+      deliverySequence: current.deliverySequence,
       dialogToken: current.dialogToken,
       result,
     })) === false) return false;

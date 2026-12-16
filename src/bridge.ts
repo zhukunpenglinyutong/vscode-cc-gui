@@ -100,7 +100,7 @@ export class BridgeServer {
       () => NodeDetector.find(this.context), () => this._claudeStream.nextSequence(),
       data => this._runtimeContext.enrichSendParams(data, {
         includeEditorContext: this._settingsStore.getAutoOpenFileEnabled(),
-      }));
+      }), () => this._settingsStore.getPermissionDialogTimeoutSeconds() * 1000);
   }
   private _stream?: ClaudeStream;
   private get _claudeStream() {
