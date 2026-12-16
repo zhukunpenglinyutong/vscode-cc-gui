@@ -77,6 +77,8 @@ export function activatePreview(t, packaged, legacy = false) {
   } };
   const vscode = mockVscode(cwd);
   const subscribe = () => ({ dispose() {} });
+  vscode.Uri = { joinPath: (base, ...parts) => ({ fsPath: join(base.fsPath, ...parts) }) };
+  vscode.ViewColumn = { Active: 1 };
   vscode.workspace.isTrusted = false;
   vscode.workspace.getConfiguration = () => ({
     get: (key, fallback) => key === 'nodePath' ? process.execPath : fallback,
@@ -85,14 +87,18 @@ export function activatePreview(t, packaged, legacy = false) {
   vscode.env = { language: 'en' };
   vscode.languages = { registerCodeActionsProvider: subscribe };
   vscode.CodeActionKind = { QuickFix: 'quickfix' };
-  vscode.commands.registerCommand = vscode.window.registerWebviewViewProvider = subscribe;
+  const commands = new Map(), providers = new Map();
+  vscode.commands.registerCommand = (id, action) => { commands.set(id, action); return subscribe(); };
+  vscode.window.registerWebviewViewProvider = (id, provider) => { providers.set(id, provider); return subscribe(); };
   const state = new Map([['ccg.permission_dialog_timeout_seconds', 60]]);
   const globalState = { get: (key, fallback) => state.get(key) ?? fallback,
     update: async (key, value) => state.set(key, value) };
-  loadExtension(vscode, transport, packaged, extensionPath).activate({ extensionPath, subscriptions, globalState });
+  loadExtension(vscode, transport, packaged, extensionPath).activate({
+    extensionPath, extensionUri: { fsPath: extensionPath }, subscriptions, globalState,
+  });
   const bridge = subscriptions.find(service => service.handleWebviewMessage);
   assert.ok(bridge);
-  return { bridge, children, vscode, root, env, allowedCwds };
+  return { bridge, children, vscode, root, env, allowedCwds, commands, providers };
 }
 
 export function openPage(bridge, template) {

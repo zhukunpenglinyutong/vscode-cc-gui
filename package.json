@@ -280,7 +280,7 @@
     "dev": "npm run watch",
     "test:ext": "node --experimental-strip-types --test \"src/**/*.test.mts\" \"scripts/**/*.test.mjs\"",
     "typecheck": "tsc --noEmit --pretty false",
-    "test:bridge": "node --experimental-sqlite --test \"ai-bridge/**/*.test.js\" \"ai-bridge/**/*.test.mjs\"",
+    "test:bridge": "node scripts/check.mjs --bridge",
     "check": "node scripts/check.mjs",
     "package:preview": "npm run check && node scripts/package-preview.mjs",
     "check:baseline": "node scripts/upstream/rollback.mjs check",

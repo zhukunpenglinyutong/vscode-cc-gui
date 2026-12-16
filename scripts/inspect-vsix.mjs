@@ -78,6 +78,12 @@ const root = realpathSync(mkdtempSync(join(tmpdir(), 'ccgui-vsix-')));
 try {
   execFileSync('unzip', ['-q', archive, '-d', root]);
   await smokeTest(root);
+  for (const suite of ['runtime-c-integration.test.mjs', 'history-c.test.mjs', 'steer-history-c.test.mjs', 'test/packaged-panels.mjs']) {
+    execFileSync(process.execPath, [resolve('scripts', suite), join(root, 'extension')], {
+      cwd: root, timeout: 90000, stdio: 'inherit',
+      env: { HOME: join(root, 'home'), USERPROFILE: join(root, 'home'), TMPDIR: root, PATH: process.env.PATH },
+    });
+  }
   console.log('Verified', entries.length, 'entries, sql.js WASM and bridge heartbeat');
   console.log(createHash('sha256').update(readFileSync(archive)).digest('hex'), archive);
 } finally {
