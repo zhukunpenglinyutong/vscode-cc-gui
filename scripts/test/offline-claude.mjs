@@ -72,6 +72,10 @@ export function query({ prompt, options }) {
   const stream = read();
   return Object.assign(stream, {
     close: release,
+    async getContextUsage() {
+      return { model: 'offline', categories: [{ name: 'Messages', color: '#888', tokens: 29 }],
+        totalTokens: 29, maxTokens: 200000, percentage: 0.0145 };
+    },
     ...(preview === 'current' ? {
       async cancelAsyncMessage() { return false; },
       async initializationResult() { return { claude_code_version: '2.1.311' }; },

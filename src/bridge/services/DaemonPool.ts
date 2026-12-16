@@ -59,15 +59,16 @@ function busy(connection: Connection) {
   return connection.pending.size || connection.controls.size || connection.owner?.followUpId;
 }
 
-function retire(child: ChildProcess, message: object) {
+function retire(child: ChildProcess, message?: object) {
+  if (child.exitCode != null || child.signalCode != null) return;
   // An active SDK call may keep the daemon's shutdown command queued.
   const timeout = setTimeout(() => child.kill('SIGKILL'), 5000);
   timeout.unref();
   child.once('exit', () => clearTimeout(timeout));
   child.once('close', () => clearTimeout(timeout));
   try {
-    if (child.stdin?.writable) child.stdin.end(JSON.stringify(message) + '\n');
-    else child.kill();
+    if (message && child.stdin?.writable) child.stdin.end(JSON.stringify(message) + '\n');
+    else if (!child.killed) child.kill();
   } catch {
     child.kill();
   }
@@ -160,13 +161,17 @@ export class DaemonPool {
     }
   }
 
-  private fail(connection: Connection) {
+  expireRead(owner: ChatBinding, id: string) {
+    this.current.get(owner)?.pending.delete(id);
+  }
+
+  private fail(connection: Connection, exited = false) {
     const { owner, child } = connection;
     if (this.current.get(owner) !== connection) return;
     this.retiring.delete(owner);
     this.current.delete(owner);
     for (const finish of connection.controls.values()) finish(false);
-    if (child.exitCode === null && !child.killed) child.kill();
+    if (!exited) retire(child);
     this.exited(owner);
   }
 
@@ -227,8 +232,9 @@ export class DaemonPool {
     child.stdin?.on('error', fail);
     child.stdout?.on('error', fail);
     child.stdout?.once('end', fail);
-    child.once('exit', fail);
-    child.once('close', fail);
+    const exited = () => this.fail(connection, true);
+    child.once('exit', exited);
+    child.once('close', exited);
     child.stderr?.on('error', fail).resume();
     let buffer = '';
     child.stdout?.setEncoding('utf8').on('data', (chunk: string) => {

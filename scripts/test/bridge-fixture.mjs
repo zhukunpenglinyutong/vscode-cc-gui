@@ -16,7 +16,7 @@ export function bridgeFixture(cwd, window = {}, workspace = {}) {
     _inThinking: new Set(), _suppressTaskCompletionNotification: new Set(),
     _workspacePath: cwd, _reqId: 0, _log: log, _logAppendLine: log.appendLine,
     _daemons: {
-      release() {}, idle() {}, pids: () => new Set(),
+      release() {}, idle() {}, expireRead() {}, pids: () => new Set(),
       async control(owner, packet) { return this.write(owner, packet); },
       write(owner, packet) {
         writes.push(structuredClone(packet));

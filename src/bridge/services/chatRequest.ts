@@ -5,7 +5,7 @@ import { isSend, type ChatBinding } from './ChatSessions';
 import { guardWorkingDirectory } from '../pathUtils';
 import { getDshSettings } from './DshSettingsStore';
 
-function object(content: string): Record<string, unknown> | undefined {
+export function requestObject(content: string): Record<string, unknown> | undefined {
   if (!content) return {};
   try {
     const data: unknown = JSON.parse(content);
@@ -16,7 +16,7 @@ function object(content: string): Record<string, unknown> | undefined {
 }
 
 export function transitionTarget(content: string, load: boolean, fallback: RuntimeProviderId) {
-  const data = load && !content.startsWith('{') ? { sessionId: content } : object(content);
+  const data = load && !content.startsWith('{') ? { sessionId: content } : requestObject(content);
   if (!data) return;
   const provider = data.provider === undefined ? fallback : data.provider;
   if (typeof provider !== 'string' || !isRuntimeProvider(provider)) return;
@@ -57,7 +57,7 @@ function validSend(data: Record<string, unknown>, multimodal: boolean) {
 
 /** No caller-selected cwd, bridge id, env, permission directory or cancellation targets. */
 export function chatRequest(event: string, content: string, binding: ChatBinding) {
-  const data = object(content);
+  const data = requestObject(content);
   if (!data) return;
   const provider = data.provider === undefined ? binding.provider : data.provider;
   if (typeof provider !== 'string' || !isRuntimeProvider(provider)) return;

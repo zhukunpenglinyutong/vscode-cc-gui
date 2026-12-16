@@ -86,3 +86,34 @@ test('permission mode changes cannot modify a running turn or silently relax its
   assert.equal(await send('set_mode:plan'), true);
   assert.equal(page.mode, 'plan');
 });
+
+test('context usage binds the SDK response or failure to its original dialog and rejects stale or malformed results', async t => {
+  const { bridge, ready, send, messages, writes, workspace } = preview();
+  await ready();
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const query = requestId => send('get_context_usage:' + JSON.stringify({ requestId }));
+  const errors = () => messages.filter(m => m.name === 'onContextUsageError').map(m => m.args[1]);
+  const results = () => messages.filter(m => m.name === 'showContextUsageDialog').map(m => JSON.parse(m.args[0]));
+  await query('first');
+  await query('second');
+  const [a,b] = writes;
+  const data = { totalTokens: 24, maxTokens: 1024, categories: [] };
+  const line = JSON.stringify({ success: true, requestId: 'untrusted', data });
+  bridge._handleDaemonLine({ id: b.id, line });
+  bridge._handleDaemonLine({ id: b.id, done: true, success: true });
+  bridge._handleDaemonLine({ id: a.id, done: true, success: false });
+  assert.deepEqual(results(), [{ success: true, requestId: 'second', data }]);
+  assert.deepEqual(errors(), ['first']);
+  await query('malformed');
+  bridge._handleDaemonLine({ id: writes[2].id, line: '{"success":true,"data":{"categories":{}}}' });
+  bridge._handleDaemonLine({ id: writes[2].id, done: true, success: true });
+  await query('late');
+  t.mock.timers.tick(60001);
+  bridge._handleDaemonLine({ id: writes[3].id, line });
+  assert.equal(bridge._sessions.request(writes[3].id), undefined);
+  workspace.isTrusted = false;
+  await query('untrusted');
+  assert.equal(writes.length, 4);
+  assert.equal(results().length, 1);
+  assert.deepEqual(errors(), ['first', 'malformed', 'late', 'untrusted']);
+});

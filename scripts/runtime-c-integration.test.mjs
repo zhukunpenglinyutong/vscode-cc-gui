@@ -144,3 +144,19 @@ for (const legacy of [false, true]) {
     }
   });
 }
+
+test('a real daemon context read returns to the requested dialog without starting a chat', async t => {
+  const { bridge, vscode, children } = activatePreview(t, packaged);
+  vscode.workspace.isTrusted = true;
+  const page = openPage(bridge);
+  await page.reload();
+  await page.send('get_context_usage', { model: 'sonnet', requestId: 'context-9' });
+  await waitFor('read-only context receipt', () => page.messages.some(m =>
+    m.name === 'showContextUsageDialog' || m.name === 'onContextUsageError'));
+  const [result] = callbacks(page, 'showContextUsageDialog');
+  assert.equal(result?.requestId, 'context-9');
+  assert.equal(result.data.totalTokens, 29);
+  assert.equal(children.length, 1);
+  assert.deepEqual(page.active(), []);
+  assert.deepEqual(rows(page), []);
+});

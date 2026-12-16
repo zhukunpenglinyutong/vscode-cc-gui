@@ -1,3 +1,4 @@
+import type { ContextUsage } from './ContextUsage';
 import { PageChannel } from './PageChannel';
 import { randomUUID } from 'crypto';
 import type { Webview } from 'vscode';
@@ -42,6 +43,7 @@ interface Request {
   resolve?: (accepted: boolean) => void;
   timer?: ReturnType<typeof setTimeout>;
   failure?: string;
+  contextUsage?: ContextUsage;
   readonly sent: Readonly<{ sessionId: string; model: string; permissionMode: string }>;
   sessionId: string;
   model: string;

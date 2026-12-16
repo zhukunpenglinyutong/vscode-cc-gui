@@ -4,6 +4,7 @@ import { canRequestUltracode, trustedClaudeDirectory } from '../services/ClaudeR
 import { claudeConfigOverride } from '../services/claudeConfigDirectory';
 import type { BridgeMessage } from '../types';
 import { callWindowArgs, callWindowFunction } from './helpers';
+import { rejectContextUsage } from './ContextUsageHandler';
 
 const shared = new Set([
   'frontend_ready', 'create_new_session', 'create_new_tab', 'tab_loading_changed', 'tab_status_changed',
@@ -66,6 +67,7 @@ export function previewRoute(message: BridgeMessage, binding: ChatBinding, cli: 
     return true;
   }
   if (!trustedClaudeDirectory(binding.workspace, binding.cwd, vscode.workspace.isTrusted)) {
+    if (event === 'get_context_usage') rejectContextUsage(message);
     if (isSend(event)) callWindowArgs(message.webview, 'addToast',
       ['Open a trusted workspace and check the chat working directory.', 'error']);
     return false;

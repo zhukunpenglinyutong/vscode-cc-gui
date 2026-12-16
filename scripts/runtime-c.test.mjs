@@ -239,3 +239,22 @@ test('background work vetoes idle, while abandoned capability probes do not pin 
   await Promise.resolve();
   assert.equal(child.writes.at(-1).method, 'idle_shutdown_ack');
 });
+
+test('a broken transport escalates only the unresponsive child and cancels its timer on exit', t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { pool, children, exits } = processes(t);
+  const owner = {};
+  const signals = [];
+  for (const id of ['1', '2', '3']) {
+    pool.write(owner, { id, method: 'claude.send' });
+    const child = children.at(-1);
+    child.kill = (signal = 'SIGTERM') => { signals.push([id, signal]); child.killed = true; };
+    if (id === '3') break;
+    child.stdout.emit('end');
+    if (id === '2') child.emit('exit');
+  }
+  t.mock.timers.tick(5001);
+  assert.deepEqual(signals, [['1', 'SIGTERM'], ['2', 'SIGTERM'], ['1', 'SIGKILL']]);
+  assert.equal(pool.pid(owner), 3);
+  assert.equal(exits.length, 2);
+});

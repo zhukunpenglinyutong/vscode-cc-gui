@@ -30,6 +30,7 @@ import { ClipboardHandler } from './bridge/handlers/ClipboardHandler';
 import { WindowEventHandler } from './bridge/handlers/WindowEventHandler';
 import { PromptEnhancerHandler } from './bridge/handlers/PromptEnhancerHandler';
 import { NodeProcessHandler } from './bridge/handlers/NodeProcessHandler';
+import { contextDialogId, ContextUsage } from './bridge/services/ContextUsage';
 import { ContextUsageHandler } from './bridge/handlers/ContextUsageHandler';
 import { ClaudePlanUsageHandler } from './bridge/handlers/ClaudePlanUsageHandler';
 import { RewindHandler } from './bridge/handlers/RewindHandler';
@@ -1067,6 +1068,9 @@ export class BridgeServer {
     const command = chatRequest(event, content, binding);
     if (!command) return false;
     const { method, params, provider } = command;
+    const usage = event === 'get_context_usage' && contextDialogId(params.requestId)
+      ? new ContextUsage(webview, params.requestId) : undefined;
+    if (event === 'get_context_usage' && !usage) return false;
     if (this._preview && provider !== 'claude') return false;
     if (event === 'abort') return this._interrupt(binding, message?.turnId);
     if (event === 'heartbeat') {
@@ -1109,6 +1113,13 @@ export class BridgeServer {
       this._finishRequest(id);
       if (!confirm && request.chat) this._postSendError(webview, 'AI bridge unavailable. Check Node.js and retry.');
       return false;
+    }
+    if (usage) {
+      request.contextUsage = usage;
+      request.timer = setTimeout(() => {
+        this._daemons.expireRead(request.binding, id);
+        this._handleDaemonLine({ id, done: true, success: false });
+      }, 60000);
     }
     return acceptance || true;
   }
@@ -1381,9 +1392,7 @@ export class BridgeServer {
       const line: string = msg.line;
       const requestEvent = request.event;
 
-      if (requestEvent === 'get_context_usage' && this._handleContextUsageLine(line, webview)) {
-        return;
-      }
+      if (request.contextUsage) return request.contextUsage.read(line);
 
       if (requestEvent === 'rewind_files' && this._handleRewindLine(line, webview)) {
         return;
@@ -1685,9 +1694,7 @@ export class BridgeServer {
         this._reqIdToUserInputAsTyped.delete(msg.id);
       } else if (!msg.success) {
         this._reqIdToUserInputAsTyped.delete(msg.id);
-        if (request.event === 'get_context_usage') {
-          callWindowArgs(webview, 'onContextUsageError', ['Unable to read context usage. Retry.']);
-        } else if (request.event === 'rewind_files') {
+        if (request.event === 'rewind_files') {
           callWindowFunction(webview, 'onRewindResult', { success: false, message: 'Unable to rewind files. Refresh and retry.' });
         } else if (request.chat && !request.failure) {
           this._postSendError(webview, JSON.stringify(msg.error ?? 'Unknown error'), msg.id);
@@ -1695,6 +1702,7 @@ export class BridgeServer {
       } else if (request.sessionId) {
         this._flushUserInputDisplayForRequest(msg.id, request.sessionId);
       }
+      request.contextUsage?.finish(msg.success === true && !msg.cancelled);
       if (request.chat) this._emitStreamEnd(msg.id, webview);
       this._finishRequest(msg.id);
     }
@@ -1886,17 +1894,6 @@ export class BridgeServer {
 
   private _tagPayload(line: string, tag: string): string {
     return line.slice(tag.length).trim();
-  }
-
-  private _handleContextUsageLine(line: string, webview: vscode.Webview): boolean {
-    const payload = this._tryParseJsonLine(line);
-    if (!payload) return true;
-    if (payload.success === false) {
-      callWindowArgs(webview, 'onContextUsageError', [payload.error ?? 'Failed to get context usage', payload.requestId]);
-      return true;
-    }
-    callWindowFunction(webview, 'showContextUsageDialog', payload);
-    return true;
   }
 
   private _handleRewindLine(line: string, webview: vscode.Webview): boolean {
