@@ -1,0 +1,178 @@
+[
+  {
+    "refs": {
+      "base": "5a06d2502f7f09105d02a7cf702e2211a36c45cc",
+      "target": "2a88d5f6e9331f6fe909f63edede17113db4cda3",
+      "local": "8fef3dabdb745bebd2e9f7c582faea89b8507cc7"
+    },
+    "reportSHA256": "519ed7eea6d7ee054a7737dde5a98a68ff79e9dbd87fd04f2da0976541eb3526",
+    "java": 350,
+    "paths": {
+      "webview": {
+        "same": 159,
+        "localOnly": 238,
+        "upstreamOnly": 583,
+        "diverged": 392
+      },
+      "ai-bridge": {
+        "same": 60,
+        "localOnly": 34,
+        "upstreamOnly": 259,
+        "diverged": 65
+      }
+    },
+    "digests": {
+      "webview": {
+        "same": "1ff43ba32401f673d77f4dff1b8c3cbe69a1dac169f18da54b4b3f7a627ec90c",
+        "localOnly": "29118bcef56e4d9d36e91ca05f781ba9c52a80358b5be0b74b2b4a518e3478c6",
+        "upstreamOnly": "afe4b863af658aa4882a45239b4fa35d926f9b4036e5bb4b1ebbc9db1d8fbc8c",
+        "diverged": "4b1d3f18bed57157d5297e9890b388088bef6bbd81aa3ed2decb69a02236a7d9"
+      },
+      "ai-bridge": {
+        "same": "9102f92d1b6c9748226ebad4ecea69b974e374afe3fbfaaa8ea0d2658b6abfa1",
+        "localOnly": "fd116b271d64bbf1c2ddc0668ecd54d26ba82c19cd8e7a679e4d4241087f5810",
+        "upstreamOnly": "14762c38fd2dd1d179d81dd4deb6e132fa5f33cac5e85239a5b298c5284d5f8b",
+        "diverged": "db5591e64789ea231d679b82e7976189a19f201917a0a816a6c7078d3ebca65b"
+      }
+    },
+    "events": {
+      "shared": 186,
+      "jetbrainsOnly": 107,
+      "vscodeOnly": 27,
+      "introduced": 73,
+      "retired": 9
+    }
+  },
+  {
+    "refs": {
+      "base": "d162db833f8be16a3462b7b5463b8c67dedfdd03",
+      "target": "2a88d5f6e9331f6fe909f63edede17113db4cda3",
+      "local": "8fef3dabdb745bebd2e9f7c582faea89b8507cc7"
+    },
+    "reportSHA256": "c28607267ba632e9438784377e2de6404f4e8fd9ced700abc06bca58ad808eb3",
+    "java": 84,
+    "paths": {
+      "webview": {
+        "same": 159,
+        "localOnly": 907,
+        "upstreamOnly": 128,
+        "diverged": 178
+      },
+      "ai-bridge": {
+        "same": 60,
+        "localOnly": 302,
+        "upstreamOnly": 16,
+        "diverged": 40
+      }
+    },
+    "digests": {
+      "webview": {
+        "same": "1ff43ba32401f673d77f4dff1b8c3cbe69a1dac169f18da54b4b3f7a627ec90c",
+        "localOnly": "14e9e17a6de10ccfc3741a0696089cea10fdfb13e6b22a76e14b1ee4e671cbdf",
+        "upstreamOnly": "554998ca498ef3c56bdc8c4281ac209e8a13fb79cceb9d3e0efd8950c9cbe226",
+        "diverged": "1a6c610945b23bdd0658452c6c36295f953d2a0be29a9840958994c40063552e"
+      },
+      "ai-bridge": {
+        "same": "9102f92d1b6c9748226ebad4ecea69b974e374afe3fbfaaa8ea0d2658b6abfa1",
+        "localOnly": "4a2f0710c2f226e3e771224409e411e9eb9daae50f9741933547f4b30e3da35b",
+        "upstreamOnly": "22c1c44e1b1e50b90c9da523632a6c70b943549ea7d217cf4fc7ac372626a01a",
+        "diverged": "61a1d7309beb9a8da5399d0e33b47a5ecb66d704fd7ae6b48ed45d39771d9d6b"
+      }
+    },
+    "events": {
+      "shared": 186,
+      "jetbrainsOnly": 107,
+      "vscodeOnly": 27,
+      "introduced": 13,
+      "retired": 4
+    }
+  },
+  {
+    "refs": {
+      "base": "5a06d2502f7f09105d02a7cf702e2211a36c45cc",
+      "target": "2a88d5f6e9331f6fe909f63edede17113db4cda3",
+      "local": "95e2d43897b91abd94c1e73b0eb568a1e47fda48"
+    },
+    "reportSHA256": "f51ac5b538249da2372a3b61b1daf95a2334ef53fcbd5a8fc2e5931b7b2c8476",
+    "java": 350,
+    "paths": {
+      "webview": {
+        "same": 155,
+        "localOnly": 257,
+        "upstreamOnly": 568,
+        "diverged": 407
+      },
+      "ai-bridge": {
+        "same": 59,
+        "localOnly": 39,
+        "upstreamOnly": 258,
+        "diverged": 66
+      }
+    },
+    "digests": {
+      "webview": {
+        "same": "528d84cffd5bae5f0c527c4f485a9918b71ffbc37734a22ad1616e5217738a9a",
+        "localOnly": "cea18be4dc223b5ef05860208b6cd412a58bef6028fd97555f7da7786c7e9342",
+        "upstreamOnly": "7360029e22cf32a9e7c5ff7043874a243bfb8cdb09657969415ebe4a78184ca4",
+        "diverged": "93c2c108c1a2d82a3610d9aed4efb632d54f6e0e68ccf6edc89380dc2172056f"
+      },
+      "ai-bridge": {
+        "same": "7377fb259c4ed704f0d4da578bfcbfba89c3a89a51d2722692dffe2ad870967f",
+        "localOnly": "bb2482410a544b24dd4d9a9c8f663299553dce6714c1e98dc9a30601c06ef5f1",
+        "upstreamOnly": "14696081ab01b021d52f4391243b4d1ced0d55f087c5287e2f16e4a28134033c",
+        "diverged": "89a0a4152eac9105e000a0a1a95b339c0f7e38bcc52f9dea140bdfc67c26d3c2"
+      }
+    },
+    "events": {
+      "shared": 190,
+      "jetbrainsOnly": 103,
+      "vscodeOnly": 27,
+      "introduced": 73,
+      "retired": 9
+    }
+  },
+  {
+    "refs": {
+      "base": "d162db833f8be16a3462b7b5463b8c67dedfdd03",
+      "target": "2a88d5f6e9331f6fe909f63edede17113db4cda3",
+      "local": "95e2d43897b91abd94c1e73b0eb568a1e47fda48"
+    },
+    "reportSHA256": "42c14e06ea3cd84eb63dbf9772377d865cc0f80464423a149cbd52029cbb2ed9",
+    "java": 84,
+    "paths": {
+      "webview": {
+        "same": 155,
+        "localOnly": 926,
+        "upstreamOnly": 128,
+        "diverged": 178
+      },
+      "ai-bridge": {
+        "same": 59,
+        "localOnly": 307,
+        "upstreamOnly": 16,
+        "diverged": 40
+      }
+    },
+    "digests": {
+      "webview": {
+        "same": "528d84cffd5bae5f0c527c4f485a9918b71ffbc37734a22ad1616e5217738a9a",
+        "localOnly": "c2d61514c0af973a371b4f9c23b15d3b2da6a6ff9f50f38934263d6983e817c6",
+        "upstreamOnly": "554998ca498ef3c56bdc8c4281ac209e8a13fb79cceb9d3e0efd8950c9cbe226",
+        "diverged": "1a6c610945b23bdd0658452c6c36295f953d2a0be29a9840958994c40063552e"
+      },
+      "ai-bridge": {
+        "same": "7377fb259c4ed704f0d4da578bfcbfba89c3a89a51d2722692dffe2ad870967f",
+        "localOnly": "f4616788f554f0fbc2d1858a89123053a907a4db7ead8f28b7117ef34532230a",
+        "upstreamOnly": "22c1c44e1b1e50b90c9da523632a6c70b943549ea7d217cf4fc7ac372626a01a",
+        "diverged": "61a1d7309beb9a8da5399d0e33b47a5ecb66d704fd7ae6b48ed45d39771d9d6b"
+      }
+    },
+    "events": {
+      "shared": 190,
+      "jetbrainsOnly": 103,
+      "vscodeOnly": 27,
+      "introduced": 13,
+      "retired": 4
+    }
+  }
+]
