@@ -56,3 +56,27 @@ ai-bridge/node_modules/sql.js/.jsdoc*
 ai-bridge/node_modules/sql.js/.nojekyll
 ai-bridge/node_modules/sql.js/logo.svg
 ai-bridge/node_modules/sql.js/AUTHORS
+
+# Repository instructions, automation and development fixtures
+AGENTS.md
+.github/**
+.ccgui/**
+ai-bridge/scripts/**
+ai-bridge/**/testing/**
+ai-bridge/**/fixtures/**
+ai-bridge/**/__tests__/**
+README.md
+docs/**
+
+# Local credentials and untracked profiles
+**/.env
+**/.env.*
+**/credentials.json
+**/*.pem
+**/*.key
+**/*.p12
+**/*.pfx
+**/.secrets/**
+**/secrets/**
+**/.codex/**
+**/.claude/**

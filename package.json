@@ -271,11 +271,14 @@
     "test:ext": "node --experimental-strip-types --test \"src/**/*.test.mts\" \"scripts/**/*.test.mjs\"",
     "typecheck": "tsc --noEmit --pretty false",
     "test:bridge": "node --experimental-sqlite --test \"ai-bridge/**/*.test.js\" \"ai-bridge/**/*.test.mjs\"",
-    "check": "node scripts/check.mjs"
+    "check": "node scripts/check.mjs",
+    "package:repair": "npm run check && node scripts/package-repair.mjs && node scripts/inspect-vsix.mjs ccgui-repair.vsix",
+    "try:repair": "node scripts/try-repair.mjs"
   },
   "devDependencies": {
     "@types/node": "^20.0.0",
     "@types/vscode": "^1.85.0",
+    "@vscode/vsce": "4.1.1",
     "esbuild": "^0.20.0",
     "toml-eslint-parser": "0.10.0",
     "typescript": "~5.3.0"

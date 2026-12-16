@@ -1,0 +1,25 @@
+name: Verify CCGUI
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  candidate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4.4.0
+        with:
+          node-version: '24.22.0'
+      - run: npm install --global npm@11.19.1
+      - run: npm ci
+      - run: npm --prefix ai-bridge ci
+      - run: npm --prefix webview ci
+      - run: npm run package:repair
+      - uses: actions/upload-artifact@v4.6.2
+        with:
+          name: ccgui-repair
+          path: ccgui-repair.vsix
+          if-no-files-found: error

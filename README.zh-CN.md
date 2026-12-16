@@ -25,6 +25,21 @@
 
 ---
 
+## 构建和自测
+
+在 macOS 或 Linux 的干净副本中使用 Node 24.22.0、npm 11.19.1 和 `unzip`。
+
+```bash
+npm ci
+npm --prefix ai-bridge ci
+npm --prefix webview ci
+npm run package:repair
+```
+
+`npm run check` 可单独运行类型检查、测试和构建。打包命令会先完成这些检查，再生成并检查 `ccgui-repair.vsix`。在 macOS 上运行 `npm run try:repair` 可在独立的 VS Code 窗口中测试。详见[自测指南](./scripts/upstream/verify-baseline.md)。
+
+---
+
 ## 许可证
 
 [MIT](./LICENSE)

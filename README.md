@@ -27,31 +27,18 @@
 
 ## Build and Package the VSIX
 
-From the project root:
+Run these commands in a clean checkout with Node 24.22.0, npm 11.19.1 and `unzip` on macOS or Linux.
 
 ```bash
-npm install
-cd webview && npm install && cd ..
-cd ai-bridge && npm install && cd ..
-npm run build
-npm exec --yes --package=@vscode/vsce -- vsce package
+npm ci
+npm --prefix ai-bridge ci
+npm --prefix webview ci
+npm run package:repair
 ```
 
-The generated file is named `vscode-cc-gui-<version>.vsix` in the project root. Install it in VS Code with:
+This runs the type checks, tests and build, creates `ccgui-repair.vsix` with the pinned VSCE, then checks the archive, SQLite WASM runtime and bridge heartbeat. Use `npm run check` for verification without packaging.
 
-```bash
-code --install-extension ./vscode-cc-gui-0.2.0.vsix
-```
-
-### Repair a broken global `vsce` command
-
-If a global `vsce` install is broken, reinstall it:
-
-```bash
-npm uninstall -g @vscode/vsce
-npm install -g @vscode/vsce
-vsce package
-```
+On macOS, `npm run try:repair` installs the candidate in a new VS Code profile with temporary CLI settings and sample projects. See the [test guide](./scripts/upstream/verify-baseline.md) for details.
 
 ---
 
