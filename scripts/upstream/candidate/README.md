@@ -24,3 +24,21 @@
 | 宠物 | B 只有部分状态接口。IDEA 桌面与市场不移植 | 平台豁免，H 复核 | B 的 petState、预览拒绝未知操作 |
 
 回退时使用同一基线的完整包。禁止把 B 单个脚本复制进 C 运行时。原始提交的两棵树由 Git 对象和文件模式共同校验，后续只允许清单内补丁。
+
+## C 的实际导入与复核
+
+`25c7d523a8d7352ca5e73f0e1436929015a6a1f7` 只导入上游两棵原树，共 1,618 个文件。取材前核对标签和 commit，导出到空临时目录并核对大小写冲突、路径、模式与内容。上游许可见仓库根 `LICENSE-jetbrains.txt`。另从同一提交补齐上游测试相对引用的 `docs/opencode/samples/opencode-1.18.32`，该夹具无运行时入口。
+
+| 目录 | 上游原始 tree | C 适配 tree |
+| --- | --- | --- |
+| webview | `939b3e88aea2b30c09d246f3ed7a68875e020646` | `fe9a0d7c5730c04ccc7ecda4312ee2a50972f3f1` |
+| ai-bridge | `2c7dda56f4c87becf52df31cbffcbbe2977f83db` | `eda2b85173d116435e98e6e37f40cadd592cd46d` |
+
+[patches.json](patches.json) 按 8 组登记全部 52 个路径、测试及退出条件。相对原树，前端 48 个文件，桥接 4 个文件，共增加 427 行、移除 147 行。宿主、VS 构建、启动、输入和队列辅助逻辑及回归由 `src/`、`vscode-webview/` 和 `scripts/` 独立维护。
+
+**依赖复核**　根依赖未升级。共享目录使用原快照锁文件。React/React DOM 的声明由 ^19.2.0 变为 ^19.3.0。新增开发依赖 es-module-lexer 和 Playwright，前者用于解析分块引用，后者仅保留上游测试。移除旧 singlefile、Tailwind Vite 插件、clsx、motion、react-day-picker、tailwind-merge。桥接新增 smol-toml 1.9.0 与 yaml 2.9.1，保留 sql.js 与实际 WASM。VS 构建只产出 VS Webview 所需资源，跳过 JetBrains 原生 Markdown 独立窗口及 Java 资源复制。
+
+1. 同步前按 [sync.md](../sync.md) 运行两组审计，核查 Java、资源与测试的语义变化。对比 `git diff --name-status -M`，确认重命名和删除。
+2. 执行 `node scripts/upstream/candidate/check-patches.mjs`。脚本核对已提交 tree 与逐路径清单，从干净原树导出，用实际二进制 diff 做 `git apply --check` 和回放，逐个比对目标 blob。未提交差异仍需另查 `git diff` 和暂存区。
+3. 下一版把 `git diff --binary 25c7d52 HEAD -- webview ai-bridge` 输出到临时文件。仅在新提交的临时导出中试用，按组重验并移除上游已覆盖的改动。分开提交新原树及 VS 适配，复核后更新来源、tree、补丁与退出条件。冲突或未登记者须重新审查。
+4. 跑回退基线、完整检查、VSIX 验证与双版本人工矩阵。候选、已验收与已发布分别记录。当前还没有 v0.7 完整签收点。

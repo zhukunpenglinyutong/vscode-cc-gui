@@ -2,7 +2,7 @@
 
 [迁移主方案](README.md) · [首版消息清单](v0.7-events.md) · [只读审计脚本](audit.mjs)
 
-目标是每个上游版本都有去向。日常让机器发现、比对、准备候选改动和跑测试，人负责行为差异、数据风险和发布。**本次已实现本地只读比对**。下文的 CI、自动导入、草稿 PR、发布和长期共享包均为建议，尚未配置。
+目标是每个上游版本都有去向。日常让机器发现、比对、准备候选改动和跑测试，人负责行为差异、数据风险和发布。已实现本地只读比对、候选补丁回放校验、基线检查和预览打包工作流。自动发现、自动导入、草稿 PR、发布和长期共享包仍为建议。
 
 ## 1. 今天就能复核
 
@@ -12,8 +12,12 @@
 jb="../jetbrains-cc-gui"
 out="$(mktemp -d)"
 node --test scripts/upstream/audit.test.mjs
-node scripts/upstream/audit.mjs "$jb" refs/tags/0.5.6 refs/tags/v0.7 8fef3dabdb745bebd2e9f7c582faea89b8507cc7 > "$out/full.json"
-node scripts/upstream/audit.mjs "$jb" refs/tags/v0.6.9 refs/tags/v0.7 8fef3dabdb745bebd2e9f7c582faea89b8507cc7 > "$out/step.json"
+target=2a88d5f6e9331f6fe909f63edede17113db4cda3
+localB=95e2d43897b91abd94c1e73b0eb568a1e47fda48
+node scripts/upstream/audit.mjs "$jb" refs/tags/0.5.6 "$target" "$localB" > "$out/full-B.json"
+node scripts/upstream/audit.mjs "$jb" refs/tags/v0.6.9 "$target" "$localB" > "$out/step-B.json"
+node scripts/upstream/audit.mjs "$jb" refs/tags/0.5.6 "$target" 8fef3dabdb745bebd2e9f7c582faea89b8507cc7 > "$out/full.json"
+node scripts/upstream/audit.mjs "$jb" refs/tags/v0.6.9 "$target" 8fef3dabdb745bebd2e9f7c582faea89b8507cc7 > "$out/step.json"
 node -e 'const r=require(process.argv[1]); console.log(r.refs); for (const [dir,g] of Object.entries(r.paths)) console.log(dir,Object.fromEntries(Object.entries(g).map(([k,v])=>[k,v.length]))); console.log(r.events.introduced,r.events.retired,r.changedJava.length)' "$out/step.json"
 printf '%s\n' "$out"
 ```
@@ -54,13 +58,13 @@ printf '%s\n' "$out"
 | JB `src/main/java/`、`src/test/`、`src/main/resources/`、`build.gradle` | 逐项分派“已覆盖 / 新增宿主实现 / 等价实现 / 平台豁免 / 待验证”。资源及基准数据按需导入并核对来源。对每个会影响用户的 Java 修复，移植一个输入和预期结果 |
 | VS 必需的共享目录补丁 | 每项记录路径、理由、对应测试、退出条件。优先通过外部入口、配置和适配器消除补丁。能在双方共用的修复先回到上游，后续同步删除临时补丁 |
 
-先以源快照接入，不要求现在就重组 JetBrains 工程。建议由脚本在临时目录取上游树，套用 `git apply --check` 验证过的少量补丁，生成候选与上次签收树的 diff。提交前核对旧树的未登记修改、大小写冲突、删除和重命名。**首次没有可信干净基线，不能直接应用此流程**。先完成主方案 A–C 并审清本地行为，再交给自动化。
+先以源快照接入，不要求现在就重组 JetBrains 工程。建议由脚本在临时目录取上游树，套用 `git apply --check` 验证过的少量补丁，生成候选与上次签收树的 diff。提交前核对旧树的未登记修改、大小写冲突、删除和重命名。C 已在 `25c7d52` 固定干净导入点。[候选清单](candidate/README.md)记录目录树、行为取舍和补丁退出条件。提交后执行 `node scripts/upstream/candidate/check-patches.mjs`，它仅操作临时导出。保留历史提交供 CI 获取，若要压缩历史须同步提供等价的原始对象来源。
 
 不优先采用整个仓库 merge/cherry-pick，因一次上游提交常同时修改 Java、UI 和桥接。直接用子模块也无法自动补齐宿主行为。若两边能协调，连续两三次跟版后复盘重复工作，优先将消息类型、能力清单与脱敏测试样例做成双方使用的版本化产物，再考虑提取 UI 与 Node 包。若同一个业务规则持续在 Java 和 TS 重写，优先把与 IDE 无关的解析、去重和日志读取下沉到共用 Node 服务。
 
 ### 建议的同步记录
 
-在 VS 仓库维护一份机器可读的版本记录，下面只是结构示例。本轮没有把 v0.7 标成已完成。
+实际记录见 [source.json](candidate/source.json) 和 [patches.json](candidate/patches.json)，下面只是结构示例。本轮没有把 v0.7 标成已完成。
 
 ```json
 {
@@ -99,21 +103,18 @@ printf '%s\n' "$out"
 
 ### 现有仓库能直接运行的检查
 
-以下命令适合独立 CI 副本。根目录、webview 和 ai-bridge 三处都需要安装锁定依赖。首次跑会看到主方案所列的宿主类型错误。修复后将类型检查设为必过项。
+以下命令适合独立 CI 副本。根目录、webview 和 ai-bridge 三处都需要安装锁定依赖。根检查已包含宿主、上游与 VS 前端类型、各套测试及构建。CI 需要完整历史、Node 24.22.0、npm 11.19.1、Git、tar、unzip。
 
 ```sh
 npm ci
 npm --prefix ai-bridge ci
 npm --prefix webview ci
-npm --prefix webview run prebuild
-./node_modules/.bin/tsc --noEmit
-node --experimental-strip-types --test "src/**/*.test.mts" "scripts/**/*.test.mjs"
-node --experimental-sqlite --test "ai-bridge/**/*.test.js" "ai-bridge/**/*.test.mjs"
-npm --prefix webview test
-npm run build
+node scripts/upstream/candidate/check-patches.mjs
+npm run check:baseline
+npm run package:preview
 ```
 
-上游快照接管后，换用 VS 自有的版本生成和构建入口。**不能原样执行上游的 Gradle 版本读取及资源拷贝**。同时补测依赖的实际运行位置，区分 CI 的 Node、Extension Host 内置 Node、用户配置的外部 Node。
+`package:preview` 先执行 `npm run check`。已有包时用 `npm run package:preview -- ccgui-review.vsix` 指定未占用的本地文件名。当前使用 VS 自有的版本生成和构建入口。**不能原样执行上游的 Gradle 版本读取及资源拷贝**。同时补测依赖的实际运行位置，区分 CI 的 Node、Extension Host 内置 Node、用户配置的外部 Node。
 
 | 必过项 | 具体检查 |
 | --- | --- |
