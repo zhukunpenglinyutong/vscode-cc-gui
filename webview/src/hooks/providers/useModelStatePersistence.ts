@@ -1,4 +1,5 @@
 import { useEffect } from 'react';
+import { templateSelection } from './templateSelection';
 import { sendBridgeEvent } from '../../utils/bridge';
 import {
   CLAUDE_MODELS,
@@ -196,13 +197,14 @@ export function useModelStatePersistence(options: UseModelStatePersistenceOption
       let restoredCodexFastMode: CodexFastMode = 'normal';
       let restoredDshPreset = DSH_PRESET_NONE;
 
-      if (saved) {
-        const state = JSON.parse(saved);
+      const template = window.__CCGUI_SESSION_TEMPLATE__;
+      if (saved || template) {
+        const state = templateSelection(saved ? JSON.parse(saved) : {}, template);
 
         if (
           state.provider === 'claude'
           || state.provider === 'codex'
-          || isCliOnlyProvider(state.provider)
+          || (typeof state.provider === 'string' && isCliOnlyProvider(state.provider))
         ) {
           restoredProvider = state.provider;
           setCurrentProvider(state.provider);
@@ -271,7 +273,7 @@ export function useModelStatePersistence(options: UseModelStatePersistenceOption
         }
 
         const savedClaudeCustomModels = getCustomModels('claude-custom-models');
-        const strippedClaudeModel = strip1MContextSuffix(state.claudeModel);
+        const strippedClaudeModel = strip1MContextSuffix(typeof state.claudeModel === 'string' ? state.claudeModel : '');
         const normalizedClaudeModel = normalizeClaudeModelId(strippedClaudeModel);
         if (
           CLAUDE_MODELS.find(m => m.id === normalizedClaudeModel) ||
@@ -282,10 +284,10 @@ export function useModelStatePersistence(options: UseModelStatePersistenceOption
         }
 
         const savedCodexCustomModels = getCustomModels('codex-custom-models');
-        if (
+        if (typeof state.codexModel === 'string' && (
           CODEX_MODELS.find(m => m.id === state.codexModel) ||
           savedCodexCustomModels.find(m => m.id === state.codexModel)
-        ) {
+        )) {
           restoredCodexModel = state.codexModel;
           setSelectedCodexModel(state.codexModel);
         }

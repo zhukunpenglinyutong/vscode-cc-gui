@@ -1,10 +1,15 @@
 import * as vscode from 'vscode';
-import { BridgeServer } from './bridge';
-import { CcGuiPanel } from './panel';
+import type { BridgeServer } from './bridge';
+import type { CcGuiPanel } from './panel';
+import type { RuntimeProviderId } from './bridge/types';
+
+export function supportsTemplates(provider: RuntimeProviderId): boolean {
+  return provider === 'claude' || provider === 'codex';
+}
 
 export interface SessionTemplate {
   name: string;
-  provider: 'claude' | 'codex';
+  provider: RuntimeProviderId;
   model: string;
   permissionMode: string;
   reasoningEffort: string;
@@ -24,6 +29,8 @@ export class SessionTemplateService {
   ) {}
 
   async saveCurrentSessionAsTemplate(): Promise<void> {
+    const provider = this.bridge.getActiveProvider();
+    if (!supportsTemplates(provider)) return this.unsupported();
     const name = (await vscode.window.showInputBox({
       title: 'Save Session Template',
       prompt: 'Template name',
@@ -42,11 +49,15 @@ export class SessionTemplateService {
       if (overwrite !== 'Overwrite') return;
     }
 
+    if (this.bridge.getActiveProvider() !== provider) {
+      void vscode.window.showWarningMessage('The provider changed. Save the template again.');
+      return;
+    }
     const now = new Date().toISOString();
     const existing = templates.find((template) => template.name === name);
     const template: SessionTemplate = {
       name,
-      provider: this.bridge.getActiveProvider(),
+      provider,
       model: this.bridge.getSelectedModel(),
       permissionMode: this.bridge.getPermissionMode(),
       reasoningEffort: this.bridge.getReasoningEffort(),
@@ -88,8 +99,8 @@ export class SessionTemplateService {
     );
     if (!picked) return;
 
-    await this.applyTemplate(picked.template);
-    this.panel.openChatTab(picked.template.name);
+    if (!this.bridge.applySessionTemplate(picked.template)) return this.unsupported();
+    this.panel.openChatTab(picked.template.name, picked.template);
     vscode.window.showInformationMessage(`Created session from template: ${picked.template.name}`);
   }
 
@@ -97,7 +108,7 @@ export class SessionTemplateService {
     return this.context.globalState.get<SessionTemplate[]>(SESSION_TEMPLATES_KEY, []);
   }
 
-  private async applyTemplate(template: SessionTemplate): Promise<void> {
-    this.bridge.applySessionTemplate(template);
+  private unsupported(): void {
+    void vscode.window.showWarningMessage('Session templates support Claude and Codex only. Your session is unchanged.');
   }
 }

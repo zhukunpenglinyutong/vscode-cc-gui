@@ -7,28 +7,30 @@
  * success, failure, and even unparseable requests.
  */
 
-export interface SkillToggleCorrelation {
+export type SkillToggleCorrelation = {
   id?: string;
   requestId?: string;
   name?: string;
-}
+};
 
 function nonEmptyString(value: unknown): string | undefined {
-  return typeof value === 'string' && value.length > 0 ? value : undefined;
+  return typeof value === 'string' && value.trim().length > 0 ? value : undefined;
 }
 
 /** Attach id/requestId/name from the request payload to a toggle result. */
 export function attachToggleCorrelation<T extends Record<string, unknown>>(
   result: T,
   payload: { id?: unknown; requestId?: unknown; name?: unknown },
-): T {
+): T & SkillToggleCorrelation {
   const id = nonEmptyString(payload?.id);
   const requestId = nonEmptyString(payload?.requestId);
   const name = nonEmptyString(payload?.name);
-  if (id) result.id = id;
-  if (requestId) result.requestId = requestId;
-  if (name) result.name = name;
-  return result;
+  return {
+    ...result,
+    ...(id && { id }),
+    ...(requestId && { requestId }),
+    ...(name && { name }),
+  };
 }
 
 /**

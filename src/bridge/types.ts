@@ -1,4 +1,5 @@
-import * as vscode from 'vscode';
+import type * as vscode from 'vscode';
+import type { RuntimeProviderId } from '../cli/cliTools';
 
 export interface BridgeMessage {
   event: string;
@@ -11,7 +12,7 @@ export interface BridgeHandler {
   handle(message: BridgeMessage): Promise<boolean> | boolean;
 }
 
-export type RuntimeProviderId = 'claude' | 'codex' | 'grok' | 'kimi' | 'opencode' | 'pi' | 'omp' | 'dsh' | 'zcode' | 'minimax';
+export type { RuntimeProviderId };
 
 export interface BridgeCallbacks {
   setActiveProvider(provider: RuntimeProviderId): void;

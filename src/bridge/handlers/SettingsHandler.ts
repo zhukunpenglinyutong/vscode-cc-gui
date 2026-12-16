@@ -1,4 +1,5 @@
 import * as vscode from 'vscode';
+import { isRuntimeProvider } from '../../cli/cliTools';
 import { BridgeContext, BridgeHandler, BridgeMessage } from '../types';
 import { SettingsStore } from '../services/SettingsStore';
 import { callWindowFunction, parseJson, postJson, postRaw } from './helpers';
@@ -104,19 +105,9 @@ export class SettingsHandler implements BridgeHandler {
     switch (event) {
       case 'set_provider': {
         const provider = content.trim();
-        if (
-          provider === 'claude' ||
-          provider === 'codex' ||
-          provider === 'grok' ||
-          provider === 'kimi' ||
-          provider === 'opencode' ||
-          provider === 'pi' ||
-          provider === 'omp' ||
-          provider === 'dsh' ||
-          provider === 'zcode' ||
-          provider === 'minimax'
-        ) {
+        if (isRuntimeProvider(provider) && provider !== this.context.callbacks.getActiveProvider()) {
           this.context.callbacks.setActiveProvider(provider);
+          this.context.callbacks.refreshSlashCommands(webview);
         }
         return true;
       }

@@ -268,7 +268,10 @@
     "build:webview": "cd webview && npm run build",
     "watch": "esbuild src/extension.ts --bundle --outfile=dist/extension.js --external:vscode --format=cjs --platform=node --watch",
     "dev": "npm run watch",
-    "test:ext": "node --experimental-strip-types --no-warnings --test 'src/__tests__/**/*.test.mts'"
+    "test:ext": "node --experimental-strip-types --test \"src/**/*.test.mts\" \"scripts/**/*.test.mjs\"",
+    "typecheck": "tsc --noEmit --pretty false",
+    "test:bridge": "node --experimental-sqlite --test \"ai-bridge/**/*.test.js\" \"ai-bridge/**/*.test.mjs\"",
+    "check": "node scripts/check.mjs"
   },
   "devDependencies": {
     "@types/node": "^20.0.0",

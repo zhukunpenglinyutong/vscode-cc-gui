@@ -3,6 +3,7 @@ import * as path from 'path';
 import * as fs from 'fs';
 import * as os from 'os';
 import { BridgeServer } from './bridge';
+import type { SessionTemplate } from './sessionTemplate';
 import { clampTitle, extractTitleUpdate, resolveTabTitle } from './panelHelpers';
 
 /**
@@ -100,7 +101,7 @@ export class CcGuiPanel implements vscode.WebviewViewProvider {
     return undefined;
   }
 
-  openChatTab(title?: string): void {
+  openChatTab(title?: string, template?: SessionTemplate): void {
     // Prefer the same editor group as the current chat panel so "+" opens a
     // native stacked tab (like Claude Code / editor tabs), not a side-by-side
     // split. Fall back to Active when the first tab is opened from the sidebar.
@@ -112,7 +113,7 @@ export class CcGuiPanel implements vscode.WebviewViewProvider {
       { ...this._webviewOptions(), retainContextWhenHidden: true }
     );
     panel.iconPath = vscode.Uri.joinPath(this.context.extensionUri, 'media', 'icon-small.svg');
-    panel.webview.html = this._getHtml(panel.webview);
+    panel.webview.html = this._getHtml(panel.webview, template);
 
     const messageDisposables = this._bindWebview(panel.webview, panel);
     const viewStateDisposable = panel.onDidChangeViewState((event) => {
@@ -220,7 +221,7 @@ export class CcGuiPanel implements vscode.WebviewViewProvider {
     }
   }
 
-  private _getHtml(webview: vscode.Webview): string {
+  private _getHtml(webview: vscode.Webview, template?: SessionTemplate): string {
     const indexPath = path.join(this.context.extensionPath, 'webview', 'dist', 'index.html');
     if (!fs.existsSync(indexPath)) {
       return this._getLoadingHtml();
@@ -263,6 +264,11 @@ export class CcGuiPanel implements vscode.WebviewViewProvider {
     // dsh-agent-presets plugin uses), seeded before the frontend bundle starts.
     const dshPresetSeed = JSON.stringify(discoverUserDshPresetIds());
 
+    const templateSeed = JSON.stringify(template ? {
+      provider: template.provider, model: template.model,
+      permissionMode: template.permissionMode, reasoningEffort: template.reasoningEffort,
+    } : null).replace(/</g, '\\u003c');
+
     // Inject VSCode bridge before </head>
     const bridgeScript = `
     <script>
@@ -272,6 +278,7 @@ export class CcGuiPanel implements vscode.WebviewViewProvider {
         // User-installed DSH agent preset ids discovered from the DSH home
         window.__INITIAL_DSH_PRESETS__ = ${dshPresetSeed};
 
+        window.__CCGUI_SESSION_TEMPLATE__ = ${templateSeed};
         const vscode = acquireVsCodeApi();
         window.sendToJava = function(payload) {
           vscode.postMessage({ type: 'bridge', payload });

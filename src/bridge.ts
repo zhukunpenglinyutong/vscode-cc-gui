@@ -45,7 +45,7 @@ import {
   shouldSyncActiveFileToWebview,
 } from './bridge/activeFileSync';
 import { sanitizeUserMessagePayload } from './bridge/services/userMessageSanitizer';
-import type { SessionTemplate } from './sessionTemplate';
+import { supportsTemplates, type SessionTemplate } from './sessionTemplate';
 import type { RuntimeProviderId } from './bridge/types';
 import { isRuntimeProvider } from './cli/cliTools';
 import { commonCliBinDirs } from './cli/cliBinDirs';
@@ -249,16 +249,15 @@ export class BridgeServer {
     return this.context.globalState.get<string>('ccg.working_directory') || this._workspacePath;
   }
 
-  applySessionTemplate(template: SessionTemplate): void {
-    if (template.provider === 'claude' || template.provider === 'codex') {
-      this._activeProvider = template.provider;
-    }
+  applySessionTemplate(template: SessionTemplate): boolean {
+    if (!supportsTemplates(template.provider)) return false;
+    this._activeProvider = template.provider;
     this._selectedModel = template.model ?? '';
     void this.context.globalState.update('ccg.permission_mode', template.permissionMode || 'default');
     void this.context.globalState.update('ccg.reasoning_effort', template.reasoningEffort || '');
     void this.context.globalState.update('ccg.working_directory', template.cwd || '');
     this._updateStatusBarItem();
-    this.broadcast('mode_received', template.permissionMode || 'default');
+    return true;
   }
 
   requestAiText(
@@ -325,6 +324,7 @@ export class BridgeServer {
       getWorkspacePath: () => this._workspacePath,
       callbacks: {
         setActiveProvider: (provider) => {
+          this._selectedModel = '';
           this._activeProvider = provider;
           this._updateStatusBarItem();
         },
@@ -1071,7 +1071,7 @@ export class BridgeServer {
     const providerFromPayload = typeof params?.provider === 'string' ? params.provider : '';
     const activeProvider: RuntimeProviderId =
       isRuntimeProvider(providerFromPayload)
-        ? (providerFromPayload as RuntimeProviderId)
+        ? providerFromPayload
         : this._activeProvider;
 
     // Keep the Grok ACP daemon's long-lived cwd inside the workspace: a deleted
@@ -1177,8 +1177,8 @@ export class BridgeServer {
           : '';
 
     // Expand skill commands: /skill-name [args] → SKILL.md body with $ARGUMENTS substituted
-    if (params.text?.startsWith('/')) {
-      const expanded = this._slashCommands.expandSkillCommand(params.text);
+    if (typeof params.text === 'string' && params.text.startsWith('/')) {
+      const expanded = this._slashCommands.expandSkillCommand(params.text, activeProvider);
       if (expanded !== null) {
         params.text = expanded;
         params.message = expanded;
@@ -1186,7 +1186,7 @@ export class BridgeServer {
     }
 
     // Inject the selected model if not already set in params
-    if (!params.model && this._selectedModel) {
+    if (!params.model && activeProvider === this._activeProvider && this._selectedModel) {
       params.model = this._selectedModel;
     }
 

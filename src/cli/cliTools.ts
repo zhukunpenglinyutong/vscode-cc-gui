@@ -5,13 +5,15 @@
 
 export type CliToolId = 'grok' | 'kimi' | 'opencode' | 'pi' | 'omp' | 'dsh' | 'zcode' | 'minimax';
 
+export type RuntimeProviderId = 'claude' | 'codex' | CliToolId;
+
 export const CLI_ONLY_PROVIDERS = new Set<string>(['grok', 'kimi', 'opencode', 'pi', 'omp', 'dsh', 'zcode', 'minimax']);
 
 export function isCliOnlyProvider(providerId: string | null | undefined): boolean {
   return !!providerId && CLI_ONLY_PROVIDERS.has(providerId);
 }
 
-export function isRuntimeProvider(providerId: string | null | undefined): boolean {
+export function isRuntimeProvider(providerId: string | null | undefined): providerId is RuntimeProviderId {
   return providerId === 'claude' || providerId === 'codex' || isCliOnlyProvider(providerId);
 }
 
