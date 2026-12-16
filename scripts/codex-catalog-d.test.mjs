@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync, rmSync, symlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { repairProfile } from './test/repair-profile.mjs';
+import { delayedReply } from './test/delayed-reply.mjs';
 import { loadHost } from './test/load-host.mjs';
 
 function fixture(call, authorized = () => false, confirm = async () => 'Apply') {
@@ -27,7 +28,7 @@ function fixture(call, authorized = () => false, confirm = async () => 'Apply') 
 }
 
 test('native model pages grant Ultra only after the final page to this binding and obsolete reads cannot resurrect it', async () => {
-  const delayed = Promise.withResolvers();
+  const delayed = delayedReply();
   const row = { id: 'native', supportedReasoningEfforts: ['high', { reasoningEffort: 'ultra' }] };
   const pages = [delayed.promise, { data: [row, { ...row, id: 'hidden', hidden: true }], nextCursor: 'cursor' },
     { data: [{ id: 'ordinary' }], nextCursor: null }, { data: [], nextCursor: 'cycle' }, { data: [row], nextCursor: 'cycle' }];
@@ -77,7 +78,7 @@ test('one damaged skill does not poison valid candidates or authorize fabricated
 });
 
 test('reloads and invalidation drop pending native grants and never publish to stale pages', async () => {
-  const pending = Promise.withResolvers();
+  const pending = delayedReply();
   const { send, catalog, binding, messages } = fixture(() => pending.promise);
   const read = send('codex_native_list_models', { requestId: 'old' });
   binding.page.view = {};
@@ -203,7 +204,7 @@ test('MCP handles an empty group header and preserves comments when adding a swi
 });
 
 test('a superseded confirmation cannot write even if the newer operation was cancelled', async t => {
-  const pending = Promise.withResolvers();
+  const pending = delayedReply();
   let count = 0;
   const { list, send, source, read } = profile(t, () => ++count === 1 ? pending.promise : undefined);
   const first = send('toggle_codex_mcp_server', { version: (await list()).version, id: 'demo', enabled: false });
@@ -214,7 +215,7 @@ test('a superseded confirmation cannot write even if the newer operation was can
 });
 
 test('MCP rejects edits made during confirmation, stale pages, damaged TOML and links', async t => {
-  const confirmation = Promise.withResolvers();
+  const confirmation = delayedReply();
   const { list, send, path, source, read, binding } = profile(t, () => confirmation.promise);
   const toggle = async () => send('toggle_codex_mcp_server', { version: (await list()).version, id: 'demo', enabled: false });
   const pending = toggle();

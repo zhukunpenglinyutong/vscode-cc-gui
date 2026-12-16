@@ -3,6 +3,7 @@ import { readFileSync, rmSync, symlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
 import { readNativeHistoryPage } from '../ai-bridge/services/codex/codex-native-history.js';
+import { delayedReply } from './test/delayed-reply.mjs';
 import { loadHost } from './test/load-host.mjs';
 import { repairProfile } from './test/repair-profile.mjs';
 import { activatePreview, openPage, waitFor } from './test/runtime-c-host.mjs';
@@ -65,7 +66,7 @@ test('D6 handoff samples match native page, scoped cursor, projection and safe f
 
 test('list revisions own counts, failed pages can retry and old pages cannot authorize reads', async t => {
   const { responses, remote, calls, binding, send, result, thread, messages } = fixture(t);
-  const delayed = Promise.withResolvers();
+  const delayed = delayedReply();
   responses.push(delayed.promise, { data: [thread], nextCursor: 'page2' },
     { data: [], nextCursor: 'page2' }, { data: [{ ...thread, id: 'new' }], nextCursor: null },
     { threadId: 'demo', messageCount: 0 }, { threadId: 'other', messageCount: 0 });
@@ -236,7 +237,7 @@ test('reload, cancellation and mismatched providers cannot resurrect stale proje
   assert.equal(calls.length, 0);
   responses.push({ data: [thread] });
   assert.equal(await send(LIST, { requestId: 'matching' }), true);
-  const count = Promise.withResolvers();
+  const count = delayedReply();
   responses.push(count.promise);
   const pending = send(COUNT, { threadId: thread.id, requestId: 'stale-count' });
   const before = messages.length;
@@ -245,7 +246,7 @@ test('reload, cancellation and mismatched providers cannot resurrect stale proje
   assert.equal(await pending, false);
   assert.equal(messages.length, before);
   const cancel = new AbortController();
-  const delayed = Promise.withResolvers();
+  const delayed = delayedReply();
   responses.push(delayed.promise);
   const load = remote.read(binding, thread.id, cancel.signal);
   cancel.abort();
