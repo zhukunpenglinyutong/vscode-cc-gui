@@ -2,6 +2,8 @@ const required = [
   'package.json', 'dist/extension.js', 'webview/dist/index.html',
   'webview/dist/assets/index.js', 'webview/dist/assets/style.css',
   'ai-bridge/daemon.js', 'ai-bridge/channel-manager.js', 'ai-bridge/package.json',
+  'ai-bridge/services/codex/codex-cli-probe.js', 'ai-bridge/services/codex/codex-cli-resolver.js',
+  'ai-bridge/services/codex/codex-appserver-service.js', 'ai-bridge/services/codex/persistent-codex-service.js',
   'LICENSE-jetbrains.txt',
   'ai-bridge/node_modules/smol-toml/dist/index.js', 'ai-bridge/node_modules/smol-toml/package.json',
   'ai-bridge/node_modules/yaml/dist/index.js', 'ai-bridge/node_modules/yaml/package.json',

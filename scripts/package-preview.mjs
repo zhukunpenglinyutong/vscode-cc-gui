@@ -3,7 +3,7 @@ import { constants, copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSy
 
 // VSCE rejects SVG images in a README. Preserve the sponsor links and text in
 // the package without modifying the repository's light/dark logo presentation.
-const output = process.argv[2] || 'ccgui-phase-c-preview.vsix';
+const output = process.argv[2] || 'ccgui-phase-d-preview.vsix';
 if (!/^[a-z0-9][a-z0-9._-]*\.vsix$/i.test(output)) throw new Error('Expected a local VSIX filename');
 const temporary = mkdtempSync('scripts/vsix-');
 try {
