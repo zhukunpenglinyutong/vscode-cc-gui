@@ -287,6 +287,8 @@
     "package:repair": "node scripts/upstream/rollback.mjs repair",
     "try:repair": "node scripts/try-repair.mjs",
     "package:sessions": "node scripts/upstream/rollback.mjs sessions",
+    "package:codex": "npm run package:preview -- ccgui-phase-d-preview.vsix",
+    "try:codex": "node scripts/try-repair.mjs --codex",
     "try:preview": "node scripts/try-repair.mjs --preview",
     "try:sessions": "node scripts/try-repair.mjs --sessions"
   },

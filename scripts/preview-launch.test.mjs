@@ -18,3 +18,13 @@ test('preview launch targets an explicit Code installation and preserves install
   assert.throws(() => launchOptions(['--preview', '--code=relative']));
   assert.throws(() => launchOptions(['--preview', '--sessions']));
 });
+
+test('phase D installation cannot silently select the phase C or B package', () => {
+  for (const flags of [[], ['--legacy']]) {
+    const options = launchOptions(['--codex', '--install-only', ...flags]);
+    assert.ok(options.preview && options.codex && options.installOnly);
+    assert.equal(options.legacy, !!flags.length);
+    assert.equal(options.vsix, resolve('ccgui-phase-d-preview.vsix'));
+  }
+  for (const other of ['--preview', '--sessions']) assert.throws(() => launchOptions(['--codex', other]));
+});
