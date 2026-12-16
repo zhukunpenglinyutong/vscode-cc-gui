@@ -8,7 +8,9 @@ import { callWindowArgs, callWindowFunction } from './bridge/handlers/helpers';
 import { applyPageStatus } from './bridge/services/pageStatus';
 import { isRecord } from './bridge/services/fileUndoPlan';
 import { MessageDispatcher } from './bridge/MessageDispatcher';
-import { BridgeContext } from './bridge/types';
+import type { BridgeContext, BridgeMessage, Reply } from './bridge/types';
+import { DaemonPool, type DaemonPacket } from './bridge/services/DaemonPool';
+import { chatRequest, transitionTarget } from './bridge/services/chatRequest';
 import { ProviderHandler } from './bridge/handlers/ProviderHandler';
 import { SettingsHandler } from './bridge/handlers/SettingsHandler';
 import { AgentHandler } from './bridge/handlers/AgentHandler';
@@ -35,7 +37,7 @@ import { TokenTrackerHandler } from './bridge/handlers/TokenTrackerHandler';
 import { CustomModelPricingHandler } from './bridge/handlers/CustomModelPricingHandler';
 import { RuntimeContextService } from './bridge/services/RuntimeContextService';
 import { HistoryService } from './bridge/services/HistoryService';
-import { ChatSessions, inputKey, isSend, type ChatBinding } from './bridge/services/ChatSessions';
+import { ChatSessions, inputKey, isSend, type ChatBinding, type BindingTarget } from './bridge/services/ChatSessions';
 import { UsageStatisticsService } from './bridge/services/UsageStatisticsService';
 import { ClaudePlanUsageService } from './bridge/services/ClaudePlanUsageService';
 import { FileUndoService } from './bridge/services/FileUndoService';
@@ -52,13 +54,10 @@ import {
 import { sanitizeUserMessagePayload } from './bridge/services/userMessageSanitizer';
 import type { SessionTemplate } from './sessionTemplate';
 import type { RuntimeProviderId } from './bridge/types';
-import { isRuntimeProvider } from './cli/cliTools';
 import { commonCliBinDirs } from './cli/cliBinDirs';
 import { CliStatusHandler } from './bridge/handlers/CliStatusHandler';
 import { CliModelsHandler } from './bridge/handlers/CliModelsHandler';
 import { DshHostHandler } from './bridge/handlers/DshHostHandler';
-import { getDshSettings } from './bridge/services/DshSettingsStore';
-import { guardWorkingDirectory } from './bridge/pathUtils';
 import { createDebugGatedOutputChannel } from './debugOutputChannel';
 import {
   formatNodeRequirementError,
@@ -73,7 +72,19 @@ const CCG_USER_INPUT_BY_SESSION_KEY = 'ccg.userInputBySession';
 
 export class BridgeServer {
   private _createTabCallback?: CreateTabCallback;
-  private _bridgeProcess?: cp.ChildProcess;
+  private readonly _daemons = new DaemonPool(
+    owner => this._startBridge(owner),
+    (packet, owner) => {
+      if (!owner) {
+        if (packet.id) this._handleInternalTextRequestLine(packet);
+        return;
+      }
+      if (packet.type === 'daemon' && packet.event === 'ready') owner.page.runtimeReady();
+      else if (packet.type === 'daemon' ? owner.titleRequest === packet.id
+        : this._sessions.request(packet.id)?.binding === owner) this._handleDaemonLine(packet);
+    },
+    owner => this._daemonExited(owner),
+  );
   private _bridgePath: string;
   private _workspacePath: string;
   private _webview?: vscode.Webview;
@@ -94,7 +105,7 @@ export class BridgeServer {
   private _suppressTaskCompletionNotification = new Set<string>();
   private _textRequestResolvers = new Map<string, {
     resolve(value: string): void;
-    reject(reason?: any): void;
+    reject(reason?: unknown): void;
     chunks: string[];
     timeout: ReturnType<typeof setTimeout>;
     onProgress?: (partial: string) => void;
@@ -187,8 +198,6 @@ export class BridgeServer {
     context.subscriptions.push(this._runtimeContext, this._permissionIpc);
     this._dispatcher = this._createDispatcher();
 
-    this._startBridge();
-
     // Sync active file context when editor changes
     context.subscriptions.push(
       vscode.window.onDidChangeActiveTextEditor(e => this._pushActiveFile(e)),
@@ -259,14 +268,6 @@ export class BridgeServer {
       onProgress?: (partial: string) => void;
     } = {},
   ): Promise<string> {
-    if (!this._bridgeProcess || this._bridgeProcess.killed) {
-      this._log.appendLine('[BRIDGE] Daemon not running, starting...');
-      this._startBridge();
-    }
-    if (!this._bridgeProcess?.stdin) {
-      return Promise.reject(new Error('AI bridge daemon is not available'));
-    }
-
     const id = String(++this._reqId);
     const method = provider === 'codex' ? 'codex.send' : 'claude.send';
     const effectiveWorkingDirectory = this.getEffectiveWorkingDirectory();
@@ -289,6 +290,8 @@ export class BridgeServer {
     return new Promise((resolve, reject) => {
       const timeout = setTimeout(() => {
         this._textRequestResolvers.delete(id);
+        this._daemons.write(undefined, { id: String(++this._reqId), method: 'abort', params: { targetRequestIds: [id] } }, false);
+        if (!this._textRequestResolvers.size) this._daemons.idle(undefined);
         reject(new Error('AI text request timed out'));
       }, 120000);
       this._textRequestResolvers.set(id, {
@@ -298,9 +301,11 @@ export class BridgeServer {
         timeout,
         onProgress: options.onProgress,
       });
-      const msg = JSON.stringify({ id, method, params }) + '\n';
-      this._log.appendLine(`[BRIDGE] Sending internal AI text request: id=${id} provider=${provider}`);
-      this._bridgeProcess!.stdin!.write(msg);
+      if (!this._daemons.write(undefined, { id, method, params })) {
+        clearTimeout(timeout);
+        this._textRequestResolvers.delete(id);
+        reject(new Error('AI bridge unavailable. Check Node.js settings.'));
+      }
     });
   }
 
@@ -313,7 +318,7 @@ export class BridgeServer {
         setActiveProvider: (provider, webview) => {
           const binding = this._sessions.get(webview);
           if (binding && binding.provider !== provider) {
-            const next = this._switch(binding, provider);
+            const next = this._switch(binding, provider, { initialProvider: true });
             this._refreshSlashCommands(next.page.view);
           }
         },
@@ -331,14 +336,12 @@ export class BridgeServer {
         directoryChanged: webview => {
           const binding = this._sessions.get(webview);
           const cwd = this._state('working_directory', '') || this._workspacePath;
-          if (binding && binding.cwd !== cwd) this._switch(binding, binding.provider, '', this._workspacePath, cwd);
+          if (binding && binding.cwd !== cwd) this._switch(binding, binding.provider, { cwd });
         },
         playSound: (content) => {
           this._playSound(content);
         },
-        sendToBridge: (event, content, webview) => {
-          this._sendToBridge(event, content, webview);
-        },
+        sendToBridge: (event, content, webview, message) => this._sendToBridge(event, content, webview, message),
         sendDaemonRequest: (event, method, params, webview) => {
           this._sendDaemonRequest(event, method, params, webview);
         },
@@ -352,13 +355,7 @@ export class BridgeServer {
         deepSearchHistory: (provider, webview) => {
           this._historyService.deepSearchHistory(provider, webview);
         },
-        loadSession: (sessionId, provider, webview) => {
-          const binding = this._sessions.get(webview);
-          if (!binding) return;
-          const runtime = isRuntimeProvider(provider) ? provider : binding.provider;
-          this._switch(binding, runtime, sessionId);
-          this._historyService.loadSession(sessionId, runtime, binding.page.view);
-        },
+        transition: (content, load, webview, reply) => this._transition(content, load, webview, reply),
         deleteHistorySession: (content, webview) => this._historyService.deleteHistorySession(content, webview),
         deleteHistorySessions: (content, webview) => this._historyService.deleteHistorySessions(content, webview),
         exportHistorySession: (content, webview) => {
@@ -402,9 +399,6 @@ export class BridgeServer {
         frontendReady: (webview) => {
           this._handleFrontendReady(webview);
         },
-        createNewSession: (webview) => {
-          this._handleCreateNewSession(webview);
-        },
         createNewTab: () => {
           this._createTabCallback?.();
         },
@@ -420,7 +414,11 @@ export class BridgeServer {
         restartBridgeDaemon: () => {
           this._restartBridgeDaemon();
         },
-        getBridgeProcessPid: () => this._bridgeProcess?.pid,
+        getBridgeProcessPid: webview => {
+          const owner = this._sessions.get(webview);
+          return owner && this._daemons.pid(owner);
+        },
+        getBridgeProcessPids: () => this._daemons.pids(),
       },
     };
 
@@ -481,12 +479,18 @@ export class BridgeServer {
   }
 
   private _release(binding: ChatBinding) {
+    binding.cancelTransition?.();
+    this._daemons.release(binding);
     for (const id of this._sessions.ids(binding)) this._finishRequest(id);
+    binding.page.endTurn(true);
   }
 
-  private _switch(binding: ChatBinding, provider: RuntimeProviderId, id = '', workspace = binding.workspace, cwd = binding.cwd) {
+  private _switch(binding: ChatBinding, provider: RuntimeProviderId, target: BindingTarget = {}) {
     this._release(binding);
-    const next = this._sessions.replace(binding, provider, id, workspace, cwd);
+    const next = this._sessions.replace(binding, provider, target);
+    if (next.workspace !== binding.workspace || next.cwd !== binding.cwd) {
+      next.page.command({ type: 'workspace_changed' });
+    }
     if (binding.webview === this._webview) this._updateStatusBarItem();
     return next;
   }
@@ -495,8 +499,7 @@ export class BridgeServer {
     if (workspace === this._workspacePath) return;
     this._workspacePath = workspace;
     for (const binding of this._sessions.pages) {
-      this._switch(binding, binding.provider, '', workspace, this._state('working_directory', '') || workspace);
-      binding.webview.postMessage({ type: 'session_id', content: '' });
+      this._switch(binding, binding.provider, { workspace, cwd: this._state('working_directory', '') || workspace });
     }
   }
 
@@ -588,18 +591,48 @@ export class BridgeServer {
     // replay pending dialogs (and unacknowledged closes) now that the page is ready.
     const binding = this._sessions.get(webview);
     if (!binding) return;
+    binding.page.restore();
     this._permissionIpc.replayPendingDialogs(binding.webview);
     this._refreshSlashCommands(webview);
     webview.postMessage({ type: 'mode_received', content: this._sessions.get(webview)?.mode });
     this._pushActiveFile(vscode.window.activeTextEditor, webview);
   }
 
-  private _handleCreateNewSession(webview: vscode.Webview): void {
+  private async _transition(content: string, load: boolean, webview: vscode.Webview, reply?: Reply) {
     const binding = this._sessions.get(webview);
-    if (!binding) return;
-    this._switch(binding, binding.provider);
-    binding.page.view.postMessage({ type: 'session_id', content: '' });
-    this._log.appendLine('[BRIDGE] create_new_session handled');
+    if (!binding) return reply?.(false, 'closed');
+    const target = transitionTarget(content, load, binding.provider);
+    if (!target || (target.token && target.token === binding.previousToken)) return reply?.(false, 'invalid_target');
+    binding.cancelTransition?.();
+    let resolveCancel: () => void;
+    const cancelled = new Promise<false>(resolve => { resolveCancel = () => resolve(false); });
+    const cancel = () => {
+      binding.cancelTransition = undefined;
+      resolveCancel();
+    };
+    binding.cancelTransition = cancel;
+    const commit = () => {
+      if (this._sessions.get(webview) !== binding || binding.cancelTransition !== cancel) return;
+      binding.cancelTransition = undefined;
+      reply?.(true);
+      const next = this._switch(binding, target.provider, target);
+      next.previousToken = target.token;
+      if (target.model) next.model = target.model;
+      if (binding.provider !== next.provider) this._refreshSlashCommands(next.page.view);
+      return next.page.view;
+    };
+    if (!load) {
+      commit()?.postMessage({ type: 'session_id', content: '' });
+      return;
+    }
+    const timer = setTimeout(cancel, 25000);
+    try {
+      const read = this._historyService.loadSession(target.sessionId, target.provider, webview, commit);
+      if (!await Promise.race([read, cancelled])) reply?.(false, 'history_unavailable');
+    } finally {
+      clearTimeout(timer);
+      if (binding.cancelTransition === cancel) binding.cancelTransition = undefined;
+    }
   }
 
   private _handleTabLoadingChanged(content: string): void {
@@ -733,40 +766,23 @@ export class BridgeServer {
     }));
   }
 
-  /**
-   * Kill the current ai-bridge daemon and start a new one with the configured Node.
-   * Must be called after `ccGui.nodePath` changes — otherwise chat keeps using
-   * the old Node process while settings only show a version warning.
-   */
   private _restartBridgeDaemon(): void {
-    this._logAppendLine('[BRIDGE] Restarting daemon (node path / CLI override may have changed)');
-    try {
-      this._bridgeProcess?.kill();
-    } catch { /* ignore */ }
-    this._bridgeProcess = undefined;
-    this._startBridge();
+    this._daemons.invalidate(binding => binding
+      ? this._sessions.ids(binding).length > 0
+      : this._textRequestResolvers.size > 0);
   }
 
-  /** Debounce Node-version / missing-daemon user notices (avoid toast spam). */
-  private _lastNodeRequirementNotifyAt = 0;
-  private _lastNodeRequirementNotifyText = '';
-
-  /**
-   * Notify the user about Node requirement failures at most once per 60s per message.
-   * Settings page already has a persistent banner; chat only needs a rare reminder.
-   */
-  private _notifyNodeRequirementOnce(webview: vscode.Webview | undefined, message: string): void {
-    const now = Date.now();
-    if (
-      message === this._lastNodeRequirementNotifyText
-      && now - this._lastNodeRequirementNotifyAt < 60_000
-    ) {
+  private _daemonExited(binding?: ChatBinding) {
+    if (!binding) {
+      for (const request of this._textRequestResolvers.values()) {
+        clearTimeout(request.timeout);
+        request.reject(new Error('AI bridge daemon exited before request completed'));
+      }
+      this._textRequestResolvers.clear();
       return;
     }
-    this._lastNodeRequirementNotifyAt = now;
-    this._lastNodeRequirementNotifyText = message;
-    if (webview) {
-      this._postSendError(webview, message);
+    for (const id of this._sessions.ids(binding)) {
+      this._handleDaemonLine({ id, done: true, success: false, error: 'AI bridge stopped. Check Node.js and retry.' });
     }
   }
 
@@ -803,7 +819,13 @@ export class BridgeServer {
       this._forceLog(`[CCG_ERROR] id=${requestId} suppress user-abort send_error`);
       return;
     }
+    const request = requestId ? this._sessions.request(requestId) : undefined;
     const content = sendErrorText(raw, fromStderr);
+    if (request && requestId) {
+      if (!request.chat || request.failure === content) return;
+      request.failure = content;
+      this._suppressTaskCompletionNotification.add(requestId);
+    }
     this._forceLog(`[CCG_ERROR]${requestId ? ` id=${requestId}` : ''} send failed`);
     // When debug is on, also go through the gated logger for continuity in the stream.
     this._log.appendLine(`[CCG_ERROR] send_error posted${requestId ? ` id=${requestId}` : ''} len=${content.length}`);
@@ -821,8 +843,7 @@ export class BridgeServer {
   }
 
   private _emitStreamEnd(id: string, webview: vscode.Webview) {
-    // Idempotent: STREAM_END line and msg.done both call this. After the first
-    // delivery, request maps are cleared — a second call must not re-post stream_end.
+    // The terminal daemon envelope owns stream_end, including empty and stopped turns.
     if (!this._streamStarted.has(id) && !this._turnMessageBuffer.has(id) && !this._sessions.request(id)) {
       return;
     }
@@ -830,7 +851,7 @@ export class BridgeServer {
     // Flush turn message buffer BEFORE sending stream_end so the webview can
     // patch tool_use / tool_result blocks before it finalises the assistant message.
     const turnMessages = this._turnMessageBuffer.get(id);
-    const shouldPostStreamEnd = this._streamStarted.has(id) || (turnMessages && turnMessages.length > 0);
+    const shouldPostStreamEnd = this._sessions.request(id)?.chat;
     if (turnMessages && turnMessages.length > 0) {
       const usage = this._lastUsage.get(id);
       if (usage && turnMessages.some((message) => message?.type === 'assistant')) {
@@ -872,7 +893,10 @@ export class BridgeServer {
 
   /** Drop request-scoped maps after the turn is fully finished (done envelope). */
   private _finishRequest(id: string): void {
+    const request = this._sessions.request(id);
+    if (request?.chat) request.binding.page.endTurn();
     this._sessions.finish(id);
+    if (request && !this._sessions.ids(request.binding).length) this._daemons.idle(request.binding);
     this._reqIdToUserInputAsTyped.delete(id);
     this._streamStarted.delete(id);
     this._contentStarted.delete(id);
@@ -913,168 +937,79 @@ export class BridgeServer {
     void this.context.globalState.update(CCG_USER_INPUT_BY_SESSION_KEY, all);
   }
 
-  private _sendToBridge(event: string, content: string, webview: vscode.Webview) {
-    const isHeartbeat = event === 'heartbeat';
-    if (!isHeartbeat) {
-      this._log.appendLine(`[BRIDGE] _sendToBridge called: event=${event}`);
-    }
-    if (!this._bridgeProcess || this._bridgeProcess.killed) {
-      this._log.appendLine('[BRIDGE] Daemon not running, starting...');
-      this._startBridge();
-    }
-    if (!this._bridgeProcess?.stdin) {
-      // Common cause: configured Node is below MIN_NODE_MAJOR_VERSION and
-      // _startBridge refused to spawn.
-      const nodePath = NodeDetector.find(this.context);
-      const version = nodePath ? readNodeVersion(nodePath) : null;
-      const detail =
-        formatNodeRequirementError(nodePath, version)
-        || 'AI bridge daemon is not running (no stdin). Check Node.js path in Settings → Environment.';
-      this._forceLog(`[BRIDGE] ERROR: No stdin available after _startBridge — ${detail}`);
-      // Only remind on real user sends — never on heartbeat / background polls.
-      if (event === 'send_message' || event === 'send_message_with_attachments') {
-        this._notifyNodeRequirementOnce(webview, detail);
-      }
-      return;
-    }
-
-    const id = String(++this._reqId);
-
-    let params: any = {};
-    try { params = content ? JSON.parse(content) : {}; } catch { params = { text: content }; }
+  private _sendToBridge(event: string, content: string, webview: vscode.Webview, message?: BridgeMessage) {
     let binding = this._sessions.get(webview);
-    if (!binding) return;
-    params.workspacePath = binding.cwd;
-    params.cwd = binding.cwd;
-    const activeProvider = typeof params.provider === 'string' && isRuntimeProvider(params.provider)
-      ? params.provider : binding.provider;
-    if (isSend(event) && activeProvider !== binding.provider) binding = this._switch(binding, activeProvider);
+    if (!binding) return false;
+    const command = chatRequest(event, content, binding);
+    if (!command) return false;
+    const { method, params, provider } = command;
+    if (event === 'abort') return this._interrupt(binding, message?.turnId);
+    if (event === 'heartbeat') {
+      this._daemons.write(binding, { id: String(++this._reqId), method, params }, false);
+      return true;
+    }
+    if (provider !== binding.provider) {
+      if (message?.confirmed || !isSend(event) || binding.sessionId) return false;
+      binding = this._switch(binding, provider);
+    }
+    if (isSend(event) && (binding.cancelTransition || this._sessions.hasWriter(binding))) return false;
+    if (event === 'reset_runtime' && this._sessions.ids(binding, true).length) this._interrupt(binding);
+    const id = String(++this._reqId);
     params.runtimeSessionEpoch = binding.panelId + '-' + binding.generation;
-
-    // Keep the Grok ACP daemon's long-lived cwd inside the workspace: a deleted
-    // or out-of-project directory would otherwise root the persistent runtime
-    // outside the project (mirrors jetbrains PathUtils.guardWorkingDirectory).
-    if (activeProvider === 'grok' || activeProvider === 'zcode') {
-      const guardedCwd = guardWorkingDirectory(params.cwd, this._workspacePath);
-      if (guardedCwd !== null && guardedCwd !== params.cwd) {
-        this._log.appendLine(`[BRIDGE] ${activeProvider} cwd guard applied`);
-        params.cwd = guardedCwd;
-      }
-    }
-
-    // Map webview event names → daemon method names
-    const METHOD_MAP: Record<string, string> = {
-      'send_message':                  `${activeProvider}.send`,
-      // Claude has a dedicated multimodal send; Grok/Codex/etc. share `.send`
-      // and must read `params.attachments` themselves (Grok embeds image blocks
-      // into the ACP prompt payload).
-      'send_message_with_attachments':
-        activeProvider === 'claude'
-          ? 'claude.sendWithAttachments'
-          : `${activeProvider}.send`,
-      // Grok has a persistent ACP runtime with the same lifecycle commands as
-      // Claude's persistent query runtime; route them to the grok namespace.
-      'preconnect':                    activeProvider === 'grok' ? 'grok.preconnect' : activeProvider === 'zcode' ? 'zcode.preconnect' : 'claude.preconnect',
-      'abort':                         'abort',
-      'reset_runtime':                 activeProvider === 'grok' ? 'grok.resetRuntime' : activeProvider === 'zcode' ? 'zcode.resetRuntime' : 'claude.resetRuntime',
-      'get_context_usage':             activeProvider === 'grok' ? 'grok.getContextUsage' : activeProvider === 'zcode' ? 'zcode.getContextUsage' : 'claude.getContextUsage',
-      'rewind_files':                  'claude.rewindFiles',
-      'get_dependency_status':         'status',
-      'heartbeat':                     'heartbeat',
-    };
-
-    const method = METHOD_MAP[event];
-    if (!method) {
-      this._log.appendLine(`[BRIDGE] No method mapping for event: ${event}`);
-      return;
-    }
-
-    // Scope abort to this webview's in-flight send requests so multi-window
-    // stop only cancels that window (not every concurrent turn).
-    if (event === 'abort') {
-      const targetRequestIds = this._sessions.ids(binding, true);
-      // User Stop is not a successful completion — do not fire "任务完成" toast/sound
-      // when the CLI process exits and stream_end is emitted after abort.
-      for (const reqId of targetRequestIds) {
-        this._suppressTaskCompletionNotification.add(reqId);
-      }
-      params = {
-        ...params,
-        targetRequestIds,
+    if (isSend(event)) this._prepareSend(id, binding, params);
+    const confirm = isSend(event) && message?.confirmed === true;
+    const request = this._sessions.track(id, event, binding, params, confirm);
+    const acceptance = confirm && new Promise<boolean>(resolve => {
+      request.resolve = accepted => {
+        message?.reply?.(accepted, accepted ? 'accepted' : 'not_accepted');
+        resolve(accepted);
       };
-      this._log.appendLine(
-        `[BRIDGE] abort scoped to webview requestIds=${targetRequestIds.join(',') || '(none)'}`,
-      );
+      request.timer = setTimeout(() => this._interrupt(request.binding, id), 20000);
+    });
+    if (!this._daemons.write(binding, { id, method, params, confirm })) {
+      this._finishRequest(id);
+      if (!confirm && request.chat) this._postSendError(webview, 'AI bridge unavailable. Check Node.js and retry.');
+      return false;
     }
+    return acceptance || true;
+  }
 
+  private _prepareSend(id: string, binding: ChatBinding, params: Record<string, unknown>) {
+    this._runtimeContext.enrichSendParams(params, {
+      includeEditorContext: this._settingsStore.getAutoOpenFileEnabled(),
+    });
     this._fillSelectedText(params);
-
-    if (params.text !== undefined && params.message === undefined) {
-      params.message = params.text;
+    if (binding.provider === 'codex') params.sandboxMode = this.getCodexSandboxMode();
+    params.permissionMode ??= binding.mode;
+    if (typeof params.text !== 'string' || !params.text) return;
+    this._reqIdToUserInputAsTyped.set(id, params.text);
+    if (params.text.startsWith('/')) {
+      const expanded = this._slashCommands.expandSkillCommand(params.text, binding.provider);
+      if (expanded !== null) params.text = params.message = expanded;
     }
+  }
 
-    if (event === 'send_message' || event === 'send_message_with_attachments') {
-      this._runtimeContext.enrichSendParams(params, {
-        includeEditorContext: this._settingsStore.getAutoOpenFileEnabled(),
-      });
-      this._fillSelectedText(params);
-      if (activeProvider === 'codex') {
-        params.sandboxMode = params.sandboxMode ?? this.getCodexSandboxMode();
-      }
-      if (activeProvider === 'dsh') {
-        // DSH connection settings ride each send as explicit params — the
-        // long-lived daemon never mutates process.env per request.
-        const dsh = getDshSettings();
-        params.dshBin = params.dshBin ?? dsh.bin;
-        params.dshHost = params.dshHost ?? dsh.host;
-        params.dshPort = params.dshPort ?? dsh.port;
-        params.dshAutoStart = params.dshAutoStart ?? dsh.autoStart;
-      }
-      // Ensure daemon routing receives the active provider even if the webview
-      // omitted it (CLI providers rely on this for session continuity).
-      params.provider = activeProvider;
-    }
-
-    const userInputAsTyped =
-      typeof params.text === 'string'
-        ? params.text
-        : typeof params.message === 'string'
-          ? params.message
-          : '';
-
-    // Expand skill commands: /skill-name [args] → SKILL.md body with $ARGUMENTS substituted
-    if (typeof params.text === 'string' && params.text.startsWith('/')) {
-      const expanded = this._slashCommands.expandSkillCommand(params.text, activeProvider);
-      if (expanded !== null) {
-        params.text = expanded;
-        params.message = expanded;
-      }
-    }
-
-    // Inject the selected model if not already set in params
-    if (!params.model && activeProvider === binding.provider && binding.model) {
-      params.model = binding.model;
-    }
-
-    if (
-      (event === 'send_message' || event === 'send_message_with_attachments') &&
-      userInputAsTyped.length > 0
-    ) {
-      this._reqIdToUserInputAsTyped.set(id, userInputAsTyped);
-    }
-
-    if (event === 'send_message' || event === 'send_message_with_attachments') {
-      this._log.appendLine(
-        `[CCG_DEBUG] ${event} provider=${activeProvider} streaming=${params.streaming === true}`,
-      );
-    }
-
-    this._sessions.track(id, event, binding, params);
-    const msg = JSON.stringify({ id, method, params }) + '\n';
-      if (!isHeartbeat) {
-        this._log.appendLine(`[BRIDGE] Sending to daemon: id=${id} method=${method} msg_len=${msg.length}`);
-      }
-      this._bridgeProcess.stdin.write(msg);
+  private _interrupt(binding: ChatBinding, target?: string): boolean {
+    const ids = this._sessions.ids(binding, true);
+    if (ids.length !== 1 || (target && target !== ids[0])) return false;
+    const request = this._sessions.request(ids[0]);
+    if (!request || request.phase === 'stopping') return false;
+    clearTimeout(request.timer);
+    request.resolve?.(false);
+    request.resolve = undefined;
+    request.phase = 'stopping';
+    binding.titleRequest = undefined;
+    this._suppressTaskCompletionNotification.add(ids[0]);
+    request.timer = setTimeout(() => {
+      this._daemons.release(binding);
+      this._daemonExited(binding);
+    }, 5000);
+    const sent = this._daemons.write(binding, {
+      id: String(++this._reqId), method: 'abort', params: { targetRequestIds: ids },
+    }, false);
+    request.timer.unref();
+    if (!sent) this._daemonExited(binding);
+    return sent;
   }
 
   private _fillSelectedText(params: any): void {
@@ -1105,44 +1040,28 @@ export class BridgeServer {
     }
     const sessionId = binding.sessionId;
     const runtimeSessionEpoch = binding.panelId + '-' + binding.generation;
-    if (!this._bridgeProcess || this._bridgeProcess.killed) {
-      this._startBridge();
-    }
-    if (!this._bridgeProcess?.stdin) {
-      this._log.appendLine('[BRIDGE] pushPermissionModeLive skipped: daemon stdin unavailable');
-      return;
-    }
     const id = String(++this._reqId);
     const params: Record<string, unknown> = { permissionMode: mode };
     if (sessionId) params.sessionId = sessionId;
     if (runtimeSessionEpoch) params.runtimeSessionEpoch = runtimeSessionEpoch;
-    const msg = JSON.stringify({ id, method: `${provider}.setPermissionMode`, params }) + '\n';
-    this._bridgeProcess.stdin.write(msg);
+    this._daemons.write(binding, { id, method: provider + '.setPermissionMode', params }, false);
   }
 
   private _sendDaemonRequest(event: string, method: string, params: Record<string, unknown>, webview: vscode.Webview): void {
-    if (!this._bridgeProcess || this._bridgeProcess.killed) {
-      this._log.appendLine('[BRIDGE] Daemon not running, starting...');
-      this._startBridge();
-    }
-    if (!this._bridgeProcess?.stdin) {
-      this._log.appendLine(`[BRIDGE] ERROR: No stdin available for ${event}`);
-      return;
-    }
-
-    const id = String(++this._reqId);
     const binding = this._sessions.get(webview);
     if (!binding) return;
+    const id = String(++this._reqId);
     this._sessions.track(id, event, binding, params);
-    const normalizedParams = { ...params, workspacePath: binding.cwd, cwd: binding.cwd };
-    const msg = JSON.stringify({ id, method, params: normalizedParams }) + '\n';
-    this._log.appendLine(`[BRIDGE] Sending daemon request: id=${id} event=${event} method=${method}`);
-    this._bridgeProcess.stdin.write(msg);
+    const normalized = { ...params, workspacePath: binding.cwd, cwd: binding.cwd };
+    if (!this._daemons.write(binding, { id, method, params: normalized })) {
+      this._finishRequest(id);
+      callWindowArgs(webview, 'showError', ['AI bridge unavailable. Check Node.js and retry.']);
+    }
   }
 
-  private _startBridge() {
+  private _startBridge(binding?: ChatBinding) {
     if (!fs.existsSync(this._bridgePath)) {
-      this._log.appendLine(`[BRIDGE] ERROR: daemon not found at ${this._bridgePath}`);
+      this._log.appendLine(`[BRIDGE] daemon unavailable`);
       return;
     }
     const nodePath = NodeDetector.find(this.context);
@@ -1161,7 +1080,7 @@ export class BridgeServer {
       return;
     }
     this._log.appendLine(
-      `[BRIDGE] Starting daemon: node=${nodePath} version=${nodeVersion ?? '?'} path=${this._bridgePath}`,
+      `[BRIDGE] Starting daemon`,
     );
 
     // Remove proxy environment variables to prevent 502 Bad Gateway errors
@@ -1198,51 +1117,21 @@ export class BridgeServer {
     if (removedProxyVars.length > 0) {
       this._log.appendLine(`[BRIDGE] Removed proxy env vars for daemon: ${removedProxyVars.join(', ')}`);
     }
-    const effectiveWorkingDirectory = this.getEffectiveWorkingDirectory();
-    bridgeEnv.WORKSPACE_PATH = this._workspacePath;
+    const effectiveWorkingDirectory = binding?.cwd ?? this.getEffectiveWorkingDirectory();
+    bridgeEnv.WORKSPACE_PATH = binding?.workspace ?? this._workspacePath;
     if (effectiveWorkingDirectory) {
       bridgeEnv.PROJECT_PATH = effectiveWorkingDirectory;
       bridgeEnv.IDEA_PROJECT_PATH = effectiveWorkingDirectory;
     }
 
-    this._bridgeProcess = cp.spawn(nodePath, [this._bridgePath], {
+    return cp.spawn(nodePath, [this._bridgePath], {
       cwd: effectiveWorkingDirectory || os.homedir(),
       env: bridgeEnv,
     });
 
-    this._bridgeProcess.on('error', () => { this._log.appendLine('[BRIDGE] Spawn error'); });
-    this._bridgeProcess.stderr?.on('data', (d: Buffer) => this._log.appendLine(`[ERR] stderr bytes=${d.length}`));
-
-    let buf = '';
-    this._bridgeProcess.stdout?.on('data', (data: Buffer) => {
-      buf += data.toString();
-      const lines = buf.split('\n');
-      buf = lines.pop() ?? '';
-      for (const line of lines) {
-        if (!line.trim()) continue;
-        let parsed: any | null = null;
-        try {
-          parsed = JSON.parse(line);
-          // Keep heartbeat alive, but avoid flooding output channel with repetitive noise.
-          if (parsed?.type !== 'heartbeat') {
-            this._log.appendLine(`[D] len=${line.length}`);
-          }
-          this._handleDaemonLine(parsed);
-        } catch { /* ignore malformed */ }
-      }
-    });
-
-    this._bridgeProcess.on('exit', (code) => {
-      this._bridgeProcess = undefined;
-      for (const [id, request] of this._textRequestResolvers.entries()) {
-        clearTimeout(request.timeout);
-        request.reject(new Error(`AI bridge daemon exited before request completed (${code ?? 'unknown'})`));
-        this._textRequestResolvers.delete(id);
-      }
-    });
   }
 
-  private _handleDaemonLine(msg: any) {
+  private _handleDaemonLine(msg: DaemonPacket) {
     // Daemon lifecycle / side-channel events (no request id)
     if (msg.type === 'daemon') {
       if (msg.event === 'ready') {
@@ -1275,6 +1164,21 @@ export class BridgeServer {
     if (!request) return;
     const { provider, workspace, page } = request.binding;
     const webview = page.view;
+    if (msg.type === 'accepted') {
+      if (request.phase !== 'pending') return;
+      clearTimeout(request.timer);
+      request.phase = 'running';
+      request.resolve?.(true);
+      request.resolve = undefined;
+      return;
+    }
+    if (request.phase === 'pending') {
+      if (msg.done) this._finishRequest(msg.id);
+      return;
+    }
+    if (request.phase === 'stopping' && !msg.done) return;
+    if (request.phase === 'ending' && !msg.done && !msg.stderr
+      && !msg.line?.startsWith('[SEND_ERROR]') && !msg.line?.startsWith('[USAGE]')) return;
 
     // Tagged stderr (e.g. [SEND_ERROR]) must still reach the UI. Daemon routes
     // console.error to msg.stderr; without this branch config/auth failures are
@@ -1322,10 +1226,11 @@ export class BridgeServer {
         return;
       }
 
+      if (!request.chat) return;
       if (line === '[STREAM_START]') {
         this._emitStreamStart(msg.id, webview);
       } else if (line === '[STREAM_END]' || line === '[MESSAGE_END]') {
-        this._emitStreamEnd(msg.id, webview);
+        request.phase = 'ending';
       } else if (line === '[STREAM_HEARTBEAT]') {
         // Keep stall watchdog alive during long tool phases with no text deltas
         // (Codex app-server / multi-step turns). Does not open a new stream.
@@ -1336,7 +1241,7 @@ export class BridgeServer {
         // block instead of merging subsequent deltas into the previous one.
         webview.postMessage({ type: 'block_reset' });
       } else if (line.startsWith('[CONTENT_DELTA] ')) {
-        let delta: string;
+        let delta: unknown;
         const rawDelta = line.slice('[CONTENT_DELTA] '.length);
         try {
           delta = JSON.parse(rawDelta);
@@ -1350,6 +1255,7 @@ export class BridgeServer {
             delta = rawDelta.trim().replace(/^"|"$/g, '');
           }
         }
+        if (typeof delta !== 'string') return;
         this._emitStreamStart(msg.id, webview);
         // Mark that assistant text has already been streamed. Otherwise the later
         // [MESSAGE] { type: "result" } handler would treat the turn as having no
@@ -1375,7 +1281,8 @@ export class BridgeServer {
           this._latestAssistantPreview.set(msg.id, prev ? `${prev}\n${delta}` : delta);
         }
       } else if (line.startsWith('[THINKING_DELTA] ')) {
-        const delta = JSON.parse(line.slice('[THINKING_DELTA] '.length));
+        const delta = this._safeJson<unknown>(line.slice('[THINKING_DELTA] '.length), null);
+        if (typeof delta !== 'string') return;
         this._emitStreamStart(msg.id, webview);
         webview.postMessage({ type: 'thinking_delta', content: delta });
       } else if (line.startsWith('[THINKING] ')) {
@@ -1390,8 +1297,11 @@ export class BridgeServer {
         }
       } else if (line.startsWith('[SESSION_ID] ') || line.startsWith('[THREAD_ID] ')) {
         const sessionId = line.slice(line.indexOf(' ') + 1).trim();
-        if (!request.chat || !sessionId) return;
-        request.sessionId = request.binding.sessionId = sessionId;
+        if (!sessionId || !this._sessions.claim(request, sessionId)) {
+          this._postSendError(webview, 'Session conflict. Start a new chat and retry.', msg.id);
+          this._interrupt(request.binding, msg.id);
+          return;
+        }
         this._flushUserInputDisplayForRequest(msg.id, sessionId);
         webview.postMessage({ type: 'session_id', content: sessionId });
         this._historyService.recordSessionId(sessionId, webview, provider);
@@ -1506,7 +1416,6 @@ export class BridgeServer {
               cacheRead,
               cacheWrite,
               costOverride: parsed.total_cost_usd,
-              summary: typeof parsed.result === 'string' ? parsed.result.slice(0, 100) : undefined,
             });
             this._lastUsage.set(msg.id, {
               inputTokens,
@@ -1665,39 +1574,23 @@ export class BridgeServer {
 
     // Request done
     if (msg.done) {
-      if (!msg.success) {
+      if (request.phase === 'stopping' || msg.cancelled) {
+        this._suppressTaskCompletionNotification.add(msg.id);
         this._reqIdToUserInputAsTyped.delete(msg.id);
-        const requestEvent = request.event;
-        if (requestEvent === 'get_context_usage') {
-          callWindowArgs(webview, 'onContextUsageError', [msg.error ?? 'Unknown error']);
-          this._finishRequest(msg.id);
-          return;
+      } else if (!msg.success) {
+        this._reqIdToUserInputAsTyped.delete(msg.id);
+        if (request.event === 'get_context_usage') {
+          callWindowArgs(webview, 'onContextUsageError', ['Unable to read context usage. Retry.']);
+        } else if (request.event === 'rewind_files') {
+          callWindowFunction(webview, 'onRewindResult', { success: false, message: 'Unable to rewind files. Refresh and retry.' });
+        } else if (request.chat && !request.failure) {
+          this._postSendError(webview, JSON.stringify(msg.error ?? 'Unknown error'), msg.id);
         }
-        if (requestEvent === 'rewind_files') {
-          callWindowFunction(webview, 'onRewindResult', { success: false, message: msg.error ?? 'Unknown error' });
-          this._finishRequest(msg.id);
-          return;
-        }
-        this._postSendError(webview, JSON.stringify(msg.error ?? 'Unknown error'), msg.id);
-      } else {
-        const sid = request.sessionId;
-        if (sid) {
-          this._flushUserInputDisplayForRequest(msg.id, sid);
-        }
+      } else if (request.sessionId) {
+        this._flushUserInputDisplayForRequest(msg.id, request.sessionId);
       }
-      const requestEvent = request.event;
-      if (
-        requestEvent === 'get_context_usage' ||
-        requestEvent === 'rewind_files' ||
-        requestEvent === 'heartbeat' ||
-        this._isMcpRequestEvent(requestEvent)
-      ) {
-        this._finishRequest(msg.id);
-      } else {
-        this._emitStreamEnd(msg.id, webview);
-        // STREAM_END keeps pending webview for late SEND_ERROR; done is the final envelope.
-        this._finishRequest(msg.id);
-      }
+      if (request.chat) this._emitStreamEnd(msg.id, webview);
+      this._finishRequest(msg.id);
     }
   }
 
@@ -1714,7 +1607,7 @@ export class BridgeServer {
       || event === 'toggle_codex_mcp_server';
   }
 
-  private _handleInternalTextRequestLine(msg: any): boolean {
+  private _handleInternalTextRequestLine(msg: DaemonPacket): boolean {
     const request = this._textRequestResolvers.get(msg.id);
     if (!request) {
       return false;
@@ -1764,6 +1657,7 @@ export class BridgeServer {
 
     if (msg.done) {
       this._textRequestResolvers.delete(msg.id);
+      if (!this._textRequestResolvers.size) this._daemons.idle(undefined);
       clearTimeout(request.timeout);
       if (!msg.success) {
         request.reject(new Error(msg.error ?? 'Internal AI text request failed'));
@@ -1984,7 +1878,7 @@ export class BridgeServer {
     this._configListener?.dispose();
     this._runtimeContext.dispose();
     this._permissionIpc.dispose();
-    this._bridgeProcess?.kill();
+    this._daemons.dispose();
     // Output channel is also on context.subscriptions; avoid double-dispose races.
   }
 

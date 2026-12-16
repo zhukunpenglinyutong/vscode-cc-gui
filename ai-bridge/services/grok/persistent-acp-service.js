@@ -12,6 +12,7 @@
  *   (abort handled at daemon level)
  */
 
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -39,7 +40,7 @@ import {
 } from './grok-utils.js';
 import { requestPermissionFromJava } from '../../permission-ipc.js';
 import { AcpTerminalHost } from './acp-terminal-host.js';
-import { getRequestId } from '../../utils/request-context.js';
+import { requestContext, isRequestCancelled } from '../../utils/request-context.js';
 
 export { buildGrokContextUsagePayload, extractUsedTokens };
 
@@ -71,9 +72,6 @@ let activeTurnRuntime = null;
 const GROK_RUNTIME_MAX_IDLE_MS = 60 * 1000;
 const GROK_RUNTIME_CLEANUP_INTERVAL_MS = 15 * 1000;
 let runtimeCleanupInFlight = false;
-// Daemon request id that owns the in-flight turn, so a scoped abort (per
-// webview) only kills its own turn instead of another window's.
-let activeTurnRequestId = null;
 
 function normalizePermissionMode(mode) {
   const m = String(mode || '').trim().toLowerCase();
@@ -133,17 +131,16 @@ export function getRuntimeSnapshot() {
   };
 }
 
-function setActive(runtime, requestId = null) {
+function setActive(runtime, owner) {
   activeTurnRuntime = runtime || null;
-  activeTurnRequestId = runtime ? requestId : null;
+  if (runtime) runtime._livePermission.turn = owner;
 }
 
 function clearActiveIf(runtime) {
-  if (activeTurnRuntime === runtime) {
-    activeTurnRuntime = null;
-    activeTurnRequestId = null;
-  }
+  if (runtime?._livePermission) runtime._livePermission.turn = undefined;
+  if (activeTurnRuntime === runtime) activeTurnRuntime = null;
 }
+
 async function cleanupStaleRuntimes() {
   if (runtimeCleanupInFlight) return;
   runtimeCleanupInFlight = true;
@@ -232,7 +229,7 @@ async function createRuntime(params, { log } = {}) {
       if (isAutoApproveMode(mode)) return true;
       try {
         // default / plan / acceptEdits+exec: always surface the permission dialog
-        return await requestPermissionFromJava('run_terminal_command', {
+        return await requestContext.run(live.turn, requestPermissionFromJava, 'run_terminal_command', {
           command: info.commandLine || info.command,
           cwd: info.cwd,
         });
@@ -348,13 +345,13 @@ async function resetRuntimesByFilter(filterFn) {
 // Turn execution (serialized per runtime via simple lock)
 // =============================================================================
 
-async function executeTurn(runtime, params, normalizer, requestId = null) {
+async function executeTurn(runtime, params, normalizer) {
   if (!runtime || runtime.closed) {
     throw new Error('Grok runtime is closed');
   }
 
   runtime.activeTurnCount = (runtime.activeTurnCount || 0) + 1;
-  setActive(runtime, requestId);
+  setActive(runtime, requestContext.getStore());
   runtime.lastUsedAt = Date.now();
 
   const emit = (type, payload) => normalizer.handleAcpEvent(type, payload);
@@ -391,21 +388,22 @@ async function executeTurn(runtime, params, normalizer, requestId = null) {
     const originalOnNotif = runtime.client.onNotification;
     const originalOnFsWrite = runtime.client.onFsWrite;
     const originalOnServerRequest = runtime.client.onServerRequest;
-    runtime.client.onNotification = (method, p) => {
+    // The ACP connection may have been opened by a previous turn or preconnect.
+    runtime.client.onNotification = AsyncLocalStorage.bind((method, p) => {
       const usage = usageFromNotification(method, p);
       if (usage) rememberUsageOnRuntime(runtime, usage);
       emit('notification', { method, params: p });
       if (typeof originalOnNotif === 'function') {
         try { originalOnNotif(method, p); } catch {}
       }
-    };
-    runtime.client.onFsWrite = (payload) => {
+    });
+    runtime.client.onFsWrite = AsyncLocalStorage.bind((payload) => {
       emit('fs_write', payload);
       if (typeof originalOnFsWrite === 'function') {
         try { originalOnFsWrite(payload); } catch {}
       }
-    };
-    runtime.client.onServerRequest = async (method, paramsReq, id, acp) => {
+    });
+    runtime.client.onServerRequest = AsyncLocalStorage.bind(async (method, paramsReq, id, acp) => {
       emit('server_request', { method, params: paramsReq });
       if (isPermissionRequestMethod(method)) {
         const mode =
@@ -432,9 +430,10 @@ async function executeTurn(runtime, params, normalizer, requestId = null) {
         return originalOnServerRequest(method, paramsReq, id, acp);
       }
       return false;
-    };
+    });
 
     try {
+      if (isRequestCancelled()) return;
       const result = await runtime.client.prompt(sid, promptBlocks, TURN_PROMPT_TIMEOUT_MS);
 
       // Keep turn notification handler until after prompt_result is normalized —
@@ -500,17 +499,12 @@ export async function sendMessagePersistent(params = {}) {
     error: (...a) => console.error(...a),
   });
 
-  // Capture the daemon request id synchronously (the queued continuation may
-  // run after this request's async context has unwound) so a scoped abort can
-  // match this turn — same multi-window pattern as DSH's activeTurns map.
-  const requestId = getRequestId();
-
   // Purify the previous link before chaining: without the catch, one failed
   // turn leaves _turnQueue permanently rejected and every later send on a
   // healthy client fails instantly. The turn's own error still propagates to
   // its caller via the new chain link.
   runtime._turnQueue = runtime._turnQueue.catch(() => {}).then(async () => {
-    return executeTurn(runtime, params, normalizer, requestId);
+    if (!isRequestCancelled()) return executeTurn(runtime, params, normalizer);
   });
 
   try {
@@ -567,16 +561,10 @@ export async function resetRuntimePersistent(params = {}) {
  * abort-all). Mirrors abortDshTurns' scoping semantics.
  */
 export async function abortCurrentTurn(targetRequestIds) {
-  const runtime = activeTurnRuntime;
+  const runtime = Array.isArray(targetRequestIds)
+    ? getAllRuntimes().find(item => targetRequestIds.includes(item._livePermission.turn?.id))
+    : activeTurnRuntime;
   if (!runtime) return;
-  if (Array.isArray(targetRequestIds)) {
-    const targets = targetRequestIds.map(String).filter(Boolean);
-    if (!activeTurnRequestId || !targets.includes(activeTurnRequestId)) {
-      return;
-    }
-  }
-
-  console.log('[GROK-DAEMON] abortCurrentTurn epoch=' + (runtime.epoch || '(none)'));
 
   clearActiveIf(runtime);
 
@@ -596,7 +584,6 @@ export async function shutdownPersistentRuntimes() {
   }
   runtimes.clear();
   activeTurnRuntime = null;
-  activeTurnRequestId = null;
   console.log('[GROK-DAEMON] shutdown all Grok runtimes');
 }
 
@@ -783,7 +770,6 @@ export const __testing = {
   resetRegistry: () => {
     runtimes.clear();
     activeTurnRuntime = null;
-    activeTurnRequestId = null;
   },
   /**
    * Lightweight fake runtime for unit tests (no real Grok CLI).
@@ -813,8 +799,7 @@ export const __testing = {
     return rt;
   },
   forceSetActiveTurn: (runtime, requestId = null) => {
-    activeTurnRuntime = runtime || null;
-    activeTurnRequestId = runtime ? requestId : null;
+    setActive(runtime, requestId ? { id: requestId } : undefined);
   },
   triggerCleanup: () => cleanupStaleRuntimes(),
   getRuntimeSnapshot,

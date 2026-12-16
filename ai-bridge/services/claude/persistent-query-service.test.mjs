@@ -457,3 +457,28 @@ test('abortCurrentTurn still disposes an active runtime explicitly', async () =>
   await assert.rejects(turnPromise, /Turn aborted/);
   assert.equal(runtime.closed, true);
 });
+
+test('reused SDK tool callbacks use the live turn context and leave tool input untouched', async () => {
+  const { requestContext, getRequestId } = await import('../../utils/request-context.js');
+  const factory = createQueryFactory();
+  __testing.setQueryFn(factory.queryFn);
+  const context = await __testing.buildRequestContext({
+    sessionId: 'session-tools', runtimeSessionEpoch: 'epoch-tools', cwd: process.cwd(), message: 'tool'
+  });
+  context.options.canUseTool = (tool, input, options) => ({
+    owner: getRequestId(), input, stamp: options.bridgeRequestId,
+  });
+  const runtime = await __testing.acquireRuntime(context);
+  const running = requestContext.run({ id: 'turn' }, () => __testing.executeTurn(runtime, context));
+  const invoke = () => requestContext.run({ id: 'preconnect' }, () =>
+    runtime.query.options.canUseTool('Read', { label: 'test' }));
+  // Inter-turn tail while the reader is draining belongs to no new request.
+  const before = await invoke();
+  await waitForTurnSink(runtime);
+  const live = await invoke();
+  await __testing.abortCurrentTurn();
+  await assert.rejects(running, /Turn aborted/);
+  assert.equal(before.owner, null);
+  assert.deepEqual(live, { owner: 'turn', input: { label: 'test' }, stamp: 'turn' });
+  assert.equal((await invoke()).owner, null);
+});

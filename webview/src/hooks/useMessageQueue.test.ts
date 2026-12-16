@@ -23,6 +23,19 @@ describe('useMessageQueue', () => {
     return { ...hook, onExecute };
   };
 
+  it('keeps an unconfirmed queued message and attachments without retrying on rerender', async () => {
+    let complete: (value: boolean) => void = () => {};
+    const execute = vi.fn(() => new Promise<boolean>(resolve => { complete = resolve; }));
+    const { result, rerender } = renderHook(() => useMessageQueue({ isLoading: false, onExecute: execute }));
+    const file = { id: 'f', fileName: 'f.png', mediaType: 'image/png', data: 'YQ==' };
+    act(() => result.current.enqueue('draft', [file]));
+    expect(execute).toHaveBeenCalledTimes(1);
+    await act(async () => { complete(false); });
+    rerender();
+    expect(result.current.queue).toMatchObject([{ content: 'draft', attachments: [file], unconfirmed: true }]);
+    expect(execute).toHaveBeenCalledTimes(1);
+  });
+
   it('executes the queued message once loading finishes', () => {
     const { result, onExecute } = renderQueue(true);
 
@@ -144,4 +157,21 @@ describe('useMessageQueue', () => {
     expect(result.current.queueApi.hasQueuedMessages).toBe(false);
     expect(onExecute).not.toHaveBeenCalled();
   });
+});
+
+it('holds later entries when the first unconfirmed message returns to the editor', async () => {
+  const execute = vi.fn().mockResolvedValue(false);
+  const { result, rerender } = renderHook(
+    (isLoading: boolean) => useMessageQueue({ isLoading, onExecute: execute }),
+    { initialProps: true },
+  );
+  act(() => {
+    result.current.enqueue('first');
+    result.current.enqueue('second');
+  });
+  await act(async () => { rerender(false); });
+  expect(execute).toHaveBeenCalledTimes(1);
+  await act(async () => { result.current.dequeue(result.current.queue[0].id); });
+  expect(result.current.queue[0]).toMatchObject({ content: 'second', unconfirmed: true });
+  expect(execute).toHaveBeenCalledTimes(1);
 });

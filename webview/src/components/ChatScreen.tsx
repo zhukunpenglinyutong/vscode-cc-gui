@@ -2,7 +2,7 @@ import { type RefObject, useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ChatInputBox } from './ChatInputBox';
 import type {
-  Attachment,
+  SubmitChatMessage,
   ChatInputBoxHandle,
 } from './ChatInputBox/types';
 import { MessageAnchorRail } from './MessageAnchorRail';
@@ -72,7 +72,7 @@ export interface ChatScreenProps {
   onKeepAll: FileChangeMgmt['handleKeepAll'];
 
   // Submit / interrupt / nav
-  onSubmit: (content: string, attachments?: Attachment[]) => void;
+  onSubmit: SubmitChatMessage;
   onInterrupt: () => void;
   onRewind: () => void;
   onNavigateToProviderSettings: () => void;

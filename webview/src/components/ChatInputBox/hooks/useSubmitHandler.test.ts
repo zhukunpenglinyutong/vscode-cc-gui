@@ -113,6 +113,37 @@ describe('useSubmitHandler', () => {
     expect(onInstallSdk).toHaveBeenCalled();
   });
 
+  it('keeps input and attachments editable until acceptance, without clearing subsequent edits', async () => {
+    let accept: (value: boolean) => void = () => {};
+    const onSubmit = vi.fn(() => new Promise<boolean>(resolve => { accept = resolve; }));
+    const clearInput = vi.fn();
+    const setInternalAttachments = vi.fn();
+    const recordInputHistory = vi.fn();
+    const completion = { close: vi.fn() };
+    let input = 'draft';
+    const { result } = renderHook(() => useSubmitHandler({
+      getTextContent: () => input, invalidateCache: vi.fn(), attachments: [createAttachment('a1')],
+      isLoading: false, sdkStatusLoading: false, sdkInstalled: true, currentProvider: 'claude',
+      clearInput, cancelPendingInput: vi.fn(), externalAttachments: undefined, setInternalAttachments,
+      fileCompletion: completion, commandCompletion: completion, agentCompletion: completion,
+      promptCompletion: completion, dollarCommandCompletion: completion, recordInputHistory, onSubmit, t: key => key,
+    }));
+    const first = result.current();
+    result.current();
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+    expect(clearInput).not.toHaveBeenCalled();
+    accept(false);
+    await first;
+    expect(recordInputHistory).not.toHaveBeenCalled();
+    expect(setInternalAttachments).not.toHaveBeenCalled();
+    const second = result.current();
+    input = 'next';
+    accept(true);
+    await second;
+    expect(clearInput).not.toHaveBeenCalled();
+    expect(recordInputHistory).toHaveBeenCalledWith('draft');
+  });
+
   it('submits content, closes completions, records history, and clears input', () => {
     vi.useFakeTimers();
     const clearInput = vi.fn();

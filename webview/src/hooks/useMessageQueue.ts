@@ -1,19 +1,14 @@
 import { useState, useCallback, useEffect, useRef } from 'react';
 import { readQueue, savePageState } from '../contexts/pageState';
-import type { Attachment } from '../components/ChatInputBox/types';
+import type { Attachment, QueuedMessage, SubmitChatMessage } from '../components/ChatInputBox/types';
 
-export interface QueuedMessage {
-  id: string;
-  content: string;
-  attachments?: Attachment[];
-  queuedAt: number;
-}
+export type { QueuedMessage } from '../components/ChatInputBox/types';
 
 export interface UseMessageQueueOptions {
   /** Whether AI is currently processing */
   isLoading: boolean;
   /** Callback to execute a message */
-  onExecute: (content: string, attachments?: Attachment[]) => void;
+  onExecute: SubmitChatMessage;
 }
 
 export interface UseMessageQueueReturn {
@@ -37,9 +32,17 @@ export function useMessageQueue({
   isLoading,
   onExecute,
 }: UseMessageQueueOptions): UseMessageQueueReturn {
-  const [queue, setQueue] = useState(readQueue);
-  const paused = useRef(queue.length > 0 && !isLoading);
-  useEffect(() => { savePageState({ queue }); }, [queue]);
+  const [queue, setQueue] = useState(() => {
+    const restored = readQueue();
+    if (restored.length && !isLoading) restored[0] = { ...restored[0], unconfirmed: true };
+    return restored;
+  });
+  const sending = useRef<string | null>(null);
+  useEffect(() => () => { sending.current = null; }, []);
+  useEffect(() => {
+    savePageState({ queue: queue.map(item =>
+      item.id === sending.current ? { ...item, unconfirmed: true } : item) });
+  }, [queue]);
 
   // Generate unique ID
   const generateId = useCallback(() => {
@@ -59,30 +62,44 @@ export function useMessageQueue({
 
   // Remove message from queue
   const dequeue = useCallback((id: string) => {
-    setQueue(prev => prev.filter(item => item.id !== id));
+    setQueue(prev => {
+      const remaining = prev.filter(item => item.id !== id);
+      // Restoring an unconfirmed entry for editing is not authorization to
+      // execute its dependent follow-ups ahead of the edited request.
+      if (remaining.length && prev[0]?.id === id && prev[0].unconfirmed) {
+        remaining[0] = { ...remaining[0], unconfirmed: true };
+      }
+      return remaining;
+    });
   }, []);
 
   // Clear entire queue
   const clearQueue = useCallback(() => {
+    sending.current = null;
     setQueue([]);
   }, []);
 
-  // Auto-execute next message whenever the chat is idle. Dequeue and execute
-  // must stay atomic inside this effect: deferring the execution behind a
-  // timer let the very next re-render (the dequeue's own state update) run
-  // effect cleanup, cancel the timer, and silently drop the already-dequeued
-  // message. Checking "idle && non-empty" instead of a loading transition also
-  // covers messages enqueued while `isLoading` was already flipping to false.
+  // Save the uncertain outcome before handing the message to the transport.
+  // A reload during acceptance may recover the draft but must not retry it.
   useEffect(() => {
-    if (isLoading || queue.length === 0) {
-      paused.current = false;
-      return;
+    const next = queue[0];
+    if (isLoading || !next || next.unconfirmed || sending.current) return;
+    sending.current = next.id;
+    savePageState({ queue: [{ ...next, unconfirmed: true }, ...queue.slice(1)] });
+    const finish = (accepted: boolean) => {
+      if (sending.current !== next.id) return;
+      sending.current = null;
+      if (accepted) dequeue(next.id);
+      else setQueue(items => items.map(item => item.id === next.id ? { ...item, unconfirmed: true } : item));
+    };
+    try {
+      const receipt = onExecute(next.content, next.attachments);
+      if (receipt instanceof Promise) void receipt.then(finish, () => finish(false));
+      else finish(receipt !== false);
+    } catch {
+      finish(false);
     }
-    if (paused.current) return;
-    const nextMessage = queue[0];
-    setQueue(prev => prev.slice(1));
-    onExecute(nextMessage.content, nextMessage.attachments);
-  }, [isLoading, queue, onExecute]);
+  }, [isLoading, queue, onExecute, dequeue]);
 
   return {
     queue,

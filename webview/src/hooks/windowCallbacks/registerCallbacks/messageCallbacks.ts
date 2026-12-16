@@ -400,8 +400,8 @@ export function registerMessageCallbacks(
 
         return finalizeMessageList(prev, patched);
       });
-    } catch (error) {
-      console.error('[Frontend] Failed to parse messages:', error);
+    } catch {
+      console.error('[Frontend] Invalid message snapshot');
     }
   };
 
@@ -410,7 +410,8 @@ export function registerMessageCallbacks(
     // callbacks to prevent cleared messages from being restored
     if (window.__sessionTransitioning) return;
     const sequence = parseSequence(sequenceArg);
-    const minAcceptedSequence = window.__minAcceptedUpdateSequence ?? 0;
+    // Include the coalescer's current slot. Equal sequences can carry a revised snapshot.
+    const minAcceptedSequence = Math.max(window.__minAcceptedUpdateSequence ?? 0, pendingUpdateSequence ?? 0);
     if (sequence != null && sequence < minAcceptedSequence) {
       return;
     }
@@ -589,7 +590,6 @@ export function registerMessageCallbacks(
         return next;
       }
 
-      console.debug('[patchMessageUuid] no matching unresolved user message found for content:', content);
       return prev;
     });
   };

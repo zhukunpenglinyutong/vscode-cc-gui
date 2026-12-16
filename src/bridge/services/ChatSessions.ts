@@ -19,14 +19,27 @@ export interface ChatBinding {
   sessionId: string;
   status: string;
   titleRequest?: string;
+  cancelTransition?: () => void;
+  previousToken?: string;
   title?: string;
   manualTitle?: boolean;
+}
+
+export interface BindingTarget {
+  sessionId?: string;
+  workspace?: string;
+  cwd?: string;
+  initialProvider?: boolean;
 }
 
 interface Request {
   readonly binding: ChatBinding;
   readonly event: string;
   readonly chat: boolean;
+  phase: 'pending' | 'running' | 'ending' | 'stopping';
+  resolve?: (accepted: boolean) => void;
+  timer?: ReturnType<typeof setTimeout>;
+  failure?: string;
   readonly sent: Readonly<{ sessionId: string; model: string; permissionMode: string }>;
   sessionId: string;
   model: string;
@@ -54,7 +67,10 @@ export class ChatSessions {
   }
 
   open(binding: ChatBinding, epoch: unknown) {
-    if (binding.page.open(epoch)) this.aliases.set(binding.page.view, binding);
+    if (binding.page.open(epoch)) {
+      binding.cancelTransition?.();
+      this.aliases.set(binding.page.view, binding);
+    }
   }
 
   get pages() { return this.bindings.values(); }
@@ -73,14 +89,18 @@ export class ChatSessions {
     return binding;
   }
 
-  replace(old: ChatBinding, provider: RuntimeProviderId, sessionId = '', workspace = old.workspace, cwd = old.cwd) {
+  replace(old: ChatBinding, provider: RuntimeProviderId, target: BindingTarget) {
+    const { sessionId = '', workspace = old.workspace, cwd = old.cwd } = target;
     const next: ChatBinding = {
       page: old.page, panelId: old.panelId, webview: old.webview, generation: old.generation + 1,
       workspace, cwd, provider, sessionId, status: 'Idle',
       model: provider === old.provider ? old.model : '',
       mode: provider === old.provider ? old.mode : 'default', effort: old.effort,
     };
-    next.page.resetBinding();
+    // On first mount set_provider and set_model arrive in the same JS task.
+    // Selecting the provider for an unused panel retires no conversation.
+    if (!target.initialProvider || old.generation > 1 || old.sessionId
+      || old.titleRequest || old.workspace !== workspace || old.cwd !== cwd) next.page.resetBinding();
     this.aliases.set(next.page.view, next);
     this.bindings.set(old.webview, next);
     return next;
@@ -91,14 +111,19 @@ export class ChatSessions {
     this.bindings.delete(webview);
   }
 
-  track(id: string, event: string, binding: ChatBinding, params: Record<string, unknown>) {
+  track(id: string, event: string, binding: ChatBinding, params: Record<string, unknown>, confirm = false) {
     const model = typeof params.model === 'string' ? params.model : binding.model;
     const permissionMode = typeof params.permissionMode === 'string' ? params.permissionMode : binding.mode;
     const sessionId = binding.sessionId;
     const sent = Object.freeze({ sessionId, model, permissionMode });
     const chat = isSend(event);
-    this.requests.set(id, { binding, event, chat, sent, sessionId, model });
-    if (chat) binding.titleRequest = id;
+    const request: Request = { binding, event, chat, sent, sessionId, model, phase: confirm ? 'pending' : 'running' };
+    this.requests.set(id, request);
+    if (chat) {
+      binding.titleRequest = id;
+      binding.page.beginTurn(id);
+    }
+    return request;
   }
 
   request(id: string) {
@@ -119,6 +144,23 @@ export class ChatSessions {
     return ids;
   }
 
+  claim(request: Request, id: string) {
+    if (request.sessionId && id !== request.sessionId) return false;
+    if (this.hasWriter(request.binding, id, request)) return false;
+    request.sessionId = request.binding.sessionId = id;
+    return true;
+  }
+
+  hasWriter(binding: ChatBinding, target = binding.sessionId, except?: Request) {
+    for (const request of this.requests.values()) {
+      if (request === except) continue;
+      const { chat, binding: owner, sessionId } = request;
+      if (chat && (owner === binding || (owner.workspace === binding.workspace && owner.provider === binding.provider
+        && sessionId && sessionId === target))) return true;
+    }
+    return false;
+  }
+
   busy(provider: string, sessionId: string) {
     for (const request of this.requests.values()) {
       if (request.chat && request.binding.provider === provider
@@ -128,6 +170,10 @@ export class ChatSessions {
   }
 
   finish(id: string) {
+    const request = this.requests.get(id);
+    if (!request) return;
+    clearTimeout(request.timer);
+    request.resolve?.(false);
     this.requests.delete(id);
   }
 

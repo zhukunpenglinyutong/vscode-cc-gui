@@ -1,6 +1,9 @@
-import { useCallback } from 'react';
-import type { Attachment } from '../types.js';
+import { useCallback, useContext, useEffect, useRef } from 'react';
+import type { Attachment, SubmitChatMessage } from '../types.js';
 import type { Dispatch, SetStateAction } from 'react';
+
+import { UIStateContext } from '../../../contexts/UIStateContext';
+import { remainingAttachments } from '../../../contexts/pageState';
 
 interface CompletionLike {
   close: () => void;
@@ -28,24 +31,15 @@ export interface UseSubmitHandlerOptions {
   promptCompletion: CompletionLike;
   dollarCommandCompletion: CompletionLike;
   recordInputHistory: (text: string) => void;
-  onSubmit?: (content: string, attachmentsToSend?: Attachment[]) => void;
+  onSubmit?: SubmitChatMessage;
   onInstallSdk?: () => void;
   addToast?: (message: string, type: 'info' | 'warning' | 'error' | 'success') => void;
   t: (key: string, options?: Record<string, unknown>) => string;
 }
 
-/**
- * useSubmitHandler - Submit logic for the chat input box
- *
- * - Validates SDK state and empty input
- * - Records input history
- * - Clears input/attachments for responsiveness
- * - Defers onSubmit to allow UI update
- */
 export function useSubmitHandler({
   getTextContent,
   attachments,
-  isLoading,
   sdkStatusLoading,
   sdkInstalled,
   currentProvider,
@@ -66,7 +60,32 @@ export function useSubmitHandler({
   addToast,
   t,
 }: UseSubmitHandlerOptions) {
-  return useCallback(() => {
+  const pending = useRef(false);
+  const consumeDraftRef = useContext(UIStateContext)?.consumeDraftRef;
+  const consumeDraft = useCallback((content: string, submitted: Attachment[]) => {
+    invalidateCache();
+    if (getTextContent() === content) {
+      cancelPendingInput();
+      clearInput();
+    }
+    if (externalAttachments === undefined) {
+      const remaining = remainingAttachments(attachments, submitted);
+      setInternalAttachments(remaining);
+      if (!remaining.length) clearAttachmentsDraft?.();
+    }
+  }, [invalidateCache, getTextContent, cancelPendingInput, clearInput, externalAttachments,
+    attachments, setInternalAttachments, clearAttachmentsDraft]);
+
+  useEffect(() => {
+    if (!consumeDraftRef) return;
+    const detached = consumeDraftRef.current;
+    consumeDraftRef.current = consumeDraft;
+    return () => { consumeDraftRef.current = detached; };
+  }, [consumeDraftRef, consumeDraft]);
+
+  useEffect(() => () => { pending.current = false; }, []);
+  return useCallback(async () => {
+    if (pending.current || !onSubmit) return;
     // Force fresh DOM read to avoid stale cache (e.g., after paste)
     invalidateCache();
     const content = getTextContent();
@@ -99,38 +118,32 @@ export function useSubmitHandler({
     promptCompletion.close();
     dollarCommandCompletion.close();
 
-    // Record input history
-    recordInputHistory(content);
-
-    const attachmentsToSend = attachments.length > 0 ? [...attachments] : undefined;
-
-    // Cancel any pending debounced input callbacks before clearing
-    // This prevents stale values from refilling the input after submit
-    cancelPendingInput();
-    clearInput();
-    if (externalAttachments === undefined) {
-      setInternalAttachments([]);
-      // Clear attachments draft from localStorage
-      clearAttachmentsDraft?.();
+    pending.current = true;
+    try {
+      const result = onSubmit(content, attachments.length > 0 ? [...attachments] : undefined);
+      const accepted = result instanceof Promise ? await result : result;
+      if (accepted === false) return;
+      if (!pending.current) {
+        if (accepted === true) consumeDraftRef?.current(content, attachments);
+        return;
+      }
+    } catch {
+      addToast?.(t('chat.bridgeUnavailable'), 'error');
+      return;
+    } finally {
+      pending.current = false;
     }
-
-    // Call onSubmit even when loading - let parent handle queueing
-    setTimeout(() => {
-      onSubmit?.(content, attachmentsToSend);
-    }, 10);
+    recordInputHistory(content);
+    (consumeDraftRef?.current ?? consumeDraft)(content, attachments);
   }, [
     getTextContent,
     invalidateCache,
     attachments,
-    isLoading,
     sdkStatusLoading,
     sdkInstalled,
     currentProvider,
-    clearInput,
-    cancelPendingInput,
-    externalAttachments,
-    setInternalAttachments,
-    clearAttachmentsDraft,
+    consumeDraftRef,
+    consumeDraft,
     fileCompletion,
     commandCompletion,
     agentCompletion,

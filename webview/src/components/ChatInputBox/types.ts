@@ -17,6 +17,8 @@ export interface FileTagInfo {
   absolutePath: string;
 }
 
+export type SubmitChatMessage = (content: string, attachments?: Attachment[]) => boolean | Promise<boolean> | void;
+
 /**
  * File attachment
  */
@@ -898,7 +900,7 @@ export interface ChatInputBoxProps {
 
   // Event callbacks
   /** Submit message */
-  onSubmit?: (content: string, attachments?: Attachment[]) => void;
+  onSubmit?: SubmitChatMessage;
   /** Stop generation */
   onStop?: () => void;
   /** Input change */
@@ -1130,4 +1132,5 @@ export interface QueuedMessage {
   attachments?: Attachment[];
   /** Timestamp when queued */
   queuedAt: number;
+  unconfirmed?: boolean;
 }

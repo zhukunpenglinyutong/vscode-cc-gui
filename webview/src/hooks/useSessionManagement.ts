@@ -1,8 +1,9 @@
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { TFunction } from 'i18next';
 import type { ClaudeMessage, HistoryData } from '../types';
 import { useHistoryDeletion } from './useHistoryDeletion';
-import { sendBridgeEvent } from '../utils/bridge';
+import { releaseSessionTransition, startSessionTransition } from './windowCallbacks/sessionTransition';
+import { requestChatEvent, sendBridgeEvent } from '../utils/bridge';
 import { getSkipNewSessionConfirm } from '../utils/skipNewSessionConfirm';
 import { clearAllPersistedExpanded } from '../utils/expandedState';
 
@@ -44,6 +45,7 @@ interface UseSessionManagementOptions {
    * session when the user switches away.
    */
   clearQueuedMessages?: () => void;
+  onTransitionAccepted?: (provider?: string, workspaceChanged?: boolean) => void;
 }
 
 interface UseSessionManagementReturn {
@@ -51,7 +53,7 @@ interface UseSessionManagementReturn {
   showInterruptConfirm: boolean;
   suppressNextStatusToastRef: React.MutableRefObject<boolean>;
   createNewSession: () => void;
-  forceCreateNewSession: () => void;
+  forceCreateNewSession: () => boolean | Promise<boolean>;
   forceCreateNewSessionWithProvider: (providerId: string) => void;
   handleConfirmNewSession: () => void;
   handleCancelNewSession: () => void;
@@ -99,12 +101,16 @@ export function useSessionManagement({
   addToast,
   t,
   clearQueuedMessages,
+  onTransitionAccepted,
 }: UseSessionManagementOptions): UseSessionManagementReturn {
   const [showNewSessionConfirm, setShowNewSessionConfirm] = useState(false);
   const [showInterruptConfirm, setShowInterruptConfirm] = useState(false);
-  const pendingActionRef = useRef<'newSession' | null>(null);
+  const pendingTransition = useRef<string | null>(null);
   const suppressNextStatusToastRef = useRef(false);
-  const transitionTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => {
+    pendingTransition.current = null;
+    releaseSessionTransition();
+  }, []);
   const historyDataRef = useRef(historyData);
   historyDataRef.current = historyData;
   const currentProviderRef = useRef(currentProvider);
@@ -128,9 +134,8 @@ export function useSessionManagement({
     liveSessionSnapshotRef.current = null;
     setHasReturnableSession(false);
   }, []);
-  const beginSessionTransition = useCallback((nextSessionId: string | null, nextTitle: string | null) => {
-    window.__sessionTransitioning = true;
-    window.__sessionTransitionToken = createSessionTransitionToken();
+  const beginSessionTransition = useCallback((nextSessionId: string | null, nextTitle: string | null, token: string) => {
+    startSessionTransition(token);
     // Clear expand/collapse cache on session switch to avoid unbounded growth
     clearAllPersistedExpanded();
     // Use the single cleanup entry point exposed by useWindowCallbacks.
@@ -148,213 +153,131 @@ export function useSessionManagement({
       setLoadingState(false);
       setIsThinking(false);
       setStreamingActive(false);
+      clearQueuedMessages?.();
     }
     // Always clear messages after reset so a concurrent deferred updater that
     // slipped through still loses to this last write in the same tick.
     setMessages([]);
-    // Queued messages were typed against the outgoing session — dropping them
-    // here keeps them from firing into the freshly opened one. The reset via
-    // window.__resetTransientUiState above already clears the queue too (it
-    // also covers the host-driven clearMessages path); this explicit call only
-    // guards the fallback branch where that global isn't registered yet.
-    // A plain interrupt (no transition) intentionally keeps the queue so the
-    // pending messages still get sent once the turn ends.
-    if (clearQueuedMessages) {
-      clearQueuedMessages();
-    }
     setCurrentSessionId(nextSessionId);
     setCustomSessionTitle(nextTitle);
     setUsagePercentage(0);
     setUsageUsedTokens(undefined);
     setUsageMaxTokens(undefined);
-
-    // FIX: Safety timeout to auto-release the session transition guard.
-    // If the backend's historyLoadComplete signal is lost (e.g., JCEF IPC failure
-    // during webview reload, or a backend error that prevents the callback),
-    // __sessionTransitioning would remain true permanently, silently dropping ALL
-    // message callbacks (updateMessages, onContentDelta, onStreamStart, etc.).
-    // This makes the webview appear "dead" while the backend continues working.
-    if (transitionTimeoutRef.current !== null) {
-      clearTimeout(transitionTimeoutRef.current);
-    }
-    const token = window.__sessionTransitionToken;
-    transitionTimeoutRef.current = setTimeout(() => {
-      transitionTimeoutRef.current = null;
-      if (window.__sessionTransitioning && window.__sessionTransitionToken === token) {
-        console.warn('[SessionManagement] Transition guard timed out — auto-releasing');
-        window.__sessionTransitioning = false;
-        window.__sessionTransitionToken = null;
-      }
-    }, 15_000); // 15 seconds — generous enough for slow history loads
   }, [clearToasts, setStatus, setLoadingState, setIsThinking, setStreamingActive, setMessages, setCurrentSessionId, setCustomSessionTitle, setUsagePercentage, setUsageUsedTokens, setUsageMaxTokens, clearQueuedMessages]);
 
-  // Create new session
-  const createNewSession = useCallback(() => {
-    // [FIX] Prioritize loading check - if AI is responding, must interrupt first
-    // This prevents creating new session without stopping the current conversation
-    if (loading) {
-      // If loading (AI is responding), show interrupt confirmation.
-      // NOTE: The "don't ask again" preference deliberately does NOT apply here —
-      // interrupting an in-progress AI response is a more dangerous operation
-      // and must always require explicit confirmation.
-      pendingActionRef.current = 'newSession';
-      setShowInterruptConfirm(true);
-    } else if (messages.length > 0) {
-      // If the user previously ticked "don't ask again", skip the dialog and
-      // proceed directly. Preference is read fresh each call so the setting
-      // page toggle takes effect immediately.
-      if (getSkipNewSessionConfirm()) {
-        clearLiveSessionSnapshot();
-        beginSessionTransition(null, null);
-        sendBridgeEvent('create_new_session');
-        return;
-      }
-      // If there are messages but not loading, show new session confirmation
-      pendingActionRef.current = 'newSession';
-      setShowNewSessionConfirm(true);
-    } else {
-      // If empty and not loading, directly create new session
+  useEffect(() => {
+    const resetWorkspace = () => {
+      // The host has already replaced this binding. A preceding history/new
+      // request can no longer commit, and no session_id reply is needed.
+      pendingTransition.current = null;
+      beginSessionTransition(null, null, createSessionTransitionToken());
       clearLiveSessionSnapshot();
-      beginSessionTransition(null, null);
-      sendBridgeEvent('create_new_session');
-    }
-  }, [beginSessionTransition, clearLiveSessionSnapshot, messages.length, loading]);
+      setShowNewSessionConfirm(false);
+      setShowInterruptConfirm(false);
+      setHistoryData(null);
+      if (currentView === 'history') setCurrentView('chat');
+      onTransitionAccepted?.(undefined, true);
+      releaseSessionTransition();
+    };
+    window.addEventListener('ccgui-workspace-changed', resetWorkspace);
+    return () => window.removeEventListener('ccgui-workspace-changed', resetWorkspace);
+  }, [beginSessionTransition, clearLiveSessionSnapshot, currentView, setHistoryData, setCurrentView, onTransitionAccepted]);
 
-  // Force create new session (no confirmation, used by /clear /new /reset commands)
-  const forceCreateNewSession = useCallback(() => {
-    if (loading) {
-      sendBridgeEvent('interrupt_session');
+  const transition = useCallback((
+    sessionId: string | null, title: string | null, provider?: string, afterCommit?: () => void,
+  ) => {
+    if (pendingTransition.current) return false;
+    const transitionToken = createSessionTransitionToken();
+    pendingTransition.current = transitionToken;
+    const event = sessionId ? 'load_session' : 'create_new_session';
+    const finish = (accepted: boolean) => {
+      if (pendingTransition.current !== transitionToken) return false;
+      pendingTransition.current = null;
+      if (!accepted) {
+        addToast(t('chat.transitionFailed', { defaultValue: 'Could not switch sessions. Refresh and retry.' }), 'error');
+        return false;
+      }
+      beginSessionTransition(sessionId, title, transitionToken);
+      onTransitionAccepted?.(provider);
+      afterCommit?.();
+      return true;
+    };
+    if (window.__ccguiRequest) {
+      // The host validates the whole target before retiring the old turn. While
+      // pending, its messages and approval callbacks must still be accepted.
+      return requestChatEvent(event, {
+        transitionToken, provider: provider ?? currentProviderRef.current,
+        ...(sessionId && { sessionId }),
+      }).then(finish);
     }
-    clearLiveSessionSnapshot();
-    beginSessionTransition(null, null);
-    sendBridgeEvent('create_new_session');
-  }, [beginSessionTransition, clearLiveSessionSnapshot, loading]);
+    // Older hosts only expose individual string commands.
+    if (loading && !sendBridgeEvent('interrupt_session')) return finish(false);
+    if (provider && !sendBridgeEvent('set_provider', provider)) return finish(false);
+    return finish(sendBridgeEvent(event, sessionId ? JSON.stringify({ sessionId, provider }) : ''));
+  }, [loading, beginSessionTransition, onTransitionAccepted, addToast, t]);
 
-  const forceCreateNewSessionWithProvider = useCallback((providerId: string) => {
-    if (loading) {
-      sendBridgeEvent('interrupt_session');
-    }
-    clearLiveSessionSnapshot();
-    beginSessionTransition(null, null);
-    sendBridgeEvent('set_provider', providerId);
-    sendBridgeEvent('create_new_session');
-  }, [beginSessionTransition, clearLiveSessionSnapshot, loading]);
+  const forceCreateNewSession = useCallback(
+    () => transition(null, null, undefined, clearLiveSessionSnapshot), [transition, clearLiveSessionSnapshot],
+  );
+  const forceCreateNewSessionWithProvider = useCallback(
+    (providerId: string) => transition(null, null, providerId, clearLiveSessionSnapshot), [transition, clearLiveSessionSnapshot],
+  );
+  const createNewSession = useCallback(() => {
+    if (loading) setShowInterruptConfirm(true);
+    else if (messages.length && !getSkipNewSessionConfirm()) setShowNewSessionConfirm(true);
+    else void forceCreateNewSession();
+  }, [messages.length, loading, forceCreateNewSession]);
 
-  // Confirm new session
   const handleConfirmNewSession = useCallback(() => {
     setShowNewSessionConfirm(false);
-    // [FIX] Safety check: if loading started while dialog was open, send interrupt first
-    if (loading) {
-      sendBridgeEvent('interrupt_session');
-    }
-    clearLiveSessionSnapshot();
-    beginSessionTransition(null, null);
-    sendBridgeEvent('create_new_session');
-    pendingActionRef.current = null;
-  }, [beginSessionTransition, clearLiveSessionSnapshot, loading]);
-
-  // Cancel new session
-  const handleCancelNewSession = useCallback(() => {
-    setShowNewSessionConfirm(false);
-    pendingActionRef.current = null;
-  }, []);
-
-  // Confirm interrupt
+    void forceCreateNewSession();
+  }, [forceCreateNewSession]);
+  const handleCancelNewSession = useCallback(() => setShowNewSessionConfirm(false), []);
   const handleConfirmInterrupt = useCallback(() => {
     setShowInterruptConfirm(false);
-    // Send interrupt signal and create new session
-    sendBridgeEvent('interrupt_session');
-    clearLiveSessionSnapshot();
-    beginSessionTransition(null, null);
-    sendBridgeEvent('create_new_session');
-    pendingActionRef.current = null;
-  }, [beginSessionTransition, clearLiveSessionSnapshot]);
+    void forceCreateNewSession();
+  }, [forceCreateNewSession]);
+  const handleCancelInterrupt = useCallback(() => setShowInterruptConfirm(false), []);
 
-  // Cancel interrupt
-  const handleCancelInterrupt = useCallback(() => {
-    setShowInterruptConfirm(false);
-    pendingActionRef.current = null;
-  }, []);
-
-  // Load history session
   const loadHistorySession = useCallback((sessionId: string, provider?: string) => {
-    // [FIX] Send interrupt signal if AI is responding
-    if (loading) {
-      sendBridgeEvent('interrupt_session');
+    const data = historyDataRef.current;
+    const resolvedProvider = provider || data?.sessions?.find(s => s.sessionId === sessionId)?.provider
+      || data?.provider || currentProviderRef.current;
+    const session = data?.sessions?.find(s => s.sessionId === sessionId
+      && (s.provider || data.provider) === resolvedProvider);
+    if (!sessionId.trim() || !resolvedProvider) {
+      addToast(t('history.loadFailed'), 'error');
+      return;
     }
+    void transition(sessionId, session?.title ?? null, resolvedProvider, () => {
+      if (!liveSessionSnapshotRef.current) {
+        liveSessionSnapshotRef.current = {
+          sessionId: currentSessionId, title: customSessionTitle, messages,
+          provider: currentProvider || data?.sessions?.find(s => s.sessionId === currentSessionId)?.provider,
+        };
+        setHasReturnableSession(true);
+      }
+      setCurrentView('chat');
+    });
+  }, [transition, currentSessionId, customSessionTitle, currentProvider, messages, setCurrentView, addToast, t]);
 
-    // Snapshot whatever was on screen before this history detour so the user can
-    // get back to it (see returnToLiveSession). Skip if we're already mid-detour —
-    // browsing several history items in a row must keep pointing back at the
-    // original live session, not the last-viewed history item.
-    if (liveSessionSnapshotRef.current === null) {
-      const liveProvider =
-        currentProviderRef.current
-        || historyDataRef.current?.sessions?.find(s => s.sessionId === currentSessionId)?.provider
-        || undefined;
-      liveSessionSnapshotRef.current = {
-        sessionId: currentSessionId,
-        title: customSessionTitle,
-        messages,
-        provider: liveProvider,
-      };
-      setHasReturnableSession(true);
-    }
-
-    const resolvedProvider = provider
-      || historyDataRef.current?.sessions?.find(s => s.sessionId === sessionId)?.provider
-      || 'claude';
-    const session = historyDataRef.current?.sessions?.find(s =>
-      s.sessionId === sessionId && (s.provider || 'claude') === resolvedProvider
-    ) || historyDataRef.current?.sessions?.find(s => s.sessionId === sessionId);
-    beginSessionTransition(sessionId, session?.title ?? null);
-    sendBridgeEvent('set_provider', resolvedProvider);
-    sendBridgeEvent('load_session', JSON.stringify({
-      sessionId,
-      provider: resolvedProvider,
-    }));
-    setCurrentView('chat');
-  }, [beginSessionTransition, currentSessionId, customSessionTitle, loading, messages, setCurrentView]);
-
-  // Restores the session that was active before the user opened a history item.
-  // Persisted sessions are re-fetched from disk (more up to date than the
-  // in-memory snapshot); unsaved/new sessions have nothing to re-fetch, so the
-  // snapshot is restored directly.
   const returnToLiveSession = useCallback(() => {
     const snapshot = liveSessionSnapshotRef.current;
     if (!snapshot) return;
-    liveSessionSnapshotRef.current = null;
-    setHasReturnableSession(false);
-
-    if (snapshot.sessionId) {
-      const resolvedProvider =
-        snapshot.provider
-        || historyDataRef.current?.sessions?.find(s => s.sessionId === snapshot.sessionId)?.provider
-        || 'claude';
-      beginSessionTransition(snapshot.sessionId, snapshot.title);
-      sendBridgeEvent('set_provider', resolvedProvider);
-      sendBridgeEvent('load_session', JSON.stringify({
-        sessionId: snapshot.sessionId,
-        provider: resolvedProvider,
-      }));
-    } else {
-      if (typeof window.__resetTransientUiState === 'function') {
-        window.__resetTransientUiState();
-      }
-      setCurrentSessionId(null);
-      setCustomSessionTitle(snapshot.title);
-      setMessages(snapshot.messages);
-    }
-    setCurrentView('chat');
-  }, [beginSessionTransition, setCurrentSessionId, setCustomSessionTitle, setCurrentView, setMessages]);
+    void transition(snapshot.sessionId, snapshot.title, snapshot.provider, () => {
+      clearLiveSessionSnapshot();
+      if (!snapshot.sessionId) setMessages(snapshot.messages);
+      setCurrentView('chat');
+    });
+  }, [transition, clearLiveSessionSnapshot, setCurrentView, setMessages]);
 
   const historyDeletion = useHistoryDeletion({
     historyData, currentSessionId, currentView, currentProvider, loading, setHistoryData, addToast, t,
     onDeleteCurrent() {
-      clearLiveSessionSnapshot();
-      beginSessionTransition(null, null);
-      suppressNextStatusToastRef.current = true;
-      sendBridgeEvent('create_new_session');
+      void transition(null, null, undefined, () => {
+        clearLiveSessionSnapshot();
+        suppressNextStatusToastRef.current = true;
+      });
     },
   });
 
@@ -419,7 +342,8 @@ export function useSessionManagement({
   const applyHistoryTitleLocal = useCallback((sessionId: string, newTitle: string) => {
     if (historyData && historyData.sessions) {
       const updatedSessions = historyData.sessions.map(session =>
-        session.sessionId === sessionId ? { ...session, title: newTitle } : session
+        session.sessionId === sessionId && (session.provider ?? historyData.provider) === currentProviderRef.current
+          ? { ...session, title: newTitle } : session
       );
       setHistoryData({
         ...historyData,

@@ -127,6 +127,9 @@
     "cacheHitsWithRatio": "(cache hits {{tokens}}, {{ratio}})",
     "planModeEnabled": "Plan mode enabled",
     "commandProviderOnly": "{{command}} is only available for {{provider}}",
+    "clearDraftFirst": "Save or clear your current draft first.",
+    "sendUnconfirmed": "Send not confirmed. Check the conversation before retrying.",
+    "transitionFailed": "Could not switch sessions. Refresh and retry.",
     "bridgeUnavailable": "Bridge is not available right now"
   },
   "settings": {

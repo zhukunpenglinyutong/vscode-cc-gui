@@ -17,7 +17,14 @@ export function bridgeFixture(cwd, window = {}) {
     context: { globalState }, _sessions: new ChatSessions(), _callbacks: [],
     _inThinking: new Set(), _suppressTaskCompletionNotification: new Set(),
     _workspacePath: cwd, _reqId: 0, _log: log, _logAppendLine: log.appendLine,
-    _bridgeProcess: { stdin: { write: line => writes.push(JSON.parse(line)) } },
+    _daemons: {
+      release() {}, idle() {}, pids: () => new Set(),
+      write(owner, packet) {
+        writes.push(structuredClone(packet));
+        if (packet.confirm) bridge._handleDaemonLine({ id: packet.id, type: 'accepted' });
+        return true;
+      },
+    },
     _fileUndo: { observe() {} },
     _runtimeContext: { enrichSendParams() {} }, _settingsStore: { getAutoOpenFileEnabled: () => false },
     _historyService: new HistoryService({ globalState }, log, () => {}, () => cwd),

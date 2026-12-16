@@ -127,6 +127,9 @@
     "cacheHitsWithRatio": "（缓存命中 {{tokens}}，{{ratio}}）",
     "planModeEnabled": "已启用 Plan 模式",
     "commandProviderOnly": "{{command}} 仅支持 {{provider}} 供应商",
+    "clearDraftFirst": "请先保存或清空当前草稿。",
+    "sendUnconfirmed": "发送未确认，请核对会话后再手动重试。",
+    "transitionFailed": "无法切换会话，请刷新后重试。",
     "bridgeUnavailable": "通信桥接当前不可用"
   },
   "settings": {

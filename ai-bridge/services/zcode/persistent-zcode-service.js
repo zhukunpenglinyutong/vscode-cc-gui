@@ -19,7 +19,7 @@ import {
   buildRuntimeModel,
   buildZcodeEnv,
 } from './zcode-config.js';
-import { getRequestId } from '../../utils/request-context.js';
+import { getRequestId, requestContext, isRequestCancelled } from '../../utils/request-context.js';
 
 // =============================================================================
 // State
@@ -81,11 +81,15 @@ function ensureClient(cwd) {
     env: buildZcodeEnv(),
     onReverseRequest: handleReverseRequest,
   });
-  client.on('notification', handleNotification);
+  const owner = client;
+  client.on('notification', (event) => {
+    if (client === owner) handleNotification(event);
+  });
   client.on('stderrLine', (line) => {
     console.error(`[ZCODE-SERVER] ${line}`);
   });
   client.on('exit', (err) => {
+    if (client !== owner) return;
     console.error(`[ZCODE] app-server exited: ${err.message}`);
     settleActiveTurn(false, 'ZCode app-server exited');
     activatedSessions.clear();
@@ -227,10 +231,11 @@ function handleNotification({ method, params }) {
   if (method !== 'session/event') return;
   if (!activeTurn || params.sessionId !== activeTurn.sessionId) return;
 
-  const terminal = activeTurn.normalizer.handleSessionEvent(params);
-  if (params.type === 'turn.started' && params.turnId) {
-    activeTurn.turnId = params.turnId;
-  }
+  const { turnId, normalizer, context } = activeTurn;
+  if (turnId != null && params.turnId != null && params.turnId !== turnId) return;
+  if (!normalizer.turnOpen && params.turnId != null && params.type !== 'turn.started') return;
+  const terminal = requestContext.run(context, () => normalizer.handleSessionEvent(params));
+  if (params.type === 'turn.started') activeTurn.turnId = params.turnId;
   if (terminal) {
     settleActiveTurn(terminal === 'completed');
   }
@@ -254,6 +259,7 @@ function waitForTurn(sessionId, normalizer, requestId = null) {
       sessionId,
       turnId: null,
       normalizer,
+      context: requestContext.getStore(),
       settle: (outcome) => resolve(outcome),
     };
     activeTurnRequestId = requestId;
@@ -377,6 +383,7 @@ export async function sendMessagePersistent(params = {}) {
     (line) => console.log(line),
     (line) => console.error(line),
   );
+  if (isRequestCancelled()) return;
   const turnOutcome = waitForTurn(sessionId, normalizer, requestId);
 
   const sendParams = { sessionId, content: message };
@@ -384,13 +391,16 @@ export async function sendMessagePersistent(params = {}) {
   if (mappedAttachments) sendParams.attachments = mappedAttachments;
 
   try {
-    await withResumeRetry(cli, sessionId, cwd, () => cli.request('session/send', sendParams));
+    await withResumeRetry(cli, sessionId, cwd, () => {
+      if (isRequestCancelled()) throw new Error('User interrupted');
+      return cli.request('session/send', sendParams);
+    });
   } catch (err) {
     // -32031: a resumed session lost its model config; only a send carrying
     // the full runtimeModel clears the restore warning.
     const runtimeModel = sessionRuntimeModels.get(sessionId)
       || buildRuntimeModel(Object.keys(resolveActiveProvider()?.models || {})[0] || '');
-    if (err?.code === -32031 && runtimeModel) {
+    if (!isRequestCancelled() && err?.code === -32031 && runtimeModel) {
       console.error('[ZCODE] send hit -32031, retrying with runtimeModel');
       try {
         await cli.request('session/send', { ...sendParams, runtimeModel });

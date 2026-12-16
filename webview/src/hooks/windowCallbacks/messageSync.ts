@@ -160,7 +160,7 @@ export const appendOptimisticMessageIfMissing = (
   const optimisticTime = getMessageTimestampMs(optimisticMsg) ?? Number.NaN;
 
   const matchFn = (m: ClaudeMessage) => {
-    if (m.type !== 'user') return false;
+    if (m.type !== 'user' || distinctUserMessages(m, optimisticMsg)) return false;
     if (getUserMessageComparableContent(m) !== optimisticText) return false;
     const candidateTime = getMessageTimestampMs(m) ?? Number.NaN;
     if (!Number.isFinite(candidateTime) || !Number.isFinite(optimisticTime)) return false;
@@ -171,7 +171,7 @@ export const appendOptimisticMessageIfMissing = (
   if (matchedIndex < 0 && optimisticText) {
     for (let i = nextList.length - 1; i >= 0; i -= 1) {
       const candidate = nextList[i];
-      if (candidate?.type !== 'user') continue;
+      if (candidate?.type !== 'user' || distinctUserMessages(candidate, optimisticMsg)) continue;
       if (getUserMessageComparableContent(candidate) !== optimisticText) continue;
       const candidateTime = getMessageTimestampMs(candidate) ?? Number.NaN;
       // Allow match when candidate is within time window (even if older than optimistic).
@@ -268,16 +268,17 @@ const structuralUserBlocks = (message: ClaudeMessage): ClaudeContentOrResultBloc
   );
 };
 
-const structuralBlockKey = (block: ClaudeContentOrResultBlock): string => {
-  if (block.type === 'image') {
-    return imageBlockIdentity(block as any);
-  }
-  if (block.type === 'attachment') {
-    const raw = block as any;
-    return `attachment:${raw.fileName ?? raw.name ?? ''}:${raw.mediaType ?? ''}`;
-  }
-  return block.type;
-};
+function distinctUserMessages(first: ClaudeMessage, second: ClaudeMessage): boolean {
+  const firstId = getRawUuid(first);
+  const secondId = getRawUuid(second);
+  if (firstId && secondId && firstId !== secondId) return true;
+  const before = structuralUserBlocks(first);
+  const after = structuralUserBlocks(second);
+  // A text-only backend echo can still be enriched with the original attachment.
+  if (!before.length || !after.length) return false;
+  return before.length !== after.length
+    || before.some((block, i) => structuralContentBlockKey(block) !== structuralContentBlockKey(after[i]));
+}
 
 const mergeUserStructuralBlocks = (preferred: ClaudeMessage, other: ClaudeMessage): ClaudeMessage => {
   const structural = [...structuralUserBlocks(preferred), ...structuralUserBlocks(other)];
@@ -285,7 +286,8 @@ const mergeUserStructuralBlocks = (preferred: ClaudeMessage, other: ClaudeMessag
 
   const seen = new Set<string>();
   const uniqueStructural = structural.filter((block) => {
-    const key = structuralBlockKey(block);
+    const key = structuralContentBlockKey(block);
+    if (!key) return true;
     if (seen.has(key)) return false;
     seen.add(key);
     return true;
@@ -351,7 +353,7 @@ export const dedupeAdjacentUserMessages = (messages: ClaudeMessage[]): ClaudeMes
 
     const previousText = getUserMessageComparableContent(previous);
     const currentText = getUserMessageComparableContent(current);
-    if (!previousText || previousText !== currentText) {
+    if (!previousText || previousText !== currentText || distinctUserMessages(previous, current)) {
       deduped.push(current);
       continue;
     }
@@ -376,10 +378,6 @@ export const dedupeAdjacentUserMessages = (messages: ClaudeMessage[]): ClaudeMes
       ...preferred,
       timestamp: mergedTimestamp,
     };
-    console.debug('[CCG_DEBUG] dedupeAdjacentUserMessages collapsed duplicate user message', {
-      textPreview: previousText.slice(0, 80),
-      keptOptimistic: preferred.isOptimistic === true,
-    });
   }
 
   return deduped;

@@ -150,7 +150,9 @@ export function useWindowCallbacks(options: UseWindowCallbacksOptions): void {
     }
   }, [history]);
 
+  const announced = useRef(false);
   useEffect(() => {
+    if (announced.current) return;
     registerWindowCallbacks({
       ...options,
       historyApplied: sessionId => setHistory({ sessionId }),
@@ -164,6 +166,7 @@ export function useWindowCallbacks(options: UseWindowCallbacksOptions): void {
         return;
       }
       if (sendBridgeEvent('frontend_ready')) {
+        announced.current = true;
         sendBridgeEvent('get_linkify_capabilities');
       }
     };

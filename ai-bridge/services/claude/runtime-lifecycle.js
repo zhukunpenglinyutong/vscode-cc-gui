@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { requestContext as daemonContext } from '../../utils/request-context.js';
 import { AsyncStream } from '../../utils/async-stream.js';
 import { loadClaudeSdk } from '../../utils/sdk-loader.js';
 import { createPreToolUseHook, normalizePermissionMode } from './permission-mode.js';
@@ -323,31 +324,29 @@ async function createRuntime(requestContext, callbacks) {
     }
   };
 
+  // A reused SDK reader runs in the context of its initial connection.
+  // Rebind both callbacks to the live turn without stamping tool input.
+  // The pre-send drain can still receive tail events from a previous turn.
+  const toolOwner = () => runtime.turnSink ? runtime.activeTurnContext : undefined;
+  const preToolUse = createPreToolUseHook(runtime.permissionModeState, options.cwd, async (mode) => {
+    const applied = await applyPermissionModeToRuntime(runtime, mode);
+    if (!applied) console.warn('[LIFECYCLE] hook setPermissionMode failed, keeping local state unchanged');
+    return applied;
+  });
   options.hooks = {
     ...(options.hooks || {}),
     PreToolUse: [{
-      hooks: [createPreToolUseHook(runtime.permissionModeState, options.cwd, async (mode) => {
-        const applied = await applyPermissionModeToRuntime(runtime, mode);
-        if (!applied) {
-          console.warn('[LIFECYCLE] hook setPermissionMode failed, keeping local state unchanged:', mode);
-        }
-        return applied;
-      })]
+      hooks: [(...args) => daemonContext.run(toolOwner(), preToolUse, ...args)]
     }]
   };
 
-  // Bind canUseTool to this runtime's active bridge request so multi-tab dialogs
-  // always route to the webview that owns the turn (even when ALS is lost).
   const baseCanUseTool = options.canUseTool;
   if (typeof baseCanUseTool === 'function') {
     options.canUseTool = async (toolName, input, toolOptions = {}) => {
-      const bridgeRequestId = runtime.activeBridgeRequestId || undefined;
-      const nextInput = (input && typeof input === 'object' && !Array.isArray(input))
-        ? { ...input, ...(bridgeRequestId ? { __bridgeRequestId: bridgeRequestId } : {}) }
-        : input;
-      return baseCanUseTool(toolName, nextInput, {
+      const owner = toolOwner();
+      return daemonContext.run(owner, baseCanUseTool, toolName, input, {
         ...toolOptions,
-        bridgeRequestId,
+        bridgeRequestId: owner?.id,
       });
     };
   }

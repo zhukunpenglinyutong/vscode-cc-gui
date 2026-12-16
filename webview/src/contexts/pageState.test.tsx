@@ -28,7 +28,7 @@ function page(key: string) {
     const queue = useMessageQueue({ isLoading: chat.loading, onExecute: execute });
     const model = useModelProviderState({ t, addToast: vi.fn() });
     return { session, chat, ui, queue, model, attachments, setAttachments };
-  }, { wrapper });
+  }, { wrapper, reactStrictMode: true });
   return { ...hook, execute };
 }
 

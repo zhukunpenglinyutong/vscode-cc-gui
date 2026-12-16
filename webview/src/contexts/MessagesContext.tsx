@@ -38,7 +38,7 @@ export function MessagesProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(() => readPageState().loading === true);
   // The host replays the in-progress answer. Save accepted prompts and settled
   // replies, avoiding a full transcript serialization for every text delta.
-  const savedPrompt = useRef<ClaudeMessage | undefined>(undefined);
+  const savedPrompt = useRef<ClaudeMessage | null | undefined>(undefined);
   useEffect(() => {
     if (!loading) {
       savedPrompt.current = undefined;
@@ -46,8 +46,10 @@ export function MessagesProvider({ children }: { children: ReactNode }) {
       return;
     }
     const prompt = messages.at(-1)?.isStreaming ? messages.at(-2) : messages.at(-1);
-    if (prompt && savedPrompt.current === prompt) return;
-    savedPrompt.current = prompt;
+    // Structural records and errors may land before stream_end. Those are
+    // replayed by the host, so only a newly accepted prompt advances the cache.
+    if (savedPrompt.current !== undefined && (!prompt?.isOptimistic || savedPrompt.current === prompt)) return;
+    savedPrompt.current = prompt ?? null;
     savePageState({ messages: messages.at(-1)?.isStreaming ? messages.slice(0, -1) : messages, loading });
   }, [messages, loading]);
   const [loadingStartTime, setLoadingStartTime] = useState<number | null>(null);

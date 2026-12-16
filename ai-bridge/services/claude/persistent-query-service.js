@@ -17,7 +17,7 @@ import {
   setModelEnvironmentVariables
 } from '../../utils/model-utils.js';
 import { canUseTool } from '../../permission-handler.js';
-import { getRequestId } from '../../utils/request-context.js';
+import { requestContext as daemonContext, isRequestCancelled } from '../../utils/request-context.js';
 import { buildContentBlocks, loadAttachments } from './attachment-service.js';
 import { buildIDEContextPrompt } from '../system-prompts.js';
 import { buildQuickFixPrompt } from '../quickfix-prompts.js';
@@ -272,6 +272,7 @@ async function executeTurn(runtime, requestContext, turnMeta) {
     throw err;
   }
 
+  if (runtime.activeTurnCount > 0) throw new Error('Runtime is already handling a turn');
   setActiveTurnRuntime(runtime);
   console.log('[LIFECYCLE] executeTurn sessionId=' + (requestContext.requestedSessionId || runtime.sessionId || '(new)')
     + ' epoch=' + (requestContext.runtimeSessionEpoch || runtime.runtimeSessionEpoch || '(none)'));
@@ -281,10 +282,9 @@ async function executeTurn(runtime, requestContext, turnMeta) {
     turnMeta.state = turnState;
   }
 
-  // Stamp the owning bridge request id on the runtime so permission/ask/plan
-  // IPC can route dialogs to the correct webview even when SDK hooks lose ALS.
-  const turnBridgeRequestId = getRequestId() || null;
-  runtime.activeBridgeRequestId = turnBridgeRequestId;
+  // The query and its hook closures can outlive multiple requests.
+  const owner = daemonContext.getStore();
+  runtime.activeTurnContext = owner;
 
   try {
     beginRuntimeTurn(runtime);
@@ -307,6 +307,7 @@ async function executeTurn(runtime, requestContext, turnMeta) {
     // Resolves on quiescence, on dispose (abort stays responsive), or a 120s
     // protocol-anomaly backstop.
     await waitForReaderQuiescent(runtime);
+    if (isRequestCancelled()) return;
 
     // Create and register turnSink after beginRuntimeTurn to avoid race
     // (ensures executeTurn is ready to consume before perpetual reader can push)
@@ -473,9 +474,7 @@ async function executeTurn(runtime, requestContext, turnMeta) {
     // Clear turnSink after endRuntimeTurn (reverse of creation order)
     runtime.turnSink = null;
     // Only clear if this runtime still owns the pointer (not cleared by abort)
-    if (runtime.activeBridgeRequestId === turnBridgeRequestId) {
-      runtime.activeBridgeRequestId = null;
-    }
+    if (runtime.activeTurnContext === owner) runtime.activeTurnContext = undefined;
     clearActiveTurnRuntimeIf(runtime);
   }
 }
@@ -602,7 +601,9 @@ async function sendInternal(params, withAttachments) {
   const sendStartTime = Date.now();
   try {
     requestContext = await buildRequestContext(safeParams, withAttachments);
+    if (isRequestCancelled()) return;
     runtime = await acquireRuntime(requestContext, { registerActiveQueryResult, removeSession });
+    if (isRequestCancelled()) return;
     await executeTurn(runtime, requestContext, turnMeta);
   } catch (error) {
     // Only clear if this runtime still owns the pointer (not cleared by abort)
@@ -610,7 +611,7 @@ async function sendInternal(params, withAttachments) {
 
     const elapsedMs = Date.now() - sendStartTime;
 
-    const wasAborted = runtime?.abortRequested === true && error?.runtimeTerminated;
+    const wasAborted = isRequestCancelled() || (runtime?.abortRequested === true && error?.runtimeTerminated);
 
     if (turnMeta.state?.streamingEnabled && turnMeta.state?.streamStarted && !turnMeta.state?.streamEnded) {
       process.stdout.write('[STREAM_END]\n');
@@ -764,13 +765,11 @@ export async function setPermissionModePersistent(params = {}) {
     + ` epoch=${epoch || '(none)'} mode=${targetPermissionMode}`);
 }
 
-export async function abortCurrentTurn() {
-  // Atomic swap: clear first to prevent double-disposal from rapid abort calls.
-  // JS is single-threaded so assignment is atomic — only the first caller gets
-  // a non-null runtime, subsequent callers see null and exit early.
-  const runtime = getActiveTurnRuntime();
-  if (!runtime) return;
-  console.log('[LIFECYCLE] abortCurrentTurn epoch=' + (runtime.runtimeSessionEpoch || '(none)'));
+export async function abortCurrentTurn(targetRequestIds) {
+  const runtime = Array.isArray(targetRequestIds)
+    ? [...getAllRuntimes()].find(item => targetRequestIds.includes(item.activeTurnContext?.id))
+    : getActiveTurnRuntime();
+  if (!runtime || runtime.abortRequested) return;
 
   // Clear turnSink first to stop incoming messages, then fail it to unblock waiting take()
   const sinkToClose = runtime.turnSink;
@@ -782,8 +781,7 @@ export async function abortCurrentTurn() {
 
   // Mark abort after sink is cleared
   runtime.abortRequested = true;
-
-  clearActiveTurnRuntime();
+  clearActiveTurnRuntimeIf(runtime);
 
   try {
     if (!runtime.closed) {

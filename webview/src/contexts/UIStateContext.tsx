@@ -1,10 +1,11 @@
-import { createContext, useCallback, useContext, useMemo, useState, useEffect, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useMemo, useState, useEffect, useRef, type ReactNode } from 'react';
 import type { ToastMessage } from '../components/Toast';
 import type { SettingsTab } from '../components/settings/SettingsSidebar';
 import type { ProviderManageTab } from '../components/settings/ProviderTabSection';
 import type { ContextInfo, ViewMode } from '../hooks';
 import { APP_VERSION } from '../version/version';
-import { readPageText, savePageState } from './pageState';
+import { isAttachment, readPageState, readPageText, remainingAttachments, savePageState } from './pageState';
+import type { Attachment } from '../components/ChatInputBox/types';
 import { DEFAULT_STATUS } from './MessagesContext';
 import { forceWebviewRepaint } from '../utils/forceWebviewRepaint';
 
@@ -39,6 +40,7 @@ export interface UIStateContextValue {
 
   // Chat input draft (kept here for cross-view persistence)
   draftInput: string;
+  consumeDraftRef: React.RefObject<(content: string, submitted: Attachment[]) => void>;
   setDraftInput: React.Dispatch<React.SetStateAction<string>>;
 
   // In-conversation search panel (Cmd/Ctrl+F)
@@ -67,6 +69,15 @@ export function UIStateProvider({ children }: { children: ReactNode }) {
   const [contextInfo, setContextInfo] = useState<ContextInfo | null>(null);
   const [draftInput, setDraftInput] = useState(() => readPageText('draft') ?? '');
   useEffect(() => { savePageState({ draft: draftInput }); }, [draftInput]);
+  // Receipts can arrive while settings or history has unmounted the editor.
+  // A mounted editor supplies its live DOM handler in useSubmitHandler.
+  const consumeDraftRef = useRef((content: string, submitted: Attachment[]) => {
+    setDraftInput(current => current === content ? '' : current);
+    const { attachments } = readPageState();
+    if (Array.isArray(attachments) && attachments.every(isAttachment)) {
+      savePageState({ attachments: remainingAttachments(attachments, submitted) });
+    }
+  });
   const [searchOpen, setSearchOpen] = useState<boolean>(false);
 
   const addToast = useCallback((message: string, type: ToastMessage['type'] = 'info', durationMs?: number) => {
@@ -104,7 +115,7 @@ export function UIStateProvider({ children }: { children: ReactNode }) {
       addModelDialogOpen, setAddModelDialogOpen,
       showChangelogDialog, closeChangelogDialog, openChangelogDialog,
       contextInfo, setContextInfo,
-      draftInput, setDraftInput,
+      draftInput, setDraftInput, consumeDraftRef,
       searchOpen, setSearchOpen,
     }),
     [

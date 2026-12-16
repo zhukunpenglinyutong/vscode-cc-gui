@@ -13,6 +13,7 @@ import type {
   ChatInputBoxHandle,
   ChatInputBoxProps,
   PermissionMode,
+  QueuedMessage,
 } from './types.js';
 import { DEFAULT_CLAUDE_MODEL_ID } from './types.js';
 import { ChatInputBoxHeader } from './ChatInputBoxHeader.js';
@@ -270,6 +271,8 @@ export const ChatInputBox = memo(forwardRef<ChatInputBoxHandle, ChatInputBoxProp
       [onInput]
     );
 
+    useEffect(() => () => debouncedOnInput.cancel(), [debouncedOnInput]);
+
     /**
      * Handle input event (optimized: use debounce to reduce performance overhead)
      */
@@ -483,6 +486,23 @@ export const ChatInputBox = memo(forwardRef<ChatInputBoxHandle, ChatInputBoxProp
       handleSubmit,
     });
 
+    const restoreUnconfirmed = (item: QueuedMessage) => {
+      const editor = editableRef.current;
+      if (!editor || !onRemoveFromQueue) return;
+      invalidateCache();
+      if (isComposingRef.current || getTextContent().trim() || attachments.length || externalAttachments !== undefined) {
+        addToast?.(t('chat.clearDraftFirst', { defaultValue: 'Save or clear your current draft first.' }), 'warning');
+        return;
+      }
+      // Controlled sync ignores a focused editor. Use the same input path as paste.
+      editor.innerText = item.content;
+      isExternalUpdateRef.current = false;
+      handleInput();
+      debouncedOnInput.flush();
+      setInternalAttachments(item.attachments ?? []);
+      onRemoveFromQueue(item.id);
+    };
+
     useControlledValueSync({
       value,
       editableRef,
@@ -622,6 +642,7 @@ export const ChatInputBox = memo(forwardRef<ChatInputBoxHandle, ChatInputBoxProp
           onToggleStatusPanel={onToggleStatusPanel}
           messageQueue={messageQueue}
           onRemoveFromQueue={onRemoveFromQueue}
+          onRestoreUnconfirmed={restoreUnconfirmed}
           showOpenSourceBanner={showOpenSourceBanner}
           onDismissOpenSourceBanner={handleDismissOpenSourceBanner}
           autoOpenFileEnabled={autoOpenFileEnabled}
@@ -641,7 +662,10 @@ export const ChatInputBox = memo(forwardRef<ChatInputBoxHandle, ChatInputBoxProp
             spellCheck={false}
             data-placeholder={placeholder}
             data-completion-suffix={inlineCompletion.suffix || ''}
+            onBlur={() => debouncedOnInput.flush()}
             onInput={() => {
+              // A real edit takes precedence over a restored value.
+              isExternalUpdateRef.current = false;
               // Don't pass browser's isComposing — it's unreliable in JCEF.
               // isComposingRef (set by compositionStart/End + keyCode 229) is the
               // sole source of truth for IME state.

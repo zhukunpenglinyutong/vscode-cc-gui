@@ -12,6 +12,7 @@ import type { ClaudeMessage, ClaudeRawMessage } from '../../../types';
 import { sendBridgeEvent } from '../../../utils/bridge';
 import { THROTTLE_INTERVAL } from '../../useStreamingMessages';
 import { parseSequence } from '../parseSequence';
+import { clearStallWatchdog } from '../sessionTransition';
 import { getStreamEndHandlingMode } from '../messageSync';
 import { applyCodexLiveMessage } from '../../../utils/codexLiveInsert';
 import { createLocalizeMessage } from '../../../utils/localizationUtils';
@@ -210,18 +211,8 @@ export function registerStreamingCallbacks(options: UseWindowCallbacksOptions): 
   // The interval handle is stored on `window` so that if registerStreamingCallbacks
   // is called again (e.g., HMR, parent re-render), the previous interval is
   // cleared first — preventing multiple watchdogs from running simultaneously.
-  if (window.__stallWatchdogInterval != null) {
-    clearInterval(window.__stallWatchdogInterval);
-    window.__stallWatchdogInterval = null;
-  }
+  clearStallWatchdog();
   window.__lastStreamActivityAt = 0;
-
-  const clearStallWatchdog = () => {
-    if (window.__stallWatchdogInterval != null) {
-      clearInterval(window.__stallWatchdogInterval);
-      window.__stallWatchdogInterval = null;
-    }
-  };
 
   const startStallWatchdog = () => {
     clearStallWatchdog();
@@ -495,22 +486,22 @@ export function registerStreamingCallbacks(options: UseWindowCallbacksOptions): 
     // refs and should bail out. We check both conditions:
     // 1. If the current turn ID was already processed (before refs were cleared)
     // 2. If streaming is already inactive (refs were already cleared by first call)
+    const parsedSequence = parseSequence(sequence);
+    const newest = Math.max(window.__minAcceptedUpdateSequence ?? 0, window.__pendingUpdateSequence ?? 0);
+    if (parsedSequence != null && parsedSequence >= 0 && parsedSequence < newest) return;
     const currentTurnId = streamingTurnIdRef.current;
     const handlingMode = getStreamEndHandlingMode(
       options.currentProviderRef.current,
       isStreamingRef.current,
       currentTurnId,
     );
-    if (currentTurnId > 0 && window.__streamEndProcessedTurnId === currentTurnId) {
-      return;
-    }
-    if (handlingMode === 'skip') {
-      // Streaming refs already cleared by a previous onStreamEnd — nothing to do
-      return;
-    }
+    if (window.__streamEndProcessedTurnId === currentTurnId) return;
+    // A host-accepted send can be stopped before producing even a stream start.
+    // Legacy Claude also emitted redundant ends after clearing its stream refs.
+    if (handlingMode === 'skip' && !window.__ccguiRequest) return;
+    if (currentTurnId <= 0 && window.__streamEndProcessedTurnId !== undefined) return;
 
     clearStallWatchdog();
-    const parsedSequence = parseSequence(sequence);
     // Only update minAcceptedUpdateSequence for valid positive sequences.
     // The fallback path sends sequence=-1 which means "no sequence info" —
     // it should not participate in sequence tracking.
@@ -520,7 +511,7 @@ export function registerStreamingCallbacks(options: UseWindowCallbacksOptions): 
     // Notify backend about stream completion for tab status indicator
     sendBridgeEvent('tab_status_changed', JSON.stringify({ status: 'completed' }));
 
-    if (handlingMode === 'minimal') {
+    if (handlingMode !== 'full') {
       if (typeof window.__cancelPendingUpdateMessages === 'function') {
         window.__cancelPendingUpdateMessages();
       }
@@ -528,7 +519,7 @@ export function registerStreamingCallbacks(options: UseWindowCallbacksOptions): 
       setLoading(false);
       setLoadingStartTime(null);
       setIsThinking(false);
-      window.__streamEndProcessedTurnId = currentTurnId > 0 ? currentTurnId : undefined;
+      window.__streamEndProcessedTurnId = currentTurnId;
       return;
     }
 
@@ -572,10 +563,10 @@ export function registerStreamingCallbacks(options: UseWindowCallbacksOptions): 
             }
           }
         }
-      } catch (error) {
+      } catch {
         // __pendingUpdateJson is produced internally by the bridge; a parse failure
         // indicates an upstream contract violation worth surfacing for diagnosis.
-        console.warn('[Frontend] Failed to parse __pendingUpdateJson on stream end:', error);
+        console.warn('[Frontend] Invalid pending stream snapshot');
       }
     }
 
@@ -624,8 +615,8 @@ export function registerStreamingCallbacks(options: UseWindowCallbacksOptions): 
       if (typeof raw === 'string') {
         try {
           parsedRaw = JSON.parse(raw);
-        } catch (error) {
-          console.warn('[Frontend] Failed to parse raw JSON for length comparison:', error);
+        } catch {
+          console.warn('[Frontend] Invalid stream snapshot content');
           return 0;
         }
       }
@@ -700,6 +691,9 @@ export function registerStreamingCallbacks(options: UseWindowCallbacksOptions): 
           __turnId: endedStreamingTurnId, // Keep __turnId for merge guard
           ...(durationMs != null ? { durationMs } : {}),
         };
+        if (newMessages[idx + 1]?.type === 'error' && isEmptyAssistantPlaceholder(newMessages[idx])) {
+          newMessages.splice(idx, 1);
+        }
       }
 
       // FIX: Merge tool_result user messages that were in the pending snapshot
@@ -833,50 +827,9 @@ export function registerStreamingCallbacks(options: UseWindowCallbacksOptions): 
     }
   };
 
-  /**
-   * Surface backend send failures as a chat error bubble (type: 'error').
-   * Without this handler, panel maps send_error → onSendError but nothing
-   * renders, so config/auth failures only "flash" and disappear.
-   */
-  window.onSendError = (payload?: string) => {
-    if (window.__sessionTransitioning) return;
-
-    const localize = createLocalizeMessage(t);
-    const errorText = localize(parseSendErrorPayload(payload));
-
-    // User clicked Stop — Codex/Grok may still surface "Aborted". Do not show ERROR bubble.
-    const abortLike =
-      /^(Aborted|User interrupted)$/i.test(errorText.trim())
-      || /\bAborted\b/i.test(errorText)
-      || /User interrupted/i.test(errorText)
-      || /Request interrupted by user/i.test(errorText);
-    if (abortLike) {
-      clearStallWatchdog();
-      isStreamingRef.current = false;
-      setStreamingActive(false);
-      setLoading(false);
-      setLoadingStartTime(null);
-      setIsThinking(false);
-      return;
-    }
-
-    // Dual-path delivery (stderr + stdout [SEND_ERROR] + bare JSON) can fire
-    // the same failure multiple times within one turn — keep a short debounce.
-    const now = Date.now();
-    if (
-      window.__lastSendErrorText === errorText
-      && typeof window.__lastSendErrorAt === 'number'
-      && now - window.__lastSendErrorAt < 3000
-    ) {
-      setStreamingActive(false);
-      setLoading(false);
-      setLoadingStartTime(null);
-      setIsThinking(false);
-      return;
-    }
-    window.__lastSendErrorText = errorText;
-    window.__lastSendErrorAt = now;
-
+  // Older hosts use send_error itself as the terminal signal. The typed
+  // channel always follows it with stream_end, which owns finalization.
+  const finishLegacyFailure = () => {
     clearStallWatchdog();
     if (contentUpdateTimeoutRef.current != null) {
       cancelAnimationFrame(contentUpdateTimeoutRef.current);
@@ -899,15 +852,47 @@ export function registerStreamingCallbacks(options: UseWindowCallbacksOptions): 
     clearStreamingBlockResets?.();
     autoExpandedThinkingKeysRef.current.clear();
 
+    setStreamingActive(false);
+    setLoading(false);
+    setLoadingStartTime(null);
+    setIsThinking(false);
+    sendBridgeEvent('tab_status_changed', JSON.stringify({ status: 'completed' }));
+  };
+
+  window.onSendError = (payload?: string) => {
+    if (window.__sessionTransitioning) return;
+
+    const localize = createLocalizeMessage(t);
+    const errorText = localize(parseSendErrorPayload(payload));
+
+    // User clicked Stop — Codex/Grok may still surface "Aborted". Do not show ERROR bubble.
+    const abortLike =
+      /^(Aborted|User interrupted)$/i.test(errorText.trim())
+      || /\bAborted\b/i.test(errorText)
+      || /User interrupted/i.test(errorText)
+      || /Request interrupted by user/i.test(errorText);
+    const legacy = !window.__ccguiRequest;
+    if (legacy) {
+      finishLegacyFailure();
+      const now = Date.now();
+      if (window.__lastSendErrorText === errorText && typeof window.__lastSendErrorAt === 'number'
+        && now - window.__lastSendErrorAt < 3000) return;
+      window.__lastSendErrorText = errorText;
+      window.__lastSendErrorAt = now;
+    }
+    if (abortLike) return;
+
+    // A final turn_messages flush may still need this slot before stream_end.
+    const keepSlot = !legacy && isStreamingRef.current;
     setMessages((prev) => {
       let next = [...prev];
       // Drop trailing empty assistant placeholders from the failed turn.
-      while (next.length > 0 && isEmptyAssistantPlaceholder(next[next.length - 1])) {
+      while (!keepSlot && next.length > 0 && isEmptyAssistantPlaceholder(next[next.length - 1])) {
         next = next.slice(0, -1);
       }
       // Avoid stacking identical error bubbles if dual-path delivery fires twice.
       const last = next[next.length - 1];
-      if (last?.type === 'error' && last.content === errorText) {
+      if (legacy && last?.type === 'error' && last.content === errorText) {
         return next;
       }
       return [
@@ -920,21 +905,8 @@ export function registerStreamingCallbacks(options: UseWindowCallbacksOptions): 
       ];
     });
 
-    setStreamingActive(false);
-    setLoading(false);
-    setLoadingStartTime(null);
-    setIsThinking(false);
-    sendBridgeEvent('tab_status_changed', JSON.stringify({ status: 'completed' }));
-
     const toastLine = errorText.split('\n').find((line) => line.trim().length > 0) || errorText;
     addToast(toastLine.slice(0, 160), 'error');
-
-    // Mirror into host Output channel (works even when chat styling is missed).
-    try {
-      sendBridgeEvent('debug_log', `[UI_SEND_ERROR] ${errorText.slice(0, 1000)}`);
-    } catch {
-      // ignore
-    }
   };
 
   // Live message insert — fires for every `[MESSAGE]` event as it arrives during

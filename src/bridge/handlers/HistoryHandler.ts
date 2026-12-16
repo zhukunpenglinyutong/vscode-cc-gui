@@ -20,7 +20,7 @@ export class HistoryHandler implements BridgeHandler {
 
   constructor(private readonly context: BridgeContext) {}
 
-  async handle({ event, content, webview }: BridgeMessage): Promise<boolean> {
+  async handle({ event, content, webview, reply }: BridgeMessage): Promise<boolean> {
     switch (event) {
       case 'load_history_data':
         this.context.callbacks.loadHistoryData(content, webview);
@@ -29,11 +29,7 @@ export class HistoryHandler implements BridgeHandler {
         this.context.callbacks.deepSearchHistory(content, webview);
         return true;
       case 'load_session':
-        this.context.callbacks.loadSession(
-          this.extractSessionId(content),
-          this.extractProvider(content),
-          webview,
-        );
+        await this.context.callbacks.transition(content, true, webview, reply);
         return true;
       case 'delete_session':
       case 'delete_history_session':
@@ -67,30 +63,6 @@ export class HistoryHandler implements BridgeHandler {
         return true;
       default:
         return false;
-    }
-  }
-
-  private extractSessionId(content: string): string {
-    const trimmed = content.trim();
-    if (!trimmed.startsWith('{')) return trimmed;
-    try {
-      const payload = JSON.parse(trimmed);
-      if (typeof payload?.sessionId === 'string') return payload.sessionId.trim();
-      if (typeof payload?.id === 'string') return payload.id.trim();
-    } catch {
-      // Fall back to the legacy raw content path below.
-    }
-    return trimmed;
-  }
-
-  private extractProvider(content: string): string | undefined {
-    const trimmed = content.trim();
-    if (!trimmed.startsWith('{')) return undefined;
-    try {
-      const payload = JSON.parse(trimmed);
-      return typeof payload?.provider === 'string' ? payload.provider.trim() : undefined;
-    } catch {
-      return undefined;
     }
   }
 }

@@ -1,22 +1,19 @@
 /**
- * Helpers for daemon stdout demux.
- *
- * Fire-and-forget work started inside a request ALS context (e.g. session title
- * generation) may still write structured daemon events after the chat turn ends.
- * Those lines must not be tagged as request `line` payloads or they leak into chat.
- */
-
-/**
+ * Fire-and-forget work (e.g. session title generation) can still emit daemon
+ * events after the turn ends. Keep these structured, separate from chat lines.
  * @param {string} line
- * @returns {boolean}
+ * @returns {object|null}
  */
-export function isDaemonEventJsonLine(line) {
+export function parseDaemonEventJsonLine(line) {
   const trimmed = typeof line === 'string' ? line.trim() : '';
-  if (!trimmed.startsWith('{')) return false;
+  if (!trimmed.startsWith('{')) return null;
   try {
-    const obj = JSON.parse(trimmed);
-    return !!(obj && typeof obj === 'object' && !Array.isArray(obj) && obj.type === 'daemon');
+    const event = JSON.parse(trimmed);
+    return event?.type === 'daemon' && typeof event.event === 'string' && event.event.trim()
+      ? event
+      : null;
   } catch {
-    return false;
+    // Chat content and partial JSON must stay on the request's ordinary line path.
+    return null;
   }
 }

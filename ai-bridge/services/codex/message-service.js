@@ -42,7 +42,7 @@ import { runCodexCliStream } from './codex-cli-runner.js';
 import { runCodexAppServerTurn } from './codex-app-server-runner.js';
 import { resolveCodexMcpServerConfig } from './codex-mcp-admin.js';
 import { saveImageToTemp } from '../claude/attachment-service.js';
-import { getRequestId } from '../../utils/request-context.js';
+import { getRequestId, isRequestCancelled } from '../../utils/request-context.js';
 // Codex CLI rejects empty stdin even when --image is present.
 const EMPTY_PROMPT_SENTINEL = '\u2063';
 
@@ -228,6 +228,7 @@ export async function sendMessage(
     // ============================================================
 
     await ensureCodexSdk();
+    if (isRequestCancelled()) return;
 
     if (normalizedPermissionMode === 'auto') {
       const installedVersion = getInstalledSdkVersion('codex-sdk');
@@ -391,6 +392,7 @@ export async function sendMessage(
     // ============================================================
 
     const normalizedAttachments = await normalizeCodexAttachments(attachments);
+    if (isRequestCancelled()) return;
 
     const runInput = buildCodexRunInput(finalMessage, normalizedAttachments);
     if (Array.isArray(runInput)) {
@@ -416,7 +418,7 @@ export async function sendMessage(
     const state = createInitialEventState(emitMessage);
 
     // Prefer app-server for progressive text when streaming is on (Codex-only).
-    // On failure, fall back to exec --json so behavior stays reliable.
+    // Only fall back while we know no prompt was submitted.
     let usedTransport = 'exec-json';
     let appServerResult = null;
 
@@ -424,7 +426,7 @@ export async function sendMessage(
     streamStarted = true;
 
     if (streamingEnabled) {
-      let appServerDeltaEmitted = false;
+      let submitted = false;
       try {
         console.log('[CCG_DEBUG] Codex transport: trying app-server for progressive deltas');
         appServerResult = await withCodexProxyEnvSuppressed(async () =>
@@ -445,9 +447,9 @@ export async function sendMessage(
               state.currentThreadId = tid;
               console.log('[THREAD_ID]', tid);
             },
+            onTurnSubmission: () => { submitted = true; },
             onContentDelta: (delta) => {
               if (!delta) return;
-              appServerDeltaEmitted = true;
               state.assistantText += delta;
               state.finalResponse = state.assistantText;
               process.stdout.write(`[CONTENT_DELTA] ${JSON.stringify(delta)}\n`);
@@ -495,14 +497,10 @@ export async function sendMessage(
           threadId: state.currentThreadId || '',
         }));
       } catch (appServerError) {
-        if (appServerDeltaEmitted) {
-          // Already streamed partial text to the UI — do not restart on exec path.
-          throw appServerError;
-        }
-        console.warn(
-          '[CCG_DEBUG] Codex app-server failed before first delta, falling back to exec-json:',
-          appServerError?.message || appServerError,
-        );
+        // A missing acknowledgment or empty first delta does not prove the
+        // server did not start executing a tool.
+        if (submitted || turnAbortController.signal.aborted) throw appServerError;
+        console.warn('[CCG_DEBUG] Codex app-server unavailable before turn/start, using exec-json');
         usedTransport = 'exec-json-fallback';
         state.assistantText = '';
         state.finalResponse = '';

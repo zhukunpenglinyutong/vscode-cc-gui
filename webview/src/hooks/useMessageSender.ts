@@ -1,6 +1,6 @@
-import { useCallback, type RefObject } from 'react';
+import { useCallback, useEffect, useRef, type RefObject } from 'react';
 import type { TFunction } from 'i18next';
-import { sendBridgeEvent } from '../utils/bridge';
+import { requestChatEvent, sendBridgeEvent } from '../utils/bridge';
 import type { ClaudeContentBlock, ClaudeMessage } from '../types';
 import {
   EFFORT_SUPPORTED_CLAUDE_MODELS,
@@ -52,7 +52,7 @@ export interface UseMessageSenderOptions {
   currentSessionId: string | null;
   sdkStatusLoaded: boolean;
   currentSdkInstalled: boolean;
-  sentAttachmentsRef: RefObject<Map<string, Array<{ fileName: string; mediaType: string }>>>;
+  bindingRevision?: number;
   chatInputRef: RefObject<ChatInputBoxHandle | null>;
   messagesContainerRef: RefObject<HTMLDivElement | null>;
   isUserAtBottomRef: RefObject<boolean>;
@@ -62,9 +62,9 @@ export interface UseMessageSenderOptions {
   setLoading: React.Dispatch<React.SetStateAction<boolean>>;
   setLoadingStartTime: React.Dispatch<React.SetStateAction<number | null>>;
   setStreamingActive: React.Dispatch<React.SetStateAction<boolean>>;
-  setSettingsInitialTab: React.Dispatch<React.SetStateAction<any>>;
+  setSettingsInitialTab: (tab: 'dependencies') => void;
   setCurrentView: React.Dispatch<React.SetStateAction<ViewMode>>;
-  forceCreateNewSession: () => void;
+  forceCreateNewSession: () => boolean | Promise<boolean> | void;
   handleModeSelect?: (mode: PermissionMode) => void;
   longContextEnabled?: boolean;
   openContextUsageDialog: (requestId?: string | null, loading?: boolean) => void;
@@ -92,7 +92,7 @@ export function useMessageSender({
   currentSessionId,
   sdkStatusLoaded,
   currentSdkInstalled,
-  sentAttachmentsRef,
+  bindingRevision,
   chatInputRef,
   messagesContainerRef,
   isUserAtBottomRef,
@@ -112,18 +112,8 @@ export function useMessageSender({
   contextBarFile = null,
   autoOpenFileEnabled = false,
 }: UseMessageSenderOptions) {
-  /**
-   * Check if the input is a new session command
-   */
-  const checkNewSessionCommand = useCallback((text: string): boolean => {
-    if (!text.startsWith('/')) return false;
-    const command = text.split(/\s+/)[0].toLowerCase();
-    if (NEW_SESSION_COMMANDS.has(command)) {
-      forceCreateNewSession();
-      return true;
-    }
-    return false;
-  }, [forceCreateNewSession]);
+  const pending = useRef<symbol | null>(null);
+  useEffect(() => () => { pending.current = null; }, [bindingRevision]);
 
   /**
    * Check for local-handled slash commands (/resume, /plan)
@@ -259,243 +249,91 @@ export function useMessageSender({
     return blocks;
   }, []);
 
-  /**
-   * Send message to backend
-   */
-  const sendMessageToBackend = useCallback((
-    text: string,
-    attachments: Attachment[] | undefined,
-    agentInfo: { id: string; name: string; prompt?: string } | null,
-    fileTagsInfo: { displayPath: string; absolutePath: string }[] | null,
-    requestedPermissionMode: PermissionMode
-  ) => {
-    const hasAttachments = Array.isArray(attachments) && attachments.length > 0;
-    const effectivePermissionMode: PermissionMode = currentProvider === 'codex'
-      && (requestedPermissionMode === 'plan'
-        || (requestedPermissionMode === 'auto' && !codexNativeAutoReviewAvailable))
-      ? 'default'
-      : requestedPermissionMode;
-    console.debug('[ModeSync][Frontend] send request mode', {
-      provider: currentProvider,
-      requestedMode: requestedPermissionMode,
-      effectiveMode: effectivePermissionMode,
-    });
-
-    const reasoningEffortPayload = shouldSendReasoningEffort(currentProvider, selectedModel)
-      ? { reasoningEffort }
-      : {};
-    const sessionResumePayload = currentSessionId
-      ? {
-          sessionId: currentSessionId,
-          threadId: currentSessionId,
-        }
-      : {};
-    // Self-contained request identity for multi-window safety.
-    // Do not rely on the last set_provider/set_model on the shared bridge singleton —
-    // concurrent tabs race those globals and mix provider/model across windows.
-    //
-    // [1m] is a Claude-only long-context marker (Anthropic SDK / settings mapping).
-    // Applying it to Codex/Grok/etc. produces unknown model ids like:
-    //   grok[1m], gpt-5.6-sol[1m]
-    // which the upstream APIs reject. Only Claude gets the suffix.
-    const requestModel =
-      currentProvider === 'claude'
-        ? apply1MContextSuffix(selectedModel, longContextEnabled ?? false)
-        : selectedModel;
-    const requestIdentityPayload = {
-      provider: currentProvider,
-      model: requestModel,
-    };
-    console.debug('[CCG_DEBUG] sendMessageToBackend', {
-      provider: currentProvider,
-      model: requestIdentityPayload.model,
-      currentSessionId: currentSessionId || '',
-      hasAttachments,
-      requestedPermissionMode,
-      effectivePermissionMode,
+  const sendMessageToBackend = useCallback((text: string, attachments?: Attachment[]) => {
+    const hasAttachments = !!attachments?.length;
+    const mode = currentProvider === 'codex'
+      && (permissionMode === 'plan' || (permissionMode === 'auto' && !codexNativeAutoReviewAvailable))
+      ? 'default' : permissionMode;
+    const model = currentProvider === 'claude'
+      ? apply1MContextSuffix(selectedModel, longContextEnabled ?? false) : selectedModel;
+    const tags = chatInputRef.current?.getFileTags() ?? [];
+    return requestChatEvent(hasAttachments ? 'send_message_with_attachments' : 'send_message', {
+      text,
+      ...(hasAttachments && { attachments: attachments.map(({ fileName, mediaType, data }) => ({ fileName, mediaType, data })) }),
+      agent: selectedAgent ? { id: selectedAgent.id, name: selectedAgent.name, prompt: selectedAgent.prompt } : null,
+      fileTags: tags.length ? tags.map(({ displayPath, absolutePath }) => ({ displayPath, absolutePath })) : null,
+      permissionMode: mode,
       streaming: streamingEnabledSetting,
-      textPreview: text.slice(0, 120),
-      sessionResumePayload,
+      provider: currentProvider,
+      model,
+      ...(currentSessionId && { sessionId: currentSessionId, threadId: currentSessionId }),
+      ...(shouldSendReasoningEffort(currentProvider, selectedModel) && { reasoningEffort }),
+      ...(autoOpenFileEnabled && contextBarFile && { contextBarFile }),
+      ...(currentProvider === 'dsh' && { dshPreset: dshPreset || '' }),
+      codexFastMode,
     });
-
-    const contextBarPayload = autoOpenFileEnabled && contextBarFile
-      ? { contextBarFile }
-      : {};
-
-    if (hasAttachments) {
-      try {
-        const payload = JSON.stringify({
-          text,
-          attachments: (attachments || []).map(a => ({
-            fileName: a.fileName,
-            mediaType: a.mediaType,
-            data: a.data,
-          })),
-          agent: agentInfo,
-          fileTags: fileTagsInfo,
-          permissionMode: effectivePermissionMode,
-          streaming: streamingEnabledSetting,
-          ...requestIdentityPayload,
-          ...sessionResumePayload,
-          ...reasoningEffortPayload,
-          ...contextBarPayload,
-          ...(currentProvider === 'dsh' ? { dshPreset: dshPreset || '' } : {}),
-          codexFastMode,
-        });
-        sendBridgeEvent('send_message_with_attachments', payload);
-      } catch (error) {
-        console.error('[Frontend] Failed to serialize attachments payload', error);
-        const fallbackPayload = JSON.stringify({
-          text,
-          agent: agentInfo,
-          fileTags: fileTagsInfo,
-          permissionMode: effectivePermissionMode,
-          streaming: streamingEnabledSetting,
-          ...requestIdentityPayload,
-          ...sessionResumePayload,
-          ...reasoningEffortPayload,
-          ...contextBarPayload,
-          ...(currentProvider === 'dsh' ? { dshPreset: dshPreset || '' } : {}),
-          codexFastMode,
-        });
-        sendBridgeEvent('send_message', fallbackPayload);
-      }
-    } else {
-      const payload = JSON.stringify({
-        text,
-        agent: agentInfo,
-        fileTags: fileTagsInfo,
-        permissionMode: effectivePermissionMode,
-        streaming: streamingEnabledSetting,
-        ...requestIdentityPayload,
-        ...sessionResumePayload,
-        ...reasoningEffortPayload,
-        ...contextBarPayload,
-        ...(currentProvider === 'dsh' ? { dshPreset: dshPreset || '' } : {}),
-        codexFastMode,
-      });
-      sendBridgeEvent('send_message', payload);
-    }
   }, [
-    autoOpenFileEnabled,
-    codexFastMode,
-    codexNativeAutoReviewAvailable,
-    contextBarFile,
-    currentProvider,
-    currentSessionId,
-    dshPreset,
-    longContextEnabled,
-    selectedModel,
-    reasoningEffort,
-    streamingEnabledSetting,
+    autoOpenFileEnabled, chatInputRef, codexFastMode, codexNativeAutoReviewAvailable, contextBarFile,
+    currentProvider, currentSessionId, dshPreset, longContextEnabled, permissionMode, selectedAgent,
+    selectedModel, reasoningEffort, streamingEnabledSetting,
   ]);
 
-  /**
-   * Execute message sending (from queue or directly)
-   */
-  const executeMessage = useCallback((content: string, attachments?: Attachment[]) => {
+  const canSend = useCallback(() => {
+    if (isCliOnlyProvider(currentProvider)) return true;
+    if (!sdkStatusLoaded) {
+      addToast(t('chat.sdkStatusLoading'), 'info');
+      return false;
+    }
+    if (currentSdkInstalled) return true;
+    addToast(
+      t('chat.sdkNotInstalled', { provider: currentProvider === 'codex' ? 'Codex' : 'Claude Code' }) + ' ' + t('chat.goInstallSdk'),
+      'warning',
+    );
+    setSettingsInitialTab('dependencies');
+    setCurrentView('settings');
+    return false;
+  }, [currentProvider, sdkStatusLoaded, currentSdkInstalled, setSettingsInitialTab, setCurrentView, t, addToast]);
+
+  const executeMessage = useCallback(async (content: string, attachments?: Attachment[]) => {
     const text = content.replace(/[\u200B-\u200D\uFEFF]/g, '').trim();
-    const hasAttachments = Array.isArray(attachments) && attachments.length > 0;
+    if ((!text && !attachments?.length) || pending.current || window.__sessionTransitioning || !canSend()) return false;
 
-    if (!text && !hasAttachments) return;
-
-    // Check SDK status (CLI providers use system binaries, not npm SDKs).
-    if (!isCliOnlyProvider(currentProvider)) {
-      if (!sdkStatusLoaded) {
-        addToast(t('chat.sdkStatusLoading'), 'info');
-        return;
-      }
-      if (!currentSdkInstalled) {
-        addToast(
-          t('chat.sdkNotInstalled', { provider: currentProvider === 'codex' ? 'Codex' : 'Claude Code' }) + ' ' + t('chat.goInstallSdk'),
-          'warning'
-        );
-        setSettingsInitialTab('dependencies');
-        setCurrentView('settings');
-        return;
-      }
-    }
-
-    // Build user message content blocks
-    const userContentBlocks = buildUserContentBlocks(text, attachments);
-    if (userContentBlocks.length === 0) return;
-
-    // Persist non-image attachment metadata
-    const nonImageAttachments = Array.isArray(attachments)
-      ? attachments.filter(a => !a.mediaType?.startsWith('image/'))
-      : [];
-    if (nonImageAttachments.length > 0) {
-      const MAX_ATTACHMENT_CACHE_SIZE = 100;
-      if (sentAttachmentsRef.current.size >= MAX_ATTACHMENT_CACHE_SIZE) {
-        const firstKey = sentAttachmentsRef.current.keys().next().value;
-        if (firstKey !== undefined) {
-          sentAttachmentsRef.current.delete(firstKey);
-        }
-      }
-      sentAttachmentsRef.current.set(text || '', nonImageAttachments.map(a => ({
-        fileName: a.fileName,
-        mediaType: a.mediaType,
-      })));
-    }
-
-    // Create and add user message (optimistic update)
-    const userMessage: ClaudeMessage = {
-      type: 'user',
-      content: text || '',
-      timestamp: new Date().toISOString(),
-      isOptimistic: true,
-      raw: { message: { content: userContentBlocks } },
-    };
-    setMessages((prev) => [...prev, userMessage]);
-
-    // Set loading state
+    // Loading exposes Stop during context collection. Keep the editable draft
+    // outside the transcript until this exact submission has been accepted.
+    const request = Symbol();
+    pending.current = request;
     setLoading(true);
     setLoadingStartTime(Date.now());
-
-    // Scroll to bottom
+    let accepted = false;
+    try {
+      accepted = await sendMessageToBackend(text, attachments);
+    } catch {
+      // A stale editor/file tag or unreadable attachment invalidates the whole send.
+    }
+    if (pending.current !== request) return false;
+    pending.current = null;
+    if (!accepted) {
+      setLoading(false);
+      setLoadingStartTime(null);
+      addToast(t('chat.sendUnconfirmed', { defaultValue: 'Send not confirmed. Check the conversation before retrying.' }), 'error');
+      return false;
+    }
+    window.__streamEndProcessedTurnId = undefined;
+    const userMessage: ClaudeMessage = {
+      type: 'user', content: text, timestamp: new Date().toISOString(), isOptimistic: true,
+      raw: { message: { content: buildUserContentBlocks(text, attachments) } },
+    };
+    setMessages(prev => [...prev, userMessage]);
     userPausedRef.current = false;
     isUserAtBottomRef.current = true;
     requestAnimationFrame(() => {
-      if (messagesContainerRef.current) {
-        messagesContainerRef.current.scrollTop = messagesContainerRef.current.scrollHeight;
-      }
+      const container = messagesContainerRef.current;
+      if (container) container.scrollTop = container.scrollHeight;
     });
-
-    // Sync provider setting
-    sendBridgeEvent('set_provider', currentProvider);
-
-    // Build agent info
-    const agentInfo = selectedAgent ? {
-      id: selectedAgent.id,
-      name: selectedAgent.name,
-      prompt: selectedAgent.prompt,
-    } : null;
-    console.debug('[CCG_DEBUG] selectedAgent before send', agentInfo ? {
-      id: agentInfo.id,
-      name: agentInfo.name,
-      hasPrompt: !!agentInfo.prompt,
-      promptLength: agentInfo.prompt?.length ?? 0,
-    } : null);
-
-    // Extract file tag info
-    const fileTags = chatInputRef.current?.getFileTags() ?? [];
-    const fileTagsInfo = fileTags.length > 0 ? fileTags.map(tag => ({
-      displayPath: tag.displayPath,
-      absolutePath: tag.absolutePath,
-    })) : null;
-
-    // Send message to backend
-    sendMessageToBackend(text, attachments, agentInfo, fileTagsInfo, permissionMode);
+    return true;
   }, [
-    sdkStatusLoaded,
-    currentSdkInstalled,
-    currentProvider,
-    permissionMode,
-    selectedAgent,
-    buildUserContentBlocks,
-    sendMessageToBackend,
-    addToast,
-    t,
+    canSend, buildUserContentBlocks, sendMessageToBackend, addToast, t,
+    setLoading, setLoadingStartTime, setMessages, userPausedRef, isUserAtBottomRef, messagesContainerRef,
   ]);
 
   /**
@@ -508,7 +346,7 @@ export function useMessageSender({
     if (!text && !hasAttachments) return;
 
     // Check new session commands
-    if (checkNewSessionCommand(text)) return;
+    if (NEW_SESSION_COMMANDS.has(text.split(WHITESPACE_REGEX)[0].toLowerCase())) return forceCreateNewSession();
 
     // Check local-handled commands (/resume, /plan)
     if (checkLocalCommand(text)) return;
@@ -520,22 +358,28 @@ export function useMessageSender({
     if (checkUnimplementedCommand(text)) return;
 
     // Execute message
-    executeMessage(content, attachments);
-  }, [checkNewSessionCommand, checkLocalCommand, checkContextCommand, checkUnimplementedCommand, executeMessage]);
+    return executeMessage(content, attachments);
+  }, [forceCreateNewSession, checkLocalCommand, checkContextCommand, checkUnimplementedCommand, executeMessage]);
 
   /**
    * Interrupt the current session
    */
   const interruptSession = useCallback(() => {
+    if (!sendBridgeEvent('interrupt_session')) {
+      addToast(t('chat.bridgeUnavailable'), 'error');
+      return;
+    }
     // Block late CONTENT_DELTA from reviving the turn via ensureStreamingStarted.
     window.__streamHardStopped = true;
+    // Once accepted, the owner sends the terminal event. Keep the queue paused
+    // until then so cancellation cannot release the next turn prematurely.
+    if (!pending.current && window.__ccguiRequest) return;
+    pending.current = null;
     setLoading(false);
     setLoadingStartTime(null);
     setStreamingActive(false);
     isStreamingRef.current = false;
-
-    sendBridgeEvent('interrupt_session');
-  }, []);
+  }, [t, addToast, setLoading, setLoadingStartTime, setStreamingActive, isStreamingRef]);
 
   return {
     handleSubmit,

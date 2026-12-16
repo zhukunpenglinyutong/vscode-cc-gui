@@ -1,4 +1,5 @@
 import * as vscode from 'vscode';
+import { isRecord } from './codemossJsonStore';
 import { runDshBridgeCommand } from './DshBridgeCommand';
 
 const HISTORY_TIMEOUT_MS = 45_000;
@@ -47,7 +48,7 @@ export class DshHistoryReader {
   }
 
   /** One session's messages in the Claude-shaped JSON object list. */
-  async getSessionMessages(sessionId: string): Promise<any[]> {
+  async getSessionMessages(sessionId: string): Promise<Record<string, unknown>[]> {
     const id = String(sessionId || '').trim();
     if (!id) {
       return [];
@@ -57,10 +58,11 @@ export class DshHistoryReader {
       timeoutMs: HISTORY_TIMEOUT_MS,
     });
     const payload = result.payload;
-    if (!payload || payload.success !== true || !Array.isArray(payload.messages)) {
+    if (!payload || payload.success !== true || payload.provider !== 'dsh'
+      || payload.sessionId !== id || !Array.isArray(payload.messages)) {
       return [];
     }
-    return payload.messages.filter((message: any) => message && typeof message === 'object');
+    return payload.messages.filter(isRecord);
   }
 
   /**

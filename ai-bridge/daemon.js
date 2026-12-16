@@ -74,7 +74,7 @@ import { isWebviewControlledEnvVar, isDangerousEnvVar } from './config/api-confi
 import { cleanupStaleTempImages } from './services/claude/attachment-service.js';
 import { requestContext, getRequestId } from './utils/request-context.js';
 import { abortCliProcesses } from './utils/cli-process-registry.js';
-import { isDaemonEventJsonLine } from './utils/daemon-line.js';
+import { parseDaemonEventJsonLine } from './utils/daemon-line.js';
 
 // Namespace handles for runtime snapshots (daemon idle reaper). Read through
 // the module namespace so the daemon still loads if a provider has not yet
@@ -102,16 +102,40 @@ const DAEMON_IDLE_CHECK_INTERVAL_MS = 15 * 1000;
 // State
 // =============================================================================
 
-/**
- * Per-request async context so concurrent turns (multi-window / multi-tab)
- * can tag stdout/stderr with the correct request id.
- * Previously a single global `activeRequestId` forced full serialization.
- */
-/** @type {Set<string>} */
-const activeRequestIds = new Set();
+// Only sends can be cancelled. The request that entered the daemon chooses
+// its own control path, including while the provider is still preparing it.
+const turnControls = new Map([
+  ['claude.send', abortCurrentTurn],
+  ['claude.sendWithAttachments', abortCurrentTurn],
+  ['codex.send', abortCurrentCodexTurn],
+  ['grok.send', grokAbortCurrentTurn],
+  ['zcode.send', zcodeAbortCurrentTurn],
+  ['dsh.send', abortDshTurns],
+  ...['kimi', 'opencode', 'pi', 'omp', 'minimax'].map(provider => [provider + '.send', abortCliProcesses]),
+]);
 
-function getActiveRequestId() {
-  return getRequestId();
+const activeRequests = new Map();
+
+async function interruptTurns(targets) {
+  if (!Array.isArray(targets) || !targets.every(id => typeof id === 'string' && id.trim())) {
+    return { success: false, code: 'INVALID_TARGETS' };
+  }
+  const results = await Promise.allSettled(targets.map(async id => {
+    const request = activeRequests.get(id);
+    if (!request?.interrupt || request.cancelled) return;
+    request.cancelled = true;
+    await request.interrupt([id]);
+  }));
+  return results.some(result => result.status === 'rejected')
+    ? { success: false, code: 'INTERRUPT_FAILED' }
+    : { success: true };
+}
+
+function completeRequest(request, outcome) {
+  if (!request || activeRequests.get(request.id) !== request) return;
+  activeRequests.delete(request.id);
+  const result = request.cancelled ? { success: false, cancelled: true } : outcome;
+  writeRawLine({ id: request.id, done: true, ...result });
 }
 
 // Serialize process.env mutations only (not the whole request). Concurrent
@@ -277,18 +301,18 @@ function sendDaemonEvent(event, data = {}) {
 process.stdout.write = function (chunk, encoding, callback) {
   // Convert Buffer to string if needed
   const text = typeof chunk === 'string' ? chunk : chunk.toString(encoding || 'utf8');
-  const activeRequestId = getActiveRequestId();
+  const activeRequestId = getRequestId();
 
   if (activeRequestId) {
     // Tag output with request ID for demuxing on the extension host.
     // Exception: structured daemon events (title_log / title_generated / etc.)
-    // written from fire-and-forget work that still inherits ALS must pass
-    // through unscoped — otherwise bridge treats them as chat content_delta.
+    // stay structured and retain the originating request after it finishes.
     const lines = text.split('\n');
     for (const line of lines) {
       if (line.length > 0) {
-        if (isDaemonEventJsonLine(line)) {
-          _originalStdoutWrite(line.endsWith('\n') ? line : `${line}\n`, 'utf8');
+        const event = parseDaemonEventJsonLine(line);
+        if (event) {
+          writeRawLine({ ...event, id: activeRequestId });
         } else {
           writeRawLine({ id: activeRequestId, line });
         }
@@ -337,7 +361,7 @@ console.error = function (...args) {
   const text = args
     .map((a) => (typeof a === 'string' ? a : JSON.stringify(a)))
     .join(' ');
-  const activeRequestId = getActiveRequestId();
+  const activeRequestId = getRequestId();
   if (activeRequestId) {
     writeRawLine({ id: activeRequestId, stderr: text });
   } else {
@@ -352,25 +376,9 @@ console.error = function (...args) {
 const _originalExit = process.exit;
 process.exit = function (code) {
   if (isDaemonMode) {
-    // Capture the current request ID from ALS before unwinding.
-    const capturedId = getActiveRequestId();
-    if (capturedId) {
-      activeRequestIds.delete(capturedId);
-      // Mark store so processRequest finally does not double-send done.
-      const store = requestContext.getStore();
-      if (store) store.doneSent = true;
-
-      if (code === 0) {
-        writeRawLine({ id: capturedId, done: true, success: true });
-      } else {
-        writeRawLine({
-          id: capturedId,
-          done: true,
-          success: false,
-          error: `process.exit(${code}) intercepted by daemon`,
-        });
-      }
-    }
+    completeRequest(requestContext.getStore(), code === 0
+      ? { success: true }
+      : { success: false, code: 'PROCESS_EXIT' });
     // Throw to unwind the current call stack instead of actually exiting.
     throw new Error(`[daemon] process.exit(${code}) intercepted`);
   }
@@ -468,6 +476,7 @@ async function processRequest(request) {
 
   // --- Graceful shutdown ---
   if (method === 'shutdown') {
+    await interruptTurns([...activeRequests.keys()]);
     await shutdownPersistentRuntimes();
     await grokShutdownPersistentRuntimes().catch((e) => {
       _originalStderrWrite(`[daemon] Failed to shutdown Grok persistent runtimes: ${e.message}\n`, 'utf8');
@@ -490,8 +499,9 @@ async function processRequest(request) {
     return;
   }
 
-  const ctx = { id, doneSent: false };
-  activeRequestIds.add(id);
+  const ctx = { id, interrupt: turnControls.get(method), cancelled: false };
+  activeRequests.set(id, ctx);
+  if (request.confirm === true && ctx.interrupt) writeRawLine({ type: 'accepted', id });
 
   await requestContext.run(ctx, async () => {
     // Save original env values for restoration after request completes
@@ -501,6 +511,10 @@ async function processRequest(request) {
 
     const runBody = async () => {
       try {
+        if (ctx.cancelled) {
+          completeRequest(ctx, { success: false });
+          return;
+        }
         // Apply environment variables from params (with save for restore).
         // Mutating process.env is serialized via withProcessEnvLock when needed.
         if (hasRequestEnv) {
@@ -599,22 +613,13 @@ async function processRequest(request) {
           }
         }
 
-        if (!ctx.doneSent) {
-          ctx.doneSent = true;
-          writeRawLine({ id, done: true, success: true });
-        }
+        completeRequest(ctx, { success: true });
       } catch (error) {
-        // Only send done if not already sent (e.g., by process.exit interceptor)
-        if (!ctx.doneSent) {
-          ctx.doneSent = true;
-          writeRawLine({
-            id,
-            done: true,
-            success: false,
-            error: error.message || String(error),
-            code: error.code,
-          });
-        }
+        completeRequest(ctx, {
+          success: false,
+          error: error instanceof Error ? error.message : 'AI bridge request failed',
+          code: typeof error?.code === 'string' ? error.code : 'REQUEST_FAILED',
+        });
       } finally {
         // Restore original environment variables to prevent cross-request pollution
         for (const [key, originalValue] of Object.entries(savedEnv)) {
@@ -624,7 +629,6 @@ async function processRequest(request) {
             process.env[key] = originalValue;
           }
         }
-        activeRequestIds.delete(id);
       }
     };
 
@@ -642,38 +646,14 @@ async function processRequest(request) {
 
 (async () => {
   // --- Error Handlers ---
-  process.on('uncaughtException', (error) => {
-    _originalStderrWrite(
-      `[daemon] Uncaught exception: ${error.message}\n${error.stack}\n`,
-      'utf8'
-    );
-    const id = getActiveRequestId();
-    if (id) {
-      writeRawLine({
-        id,
-        done: true,
-        success: false,
-        error: `Uncaught exception: ${error.message}`,
-      });
-      activeRequestIds.delete(id);
-    }
+  process.on('uncaughtException', () => {
+    _originalStderrWrite('[daemon] Uncaught exception\n');
+    completeRequest(requestContext.getStore(), { success: false, code: 'UNCAUGHT_EXCEPTION' });
   });
 
-  process.on('unhandledRejection', (reason) => {
-    _originalStderrWrite(
-      `[daemon] Unhandled rejection: ${reason}\n`,
-      'utf8'
-    );
-    const id = getActiveRequestId();
-    if (id) {
-      writeRawLine({
-        id,
-        done: true,
-        success: false,
-        error: `Unhandled rejection: ${String(reason)}`,
-      });
-      activeRequestIds.delete(id);
-    }
+  process.on('unhandledRejection', () => {
+    _originalStderrWrite('[daemon] Unhandled rejection\n');
+    completeRequest(requestContext.getStore(), { success: false, code: 'UNHANDLED_REJECTION' });
   });
 
   // --- Startup ---
@@ -717,7 +697,7 @@ async function processRequest(request) {
   // released, keep the lightweight bridge around briefly for quick reuse and
   // then terminate it. Heartbeats/status probes do not refresh this timer.
   const idleReaper = setInterval(async () => {
-    if (idleShutdownInFlight || pendingCommandCount > 0 || activeRequestIds.size > 0) return;
+    if (idleShutdownInFlight || pendingCommandCount > 0 || activeRequests.size > 0) return;
     const idleFor = Date.now() - lastCommandActivityAt;
     if (idleFor < DAEMON_IDLE_TIMEOUT_MS) return;
 
@@ -761,11 +741,16 @@ async function processRequest(request) {
     let request;
     try {
       request = JSON.parse(line);
-    } catch (e) {
-      _originalStderrWrite(
-        `[daemon] Invalid JSON input: ${line.substring(0, 200)}\n`,
-        'utf8'
-      );
+    } catch {
+      _originalStderrWrite('[daemon] Invalid JSON input\n');
+      return;
+    }
+    if (!request || typeof request.method !== 'string'
+        || (request.id !== undefined && typeof request.id !== 'string')
+        || activeRequests.has(request.id)) return;
+    if (request.params !== undefined && (!request.params || typeof request.params !== 'object'
+        || Array.isArray(request.params))) {
+      writeRawLine({ id: request.id, done: true, success: false, code: 'INVALID_PARAMS' });
       return;
     }
 
@@ -788,91 +773,11 @@ async function processRequest(request) {
       return;
     }
 
-    // Abort must run immediately. Prefer scoped targetRequestIds from the
-    // extension (per-webview) so multi-window stop only kills that window.
+    // Control traffic must bypass the environment lock and any waiting send.
     if (request.method === 'abort') {
-      const params = request.params && typeof request.params === 'object' ? request.params : {};
-      // Bridge always sends an array for multi-window scoping.
-      // - array (possibly empty): scoped abort — empty means abort none for Codex
-      // - missing: legacy abort all
-      const hasScopedTargets = Array.isArray(params.targetRequestIds);
-      const targetRequestIds = hasScopedTargets
-        ? params.targetRequestIds.map(String).filter(Boolean)
-        : null;
-      const active = [...activeRequestIds];
-      const scoped = hasScopedTargets
-        ? targetRequestIds.filter((tid) => activeRequestIds.has(tid))
-        : active;
-      _originalStderrWrite(
-        `[daemon] Abort requested mode=${hasScopedTargets ? 'scoped' : 'all'} ` +
-          `targets=${hasScopedTargets ? (targetRequestIds.join(',') || '(none)') : '(all)'} ` +
-          `active=${active.length ? active.join(',') : 'none'} ` +
-          `scoped=${scoped.length ? scoped.join(',') : 'none'}\n`,
-        'utf8'
-      );
-      // Codex: pass array for scoped (even empty); undefined = abort all.
-      abortCurrentCodexTurn(hasScopedTargets ? targetRequestIds : undefined).catch((e) => {
-        _originalStderrWrite(
-          `[daemon] Codex abort error: ${e.message}\n`,
-          'utf8'
-        );
-      });
-      // Grok / Kimi / OpenCode / Pi / OMP: kill registered CLI child processes.
-      try {
-        const killed = abortCliProcesses(hasScopedTargets ? targetRequestIds : undefined);
-        if (killed.length > 0) {
-          _originalStderrWrite(
-            `[daemon] CLI abort killed requestIds=${killed.join(',')}\n`,
-            'utf8'
-          );
-        }
-      } catch (e) {
-        _originalStderrWrite(
-          `[daemon] CLI abort error: ${e.message}\n`,
-          'utf8'
-        );
-      }
-      // DSH: cancel in-flight host turns (session.cancel RPC + mux close).
-      try {
-        const aborted = abortDshTurns(hasScopedTargets ? targetRequestIds : undefined);
-        if (aborted.length > 0) {
-          _originalStderrWrite(
-            `[daemon] DSH abort cancelled requestIds=${aborted.join(',')}\n`,
-            'utf8'
-          );
-        }
-      } catch (e) {
-        _originalStderrWrite(
-          `[daemon] DSH abort error: ${e.message}\n`,
-          'utf8'
-        );
-      }
-      // Claude: only when unscoped, or this webview still has active targets.
-      if (!hasScopedTargets || scoped.length > 0) {
-        abortCurrentTurn().catch((e) => {
-          _originalStderrWrite(
-            `[daemon] Claude abort error: ${e.message}\n`,
-            'utf8'
-          );
-        });
-      }
-      // Grok persistent ACP runtime shares the daemon: scoped by request id
-      // like DSH, so one window's stop cannot kill another window's turn.
-      grokAbortCurrentTurn(hasScopedTargets ? targetRequestIds : undefined).catch((e) => {
-        _originalStderrWrite(
-          `[daemon] Grok abort error: ${e.message}\n`,
-          'utf8'
-        );
-      });
-      // ZCode persistent app-server runtime: same request-id scoped abort as Grok.
-      zcodeAbortCurrentTurn(hasScopedTargets ? targetRequestIds : undefined).catch((e) => {
-        _originalStderrWrite(
-          `[daemon] ZCode abort error: ${e.message}\n`,
-          'utf8'
-        );
-      });
-      writeRawLine({ id: request.id || '0', done: true, success: true });
-      pendingCommandCount = Math.max(0, pendingCommandCount - 1);
+      interruptTurns(request.params?.targetRequestIds)
+        .then(result => writeRawLine({ id: request.id || '0', done: true, ...result }))
+        .finally(() => { pendingCommandCount = Math.max(0, pendingCommandCount - 1); });
       return;
     }
 
@@ -962,6 +867,7 @@ async function processRequest(request) {
     forceExitTimer.unref();
 
     try {
+      await interruptTurns([...activeRequests.keys()]);
       await shutdownPersistentRuntimes();
       await grokShutdownPersistentRuntimes();
       await zcodeShutdownPersistentRuntimes();

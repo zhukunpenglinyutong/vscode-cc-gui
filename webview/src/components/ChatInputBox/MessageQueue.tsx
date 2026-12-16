@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next';
 import type { QueuedMessage } from '../../hooks/useMessageQueue';
 
 export interface MessageQueueProps {
@@ -5,13 +6,15 @@ export interface MessageQueueProps {
   queue: QueuedMessage[];
   /** Remove item callback */
   onRemove: (id: string) => void;
+  onRestore?: (item: QueuedMessage) => void;
 }
 
 /**
  * MessageQueue - Displays queued messages above input box
  * Shows numbered list with message preview and close button
  */
-export function MessageQueue({ queue, onRemove }: MessageQueueProps) {
+export function MessageQueue({ queue, onRemove, onRestore }: MessageQueueProps) {
+  const { t } = useTranslation();
   if (queue.length === 0) {
     return null;
   }
@@ -28,6 +31,11 @@ export function MessageQueue({ queue, onRemove }: MessageQueueProps) {
             <span className="message-queue-content" title={item.content}>
               {item.content}
             </span>
+            {item.unconfirmed && onRestore && (
+              <button type="button" className="message-queue-remove" title={t('common.edit')} onClick={() => onRestore(item)}>
+                <span className="codicon codicon-edit" />
+              </button>
+            )}
             <button
               className="message-queue-remove"
               onClick={() => onRemove(item.id)}

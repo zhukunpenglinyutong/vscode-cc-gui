@@ -40,6 +40,10 @@ export function providerForCommand(command: string): string | undefined {
   return undefined;
 }
 
+function isDaemon(pid: number, roots: number | ReadonlySet<number> | undefined) {
+  return typeof roots === 'number' ? roots === pid : roots?.has(pid) === true;
+}
+
 /**
  * Pids that must survive "kill all orphans" sweeps: the bridge daemon's own
  * pid plus every descendant of the daemon and of any channel-manager process.
@@ -49,10 +53,10 @@ export function providerForCommand(command: string): string | undefined {
  */
 export function collectProtectedPids(
   rows: ProcessSnapshotRow[],
-  bridgePid: number | undefined,
+  bridgePid: number | ReadonlySet<number> | undefined,
 ): Set<number> {
   const roots = rows
-    .filter((row) => row.pid === bridgePid || row.command.includes('channel-manager.js'))
+    .filter((row) => isDaemon(row.pid, bridgePid) || row.command.includes('channel-manager.js'))
     .map((row) => row.pid);
   const protectedPids = new Set<number>();
   const childrenByPpid = new Map<number, number[]>();
@@ -75,10 +79,10 @@ export function collectProtectedPids(
 
 export function classifyProcess(
   row: ProcessSnapshotRow,
-  bridgePid: number | undefined,
+  bridgePid: number | ReadonlySet<number> | undefined,
   protectedPids: ReadonlySet<number>,
 ): ProcessKind {
-  if (row.pid === bridgePid) {
+  if (isDaemon(row.pid, bridgePid)) {
     return 'DAEMON';
   }
   if (protectedPids.has(row.pid)) {

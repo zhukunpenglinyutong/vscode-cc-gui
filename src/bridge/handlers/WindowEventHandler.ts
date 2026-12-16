@@ -16,7 +16,7 @@ export class WindowEventHandler implements BridgeHandler {
 
   constructor(private readonly context: BridgeContext) {}
 
-  handle({ event, content, webview, reply }: BridgeMessage): boolean {
+  async handle({ event, content, webview, reply }: BridgeMessage): Promise<boolean> {
     switch (event) {
       case 'sync_loading_state':
       case 'sync_completion_title':
@@ -28,7 +28,7 @@ export class WindowEventHandler implements BridgeHandler {
         this.context.callbacks.frontendReady(webview);
         return true;
       case 'create_new_session':
-        this.context.callbacks.createNewSession(webview);
+        await this.context.callbacks.transition(content, false, webview, reply);
         return true;
       case 'create_new_tab':
         this.context.callbacks.createNewTab(webview);

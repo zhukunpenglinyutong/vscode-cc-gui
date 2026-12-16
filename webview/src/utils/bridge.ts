@@ -171,6 +171,24 @@ export const sendBridgeEvent = (event: string, content = '') => {
   return callBridge(`${event}:${content}`);
 };
 
+declare global {
+  interface Window {
+    __ccguiRequest?: (payload: string) => Promise<boolean>;
+  }
+}
+
+/** A correlated host receipt for sends and binding changes. Never retry on failure. */
+export async function requestChatEvent(event: string, payload: object): Promise<boolean> {
+  try {
+    const body = JSON.stringify(payload);
+    return window.__ccguiRequest
+      ? (await window.__ccguiRequest(`${event}:${body}`)) === true
+      : sendBridgeEvent(event, body);
+  } catch {
+    return false;
+  }
+}
+
 export type DropPathResolveRequest = {
   uris?: string[];
   names?: string[];

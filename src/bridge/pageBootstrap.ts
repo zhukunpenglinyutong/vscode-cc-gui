@@ -97,12 +97,12 @@ export const pageBootstrap = `
         const pending = new Map();
         const queue = [];
         let sequence = 0;
-        let revision;
+        let revision, turnId;
         let ready = false;
         let closed = false;
         function send(payload, requestId) {
           if (closed || typeof payload !== 'string') return false;
-          const message = { type: 'bridge', epoch, revision, payload, requestId };
+          const message = { type: 'bridge', epoch, revision, turnId, payload, requestId };
           if (payload === 'frontend_ready' || payload === 'frontend_ready:') {
             if (ready) return true;
             ready = true;
@@ -217,11 +217,24 @@ export const pageBootstrap = `
             event.stopImmediatePropagation?.();
             return;
           }
+          if (msg.type === 'turn_changed') {
+            turnId = msg.turnId;
+            return;
+          }
           if (msg.type === 'binding_changed') {
+            turnId = undefined;
             revision = msg.revision;
             return;
           }
+          if (msg.type === 'workspace_changed') {
+            window.dispatchEvent(new Event('ccgui-workspace-changed'));
+            return;
+          }
           if (msg.type === 'bridge_result') {
+            if (msg.success && Number.isSafeInteger(msg.nextRevision) && pending.has(msg.requestId)) {
+              revision = msg.nextRevision;
+              turnId = undefined;
+            }
             settle(msg.requestId, msg.success === true);
             return;
           }

@@ -1,5 +1,5 @@
 import { isRecord, readPageState, savePageState } from '../../contexts/pageState';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { templateSelection } from './templateSelection';
 import { sendBridgeEvent } from '../../utils/bridge';
 import {
@@ -169,10 +169,10 @@ export function useModelStatePersistence(options: UseModelStatePersistenceOption
     dshPreset,
   } = options;
 
-  // eslint-disable-next-line react-hooks/exhaustive-deps
+  // The first save effect may run before React repeats setup in Strict Mode.
+  const [cached] = useState(() => readPageState().model);
   useEffect(() => {
     try {
-      const cached = readPageState().model;
       const legacy = isRecord(cached) ? null : localStorage.getItem(STORAGE_KEY);
       const saved: unknown = legacy ? JSON.parse(legacy) : cached;
       let restoredProvider = 'claude';

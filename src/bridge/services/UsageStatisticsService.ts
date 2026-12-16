@@ -1,6 +1,8 @@
 import * as path from 'path';
 import * as os from 'os';
 import * as vscode from 'vscode';
+import { isRecord } from './codemossJsonStore';
+import { isRuntimeProvider } from '../../cli/cliTools';
 import { getCustomModelPricing } from './customPricingStore';
 
 const MODEL_PRICING: Record<string, { input: number; output: number; cacheRead: number; cacheWrite: number }> = {
@@ -36,7 +38,146 @@ export interface UsageRecordInput {
   cacheWrite: number;
   timestamp?: number;
   costOverride?: number;
-  summary?: string;
+}
+
+interface Tokens {
+  inputTokens: number;
+  outputTokens: number;
+  cacheWriteTokens: number;
+  cacheReadTokens: number;
+  totalTokens: number;
+}
+
+interface Turn {
+  turnId: string;
+  provider: string;
+  workspace: string;
+  sessionId: string;
+  timestamp: number;
+  model: string;
+  usage: Tokens;
+  cost: number;
+}
+
+function counter(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+}
+
+function costValue(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0;
+}
+
+function validTimestamp(value: unknown): value is number {
+  return counter(value) && Number.isFinite(new Date(value).getTime());
+}
+
+function isTurn(row: unknown): row is Turn {
+  if (!isRecord(row) || !isRecord(row.usage)) return false;
+  const usage = row.usage;
+  return typeof row.turnId === 'string' && !!row.turnId && typeof row.sessionId === 'string'
+    && typeof row.provider === 'string' && isRuntimeProvider(row.provider)
+    && typeof row.workspace === 'string' && typeof row.model === 'string'
+    && validTimestamp(row.timestamp) && costValue(row.cost)
+    && counter(usage.inputTokens) && counter(usage.outputTokens) && counter(usage.totalTokens)
+    && counter(usage.cacheReadTokens) && counter(usage.cacheWriteTokens);
+}
+
+function dayKey(timestamp: number) {
+  return new Date(timestamp).toISOString().slice(0, 10);
+}
+
+function reviseDay(value: unknown, turn: Turn, prior?: Turn) {
+  const day = value === undefined
+    ? { cost: 0, inputTokens: 0, outputTokens: 0, sessions: 0, modelsUsed: [] }
+    : value;
+  if (!isRecord(day) || !costValue(day.cost) || !counter(day.inputTokens)
+    || !counter(day.outputTokens) || !counter(day.sessions)
+    || !Array.isArray(day.modelsUsed) || !day.modelsUsed.every(m => typeof m === 'string')) return;
+  // Subtract the old estimate before adding its replacement. Rounding in
+  // earlier revisions can leave a tiny negative remainder for a zero-cost turn.
+  const remainder = day.cost - (prior?.cost ?? 0);
+  if (remainder < -Number.EPSILON * Math.max(1, day.cost)) return;
+  const cost = Math.max(0, remainder) + turn.cost;
+  const inputTokens = day.inputTokens + (turn.usage.inputTokens - (prior?.usage.inputTokens ?? 0));
+  const outputTokens = day.outputTokens + (turn.usage.outputTokens - (prior?.usage.outputTokens ?? 0));
+  if (!costValue(cost) || !counter(inputTokens) || !counter(outputTokens)) return;
+  return {
+    ...day, cost, inputTokens, outputTokens,
+    sessions: day.sessions + (prior ? 0 : 1),
+    modelsUsed: day.modelsUsed.includes(turn.model) ? day.modelsUsed : [...day.modelsUsed, turn.model],
+  };
+}
+
+function turnIndex(rows: unknown[], input: UsageRecordInput) {
+  // Revisions usually target the most recently appended turn.
+  for (let index = rows.length - 1; index >= 0; index--) {
+    const row = rows[index];
+    if (isRecord(row) && row.turnId === input.turnId && row.provider === input.provider
+      && row.workspace === input.workspace) return index;
+  }
+  return -1;
+}
+
+function emptyTokens(): Tokens {
+  return { inputTokens: 0, outputTokens: 0, cacheWriteTokens: 0, cacheReadTokens: 0, totalTokens: 0 };
+}
+
+function countTokens(total: Tokens, usage: Tokens) {
+  total.inputTokens += usage.inputTokens;
+  total.outputTokens += usage.outputTokens;
+  total.cacheWriteTokens += usage.cacheWriteTokens;
+  total.cacheReadTokens += usage.cacheReadTokens;
+  total.totalTokens += usage.totalTokens;
+}
+
+// Pre-binding rows and the legacy all-project daily map do not identify a
+// workspace. Keep them intact for rollback, never relabel them with the active path.
+function projectUsage(rows: unknown[], workspace: string) {
+  const sessions = new Map<string, Turn>();
+  const days = new Map<string, { cost: number; usage: Tokens; models: Set<string>; ids: Set<string> }>();
+  const models = new Map<string, { cost: number; usage: Tokens; ids: Set<string> }>();
+  const totalUsage = emptyTokens();
+  let estimatedCost = 0;
+  for (const row of rows) {
+    if (!isTurn(row) || row.workspace !== workspace) continue;
+    const key = JSON.stringify([row.provider, row.sessionId, row.sessionId ? '' : row.turnId]);
+    const current = sessions.get(key);
+    const usage = current?.usage ?? emptyTokens();
+    countTokens(usage, row.usage);
+    const latest = current && current.timestamp > row.timestamp ? current : row;
+    sessions.set(key, {
+      turnId: latest.turnId, provider: latest.provider, sessionId: latest.sessionId, workspace,
+      timestamp: latest.timestamp, model: latest.model, usage, cost: (current?.cost ?? 0) + row.cost,
+    });
+    countTokens(totalUsage, row.usage);
+    estimatedCost += row.cost;
+
+    const date = dayKey(row.timestamp);
+    const day = days.get(date) ?? { cost: 0, usage: emptyTokens(), models: new Set<string>(), ids: new Set<string>() };
+    day.cost += row.cost;
+    day.models.add(row.model);
+    day.ids.add(key);
+    countTokens(day.usage, row.usage);
+    days.set(date, day);
+
+    const model = models.get(row.model) ?? { cost: 0, usage: emptyTokens(), ids: new Set<string>() };
+    model.cost += row.cost;
+    model.ids.add(key);
+    countTokens(model.usage, row.usage);
+    models.set(row.model, model);
+  }
+  return {
+    totalUsage, estimatedCost, totalSessions: sessions.size,
+    sessions: [...sessions.values()].sort((a, b) => b.timestamp - a.timestamp).slice(0, 100),
+    dailyUsage: [...days].map(([date, day]) => ({
+      date, sessions: day.ids.size, cost: day.cost, usage: day.usage, modelsUsed: [...day.models],
+    })).sort((a, b) => a.date.localeCompare(b.date)),
+    byModel: [...models].map(([model, m]) => ({
+      model, totalCost: m.cost, inputTokens: m.usage.inputTokens, outputTokens: m.usage.outputTokens,
+      totalTokens: m.usage.totalTokens, cacheCreationTokens: m.usage.cacheWriteTokens,
+      cacheReadTokens: m.usage.cacheReadTokens, sessionCount: m.ids.size,
+    })),
+  };
 }
 
 export class UsageStatisticsService {
@@ -65,57 +206,45 @@ export class UsageStatisticsService {
   }
 
   recordUsage(input: UsageRecordInput): { cost: number } {
+    const timestamp = input.timestamp ?? Date.now();
+    if (!validTimestamp(timestamp) || !counter(input.inputTokens) || !counter(input.outputTokens)
+      || !counter(input.cacheWrite) || !counter(input.cacheRead) || typeof input.model !== 'string'
+      || typeof input.turnId !== 'string' || !input.turnId || !isRuntimeProvider(input.provider)
+      || typeof input.sessionId !== 'string' || typeof input.workspace !== 'string') return { cost: 0 };
+
     const cost = input.costOverride ?? this.estimateCost(input.model, input.inputTokens, input.outputTokens, input.cacheRead, input.cacheWrite);
-    const now = input.timestamp ?? Date.now();
-    const dateKey = new Date(now).toISOString().slice(0, 10);
-    const stats = this.context.globalState.get<any>('ccg.usageStats') ?? { sessions: [], dailyMap: {} };
-    stats.sessions = Array.isArray(stats.sessions) ? stats.sessions : [];
-    stats.dailyMap = stats.dailyMap && typeof stats.dailyMap === 'object' ? stats.dailyMap : {};
+    if (!costValue(cost) || !counter(input.inputTokens + input.outputTokens)) return { cost: 0 };
+    const previous = this.context.globalState.get<unknown>('ccg.usageStats');
+    const stored = previous === undefined ? { sessions: [], dailyMap: {} } : previous;
+    if (!isRecord(stored) || !Array.isArray(stored.sessions) || !isRecord(stored.dailyMap)) return { cost };
 
-    const sameSession = (s: UsageRecordInput) => s.sessionId === input.sessionId
-      && s.provider === input.provider && s.workspace === input.workspace;
-    const existing = stats.sessions.findIndex(sameSession);
-    const previous = stats.sessions[existing];
-    if (input.sessionId) {
-      const entry: any = {
-        turnId: input.turnId, sessionId: input.sessionId, provider: input.provider, workspace: input.workspace,
-        timestamp: now,
-        model: input.model,
-        usage: {
-          inputTokens: input.inputTokens,
-          outputTokens: input.outputTokens,
-          cacheWriteTokens: input.cacheWrite,
-          cacheReadTokens: input.cacheRead,
-          totalTokens: input.inputTokens + input.outputTokens,
-        },
-        cost,
-      };
-      if (input.summary) {
-        entry.summary = input.summary;
-      }
-      if (existing >= 0) stats.sessions[existing] = entry; else stats.sessions.push(entry);
-    }
-
-    const day = stats.dailyMap[dateKey] ?? { cost: 0, inputTokens: 0, outputTokens: 0, sessions: 0, modelsUsed: [] };
-    const alreadyToday = previous && new Date(previous.timestamp).toISOString().slice(0, 10) === dateKey;
-
-    if (!alreadyToday || previous.turnId !== input.turnId) {
-      day.cost += cost;
-      day.inputTokens += input.inputTokens;
-      day.outputTokens += input.outputTokens;
-      day.sessions++;
-    } else {
-      day.cost += cost - previous.cost;
-      day.inputTokens += input.inputTokens - previous.usage.inputTokens;
-      day.outputTokens += input.outputTokens - previous.usage.outputTokens;
-    }
-
-    if (!Array.isArray(day.modelsUsed)) {
-      day.modelsUsed = [];
-    }
-    if (!day.modelsUsed.includes(input.model)) day.modelsUsed.push(input.model);
-    stats.dailyMap[dateKey] = day;
-    void this.context.globalState.update('ccg.usageStats', stats);
+    // Native IDs can arrive after the first usage line. Revisions belong to the
+    // original turn and billing day even if another request has since completed.
+    const rows: unknown[] = stored.sessions;
+    const index = turnIndex(rows, input);
+    const row = rows[index];
+    const prior = isTurn(row) ? row : undefined;
+    if (index >= 0 && !prior) return { cost };
+    if (prior?.sessionId && input.sessionId && input.sessionId !== prior.sessionId) return { cost };
+    const turn = {
+      turnId: input.turnId, provider: input.provider, workspace: input.workspace,
+      sessionId: input.sessionId || prior?.sessionId || '', timestamp: prior?.timestamp ?? timestamp,
+      model: input.model, cost,
+      usage: {
+        inputTokens: input.inputTokens, outputTokens: input.outputTokens,
+        cacheWriteTokens: input.cacheWrite, cacheReadTokens: input.cacheRead,
+        totalTokens: input.inputTokens + input.outputTokens,
+      },
+    };
+    const date = dayKey(turn.timestamp);
+    const day = reviseDay(stored.dailyMap[date], turn, prior);
+    if (!day) return { cost };
+    if (index < 0) rows.push(turn);
+    else rows[index] = turn;
+    stored.dailyMap[date] = day;
+    void this.context.globalState.update('ccg.usageStats', stored).then(undefined, () => {
+      void vscode.window.showWarningMessage('Could not save usage statistics. Check VS Code storage permissions.');
+    });
     return { cost };
   }
 
@@ -152,98 +281,20 @@ export class UsageStatisticsService {
     webview.postMessage({ type: 'update_usage_statistics', content: JSON.stringify(stats) });
   }
 
-  private buildStatistics(): any {
-    const stored = this.context.globalState.get<any>('ccg.usageStats') ?? { sessions: [], dailyMap: {} };
-    const sessions: any[] = stored.sessions ?? [];
-    const dailyMap: Record<string, any> = stored.dailyMap ?? {};
-
-    let needsSave = false;
-    for (const s of sessions) {
-      if ((s.cost === 0 || s.cost == null) && s.usage && (s.usage.inputTokens > 0 || s.usage.outputTokens > 0)) {
-        s.cost = this.estimateCost(
-          s.model ?? 'unknown',
-          s.usage.inputTokens ?? 0,
-          s.usage.outputTokens ?? 0,
-          s.usage.cacheReadTokens ?? 0,
-          s.usage.cacheWriteTokens ?? 0,
-        );
-        needsSave = true;
-      }
-    }
-
-    if (needsSave) {
-      const rebuiltDailyMap: Record<string, any> = {};
-      for (const s of sessions) {
-        const dateKey = new Date(s.timestamp).toISOString().slice(0, 10);
-        const day = rebuiltDailyMap[dateKey] ?? { cost: 0, inputTokens: 0, outputTokens: 0, sessions: 0, modelsUsed: [] };
-        day.cost += s.cost ?? 0;
-        day.inputTokens += s.usage?.inputTokens ?? 0;
-        day.outputTokens += s.usage?.outputTokens ?? 0;
-        day.sessions++;
-        if (s.model && !day.modelsUsed.includes(s.model)) day.modelsUsed.push(s.model);
-        rebuiltDailyMap[dateKey] = day;
-      }
-      for (const [date, day] of Object.entries(rebuiltDailyMap)) {
-        dailyMap[date] = day;
-      }
-      void this.context.globalState.update('ccg.usageStats', { sessions, dailyMap });
-    }
-
-    let totalInputTokens = 0;
-    let totalOutputTokens = 0;
-    let totalCost = 0;
-    const dailyUsage = Object.entries(dailyMap).map(([date, d]: [string, any]) => {
-      totalInputTokens += d.inputTokens ?? 0;
-      totalOutputTokens += d.outputTokens ?? 0;
-      totalCost += d.cost ?? 0;
-      return {
-        date,
-        sessions: d.sessions ?? 0,
-        cost: d.cost ?? 0,
-        usage: {
-          inputTokens: d.inputTokens ?? 0,
-          outputTokens: d.outputTokens ?? 0,
-          cacheWriteTokens: 0,
-          cacheReadTokens: 0,
-          totalTokens: (d.inputTokens ?? 0) + (d.outputTokens ?? 0),
-        },
-        modelsUsed: d.modelsUsed ?? [],
-      };
-    }).sort((a, b) => a.date.localeCompare(b.date));
-
-    const modelMap = new Map<string, any>();
-    for (const s of sessions) {
-      const model = s.model ?? 'unknown';
-      const entry = modelMap.get(model) ?? { model, totalCost: 0, totalTokens: 0, inputTokens: 0, outputTokens: 0, cacheCreationTokens: 0, cacheReadTokens: 0, sessionCount: 0 };
-      entry.totalCost += s.cost ?? 0;
-      entry.inputTokens += s.usage?.inputTokens ?? 0;
-      entry.outputTokens += s.usage?.outputTokens ?? 0;
-      entry.totalTokens += s.usage?.totalTokens ?? 0;
-      entry.sessionCount++;
-      modelMap.set(model, entry);
-    }
-
-    const workspacePath = this.getWorkspacePath() || os.homedir();
+  private buildStatistics() {
+    const stored = this.context.globalState.get<unknown>('ccg.usageStats');
+    const rows: unknown[] = isRecord(stored) && Array.isArray(stored.sessions) ? stored.sessions : [];
+    const workspace = this.getWorkspacePath();
+    const workspacePath = workspace || os.homedir();
     return {
       projectPath: workspacePath,
       projectName: path.basename(workspacePath),
-      totalSessions: sessions.length,
-      totalUsage: {
-        inputTokens: totalInputTokens,
-        outputTokens: totalOutputTokens,
-        cacheWriteTokens: 0,
-        cacheReadTokens: 0,
-        totalTokens: totalInputTokens + totalOutputTokens,
-      },
-      estimatedCost: totalCost,
-      sessions: sessions.slice(-100).reverse(),
-      dailyUsage,
+      ...projectUsage(rows, workspace),
       weeklyComparison: {
         currentWeek: { sessions: 0, cost: 0, tokens: 0 },
         lastWeek: { sessions: 0, cost: 0, tokens: 0 },
         trends: { sessions: 0, cost: 0, tokens: 0 },
       },
-      byModel: Array.from(modelMap.values()),
       lastUpdated: Date.now(),
     };
   }

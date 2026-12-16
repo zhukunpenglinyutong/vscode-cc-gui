@@ -19,7 +19,6 @@ describe('useMessageSender - /context command', () => {
     currentSessionId: null,
     sdkStatusLoaded: true,
     currentSdkInstalled: true,
-    sentAttachmentsRef: { current: new Map() },
     chatInputRef: { current: null },
     messagesContainerRef: { current: null },
     isUserAtBottomRef: { current: true },
@@ -49,6 +48,45 @@ describe('useMessageSender - /context command', () => {
 
   beforeEach(() => {
     window.sendToJava = vi.fn();
+  });
+
+  afterEach(() => { delete window.__ccguiRequest; });
+
+  it('does not record rejected prompts and only a manual retry can accept them', async () => {
+    const post = vi.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    window.__ccguiRequest = post;
+    const opts = createOptions();
+    const { result, rerender } = renderHook(() => useMessageSender(opts));
+    const file = { id: 'one', fileName: 'one.png', mediaType: 'image/png', data: 'YQ==' };
+    expect(await result.current.executeMessage('retry', [file])).toBe(false);
+    expect(opts.setMessages).not.toHaveBeenCalled();
+    expect(opts.setLoading).toHaveBeenLastCalledWith(false);
+    rerender();
+    expect(post).toHaveBeenCalledTimes(1);
+    expect(window.sendToJava).not.toHaveBeenCalled();
+    expect(await result.current.executeMessage('retry', [file])).toBe(true);
+    expect(post).toHaveBeenCalledTimes(2);
+    expect(post.mock.calls[0]).toEqual(post.mock.calls[1]);
+    expect(opts.setMessages).toHaveBeenCalledTimes(1);
+  });
+
+  it('can stop before acceptance, ignores late success and never retries without attachments', async () => {
+    let accept: (result: boolean) => void = () => {};
+    const post = vi.fn(() => new Promise<boolean>(resolve => { accept = resolve; }));
+    window.__ccguiRequest = post;
+    const opts = createOptions();
+    const { result } = renderHook(() => useMessageSender(opts));
+    const pending = result.current.executeMessage('partial');
+    result.current.interruptSession();
+    expect(window.sendToJava).toHaveBeenLastCalledWith('interrupt_session:');
+    accept(true);
+    expect(await pending).toBe(false);
+    expect(opts.setMessages).not.toHaveBeenCalled();
+    expect(opts.setLoading).toHaveBeenLastCalledWith(false);
+    const broken = { id: 'a', fileName: 'a.txt', mediaType: 'text/plain', get data(): string { throw new Error('read failed'); } };
+    expect(await result.current.executeMessage('keep', [broken])).toBe(false);
+    expect(post).toHaveBeenCalledTimes(1);
+    expect(window.sendToJava).toHaveBeenCalledTimes(1);
   });
 
   it('sends get_context_usage with base model when longContext is disabled', () => {

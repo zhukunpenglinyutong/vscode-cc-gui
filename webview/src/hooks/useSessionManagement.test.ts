@@ -1,5 +1,6 @@
 import { act, renderHook } from '@testing-library/react';
 import { useSessionManagement } from './useSessionManagement.js';
+import { releaseSessionTransition } from './windowCallbacks/sessionTransition.js';
 import type { HistoryData } from '../types/index.js';
 
 describe('useSessionManagement', () => {
@@ -31,6 +32,105 @@ describe('useSessionManagement', () => {
     // Reset the "skip new-session confirm" preference between tests so cases
     // that exercise the localStorage path can't leak into ones that don't.
     localStorage.removeItem('skipNewSessionConfirm');
+  });
+
+  afterEach(() => { delete window.__ccguiRequest; });
+
+  it('clears the transition timeout at the matching session notification and on teardown', () => {
+    vi.useFakeTimers();
+    try {
+      const { result, unmount } = renderHook(() => useSessionManagement({
+        messages: [], loading: false, historyData: null, currentSessionId: null, ...createMocks(), t,
+      }));
+      act(() => result.current.createNewSession());
+      expect(vi.getTimerCount()).toBe(1);
+      releaseSessionTransition();
+      expect(vi.getTimerCount()).toBe(0);
+      act(() => result.current.createNewSession());
+      unmount();
+      expect(vi.getTimerCount()).toBe(0);
+      expect(window.__sessionTransitioning).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('invalidates an outstanding history load and usage when the workspace changes', async () => {
+    let accept: (value: boolean) => void = () => {};
+    window.__ccguiRequest = () => new Promise(resolve => { accept = resolve; });
+    const mocks = createMocks();
+    const clear = vi.fn();
+    const { result } = renderHook(() => useSessionManagement({
+      messages: [{ type: 'user', content: 'old' }], loading: true, historyData: null,
+      currentProvider: 'claude', currentSessionId: 'same', ...mocks, t, clearQueuedMessages: clear,
+    }));
+    act(() => result.current.loadHistorySession('old', 'codex'));
+    act(() => { window.dispatchEvent(new Event('ccgui-workspace-changed')); });
+    expect(mocks.setUsagePercentage).toHaveBeenCalledWith(0);
+    expect(mocks.setHistoryData).toHaveBeenCalledWith(null);
+    expect(mocks.setCurrentSessionId).toHaveBeenCalledWith(null);
+    expect(mocks.setLoading).toHaveBeenCalledWith(false);
+    expect(clear).toHaveBeenCalledTimes(1);
+    expect(window.__sessionTransitioning).toBe(false);
+    await act(async () => { accept(true); });
+    expect(mocks.setCurrentSessionId).toHaveBeenCalledTimes(1);
+    expect(result.current.hasReturnableSession).toBe(false);
+  });
+
+  it('refuses a provider change without interrupting, clearing the draft, status or queue', async () => {
+    const post = vi.fn().mockResolvedValue(false);
+    window.__ccguiRequest = post;
+    const mocks = createMocks();
+    const clear = vi.fn();
+    const changed = vi.fn();
+    const { result } = renderHook(() => useSessionManagement({
+      messages: [{ type: 'user', content: 'old' }], loading: true, historyData: null,
+      currentProvider: 'claude', currentSessionId: 'same', ...mocks, t,
+      clearQueuedMessages: clear, onTransitionAccepted: changed,
+    }));
+    await act(async () => { result.current.forceCreateNewSessionWithProvider('codex'); });
+    expect(post).toHaveBeenCalledWith(expect.stringMatching(/^create_new_session:.*"provider":"codex"/));
+    expect(window.sendToJava).not.toHaveBeenCalled();
+    expect(window.__sessionTransitioning).toBe(false);
+    expect(mocks.setMessages).not.toHaveBeenCalled();
+    expect(mocks.setLoading).not.toHaveBeenCalled();
+    expect(mocks.setCurrentSessionId).not.toHaveBeenCalled();
+    expect(clear).not.toHaveBeenCalled();
+    expect(changed).not.toHaveBeenCalled();
+    expect(mocks.addToast).toHaveBeenCalledWith(expect.any(String), 'error');
+  });
+
+  it('waits for history acceptance before replacing a running session and ignores a late unmounted reply', async () => {
+    const acceptances: ((accepted: boolean) => void)[] = [];
+    const post = vi.fn((_: string) => new Promise<boolean>(resolve => { acceptances.push(resolve); }));
+    window.__ccguiRequest = post;
+    const mocks = createMocks();
+    const changed = vi.fn();
+    const { result, unmount } = renderHook(() => useSessionManagement({
+      messages: [{ type: 'user', content: 'old' }], loading: true, historyData: null,
+      currentProvider: 'claude', currentSessionId: 'same', ...mocks, t, onTransitionAccepted: changed,
+    }));
+    act(() => {
+      result.current.loadHistorySession('same', 'codex');
+      result.current.loadHistorySession('duplicate', 'codex');
+    });
+    expect(post).toHaveBeenCalledTimes(1);
+    expect(window.sendToJava).not.toHaveBeenCalled();
+    expect(mocks.setMessages).not.toHaveBeenCalled();
+    expect(window.__sessionTransitioning).toBe(false);
+    const payload = post.mock.calls[0][0];
+    expect(payload).toMatch(/^load_session:.*"transitionToken":"transition-/);
+    expect(payload).toContain('"sessionId":"same"');
+    await act(async () => { acceptances[0](true); });
+    expect(window.__sessionTransitionToken).toBeTruthy();
+    expect(payload).toContain(String(window.__sessionTransitionToken));
+    expect(changed).toHaveBeenCalledWith('codex');
+    expect(mocks.setMessages).toHaveBeenCalledTimes(1);
+    expect(result.current.hasReturnableSession).toBe(true);
+    act(() => result.current.returnToLiveSession());
+    unmount();
+    await act(async () => { acceptances[1](true); });
+    expect(changed).toHaveBeenCalledTimes(1);
   });
 
   it('uses the chat provider before loading history and when a stale list has an identical ID', () => {

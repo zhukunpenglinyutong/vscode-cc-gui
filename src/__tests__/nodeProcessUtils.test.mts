@@ -76,3 +76,14 @@ describe('collectProtectedPids / classifyProcess daemon-tree protection', () => 
     assert.equal(classifyProcess(rows[0], bridgePid, protectedPids), 'DAEMON');
   });
 });
+
+it('protects every panel daemon and its descendants during orphan cleanup', () => {
+  const roots = new Set([1, 2]);
+  const rows = [
+    { pid: 1, ppid: 0, command: 'node daemon.js' },
+    { pid: 2, ppid: 0, command: 'node daemon.js' },
+    { pid: 3, ppid: 2, command: 'node channel' },
+  ];
+  const protectedPids = collectProtectedPids(rows, roots);
+  assert.deepEqual(rows.map(row => classifyProcess(row, roots, protectedPids)), ['DAEMON', 'DAEMON', 'CHANNEL']);
+});

@@ -59,12 +59,17 @@ export function isAttachment(value: unknown): value is Attachment {
     && typeof value.mediaType === 'string' && typeof value.data === 'string';
 }
 
+export function remainingAttachments(current: Attachment[], submitted: Attachment[]): Attachment[] {
+  return current.filter(file => !submitted.some(sent => sent.id === file.id));
+}
+
 export function readQueue(): QueuedMessage[] {
   const { queue } = readPageState();
   if (!Array.isArray(queue)) return [];
   return queue.filter((item: unknown): item is QueuedMessage =>
     isRecord(item) && typeof item.id === 'string' && typeof item.content === 'string'
     && typeof item.queuedAt === 'number' && Number.isFinite(item.queuedAt)
+    && (item.unconfirmed === undefined || typeof item.unconfirmed === 'boolean')
     && (item.attachments === undefined || (Array.isArray(item.attachments) && item.attachments.every(isAttachment))));
 }
 

@@ -1,6 +1,7 @@
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
+import { cwdMatchesProject } from './historyEntrypoint.ts';
 import { imageBlockFromLocalPath } from './claudeImageRestore.ts';
 
 export interface GrokSessionInfo {
@@ -605,14 +606,14 @@ export class GrokHistoryReader {
       for (const sessionsRoot of this.sessionsRoots) {
         for (const dir of [encoded, encodedCanon]) {
           const direct = path.join(sessionsRoot, dir, sessionId);
-          if (fs.existsSync(direct) && fs.statSync(direct).isDirectory()) return direct;
+          if (fs.existsSync(direct) && fs.lstatSync(direct).isDirectory()) return direct;
         }
       }
     }
-    return this.findSessionDirById(sessionId) ?? undefined;
+    return this.findSessionDirById(sessionId, cwd) ?? undefined;
   }
 
-  private findSessionDirById(sessionId: string): string | null {
+  private findSessionDirById(sessionId: string, cwd?: string): string | null {
     for (const sessionsRoot of this.sessionsRoots) {
       if (!fs.existsSync(sessionsRoot)) continue;
       let cwdEntries: fs.Dirent[];
@@ -623,8 +624,9 @@ export class GrokHistoryReader {
       }
       for (const cwdEntry of cwdEntries) {
         if (!cwdEntry.isDirectory()) continue;
+        if (cwd && !cwdMatchesProject(this.decodeCwd(cwdEntry.name), cwd)) continue;
         const candidate = path.join(sessionsRoot, cwdEntry.name, sessionId);
-        if (fs.existsSync(candidate) && fs.statSync(candidate).isDirectory()) return candidate;
+        if (fs.existsSync(candidate) && fs.lstatSync(candidate).isDirectory()) return candidate;
       }
     }
     return null;

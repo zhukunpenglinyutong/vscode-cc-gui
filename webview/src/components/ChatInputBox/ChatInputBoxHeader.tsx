@@ -29,6 +29,7 @@ export function ChatInputBoxHeader({
   onToggleStatusPanel,
   messageQueue,
   onRemoveFromQueue,
+  onRestoreUnconfirmed,
   showOpenSourceBanner,
   onDismissOpenSourceBanner,
   autoOpenFileEnabled,
@@ -57,6 +58,7 @@ export function ChatInputBoxHeader({
   onToggleStatusPanel?: () => void;
   messageQueue?: QueuedMessage[];
   onRemoveFromQueue?: (id: string) => void;
+  onRestoreUnconfirmed?: (item: QueuedMessage) => void;
   showOpenSourceBanner?: boolean;
   onDismissOpenSourceBanner?: () => void;
   autoOpenFileEnabled?: boolean;
@@ -136,6 +138,7 @@ export function ChatInputBoxHeader({
       {messageQueue && messageQueue.length > 0 && (
         <MessageQueue
           queue={messageQueue}
+          onRestore={onRestoreUnconfirmed}
           onRemove={onRemoveFromQueue ?? (() => {})}
         />
       )}

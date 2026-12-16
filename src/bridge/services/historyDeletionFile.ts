@@ -35,14 +35,19 @@ function matchesWorkspace(cwd: unknown, workspace: string): boolean {
   return !relative.startsWith('..') && !path.isAbsolute(relative);
 }
 
-/** Verify native metadata on the exact listed file. Never search message text for IDs. */
-function matchesIdentity(file: string, provider: FileHistoryProvider, sessionId: string, workspace: string): boolean {
+function* readRows(file: string): Iterable<unknown> {
+  for (const line of fs.readFileSync(file, 'utf8').split('\n')) {
+    if (line.trim()) yield JSON.parse(line);
+  }
+}
+
+/** Verify all native metadata on the same snapshot used to load or delete a session. */
+export function matchesHistoryIdentity(
+  rows: Iterable<unknown>, provider: FileHistoryProvider, sessionId: string, workspace: string,
+): boolean {
   let found = false;
   let verifiedCwd: unknown;
-  if (provider === 'claude' && path.basename(file) !== sessionId + '.jsonl') return false;
-  for (const line of fs.readFileSync(file, 'utf8').split('\n')) {
-    if (!line.trim()) continue;
-    const row: unknown = JSON.parse(line);
+  for (const row of rows) {
     if (!record(row)) return false;
     if (provider === 'claude') {
       if (row.sessionId !== undefined && row.sessionId !== sessionId) return false;
@@ -70,7 +75,8 @@ export function removeListedFile(
   const unchanged = () => captureListedFile(target.root, target.file)?.version === target.version;
   try {
     if (!unchanged()) return 'changed';
-    if (!matchesIdentity(target.file, provider, id, workspace)) return 'unverified';
+    if (provider === 'claude' && path.basename(target.file) !== id + '.jsonl') return 'unverified';
+    if (!matchesHistoryIdentity(readRows(target.file), provider, id, workspace)) return 'unverified';
     if (!unchanged()) return 'changed';
     if (fs.existsSync(target.file + '.lock') || fs.existsSync(target.file.slice(0, -6) + '.lock')) return 'busy';
     fs.unlinkSync(target.file);

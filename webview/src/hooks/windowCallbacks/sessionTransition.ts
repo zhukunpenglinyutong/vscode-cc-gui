@@ -75,6 +75,7 @@ export const buildResetTransientUiState = (opts: ResetTransientUiStateOptions) =
     // streaming coalescer) would otherwise re-apply the old session's snapshot
     // after setMessages([]) and resurrect the previous conversation in the UI.
     invalidatePendingMessageSnapshots();
+    clearStallWatchdog();
 
     opts.clearToasts();
     opts.setStatus('');
@@ -101,6 +102,9 @@ export const buildResetTransientUiState = (opts: ResetTransientUiStateOptions) =
     opts.streamingTurnIdRef.current = -1;
     // Clear stream-end idempotency guard to avoid stale state across sessions.
     window.__streamEndProcessedTurnId = undefined;
+    window.__deniedToolIds?.clear();
+    window.__lastStreamEndedAt = undefined;
+    window.__lastStreamEndedTurnId = undefined;
     if (opts.contentUpdateTimeoutRef.current != null) {
       cancelAnimationFrame(opts.contentUpdateTimeoutRef.current);
       opts.contentUpdateTimeoutRef.current = null;
@@ -128,13 +132,28 @@ export const buildResetTransientUiState = (opts: ResetTransientUiStateOptions) =
   };
 };
 
-/**
- * Release the session transition guard flags set by beginSessionTransition
- * (useSessionManagement).
- */
-export const releaseSessionTransition = (): void => {
-  if (window.__sessionTransitioning) {
-    window.__sessionTransitioning = false;
-  }
+export function clearStallWatchdog(): void {
+  if (window.__stallWatchdogInterval == null) return;
+  clearInterval(window.__stallWatchdogInterval);
+  window.__stallWatchdogInterval = null;
+}
+
+// A webview only has one active transition. Session and history callbacks
+// release this guard as soon as their matching result arrives.
+let transitionTimeout: ReturnType<typeof setTimeout> | undefined;
+
+export function releaseSessionTransition(): void {
+  clearTimeout(transitionTimeout);
+  transitionTimeout = undefined;
+  window.__sessionTransitioning = false;
   window.__sessionTransitionToken = null;
-};
+}
+
+export function startSessionTransition(token: string): void {
+  clearTimeout(transitionTimeout);
+  window.__sessionTransitioning = true;
+  window.__sessionTransitionToken = token;
+  transitionTimeout = setTimeout(() => {
+    if (window.__sessionTransitionToken === token) releaseSessionTransition();
+  }, 15_000);
+}

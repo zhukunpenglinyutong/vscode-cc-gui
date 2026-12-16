@@ -2,9 +2,13 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import HistoryView from './components/history/HistoryView';
 import SettingsView from './components/settings';
+import { savePageState } from './contexts/pageState';
 import { usePageStatus } from './hooks/usePageStatus';
 import { sendBridgeEvent } from './utils/bridge';
-import { preloadSlashCommands, forceRefreshPrompts } from './components/ChatInputBox/providers';
+import {
+  preloadSlashCommands, forceRefreshPrompts, resetFileReferenceState, resetAgentsState,
+  resetPromptsState, resetSlashCommandsState, resetDollarCommandsState, setupDollarCommandsCallback,
+} from './components/ChatInputBox/providers';
 import {
   useScrollBehavior,
   useSessionManagement,
@@ -89,7 +93,7 @@ const App = () => {
   // ── UI state (extracted to UIStateContext, stage 3 of TASK-P1-01) ──
   // Dialog visibility (addModelDialog / changelog) is consumed inside AppDialogs.
   const {
-    currentView, setCurrentView,
+    currentView, setCurrentView, setDraftInput,
     settingsInitialTab, setSettingsInitialTab,
     settingsProviderSubTab, setSettingsProviderSubTab,
     toasts, addToast, dismissToast, clearToasts,
@@ -283,6 +287,36 @@ const App = () => {
     clearMessageQueueRef.current();
   }, []);
 
+  const [bindingRevision, setBindingRevision] = useState(0);
+  const onTransitionAccepted = useCallback((provider?: string, workspaceChanged = false) => {
+    // An old file reader or debounced input belongs to the retired editor.
+    savePageState({ attachments: [], draft: '', queue: [] });
+    setDraftInput('');
+    setSubagentHistories({});
+    setTaskEvents({});
+    setBindingRevision(previous => previous + 1);
+    if (workspaceChanged) {
+      setContextInfo(null);
+      setSelectedAgent(null);
+      setSearchOpen(false);
+      setRewindDialogOpen(false);
+      setRewindSelectDialogOpen(false);
+      setCurrentRewindRequest(null);
+      setIsRewinding(false);
+      closeContextUsageDialog();
+      resetFileReferenceState();
+      resetAgentsState();
+      resetSlashCommandsState();
+      resetDollarCommandsState();
+      setupDollarCommandsCallback();
+      resetPromptsState();
+      forceRefreshPrompts();
+    }
+    if (provider && provider !== currentProvider) handleProviderSelect(provider);
+  }, [currentProvider, handleProviderSelect, setDraftInput, setSubagentHistories, setTaskEvents,
+    setContextInfo, setSelectedAgent, setSearchOpen, setRewindDialogOpen, setRewindSelectDialogOpen,
+    setCurrentRewindRequest, setIsRewinding, closeContextUsageDialog]);
+
   // ── Session management ──
   const {
     showNewSessionConfirm, showInterruptConfirm,
@@ -301,7 +335,7 @@ const App = () => {
     setCustomSessionTitle, setUsagePercentage, setUsageUsedTokens, setUsageMaxTokens,
     setStatus, setLoading, setIsThinking, setStreamingActive,
     clearToasts, addToast, t,
-    clearQueuedMessages,
+    clearQueuedMessages, onTransitionAccepted,
   });
 
   useHistoryLoader({ currentView, currentProvider });
@@ -348,17 +382,10 @@ const App = () => {
   // ── Message processing ──
   const {
     getMessageText, getContentBlocks,
-    mergedMessages, sentAttachmentsRef,
+    mergedMessages,
   } = useMessageProcessing({ messages, currentSessionId, t });
 
   // ── Message sender ──
-  // Wrap handleProviderSelect to also clear messages and input (like creating a new session)
-  const wrappedHandleProviderSelect = useCallback((providerId: string) => {
-    chatInputRef.current?.clear();
-    handleProviderSelect(providerId);
-    forceCreateNewSessionWithProvider(providerId);
-  }, [forceCreateNewSessionWithProvider, handleProviderSelect]);
-
   const {
     handleSubmit: hookHandleSubmit,
     executeMessage,
@@ -369,7 +396,7 @@ const App = () => {
     codexNativeAutoReviewAvailable,
     dshPreset,
     sdkStatusLoaded, currentSdkInstalled,
-    sentAttachmentsRef, chatInputRef, messagesContainerRef,
+    bindingRevision, chatInputRef, messagesContainerRef,
     isUserAtBottomRef, userPausedRef, isStreamingRef,
     setMessages, setLoading, setLoadingStartTime, setStreamingActive,
     setSettingsInitialTab, setCurrentView,
@@ -405,8 +432,7 @@ const App = () => {
       const command = text.split(/\s+/)[0].toLowerCase();
       // New session commands
       if (NEW_SESSION_COMMANDS.has(command)) {
-        forceCreateNewSession();
-        return;
+        return forceCreateNewSession();
       }
       // /resume - open history view
       if (RESUME_COMMANDS.has(command)) {
@@ -430,7 +456,7 @@ const App = () => {
       enqueueMessage(content, attachments);
       return;
     }
-    hookHandleSubmit(content, attachments);
+    return hookHandleSubmit(content, attachments);
   }, [loading, enqueueMessage, hookHandleSubmit, forceCreateNewSession, currentProvider, handleModeSelect, setCurrentView, addToast, t]);
 
   // ── Chat-view computations (stage 5 of TASK-P1-01) ──
@@ -520,6 +546,7 @@ const App = () => {
         />
       ) : currentView === 'chat' ? (
         <ChatScreen
+          key={bindingRevision}
           mergedMessages={mergedMessages}
           getMessageText={getMessageText}
           getContentBlocks={getContentBlocks}
@@ -550,7 +577,7 @@ const App = () => {
           onInterrupt={interruptSession}
           onRewind={handleOpenRewindSelectDialog}
           onNavigateToProviderSettings={handleNavigateToProviderSettings}
-          onProviderSelect={wrappedHandleProviderSelect}
+          onProviderSelect={forceCreateNewSessionWithProvider}
           currentProvider={currentProvider}
           selectedModel={selectedModel}
           permissionMode={permissionMode}

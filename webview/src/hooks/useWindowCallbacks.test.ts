@@ -144,7 +144,7 @@ describe('useWindowCallbacks integration', () => {
       if (payload === 'frontend_ready:') window.setSessionId?.('replayed');
     });
     window.sendToJava = send;
-    const { rerender } = renderHook(() => useWindowCallbacks(opts));
+    const { rerender } = renderHook(() => useWindowCallbacks(opts), { reactStrictMode: true });
     rerender();
     expect(send.mock.calls.filter(([payload]) => payload === 'frontend_ready:')).toHaveLength(1);
     expect(opts.setCurrentSessionId).toHaveBeenCalledWith('replayed');
@@ -186,6 +186,40 @@ describe('useWindowCallbacks integration', () => {
       window.updateSessionTitle?.('owned', 'generated');
     });
     expect(opts.setCustomSessionTitle).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the newest pending stream snapshot, accepts a same-sequence revision and ignores old ends', () => {
+    const opts = createOptions();
+    renderHook(() => useWindowCallbacks(opts));
+    act(() => window.onStreamStart?.());
+    act(() => {
+      window.updateMessages?.('[{"type":"assistant","content":"new"}]', 9);
+      window.updateMessages?.('[{"type":"assistant","content":"revision"}]', 9);
+      window.updateMessages?.('[{"type":"assistant","content":"old"}]', 8);
+    });
+    expect(window.__pendingUpdateJson).toBe('[{"type":"assistant","content":"revision"}]');
+    act(() => window.onStreamEnd?.(8));
+    expect(opts.isStreamingRef.current).toBe(true);
+    expect(opts.setLoading).not.toHaveBeenCalledWith(false);
+    act(() => window.onStreamEnd?.(9));
+    expect(opts.isStreamingRef.current).toBe(false);
+  });
+
+  it('settles an accepted turn with no deltas exactly once when the host reports its end', () => {
+    window.__ccguiRequest = vi.fn();
+    window.__streamEndProcessedTurnId = undefined;
+    try {
+      const opts = createOptions();
+      renderHook(() => useWindowCallbacks(opts));
+      act(() => {
+        window.onStreamEnd?.();
+        window.onStreamEnd?.();
+      });
+      expect(opts.setLoading).toHaveBeenCalledWith(false);
+      expect(opts.setLoading).toHaveBeenCalledTimes(1);
+    } finally {
+      delete window.__ccguiRequest;
+    }
   });
 
   // ===== historyLoadComplete releases transition guard =====

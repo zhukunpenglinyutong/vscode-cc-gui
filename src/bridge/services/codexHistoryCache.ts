@@ -39,10 +39,16 @@ export class CodexHistoryCache {
     this.hidden = new Set(Array.isArray(hidden) ? hidden.filter(isValidSessionId) : []);
   }
 
-  get(id: string): Entry | undefined {
+  getScoped(id: string): Entry | undefined {
     if (!isValidSessionId(id)) return;
     const current = this.cache[this.prefix + id];
-    if (isEntry(current)) return current;
+    return isEntry(current) ? current : undefined;
+  }
+
+  get(id: string): Entry | undefined {
+    if (!isValidSessionId(id)) return;
+    const current = this.getScoped(id);
+    if (current) return current;
     const previous = this.cache[this.legacy + id];
     return !this.hidden.has(id) && isEntry(previous) ? previous : undefined;
   }

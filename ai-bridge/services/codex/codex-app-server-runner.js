@@ -45,6 +45,7 @@ function logDebug(...args) {
  * @param {object} [options.configOverrides] - extra config map merged into thread/start params (e.g. approvals_reviewer)
  * @param {object} [options.cliEnv]
  * @param {AbortSignal} [options.signal]
+ * @param {() => void} [options.onTurnSubmission]
  * @param {(delta: string) => void} [options.onContentDelta]
  * @param {(delta: string) => void} [options.onThinkingDelta]
  * @param {(threadId: string) => void} [options.onThreadId]
@@ -73,6 +74,7 @@ export async function runCodexAppServerTurn(options = {}) {
     onItemCompleted,
   } = options;
 
+  signal?.throwIfAborted();
   const { wrapperPath } = getCodexCliEntrypoint();
   const env = { ...(cliEnv || process.env) };
 
@@ -138,13 +140,7 @@ export async function runCodexAppServerTurn(options = {}) {
     pending.clear();
   };
 
-  if (signal) {
-    if (signal.aborted) {
-      killChild();
-      throw new Error('Aborted');
-    }
-    signal.addEventListener('abort', onAbort, { once: true });
-  }
+  signal?.addEventListener('abort', onAbort, { once: true });
 
   function sendRequest(method, params) {
     const id = nextId++;
@@ -229,15 +225,20 @@ export async function runCodexAppServerTurn(options = {}) {
     });
   }
 
-  child.on('error', (err) => {
-    for (const [, p] of pending) p.reject(err);
+  const disconnected = () => {
+    if (closed || (turnCompleted && pending.size === 0)) return;
+    turnFailedError = new Error('Codex app-server disconnected');
+    turnCompleted = true;
+    for (const request of pending.values()) request.reject(turnFailedError);
     pending.clear();
-  });
+  };
+  child.on('error', disconnected);
+  child.stdin.on('error', disconnected);
 
   const rl = createInterface({ input: child.stdout, crlfDelay: Infinity });
 
   const lineHandler = (line) => {
-    if (!line || !line.trim()) return;
+    if (closed || !line || !line.trim()) return;
     let msg;
     try {
       msg = JSON.parse(line);
@@ -380,7 +381,10 @@ export async function runCodexAppServerTurn(options = {}) {
   rl.on('line', lineHandler);
 
   const exitPromise = new Promise((resolve) => {
-    child.once('exit', (code, sig) => resolve({ code, sig }));
+    child.once('close', () => {
+      disconnected();
+      resolve();
+    });
   });
 
   try {
@@ -433,6 +437,8 @@ export async function runCodexAppServerTurn(options = {}) {
     if (cwd) turnParams.cwd = cwd;
     if (approvalPolicy) turnParams.approvalPolicy = approvalPolicy;
 
+    signal?.throwIfAborted();
+    options.onTurnSubmission?.();
     await sendRequest('turn/start', turnParams);
 
     const deadline = Date.now() + DEFAULT_TIMEOUT_MS;
@@ -458,10 +464,11 @@ export async function runCodexAppServerTurn(options = {}) {
       // ignore
     }
     killChild();
+    let timer;
     await Promise.race([
       exitPromise,
-      new Promise((r) => setTimeout(r, 1500)),
-    ]);
+      new Promise((resolve) => { timer = setTimeout(resolve, 1500); }),
+    ]).finally(() => clearTimeout(timer));
   }
 }
 

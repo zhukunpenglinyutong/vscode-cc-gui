@@ -700,6 +700,21 @@ describe('appendOptimisticMessageIfMissing', () => {
 // ---------------------------------------------------------------------------
 
 describe('dedupeAdjacentUserMessages', () => {
+  it('keeps adjacent identical prompts sent with different images or different native IDs', () => {
+    const photo = (src: string) => makeUserMsg('same', {
+      timestamp: '2026-01-01T00:00:00Z',
+      raw: { message: { content: [{ type: 'image', src }, { type: 'text', text: 'same' }] } },
+    });
+    const first = photo('data:image/png;base64,YQ==');
+    const second = photo('data:image/png;base64,Yg==');
+    expect(dedupeAdjacentUserMessages([first, second])).toEqual([first, second]);
+    const a = makeUserMsg('same', { raw: { uuid: 'A' } });
+    const b = makeUserMsg('same', { raw: { uuid: 'B' } });
+    expect(dedupeAdjacentUserMessages([a, b])).toEqual([a, b]);
+    const outgoing = { ...second, isOptimistic: true };
+    expect(appendOptimisticMessageIfMissing([outgoing], [first])).toEqual([first, outgoing]);
+  });
+
   it('collapses adjacent optimistic/backend duplicates for the same user text', () => {
     const ts = new Date().toISOString();
     const optimistic = makeUserMsg('你好吗?', {

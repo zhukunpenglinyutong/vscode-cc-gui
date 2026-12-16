@@ -4,6 +4,8 @@ import type { RuntimeProviderId } from '../cli/cliTools';
 export type Reply = (success: boolean, code?: string) => void;
 export interface BridgeMessage {
   reply?: Reply;
+  turnId?: string;
+  confirmed?: boolean;
   event: string;
   content: string;
   webview: vscode.Webview;
@@ -24,12 +26,12 @@ export interface BridgeCallbacks {
   directoryChanged(webview: vscode.Webview): void;
   setSelectedModel(model: string, webview: vscode.Webview): void;
   playSound(content: string): void;
-  sendToBridge(event: string, content: string, webview: vscode.Webview): void;
+  sendToBridge(event: string, content: string, webview: vscode.Webview, message?: BridgeMessage): boolean | Promise<boolean>;
   sendDaemonRequest(event: string, method: string, params: Record<string, unknown>, webview: vscode.Webview): void;
   pushPermissionModeLive(mode: string, webview: vscode.Webview): void;
   loadHistoryData(provider: string, webview: vscode.Webview): void;
   deepSearchHistory(provider: string, webview: vscode.Webview): void;
-  loadSession(sessionId: string, provider: string | undefined, webview: vscode.Webview): void;
+  transition(content: string, load: boolean, webview: vscode.Webview, reply?: Reply): Promise<void>;
   deleteHistorySession(content: string, webview: vscode.Webview): Promise<void>;
   deleteHistorySessions(content: string, webview: vscode.Webview): Promise<void>;
   exportHistorySession(content: string, webview: vscode.Webview): void;
@@ -47,13 +49,13 @@ export interface BridgeCallbacks {
   listRuntimeContextItems(query?: string): unknown[];
   pageStatus(event: string, content: string, webview: vscode.Webview): boolean;
   frontendReady(webview: vscode.Webview): void;
-  createNewSession(webview: vscode.Webview): void;
   createNewTab(webview: vscode.Webview): void;
   tabLoadingChanged(content: string, webview: vscode.Webview): void;
   tabStatusChanged(content: string, webview: vscode.Webview): void;
   updateStatusBarWidgetEnabled(enabled: boolean): void;
   restartBridgeDaemon(): void;
-  getBridgeProcessPid(): number | undefined;
+  getBridgeProcessPid(webview: vscode.Webview): number | undefined;
+  getBridgeProcessPids(): ReadonlySet<number>;
 }
 
 export interface BridgeContext {

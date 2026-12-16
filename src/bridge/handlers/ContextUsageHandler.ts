@@ -5,9 +5,9 @@ export class ContextUsageHandler implements BridgeHandler {
 
   constructor(private readonly context: BridgeContext) {}
 
-  handle({ event, content, webview }: BridgeMessage): boolean {
+  async handle({ event, content, webview, reply }: BridgeMessage): Promise<boolean> {
     if (event !== 'get_context_usage') return false;
-    this.context.callbacks.sendToBridge(event, content, webview);
+    if (!await this.context.callbacks.sendToBridge(event, content, webview)) reply?.(false, 'unsupported');
     return true;
   }
 }

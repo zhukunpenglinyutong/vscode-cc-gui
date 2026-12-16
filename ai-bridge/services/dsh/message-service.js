@@ -36,7 +36,7 @@ import { DshRemoteMux } from './stream-client.js';
 import { ensureHost, runtimeSettingsFromEnv } from './supervisor.js';
 import * as dshSession from './session.js';
 import { MODERN_DIALECT } from './wire.js';
-import { getRequestId } from '../../utils/request-context.js';
+import { getRequestId, isRequestCancelled } from '../../utils/request-context.js';
 
 function logDebug(...args) {
   console.error('[DEBUG][DSH]', ...args);
@@ -500,6 +500,10 @@ async function finishTurn(turn, mux) {
  * never looked up), register the shutdown cancel, prompt, and settle.
  */
 async function runPromptedTurn(client, sessionId, mux, turn, text, images) {
+  if (isRequestCancelled()) {
+    mux.close();
+    return;
+  }
   const requestId = getRequestId();
   if (requestId) {
     activeTurns.set(requestId, { client, sessionId, mux, turn });
@@ -562,12 +566,13 @@ export async function sendMessage(options = {}) {
   const workCwd = cwd && cwd !== 'undefined' && cwd !== 'null' ? cwd : process.cwd();
 
   const session = await ensureSession(settings, workCwd, incomingSessionId);
-  if (!session) {
+  if (!session || isRequestCancelled()) {
     return;
   }
   const { client, sessionId } = session;
   emitSessionId(sessionId);
   await applyModelSelection(client, sessionId, model, reasoningEffort);
+  if (isRequestCancelled()) return;
   const { text, images } = buildTurnContent(message, attachments);
 
   if (client.dialect === MODERN_DIALECT) {

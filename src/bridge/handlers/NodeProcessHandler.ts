@@ -35,9 +35,6 @@ export class NodeProcessHandler implements BridgeHandler {
         return true;
       case 'restart_node_daemon':
         await this.killProcess(content, webview, true);
-        this.context.callbacks.restartBridgeDaemon();
-        await this.delay(500);
-        await this.pushSnapshot(webview);
         return true;
       default:
         return false;
@@ -54,7 +51,12 @@ export class NodeProcessHandler implements BridgeHandler {
     const pid = Number(payload.pid);
     let success = false;
     let error: string | undefined;
-    if (Number.isFinite(pid) && pid > 0 && this.canKillPid(pid)) {
+    const rows = await this.snapshot();
+    const own = this.context.callbacks.getBridgeProcessPid(webview);
+    const row = rows.find(item => item.pid === pid);
+    const orphan = row && this.classify(row, this.collectProtectedPids(rows)) === 'ORPHAN';
+    const owned = own && (pid === own || (!restart && this.hasAncestorPid(pid, rows, [own])));
+    if (row && this.canKillPid(pid) && (owned || (!restart && orphan))) {
       try {
         process.kill(pid, 'SIGTERM');
         success = true;
@@ -157,11 +159,11 @@ export class NodeProcessHandler implements BridgeHandler {
   }
 
   private classify(row: ProcessSnapshotRow, protectedPids: ReadonlySet<number>): 'DAEMON' | 'CHANNEL' | 'ORPHAN' {
-    return classifyProcess(row, this.context.callbacks.getBridgeProcessPid(), protectedPids);
+    return classifyProcess(row, this.context.callbacks.getBridgeProcessPids(), protectedPids);
   }
 
   private collectProtectedPids(rows: ProcessSnapshotRow[]): Set<number> {
-    return collectProtectedPids(rows, this.context.callbacks.getBridgeProcessPid());
+    return collectProtectedPids(rows, this.context.callbacks.getBridgeProcessPids());
   }
 
   private providerForCommand(command: string): string | undefined {
@@ -169,11 +171,11 @@ export class NodeProcessHandler implements BridgeHandler {
   }
 
   private isRelevantProcess(row: ProcessSnapshotRow, rows: ProcessSnapshotRow[]): boolean {
-    const bridgePid = this.context.callbacks.getBridgeProcessPid();
-    if (bridgePid && row.pid === bridgePid) return true;
+    const daemons = this.context.callbacks.getBridgeProcessPids();
+    if (daemons.has(row.pid)) return true;
     if (!this.looksLikeOwnedProcess(row.command)) return false;
 
-    const owners = [process.pid, bridgePid].filter((pid): pid is number => Number.isFinite(pid ?? NaN) && !!pid && pid > 0);
+    const owners = [process.pid, ...daemons].filter((pid): pid is number => Number.isFinite(pid ?? NaN) && !!pid && pid > 0);
     if (owners.includes(row.ppid)) return true;
     return this.hasAncestorPid(row.pid, rows, owners);
   }
@@ -196,7 +198,7 @@ export class NodeProcessHandler implements BridgeHandler {
   }
 
   private canKillPid(pid: number): boolean {
-    if (pid <= 0 || pid === process.pid) return false;
+    if (!Number.isSafeInteger(pid) || pid <= 0 || pid === process.pid) return false;
     return true;
   }
 

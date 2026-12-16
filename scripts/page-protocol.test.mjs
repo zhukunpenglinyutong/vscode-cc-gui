@@ -115,6 +115,11 @@ test('installed panel bootstrap preserves raw arguments, queues initialization a
   assert.equal(sent.at(-1).payload, 'send_message:一:二\n三');
   message({ type: 'bridge_result', requestId: sent.at(-1).requestId, success: true });
   assert.equal(await pending, true);
+  const change = window.__ccguiRequest('create_new_session:{}');
+  message({ type: 'bridge_result', requestId: sent.at(-1).requestId, success: true, nextRevision: 4 });
+  assert.equal(await change, true);
+  window.sendToJava('set_model:next');
+  assert.equal(sent.at(-1).revision, 4);
   const late = window.__ccguiRequest('send_message:late');
   timeout();
   assert.equal(await late, false);

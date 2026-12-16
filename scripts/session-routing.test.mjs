@@ -104,3 +104,19 @@ test('a provider or workspace change invalidates previous turns even with the sa
   line(writes.at(-1).id, '[CONTENT_DELTA] "wrong-workspace"');
   assert.doesNotMatch(JSON.stringify(p.messages), /wrong-/);
 });
+
+test('a conflicting native id cannot take over a second active writer or alter its input', async () => {
+  const { p, q, bridge, state, line, writes } = surfaces();
+  await p.send('send_message', { text: 'p' });
+  await q.send('send_message', { text: 'q' });
+  const [a, b] = writes.map(w => w.id);
+  line(a, '[SESSION_ID] busy');
+  line(b, '[SESSION_ID] busy');
+  line(b, '[CONTENT_DELTA] "unowned"');
+  assert.equal(bridge._sessions.get(q.webview).sessionId, '');
+  assert.equal(bridge._sessions.request(a).phase, 'running');
+  assert.ok(!q.messages.some(m => m.content === 'unowned'));
+  assert.deepEqual(Object.values(state.get('ccg.userInputBySession')), [['p']]);
+  line(a, '[SESSION_ID] wrong');
+  assert.equal(bridge._sessions.get(p.webview).sessionId, 'busy');
+});

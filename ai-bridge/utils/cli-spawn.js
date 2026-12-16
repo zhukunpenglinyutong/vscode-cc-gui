@@ -6,6 +6,7 @@ import { spawn } from 'child_process';
 import { createInterface } from 'readline';
 import { emitSendError, endStream } from './marker-protocol.js';
 import { resolveCliSpawn } from './cli-path.js';
+import { isRequestCancelled } from './request-context.js';
 import { registerCliProcess } from './cli-process-registry.js';
 
 function killChildTree(child, label) {
@@ -70,6 +71,7 @@ export function runCliStreaming({
   onError,
   emitEndStream = true,
 }) {
+  if (isRequestCancelled()) return Promise.resolve({ code: null, signal: null, hadError: false });
   return new Promise((resolve) => {
     let hadError = false;
     let lastErrorMessage = '';

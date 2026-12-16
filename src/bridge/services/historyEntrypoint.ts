@@ -32,13 +32,28 @@ export function normalizeHistoryCwd(cwd: string | undefined | null): string {
   return normalized;
 }
 
-/** True iff `sessionCwd` is the project itself or a subdirectory of it. Empty `sessionCwd` never matches. */
+function projectDirectory(value: string | undefined | null): string {
+  if (!value) return '';
+  const normalized = normalizeHistoryCwd(value);
+  if (/^[a-z]:\//i.test(normalized) || normalized.startsWith('//')) {
+    return normalizeHistoryCwd(path.win32.normalize(normalized)).toLowerCase();
+  }
+  if (!path.posix.isAbsolute(normalized)) return '';
+  try {
+    return fs.realpathSync(normalized);
+  } catch {
+    // CLI histories can survive a removed subfolder. Normalize its recorded path.
+    return path.posix.normalize(normalized);
+  }
+}
+
+/** Permit this project and descendants only. A parent project is not a match. */
 export function cwdMatchesProject(sessionCwd: string | undefined | null, projectPath: string): boolean {
-  const normalizedCwd = normalizeHistoryCwd(sessionCwd);
-  if (!normalizedCwd) return false;
-  const normalizedProject = normalizeHistoryCwd(projectPath);
-  if (!normalizedProject) return false;
-  return normalizedCwd === normalizedProject || normalizedCwd.startsWith(`${normalizedProject}/`);
+  const cwd = projectDirectory(sessionCwd);
+  const root = projectDirectory(projectPath);
+  if (!cwd || !root) return false;
+  const relative = path.posix.relative(root, cwd);
+  return relative !== '..' && !relative.startsWith('../') && !path.posix.isAbsolute(relative);
 }
 
 export function shouldIncludeClaudeHistorySession(entrypoint: string | undefined, trackedByPlugin: boolean): boolean {
