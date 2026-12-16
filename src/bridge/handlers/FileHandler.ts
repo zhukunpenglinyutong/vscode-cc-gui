@@ -124,7 +124,7 @@ export class FileHandler implements BridgeHandler {
     const query = String(params.query ?? '').toLowerCase();
     const files: any[] = this.context.callbacks.listRuntimeContextItems(query);
     if (!root || !fs.existsSync(root)) {
-      this.context.log.appendLine(`[FILE] list_files skipped: missing root query="${query}" currentPath="${String(params.currentPath ?? '')}"`);
+      this.context.log.appendLine('[FILE] list_files skipped: missing root');
       return { files, root };
     }
 
@@ -134,9 +134,6 @@ export class FileHandler implements BridgeHandler {
     const max = 2000;
     const seen = new Set(files.map((item) => String(item.path ?? item.absolutePath ?? '')));
 
-    this.context.log.appendLine(
-      `[FILE] list_files root="${root}" scanRoot="${scanRoot}" query="${query}" currentPath="${String(params.currentPath ?? '')}"`,
-    );
 
     const pushFileItem = (item: any): void => {
       const key = String(item.path ?? item.absolutePath ?? '');
@@ -198,7 +195,7 @@ export class FileHandler implements BridgeHandler {
         });
       }
     } catch (error) {
-      this.context.log.appendLine(`[FILE] list_files findFiles failed: ${error instanceof Error ? error.message : String(error)}`);
+      this.context.log.appendLine('[FILE] list_files findFiles failed');
     };
 
     files.sort((left, right) => {
@@ -367,7 +364,7 @@ export class FileHandler implements BridgeHandler {
       return found[0].fsPath;
     } catch (error) {
       this.context.log.appendLine(
-        `[FILE] findWorkspacePathByName failed name="${base}": ${error instanceof Error ? error.message : String(error)}`,
+        '[FILE] findWorkspacePathByName failed',
       );
       return null;
     }

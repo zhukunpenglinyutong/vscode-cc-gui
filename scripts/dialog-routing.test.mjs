@@ -27,7 +27,7 @@ const cases = [
   },
 ];
 
-function fixture(t, currentPage) {
+function fixture(t, currentPage, requireScope = false) {
   const state = new Map();
   const memory = {
     get: (key, fallback) => state.get(key) ?? fallback,
@@ -41,7 +41,7 @@ function fixture(t, currentPage) {
   const p = { messages: [], postMessage(message) { this.messages.push(message); } };
   const q = { messages: [], postMessage(message) { this.messages.push(message); } };
   const owners = new Map([['p', { webview: p, bindingId: 'P' }], ['q', { webview: q, bindingId: 'Q' }]]);
-  const ipc = new PermissionIpcService({ appendLine() {} }, id => owners.get(id), memory, () => 30, currentPage);
+  const ipc = new PermissionIpcService({ appendLine() {} }, id => owners.get(id), memory, () => 30, currentPage, requireScope);
   const { CLAUDE_PERMISSION_DIR: dir, CLAUDE_SESSION_ID: sessionId } = ipc.daemonEnvironment();
   const modes = [];
   const handler = new PermissionHandler(ipc, (webview, mode) => modes.push({ webview, mode }));
@@ -221,7 +221,7 @@ test('invalid decisions cannot change mode or affect another question', t => {
   assert.equal(modes.length, 0);
 });
 
-async function testDshApprovals({ p, ipc, handler, requestContext, ctx }) {
+async function testDshApprovals({ p, ipc, handler, scoped }) {
   const { bridgeDshApproval, bridgeModernApproval } = await import('../ai-bridge/services/dsh/events.js');
   const outcomes = [];
   const client = {
@@ -236,7 +236,9 @@ async function testDshApprovals({ p, ipc, handler, requestContext, ctx }) {
   });
   for (const submit of [legacy, modern]) {
     const before = p.messages.length;
-    const result = requestContext.run(ctx, submit);
+    const result = scoped(submit);
+    // The modern adapter resolves its client id asynchronously before IPC.
+    await new Promise(resolve => setImmediate(resolve));
     ipc.scanToolPermissionRequestFiles();
     const shown = p.messages.slice(before).find(entry => entry.name === 'showPermissionDialog');
     if (shown) {
@@ -244,15 +246,20 @@ async function testDshApprovals({ p, ipc, handler, requestContext, ctx }) {
       handler.handle({ webview: p, event: 'permission_decision',
         content: JSON.stringify({ channelId, dialogToken, allow: submit === legacy, remember: true }) });
     }
-    assert.equal(await result, true);
     assert.ok(shown, 'each DSH command must receive its own dialog');
+    assert.equal(await result, true);
   }
   assert.deepEqual(outcomes, ['allowed-once', 'rejected']);
 }
 
 test('real daemon IPC and host agree on three callback types, cancellation and turn identity', async t => {
-  const { p, q, ipc, handler } = fixture(t);
-  const env = ipc.daemonEnvironment();
+  const { p, q, ipc, handler, owners } = fixture(t, undefined, true);
+  const binding = { webview: p, panelId: 'P', generation: 1 };
+  owners.get('p').bindingId = 'P-1';
+  owners.get('q').bindingId = 'Q-1';
+  const scope = ipc.bindExecution('p', binding);
+  const wrong = ipc.bindExecution('q', { webview: q, panelId: 'Q', generation: 1 });
+  const env = ipc.daemonEnvironment(binding);
   const previous = { ...process.env };
   Object.assign(process.env, env);
   t.after(() => {
@@ -261,14 +268,21 @@ test('real daemon IPC and host agree on three callback types, cancellation and t
       else process.env[key] = previous[key];
     }
   });
-  const { requestContext } = await import('../ai-bridge/utils/request-context.js');
+  const { withExecutionScope } = await import('../ai-bridge/utils/execution-scope.js');
+  const scoped = submit => withExecutionScope(scope, submit);
   const { requestPermissionFromJava, requestAskUserQuestionAnswers, requestPlanApproval } =
     await import('../ai-bridge/permission-ipc.js');
-  const ctx = { id: 'p' };
-  const safety = setTimeout(() => { ctx.cancelled = true; }, 3000);
+  const controller = new AbortController();
+  const safety = setTimeout(() => controller.abort(), 3000);
   t.after(() => clearTimeout(safety));
-  assert.equal(await requestPermissionFromJava('Read', { __bridgeRequestId: 'q' }), false);
-  const pending = requestContext.run(ctx, () => [
+  for (const foreign of ['', wrong]) {
+    const denied = withExecutionScope(foreign, () =>
+      requestPermissionFromJava('Read', { __bridgeRequestId: 'q' }, { signal: controller.signal }));
+    ipc.scanToolPermissionRequestFiles();
+    assert.equal(await denied, false);
+    assert.equal(p.messages.length + q.messages.length, 0);
+  }
+  const pending = scoped(() => [
     requestPermissionFromJava('Read', { file_path: 'one', __bridgeRequestId: 'q' }),
     requestAskUserQuestionAnswers(cases[1].input),
     requestPlanApproval(cases[2].input),
@@ -286,13 +300,13 @@ test('real daemon IPC and host agree on three callback types, cancellation and t
     }
     assert.deepEqual(await Promise.all(pending), [true, cases[1].decision.answers, cases[2].accepted]);
     await t.test('remembering a DSH tool cannot approve a different nested command', () =>
-      testDshApprovals({ p, ipc, handler, requestContext, ctx }));
-    const abort = requestContext.run(ctx, () => requestPermissionFromJava('Edit', { file_path: 'two' }));
-    ctx.cancelled = true;
+      testDshApprovals({ p, ipc, handler, scoped }));
+    const abort = scoped(() => requestPermissionFromJava('Edit', { file_path: 'two' }, { signal: controller.signal }));
+    controller.abort();
     assert.equal(await abort, false);
     assert.deepEqual(readdirSync(env.CLAUDE_PERMISSION_DIR), []);
   } finally {
-    ctx.cancelled = true;
+    controller.abort();
   }
 });
 
@@ -331,4 +345,45 @@ test('a daemon that withdraws its question before cancellation leaves no respons
   assert.equal(ipc.pendingShows.size, 0);
   assert.equal(p.messages.at(-1).name, cases[1].close);
   assert.deepEqual(warnings, []);
+});
+
+test('a scoped permission survives reload but cannot pass to the next turn or a different binding', t => {
+  let page;
+  const { p, ipc, owners } = fixture(t, () => page, true);
+  const binding = { webview: p, panelId: 'P', generation: 1 };
+  owners.get('p').bindingId = 'P-1';
+  const old = page = { postMessage: value => p.messages.push(value) };
+  const first = ipc.bindExecution('p', binding);
+  const { CLAUDE_PERMISSION_DIR: dir, CLAUDE_SESSION_ID: session } = ipc.daemonEnvironment(binding);
+  function ask(id, executionScope, fields) {
+    writeFileSync(join(dir, 'request-' + session + '-' + id + '.json'), JSON.stringify({
+      requestId: id, toolName: 'Edit', inputs: { file_path: 'one' }, executionScope, ...fields,
+      timestamp: new Date().toISOString(),
+    }));
+    ipc.scanToolPermissionRequestFiles();
+    return () => JSON.parse(readFileSync(join(dir, 'response-' + session + '-' + id + '.json'), 'utf8'));
+  }
+  assert.match(first, /^[0-9a-f-]{36}\/[0-9a-f-]{36}$/);
+  const response = ask('dialog', first);
+  const before = p.messages.at(-1);
+  const { dialogToken } = JSON.parse(before.args[0]);
+  page = { postMessage: value => p.messages.push(value) };
+  ipc.replayPendingDialogs(p);
+  assert.deepEqual(p.messages.at(-1), before);
+  const reply = JSON.stringify({ channelId: 'dialog', dialogToken, allow: true });
+  assert.equal(ipc.decide(old, 'permission', reply), undefined);
+  ipc.releaseRequest('p');
+  assert.equal(ipc.decide(page, 'permission', reply), undefined);
+  assert.deepEqual(response(), { allow: false });
+  const next = ipc.bindExecution('p', binding);
+  assert.notEqual(next, first);
+  assert.equal(next.split('/')[0], first.split('/')[0]);
+  for (const [id, scope, fields] of [['expired', first], ['forged', null, { bridgeRequestId: 'p' }],
+    ['conflict', next, { bridgeRequestId: 'q' }]]) {
+    assert.deepEqual(ask(id, scope, fields)(), { allow: false });
+  }
+  ipc.releaseWebview(p);
+  const other = ipc.bindExecution('p', { ...binding, generation: 2 });
+  assert.notEqual(other.split('/')[0], first.split('/')[0]);
+  assert.equal(p.messages.filter(message => message.name === 'showPermissionDialog').length, 2);
 });

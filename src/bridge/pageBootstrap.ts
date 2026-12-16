@@ -59,6 +59,7 @@ export const callbackNames = [
   'showSuccess',
   'updateAiTitleGenerationEnabled',
   'updateClaudeCliPath',
+  'updateClaudeConfigDir',
   'updateCliStatus',
   'updateCodexSandboxMode',
   'updateCommitAiConfig',

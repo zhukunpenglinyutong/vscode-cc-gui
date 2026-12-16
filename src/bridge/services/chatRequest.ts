@@ -76,6 +76,14 @@ export function chatRequest(event: string, content: string, binding: ChatBinding
     if (typeof data[key] === 'string') params[key] = data[key];
   }
   if (isSend(event)) {
+    if (data.clientMessageId !== undefined) {
+      if (typeof data.clientMessageId !== 'string' || !data.clientMessageId.trim() || data.clientMessageId.length > 200) return;
+      params.clientMessageId = data.clientMessageId;
+    }
+    if (provider === 'claude' && data.claudeUltracode !== undefined) {
+      if (typeof data.claudeUltracode !== 'boolean') return;
+      params.ultracode = data.claudeUltracode;
+    }
     params.text ??= params.message;
     params.message = params.text;
     if (typeof data.streaming === 'boolean') params.streaming = data.streaming;

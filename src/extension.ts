@@ -3,21 +3,16 @@ import { CcGuiPanel } from './panel';
 import { BridgeServer } from './bridge';
 import { ClaudeQuickFixProvider, QuickFixCommandArgs } from './quickFix';
 import { buildQuickFixPrompt, collectQuickFixActions } from './quickFixPrompt';
-import {
-  CommitMessageService,
-  getWorkspacePath,
-  setScmCommitInputBox,
-} from './commitMessage';
 import { SessionTemplateService } from './sessionTemplate';
-import { registerSetupWizard } from './setupWizard';
+
 
 export function activate(context: vscode.ExtensionContext) {
-  const bridge = new BridgeServer(context);
+  const bridge = new BridgeServer(context, true);
   const panel = new CcGuiPanel(context, bridge);
   const sessionTemplates = new SessionTemplateService(context, bridge, panel);
   context.subscriptions.push(bridge);
 
-  registerSetupWizard(context);
+  const unavailable = () => vscode.window.showWarningMessage('This command is disabled in the Claude preview.');
 
   const webviewViewOptions = { webviewOptions: { retainContextWhenHidden: true } };
   context.subscriptions.push(
@@ -99,51 +94,8 @@ export function activate(context: vscode.ExtensionContext) {
       await bridge.insertIntoChat(filePaths.map((filePath) => `@${filePath}`).join(' '));
     }),
 
-    vscode.commands.registerCommand('ccGui.generateCommitMessage', async () => {
-      const workspacePath = getWorkspacePath();
-      if (!workspacePath) {
-        vscode.window.showWarningMessage('No workspace folder open');
-        return;
-      }
-
-      const service = new CommitMessageService(context, bridge);
-      if (!service.isEnabled()) {
-        vscode.window.showInformationMessage('AI commit message generation is disabled in CC GUI settings');
-        return;
-      }
-
-      await vscode.window.withProgress(
-        {
-          location: vscode.ProgressLocation.Notification,
-          title: 'Generating commit message...',
-          cancellable: false,
-        },
-        async () => {
-          try {
-            const result = await service.generate(workspacePath, {
-              onProgress: (partial) => {
-                // Stream partial commit text into the SCM input box as tokens arrive.
-                setScmCommitInputBox(partial);
-              },
-            });
-            if (result.commitMessage) {
-              const applied = setScmCommitInputBox(result.commitMessage);
-              if (applied) {
-                vscode.window.showInformationMessage('Commit message generated');
-                return;
-              }
-              await bridge.insertIntoChat(result.commitMessage);
-              return;
-            }
-
-            await bridge.insertIntoChat(result.prompt);
-            vscode.window.showWarningMessage(`Commit message generation fell back to chat prompt: ${result.error ?? 'unknown error'}`);
-          } catch (error: any) {
-            vscode.window.showWarningMessage(error?.message || String(error));
-          }
-        }
-      );
-    }),
+    vscode.commands.registerCommand('ccGui.generateCommitMessage', unavailable),
+    vscode.commands.registerCommand('ccGui.runSetupWizard', unavailable),
 
     vscode.commands.registerCommand('ccGui.quickFixWithClaude', async (input?: vscode.Diagnostic | QuickFixCommandArgs) => {
       const editor = vscode.window.activeTextEditor;

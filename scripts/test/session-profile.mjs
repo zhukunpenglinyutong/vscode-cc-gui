@@ -12,7 +12,7 @@ function installPackage(dir, name, version) {
   return pkg;
 }
 
-export function sessionProfile() {
+export function sessionProfile({ preview = false, legacy = false } = {}) {
   const profile = repairProfile();
   const { env } = profile;
   for (const [key, name] of Object.entries({
@@ -25,8 +25,14 @@ export function sessionProfile() {
   env.__AI_BRIDGE_ENV_PROBED = '1';
   env.TMP = env.TEMP = env.TMPDIR;
   const deps = join(env.HOME, '.codemoss/dependencies');
-  const claude = installPackage(join(deps, 'claude-sdk'), '@anthropic-ai/claude-agent-sdk', '0.3.182');
+  const claude = installPackage(join(deps, 'claude-sdk'), '@anthropic-ai/claude-agent-sdk', preview && !legacy ? '0.3.311' : '0.3.182');
   copyFileSync(new URL('./offline-claude.mjs', import.meta.url), join(claude, 'sdk.mjs'));
+
+  if (preview) {
+    env.CCGUI_OFFLINE_PREVIEW = legacy ? 'legacy' : 'current';
+    writeFileSync(join(claude, 'manifest.json'), JSON.stringify({ version: legacy ? '2.1.182' : '2.1.311' }));
+    return profile;
+  }
 
   const dir = join(deps, 'codex-sdk');
   const sdk = installPackage(dir, '@openai/codex-sdk', '0.146.0');

@@ -3,6 +3,12 @@ import { randomUUID } from 'node:crypto';
 
 async function decide(options, message) {
   const question = /ask/i.test(message);
+  if (/plan/i.test(message)) {
+    const preToolUse = options.hooks.PreToolUse[0].hooks[0];
+    await preToolUse({ tool_name: 'EnterPlanMode', tool_input: {} });
+    const result = await preToolUse({ tool_name: 'ExitPlanMode', tool_input: { plan: '仅演示离线计划审批。' } });
+    return result.hookSpecificOutput.permissionDecision === 'allow' ? '计划已批准' : '计划已拒绝';
+  }
   const decision = question
     ? await options.canUseTool('AskUserQuestion', { questions: [{
       header: '离线问答', question: '请选择颜色', multiSelect: false,
@@ -14,13 +20,25 @@ async function decide(options, message) {
 }
 
 export function query({ prompt, options }) {
+  const preview = process.env.CCGUI_OFFLINE_PREVIEW;
   const session = options.resume || randomUUID();
   let release;
   const closed = new Promise(resolve => { release = resolve; });
+  let pending = false;
   async function* read() {
     for await (const user of prompt) {
       const message = user.message.content.map(block => block.text || '').join(' ');
-      yield { type: 'system', subtype: 'init', session_id: session, model: options.model };
+      if (preview && /\bcrash\b/i.test(message)) process.exit(23);
+      if (pending && user.uuid) {
+        if (/unconfirmed/i.test(message)) continue;
+        if (/defer/i.test(message)) {
+          yield { type: 'result', subtype: 'success', session_id: session, is_error: false, result: '首轮结束' };
+        }
+        yield { type: 'command_lifecycle', state: /reject/i.test(message) ? 'cancelled' : 'started', command_uuid: user.uuid };
+        pending = false;
+      } else {
+        yield { type: 'system', subtype: 'init', session_id: session, model: options.model };
+      }
       const decision = /approve/i.test(message) ? await decide(options, message) : '';
       const hold = /hold/i.test(message);
       const text = ['Claude', hold ? '等待停止' : '离线回复', decision, session.slice(0, 8)].filter(Boolean).join(' ');
@@ -29,6 +47,10 @@ export function query({ prompt, options }) {
         usage: { input_tokens: 21, output_tokens: 8 },
       } };
       if (hold) {
+        if (preview) {
+          pending = true;
+          continue;
+        }
         await closed;
         return;
       }
@@ -38,6 +60,8 @@ export function query({ prompt, options }) {
   const stream = read();
   return Object.assign(stream, {
     close: release,
+    ...(preview === 'current' ? { async cancelAsyncMessage() { return false; } } : {}),
+    async interrupt() { pending = false; release(); },
     async setModel(model) { options.model = model; },
     async setPermissionMode() {},
     async setMaxThinkingTokens() {},

@@ -75,6 +75,10 @@ export class CcGuiPanel implements vscode.WebviewViewProvider {
     // native stacked tab (like Claude Code / editor tabs), not a side-by-side
     // split. Fall back to Active when the first tab is opened from the sidebar.
     const viewColumn = this._activePanel?.viewColumn ?? vscode.ViewColumn.Active;
+    if (template && template.provider !== 'claude') {
+      void vscode.window.showWarningMessage('Choose a Claude template for this preview.');
+      return;
+    }
     const panel = vscode.window.createWebviewPanel(
       'ccGui.chatTab',
       this._tabTitle(title),
@@ -187,7 +191,7 @@ export class CcGuiPanel implements vscode.WebviewViewProvider {
     const uri = webview.asWebviewUri(vscode.Uri.joinPath(this.context.extensionUri, 'webview', 'dist'));
     const kind = vscode.window?.activeColorTheme?.kind;
     return webviewHtml(fs.readFileSync(indexPath, 'utf8'), uri.toString(), webview.cspSource, {
-      panelId, template, language: this.bridge.getLanguageConfig(),
+      panelId, template, ultracode: this.bridge.supportsUltracode?.(), language: this.bridge.getLanguageConfig(),
       dark: kind !== vscode.ColorThemeKind?.Light && kind !== vscode.ColorThemeKind?.HighContrastLight,
     });
   }

@@ -61,6 +61,7 @@ export class SlashCommandService {
     private readonly getActiveProvider: () => RuntimeProviderId,
     private readonly log: vscode.OutputChannel,
     private readonly isCodexLocalConfigAuthorized: () => boolean = () => false,
+    private readonly claudeDirectory: () => string = () => path.join(os.homedir(), '.claude'),
   ) {}
 
   refresh(webview: vscode.Webview, provider = this.getActiveProvider()): void {
@@ -133,14 +134,14 @@ export class SlashCommandService {
   private getCommandScanDirs(cwd: string): string[] {
     return this.unique([
       ...this.walkWorkspaceAncestors(cwd).map((dir) => path.join(dir, '.claude', 'commands')),
-      path.join(os.homedir(), '.claude', 'commands'),
+      path.join(this.claudeDirectory(), 'commands'),
     ]).filter((dir) => fs.existsSync(dir));
   }
 
   private getSkillsScanDirs(cwd: string): string[] {
     return this.unique([
       ...this.walkWorkspaceAncestors(cwd).map((dir) => path.join(dir, '.claude', 'skills')),
-      path.join(os.homedir(), '.claude', 'skills'),
+      path.join(this.claudeDirectory(), 'skills'),
     ]).filter((dir) => fs.existsSync(dir));
   }
 

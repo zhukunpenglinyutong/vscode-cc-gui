@@ -19,6 +19,8 @@ export interface ChatBinding {
   sessionId: string;
   status: string;
   titleRequest?: string;
+  followUpId?: string;
+  claudeUltracode?: boolean;
   cancelTransition?: () => void;
   previousToken?: string;
   title?: string;
@@ -146,6 +148,12 @@ export class ChatSessions {
   }
 
   hasWriter(binding: ChatBinding, target = binding.sessionId, except?: Request) {
+    // Native background work retains the same writer after the send's done frame.
+    for (const owner of this.pages) {
+      if (owner.followUpId && owner !== except?.binding && (owner === binding
+        || (owner.workspace === binding.workspace && owner.provider === binding.provider
+          && owner.sessionId === target))) return true;
+    }
     for (const request of this.requests.values()) {
       if (request === except) continue;
       const { chat, binding: owner, sessionId } = request;
@@ -156,6 +164,9 @@ export class ChatSessions {
   }
 
   busy(provider: string, sessionId: string) {
+    for (const binding of this.pages) {
+      if (binding.followUpId && binding.provider === provider && binding.sessionId === sessionId) return true;
+    }
     for (const request of this.requests.values()) {
       if (request.chat && request.binding.provider === provider
         && (!request.sessionId || request.sessionId === sessionId)) return true;

@@ -8,6 +8,7 @@ import {
   sameRememberedApproval,
   type RememberedApproval,
 } from '../../permissionApprovalUtils';
+import type { ChatBinding } from './ChatSessions';
 import { callWindowArgs } from '../handlers/helpers';
 import {
   dialogs, identifyDialog, parseDialogObject, parseDialogRequest, parseDialogResponse,
@@ -17,6 +18,11 @@ import {
 interface DialogOwner {
   webview: vscode.Webview;
   bindingId: string;
+}
+
+interface Execution extends DialogOwner {
+  requestId: string;
+  namespace: string;
 }
 
 interface CloseSignal {
@@ -46,15 +52,19 @@ function readRequest(file: string): string | undefined {
   return undefined;
 }
 
-function unanswered(dialog: PendingDialog): boolean {
+type DialogFile = Pick<PendingDialog, 'kind' | 'requestPath' | 'responsePath' | 'snapshot' | 'deadlineMs'>;
+
+function unanswered(dialog: DialogFile): boolean {
   return !fs.existsSync(dialog.responsePath) && readRequest(dialog.requestPath) === dialog.snapshot;
 }
 
 /** The daemon reads only fully written responses. An existing answer wins even in a race. */
-function publishResponse(dialog: PendingDialog, response: object): boolean {
+function publishResponse(dialog: DialogFile, response: object, scoped: boolean): boolean {
   const temporary = dialog.responsePath + '.' + randomUUID() + '.tmp';
   try {
-    fs.writeFileSync(temporary, JSON.stringify(response), { mode: 0o600, flag: 'wx' });
+    // v0.7 canUseTool interprets any non-null answer, including {}, as allow.
+    const wire = scoped && response === dialogs.askUserQuestion.deny ? { answers: null } : response;
+    fs.writeFileSync(temporary, JSON.stringify(wire), { mode: 0o600, flag: 'wx' });
     if (!unanswered(dialog)) return false;
     if (response !== dialogs[dialog.kind].deny && Date.now() >= dialog.deadlineMs) return false;
     fs.linkSync(temporary, dialog.responsePath);
@@ -75,6 +85,8 @@ export class PermissionIpcService implements vscode.Disposable {
   private scanInterval?: ReturnType<typeof setInterval>;
   private dir?: string;
   private readonly sessionId = randomUUID();
+  private readonly namespaces = new Map<ChatBinding, string>();
+  private readonly executions = new Map<string, Execution>();
   private readonly pendingShows = new Map<string, PendingDialog>();
   private readonly completed = new Map<string, { webview: vscode.Webview; keys: Set<string> }>();
   private readonly closes = new Map<vscode.Webview, CloseSignal[]>();
@@ -87,14 +99,32 @@ export class PermissionIpcService implements vscode.Disposable {
     private readonly globalState: vscode.Memento,
     private readonly getDialogTimeoutSeconds: () => number,
     private readonly currentPage: (raw: vscode.Webview) => vscode.Webview | undefined = raw => raw,
+    private readonly requireScope = false,
   ) {}
 
-  daemonEnvironment() {
+  private namespace(binding: ChatBinding) {
+    const id = this.namespaces.get(binding) ?? randomUUID();
+    this.namespaces.set(binding, id);
+    return id;
+  }
+
+  /** One namespace per binding and a fresh correlation id per turn. Only
+   * the host's live request registry can authorize a dialog or replay. */
+  bindExecution(requestId: string, binding: ChatBinding): string {
+    const namespace = this.namespace(binding);
+    const scope = namespace + '/' + randomUUID();
+    this.executions.set(scope, {
+      requestId, namespace, bindingId: binding.panelId + '-' + binding.generation, webview: binding.webview,
+    });
+    return scope;
+  }
+
+  daemonEnvironment(binding?: ChatBinding) {
     // Each extension host owns an empty namespace, including after a host restart.
     this.dir ??= fs.mkdtempSync(path.join(tmpdir(), 'ccgui-permission-'));
     return {
       CLAUDE_PERMISSION_DIR: this.dir,
-      CLAUDE_SESSION_ID: this.sessionId,
+      CLAUDE_SESSION_ID: binding ? this.namespace(binding) : this.sessionId,
       // Keep the daemon safety net beyond even a live change to the maximum UI timeout.
       CLAUDE_PERMISSION_SAFETY_NET_MS: String((3600 + 60) * 1000),
     };
@@ -120,6 +150,8 @@ export class PermissionIpcService implements vscode.Disposable {
     this.scanInterval = undefined;
     this.watcher?.close();
     this.watcher = undefined;
+    this.namespaces.clear();
+    this.executions.clear();
     this.pendingShows.clear();
     this.completed.clear();
     this.closes.clear();
@@ -135,6 +167,9 @@ export class PermissionIpcService implements vscode.Disposable {
   }
 
   releaseRequest(bridgeRequestId: string): void {
+    for (const [scope, execution] of this.executions) {
+      if (execution.requestId === bridgeRequestId) this.executions.delete(scope);
+    }
     for (const pending of this.pendingShows.values()) {
       if (pending.bridgeRequestId === bridgeRequestId) this.deny(pending);
     }
@@ -142,6 +177,12 @@ export class PermissionIpcService implements vscode.Disposable {
   }
 
   releaseWebview(webview: vscode.Webview): void {
+    for (const binding of this.namespaces.keys()) {
+      if (binding.webview === webview) this.namespaces.delete(binding);
+    }
+    for (const [scope, execution] of this.executions) {
+      if (execution.webview === webview) this.executions.delete(scope);
+    }
     for (const pending of this.pendingShows.values()) {
       if (pending.webview === webview) this.deny(pending, false);
     }
@@ -215,7 +256,10 @@ export class PermissionIpcService implements vscode.Disposable {
   }
 
   private inspectRequest(dir: string, name: string): void {
-    const file = identifyDialog(name, this.sessionId);
+    const namespace = this.requireScope
+      ? [...this.namespaces.values()].find(id => name.includes('-' + id + '-')) : this.sessionId;
+    if (!namespace) return;
+    const file = identifyDialog(name, namespace);
     if (!file) return;
     const { kind, requestId, response } = file;
     const key = kind + ':' + requestId;
@@ -225,10 +269,21 @@ export class PermissionIpcService implements vscode.Disposable {
     const snapshot = readRequest(requestPath);
     if (!snapshot || fs.existsSync(responsePath)) return;
     const request = parseDialogRequest(snapshot, kind, requestId);
-    if (!request || this.completed.get(request.bridgeRequestId)?.keys.has(key)) return;
-    const { payload, bridgeRequestId, startedAt } = request;
+    if (!request) return;
+    const { payload, executionScope, startedAt } = request;
+    const execution = typeof executionScope === 'string' ? this.executions.get(executionScope) : undefined;
+    if (this.requireScope && (!execution || execution.namespace !== namespace || request.bridgeRequestId !== undefined)) {
+      // In particular, an inter-turn tool with no live scope cannot inherit
+      // a neighbouring turn's permissions or block the SDK until its timeout.
+      const denied = { kind, requestPath, responsePath, snapshot, deadlineMs: 0 };
+      if (publishResponse(denied, dialogs[kind].deny, this.requireScope)) this.removeRequest(denied);
+      return;
+    }
+    const bridgeRequestId = this.requireScope ? execution?.requestId : request.bridgeRequestId;
+    if (typeof bridgeRequestId !== 'string' || !bridgeRequestId.trim()
+      || this.completed.get(bridgeRequestId)?.keys.has(key)) return;
     const owner = this.ownerFor(bridgeRequestId);
-    if (!owner) return;
+    if (!owner || (execution && (owner.webview !== execution.webview || owner.bindingId !== execution.bindingId))) return;
 
     const pending: PendingDialog = {
       ...owner, requestId, bridgeRequestId, kind, payload, requestPath, responsePath, snapshot,
@@ -275,14 +330,17 @@ export class PermissionIpcService implements vscode.Disposable {
     else this.finish(pending, close);
   }
 
-  private resolve(pending: PendingDialog, response: object, close = true): boolean {
-    const written = publishResponse(pending, response);
+  private removeRequest(pending: DialogFile): void {
     try {
-      // With no response, removal still tells the daemon to stop waiting and deny.
       if (readRequest(pending.requestPath) === pending.snapshot) fs.unlinkSync(pending.requestPath);
     } catch {
       this.log.appendLine('[BRIDGE] dialog_request_cleanup_failed');
     }
+  }
+
+  private resolve(pending: PendingDialog, response: object, close = true): boolean {
+    const written = publishResponse(pending, response, this.requireScope);
+    this.removeRequest(pending);
     if (!written) {
       this.log.appendLine('[BRIDGE] dialog_answer_conflict');
       void vscode.window.showWarningMessage('CCGUI could not deliver this decision. Check the pending task before retrying.');

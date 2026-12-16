@@ -36,6 +36,9 @@ import { UsageStatisticsHandler } from './bridge/handlers/UsageStatisticsHandler
 import { TokenTrackerHandler } from './bridge/handlers/TokenTrackerHandler';
 import { CustomModelPricingHandler } from './bridge/handlers/CustomModelPricingHandler';
 import { RuntimeContextService } from './bridge/services/RuntimeContextService';
+import { previewRoute, restoreClaudeOptions } from './bridge/handlers/ClaudePreviewHandler';
+import { canRequestUltracode, prepareClaudeRuntime, trustedClaudeDirectory } from './bridge/services/ClaudeRuntime';
+import { claudeConfigDirectory, bindClaudeConfig, boundClaudeConfig } from './bridge/services/claudeConfigDirectory';
 import { HistoryService } from './bridge/services/HistoryService';
 import { ChatSessions, inputKey, isSend, type ChatBinding, type BindingTarget } from './bridge/services/ChatSessions';
 import { UsageStatisticsService, mergeMeasurement, type TurnMeasurement } from './bridge/services/UsageStatisticsService';
@@ -121,7 +124,7 @@ export class BridgeServer {
   private readonly _slashCommands: SlashCommandService;
   private readonly _settingsStore: SettingsStore;
   /** Buffer of assistant blocks accumulated during a streaming turn, keyed by request id. */
-  constructor(private readonly context: vscode.ExtensionContext) {
+  constructor(private readonly context: vscode.ExtensionContext, private readonly _preview = false) {
     // Gate via a facade + flag. Do NOT replace OutputChannel.appendLine with a
     // no-op: VS Code reuses named channels across reloads, so a previous no-op
     // patch could be captured as the "real" writer and silence logs forever
@@ -162,7 +165,7 @@ export class BridgeServer {
       callWindowFunction(webview, functionName, payload);
     }, () => this._workspacePath, (provider, sessionId) => {
       return this._sessions.busy(provider, sessionId);
-    });
+    }, this._preview ? claudeConfigDirectory : undefined);
     this._usageStatistics = new UsageStatisticsService(this.context, () => this._workspacePath);
     this._claudePlanUsage = new ClaudePlanUsageService(
       undefined,
@@ -187,6 +190,7 @@ export class BridgeServer {
       this.context.globalState,
       () => this._settingsStore.getPermissionDialogTimeoutSeconds(),
       raw => this._sessions.get(raw)?.page.view,
+      this._preview,
     );
     this._settingsStore = new SettingsStore(context);
     this._providerStore = new ProviderStore(context);
@@ -195,9 +199,16 @@ export class BridgeServer {
       () => this.getActiveProvider(),
       this._log,
       () => this._providerStore.isCodexLocalConfigAuthorized(),
+      this._preview ? claudeConfigDirectory : undefined,
     );
     context.subscriptions.push(this._runtimeContext, this._permissionIpc);
     this._dispatcher = this._createDispatcher();
+    if (this._preview && vscode.window.onDidChangeActiveColorTheme) {
+      context.subscriptions.push(vscode.window.onDidChangeActiveColorTheme(({ kind }) => {
+        const isDark = kind === vscode.ColorThemeKind.Dark || kind === vscode.ColorThemeKind.HighContrast;
+        for (const { page } of this._sessions.pages) callWindowFunction(page.view, 'onIdeThemeChanged', { isDark });
+      }));
+    }
 
     // Sync active file context when editor changes
     context.subscriptions.push(
@@ -275,6 +286,7 @@ export class BridgeServer {
     } = {},
   ): Promise<string> {
     const id = String(++this._reqId);
+    if (this._preview) return Promise.reject(new Error('This preview only supports bound Claude chats.'));
     const method = provider === 'codex' ? 'codex.send' : 'claude.send';
     const effectiveWorkingDirectory = this.getEffectiveWorkingDirectory();
     const params: Record<string, unknown> = {
@@ -434,6 +446,7 @@ export class BridgeServer {
       const binding = this._sessions.get(webview);
       if (!binding) return;
       this._pushPermissionModeLive(mode, binding);
+      if (this._preview) return restoreClaudeOptions(binding);
       webview.postMessage({ type: 'mode_received', content: mode });
     }));
     dispatcher.register(new SessionHandler(bridgeContext));
@@ -517,6 +530,10 @@ export class BridgeServer {
   }
 
   /** Effective language config for HTML injection / webview bootstrap. */
+  supportsUltracode() {
+    return canRequestUltracode(this._settingsStore.getClaudeCliPath());
+  }
+
   getLanguageConfig() {
     return this._settingsStore.resolveLanguageConfig();
   }
@@ -539,6 +556,18 @@ export class BridgeServer {
     }
     const incoming = binding.page.decode(message);
     if (!incoming) return;
+    if (this._preview) {
+      if (message.epoch === undefined || (incoming.confirmed && message.revision === undefined)) {
+        return incoming.reply?.(false, 'missing_identity');
+      }
+      try {
+        const result = previewRoute(incoming, binding, this._settingsStore.getClaudeCliPath(),
+          mode => this._pushPermissionModeLive(mode, binding));
+        if (result !== 'dispatch') return incoming.reply?.(result, result ? 'accepted' : 'preview_unsupported');
+      } catch {
+        return incoming.reply?.(false, 'invalid_claude_configuration');
+      }
+    }
     this._logBridgeEvent(incoming.event, incoming.content);
     if (incoming.event === 'debug_log') {
       if (incoming.content.includes('[UI_SEND_ERROR]')) this._forceLog('[WEBVIEW] UI_SEND_ERROR');
@@ -595,7 +624,12 @@ export class BridgeServer {
   }
 
   private _refreshSlashCommands(webview: vscode.Webview): void {
-    this._slashCommands.refresh(webview, this._sessions.get(webview)?.provider);
+    if (this._preview && !vscode.workspace.isTrusted) return;
+    try {
+      this._slashCommands.refresh(webview, this._sessions.get(webview)?.provider);
+    } catch {
+      callWindowArgs(webview, 'showError', ['Check ccGui.claudeConfigDir and refresh commands.']);
+    }
   }
 
   private _handleFrontendReady(webview: vscode.Webview): void {
@@ -604,6 +638,7 @@ export class BridgeServer {
     // replay pending dialogs (and unacknowledged closes) now that the page is ready.
     const binding = this._sessions.get(webview);
     if (!binding) return;
+    if (this._preview) restoreClaudeOptions(binding);
     binding.page.restore();
     if (binding.titleSource === 'generated' && binding.title) {
       callWindowArgs(webview, 'updateSessionTitle', [binding.sessionId, binding.title]);
@@ -618,7 +653,7 @@ export class BridgeServer {
     const binding = this._sessions.get(webview);
     if (!binding) return reply?.(false, 'closed');
     const target = transitionTarget(content, load, binding.provider);
-    if (!target || (target.token && target.token === binding.previousToken)) return reply?.(false, 'invalid_target');
+    if (!target || (this._preview && target.provider !== 'claude') || (target.token && target.token === binding.previousToken)) return reply?.(false, 'invalid_target');
     binding.cancelTransition?.();
     let resolveCancel: () => void;
     const cancelled = new Promise<false>(resolve => { resolveCancel = () => resolve(false); });
@@ -784,7 +819,7 @@ export class BridgeServer {
 
   private _restartBridgeDaemon(): void {
     this._daemons.invalidate(binding => binding
-      ? this._sessions.ids(binding).length > 0
+      ? !!binding.followUpId || this._sessions.ids(binding).length > 0
       : this._textRequestResolvers.size > 0);
   }
 
@@ -960,10 +995,17 @@ export class BridgeServer {
     const command = chatRequest(event, content, binding);
     if (!command) return false;
     const { method, params, provider } = command;
+    if (this._preview && provider !== 'claude') return false;
     if (event === 'abort') return this._interrupt(binding, message?.turnId);
     if (event === 'heartbeat') {
       this._daemons.write(binding, { id: String(++this._reqId), method, params }, false);
       return true;
+    }
+    if (this._preview && (!bindClaudeConfig(binding, this._settingsStore.getClaudeCliPath()) ||
+      !prepareClaudeRuntime(binding, params,
+      vscode.workspace.isTrusted, this._settingsStore.getStreamingEnabled(), this._settingsStore.getClaudeCliPath()))) {
+      message?.reply?.(false, 'claude_runtime_unavailable');
+      return false;
     }
     if (provider !== binding.provider) {
       if (message?.confirmed || !isSend(event) || binding.sessionId) return false;
@@ -973,7 +1015,10 @@ export class BridgeServer {
     if (event === 'reset_runtime' && this._sessions.ids(binding, true).length) this._interrupt(binding);
     const id = String(++this._reqId);
     params.runtimeSessionEpoch = binding.panelId + '-' + binding.generation;
-    if (isSend(event)) this._prepareSend(id, binding, params);
+    if (isSend(event)) {
+      this._prepareSend(id, binding, params);
+      if (this._preview) params.executionScope = this._permissionIpc.bindExecution(id, binding);
+    }
     const confirm = isSend(event) && message?.confirmed === true;
     const request = this._sessions.track(id, event, binding, params, confirm);
     const acceptance = confirm && new Promise<boolean>(resolve => {
@@ -995,7 +1040,6 @@ export class BridgeServer {
     this._runtimeContext.enrichSendParams(params, {
       includeEditorContext: this._settingsStore.getAutoOpenFileEnabled(),
     });
-    this._fillSelectedText(params);
     if (binding.provider === 'codex') params.sandboxMode = this.getCodexSandboxMode();
     params.permissionMode ??= binding.mode;
     if (typeof params.text !== 'string' || !params.text) return;
@@ -1006,7 +1050,7 @@ export class BridgeServer {
     }
   }
 
-  private _interrupt(binding: ChatBinding, target?: string): boolean {
+  private _interrupt(binding: ChatBinding, target?: string): boolean | Promise<boolean> {
     const ids = this._sessions.ids(binding, true);
     if (ids.length !== 1 || (target && target !== ids[0])) return false;
     const request = this._sessions.request(ids[0]);
@@ -1021,28 +1065,17 @@ export class BridgeServer {
     request.timer = setTimeout(() => {
       this._daemons.release(binding);
       this._daemonExited(binding);
-    }, 5000);
-    const sent = this._daemons.write(binding, {
-      id: String(++this._reqId), method: 'abort', params: { targetRequestIds: ids },
-    }, false);
+    }, this._preview ? 10000 : 5000);
     request.timer.unref();
+    const id = String(++this._reqId);
+    if (this._preview) {
+      return this._daemons.control(binding, {
+        id, method: 'claude.abortTurn', params: { sessionId: binding.sessionId, runtimeSessionEpoch: binding.panelId + '-' + binding.generation },
+      });
+    }
+    const sent = this._daemons.write(binding, { id, method: 'abort', params: { targetRequestIds: ids } }, false);
     if (!sent) this._daemonExited(binding);
     return sent;
-  }
-
-  private _fillSelectedText(params: any): void {
-    if (!params.openedFiles?.selection || params.openedFiles.selection.selectedText || !params.openedFiles.active) {
-      return;
-    }
-    try {
-      const filePath = String(params.openedFiles.active).replace(/#L\d+(-\d+)?$/, '');
-      const { startLine, endLine } = params.openedFiles.selection;
-      const fileContent = fs.readFileSync(filePath, 'utf8');
-      const lines = fileContent.split('\n');
-      const start = Math.max(0, (startLine ?? 1) - 1);
-      const end = Math.min(lines.length, (endLine ?? startLine ?? 1));
-      params.openedFiles.selection.selectedText = lines.slice(start, end).join('\n');
-    } catch { /* ignore read errors */ }
   }
 
   /**
@@ -1052,6 +1085,7 @@ export class BridgeServer {
    */
   private _pushPermissionModeLive(mode: string, binding: ChatBinding): void {
     binding.mode = mode;
+    if (this._preview && !this._sessions.ids(binding, true).length && !binding.followUpId) return;
     const provider = binding.provider;
     if (provider !== 'claude' && provider !== 'grok' && provider !== 'zcode') {
       return;
@@ -1069,6 +1103,10 @@ export class BridgeServer {
     const binding = this._sessions.get(webview);
     if (!binding) return;
     const id = String(++this._reqId);
+    if (this._preview) {
+      callWindowArgs(webview, 'showError', ['This command is unavailable in the Claude preview.']);
+      return;
+    }
     this._sessions.track(id, event, binding, params);
     const normalized = { ...params, workspacePath: binding.cwd, cwd: binding.cwd };
     if (!this._daemons.write(binding, { id, method, params: normalized })) {
@@ -1078,6 +1116,10 @@ export class BridgeServer {
   }
 
   private _startBridge(binding?: ChatBinding) {
+    const effectiveWorkingDirectory = this._preview
+      ? binding && trustedClaudeDirectory(binding.workspace, binding.cwd, vscode.workspace.isTrusted)
+      : binding?.cwd ?? this.getEffectiveWorkingDirectory();
+    if (this._preview && (!effectiveWorkingDirectory || binding?.provider !== 'claude')) return;
     if (!fs.existsSync(this._bridgePath)) {
       this._log.appendLine(`[BRIDGE] daemon unavailable`);
       return;
@@ -1103,7 +1145,20 @@ export class BridgeServer {
 
     // Remove proxy environment variables to prevent 502 Bad Gateway errors
     // Node.js HTTP client auto-reads these vars, but the proxy may not handle all requests correctly
-    const bridgeEnv: NodeJS.ProcessEnv = { ...process.env, ...this._permissionIpc.daemonEnvironment() };
+    const bridgeEnv: NodeJS.ProcessEnv = {
+      ...process.env, ...this._permissionIpc.daemonEnvironment(this._preview ? binding : undefined),
+    };
+    if (this._preview) {
+      const config = binding && boundClaudeConfig(binding);
+      if (!config) return;
+      const { directory, cli: cliPath } = config;
+      if (directory) bridgeEnv.CLAUDE_CONFIG_DIR = directory;
+      else delete bridgeEnv.CLAUDE_CONFIG_DIR;
+      if (cliPath) bridgeEnv.CLAUDE_CODE_PATH = cliPath;
+      // The extension already resolves PATH. A second login shell could
+      // unexpectedly load credentials or switch CLI versions after preflight.
+      bridgeEnv.__AI_BRIDGE_ENV_PROBED = '1';
+    }
     // Sparse-PATH hardening (upstream 94c3292b EnvironmentConfigurator, mirrors
     // ai-bridge/utils/cli-path.js commonCliBinDirs): the daemon's children —
     // MCP servers, `#!/usr/bin/env node` CLI shims — inherit this env, so give
@@ -1135,7 +1190,6 @@ export class BridgeServer {
     if (removedProxyVars.length > 0) {
       this._log.appendLine(`[BRIDGE] Removed proxy env vars for daemon: ${removedProxyVars.join(', ')}`);
     }
-    const effectiveWorkingDirectory = binding?.cwd ?? this.getEffectiveWorkingDirectory();
     bridgeEnv.WORKSPACE_PATH = binding?.workspace ?? this._workspacePath;
     if (effectiveWorkingDirectory) {
       bridgeEnv.PROJECT_PATH = effectiveWorkingDirectory;

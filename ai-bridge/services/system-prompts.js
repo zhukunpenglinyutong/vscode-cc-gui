@@ -44,6 +44,7 @@ function buildTurnIDEContextPrompt(openedFiles) {
     lines.push(`Selection, lines ${sanitizePromptValue(selection.startLine) || '?'}-${sanitizePromptValue(selection.endLine) || '?'}:`,
       fence, text, fence);
   }
+  if (typeof openedFiles.vscodeContext === 'string' && openedFiles.vscodeContext) lines.push(openedFiles.vscodeContext);
   const otherPaths = Array.isArray(others) ? others.filter(path => typeof path === 'string' && path.trim()) : [];
   if (otherPaths.length) lines.push('Other open files:', ...otherPaths.map(path => `- ${sanitizePromptValue(path)}`));
   if (isWorkspace || workspaceRoot) lines.push(`Workspace${workspaceRoot ? `: ${sanitizePromptValue(workspaceRoot)}` : ': multiple projects'}`);

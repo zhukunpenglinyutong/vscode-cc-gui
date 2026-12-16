@@ -1,17 +1,18 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
-import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { join, sep } from 'node:path';
 import { createInterface } from 'node:readline';
 import { test } from 'node:test';
-import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { sessionProfile } from './test/session-profile.mjs';
+import { activatePreview, openPage, waitFor } from './test/runtime-c-host.mjs';
 import { loadHost } from './test/load-host.mjs';
 
 async function launch(t) {
-  const { root, env } = sessionProfile();
+  const { root, env } = sessionProfile({ preview: true });
   const cwd = join(root, 'P');
   const ipc = join(env.TMPDIR, 'test-ipc');
   mkdirSync(ipc, { mode: 0o700 });
@@ -21,9 +22,10 @@ async function launch(t) {
   assert.equal(env.ANTHROPIC_API_KEY, undefined);
   assert.equal(env.OPENAI_API_KEY, undefined);
   const entry = fileURLToPath(new URL('../ai-bridge/daemon.js', import.meta.url));
+  const namespace = randomUUID();
   const child = spawn(process.execPath, [entry], {
     cwd, timeout: 15000, stdio: ['pipe', 'pipe', 'ignore'],
-    env: { ...env, CLAUDE_PERMISSION_DIR: ipc, CLAUDE_SESSION_ID: 'fixture' },
+    env: { ...env, CLAUDE_PERMISSION_DIR: ipc, CLAUDE_SESSION_ID: namespace },
   });
   const closed = once(child, 'close');
   t.after(async () => {
@@ -45,55 +47,83 @@ async function launch(t) {
   };
   await until(event => event.event === 'ready');
   const send = (id, method, params) => child.stdin.write(JSON.stringify({ id, method, params }) + '\n');
-  return { ipc, env, send, until, done: id => until(event => event.id === id && event.done) };
+  return { env, send, until, done: id => until(event => event.id === id && event.done) };
 }
 
 const text = events => events.filter(event => event.line?.startsWith('[CONTENT_DELTA] '))
   .map(event => JSON.parse(event.line.slice('[CONTENT_DELTA] '.length))).join('');
 
-for (const provider of ['claude', 'codex']) {
-  test('offline profile supports reply, hold, cancellation and retry for ' + provider, async t => {
-    const daemon = await launch(t);
-    const { getSdkStatus } = loadHost('src/setupWizardHelpers.ts');
-    const ask = (id, message) => daemon.send(id, provider + '.send', { message, streaming: true });
-    ask('a', 'hello');
-    assert.match(text(await daemon.done('a')), new RegExp(provider + ' 离线回复', 'i'));
-    assert.equal(getSdkStatus(provider + '-sdk', daemon.env.HOME).installed, true);
-    ask('b', 'hold');
-    const held = await daemon.until(event => event.id === 'b' && (event.done || event.line?.includes('等待停止')));
-    assert.match(text(held), /等待停止/);
-    daemon.send('abort', 'abort', { targetRequestIds: ['b'] });
-    assert.equal((await daemon.done('b')).at(-1).cancelled, true);
-    ask('c', 'retry');
-    assert.match(text(await daemon.done('c')), /离线回复/);
-  });
-}
-
-test('offline Claude uses real request files for permission and question callbacks', async t => {
+test('offline profile supports reply, hold, native cancellation and retry for Claude', async t => {
   const daemon = await launch(t);
-  for (const [message, tool, prefix, reply, expected] of [
-    ['approve', 'Bash', 'request-', { allow: true }, /已允许/],
-    ['approve ask', 'AskUserQuestion', 'ask-user-question-', { answers: { color: '蓝' } }, /已回答/],
-    ['approve', 'Bash', 'request-', { allow: false }, /已拒绝/],
-    ['approve ask', 'AskUserQuestion', 'ask-user-question-', { answers: {} }, /已拒绝/],
+  const { getSdkStatus } = loadHost('src/setupWizardHelpers.ts');
+  const runtimeSessionEpoch = 'preview-1';
+  const ask = (id, message, sessionId) => daemon.send(id, 'claude.send', {
+    message, sessionId, streaming: true, runtimeSessionEpoch,
+  });
+  ask('a', 'hello');
+  const first = await daemon.done('a');
+  assert.match(text(first), /Claude 离线回复/);
+  const sessionId = first.find(event => event.line?.startsWith('[SESSION_ID] '))?.line.slice('[SESSION_ID] '.length);
+  assert.ok(sessionId);
+  assert.equal(getSdkStatus('claude-sdk', daemon.env.HOME).installed, true);
+  ask('b', 'hold', sessionId);
+  const held = await daemon.until(event => event.id === 'b' && (event.done || event.line?.includes('等待停止')));
+  assert.match(text(held), /等待停止/);
+  daemon.send('abort', 'claude.abortTurn', { sessionId, runtimeSessionEpoch });
+  const waiting = new Set(['b', 'abort']);
+  const stopped = await daemon.until(event => event.done && waiting.delete(event.id) && !waiting.size);
+  assert.equal(stopped.find(event => event.id === 'b' && event.done)?.aborted, true);
+  assert.equal(stopped.find(event => event.id === 'abort' && event.done)?.result?.stopped, true);
+  ask('c', 'retry', sessionId);
+  assert.match(text(await daemon.done('c')), /离线回复/);
+});
+
+test('the Claude preview rejects Codex before switching sessions or launching a process', async t => {
+  const { bridge, vscode, children } = activatePreview(t);
+  vscode.workspace.isTrusted = true;
+  const page = openPage(bridge);
+  await page.reload();
+  const initial = page.binding();
+  assert.equal(await page.send('create_new_session', { provider: 'codex' }), false);
+  for (const text of ['hello', 'hold', 'retry']) {
+    assert.equal(await page.send('send_message', { provider: 'codex', text }), false);
+  }
+  assert.equal(await page.send('interrupt_session', { provider: 'codex' }), false);
+  assert.equal(page.binding(), initial);
+  assert.equal(page.binding().provider, 'claude');
+  assert.deepEqual(page.active(), []);
+  assert.equal(children.length, 0);
+});
+
+test('offline Claude uses real request files for permission, question and plan callbacks', async t => {
+  const { bridge, vscode } = activatePreview(t);
+  vscode.workspace.isTrusted = true;
+  const page = openPage(bridge);
+  await page.reload();
+  const ipc = bridge._permissionIpc;
+  const scopes = new Set();
+  for (const [message, tool, event, reply, expected] of [
+    ['approve', 'Bash', 'permission_decision', { allow: true }, /已允许/],
+    ['approve ask', 'AskUserQuestion', 'ask_user_question_response', { answers: { '请选择颜色': '蓝' } }, /已回答/],
+    ['approve', 'Bash', 'permission_decision', { allow: false }, /已拒绝/],
+    ['approve ask', 'AskUserQuestion', 'ask_user_question_response', { answers: {} }, /已拒绝/],
+    ['approve plan', 'ExitPlanMode', 'plan_approval_response', { approved: false }, /计划已拒绝/],
+    ['approve plan', 'ExitPlanMode', 'plan_approval_response', { approved: true }, /计划已批准/],
   ]) {
-    const id = 'dialog-' + tool + expected.source;
-    daemon.send(id, 'claude.send', { message, streaming: true });
-    const deadline = Date.now() + 5000;
-    let request;
-    while (!(request = readdirSync(daemon.ipc).find(name => name.startsWith(prefix)))) {
-      assert.ok(Date.now() < deadline, 'daemon did not create a request');
-      await delay(20);
-    }
-    const file = join(daemon.ipc, request);
-    const payload = JSON.parse(readFileSync(file, 'utf8'));
-    assert.equal(payload.bridgeRequestId, id);
+    assert.equal(await page.send('send_message', { text: message }), true);
+    await waitFor(tool, () => ipc.pendingShows.size === 1);
+    const [pending] = ipc.pendingShows.values();
+    const { requestId, requestPath, responsePath, dialogToken } = pending;
+    const payload = JSON.parse(readFileSync(requestPath, 'utf8'));
     assert.equal(payload.toolName, tool);
-    const response = join(daemon.ipc, request.replace(/^(request-|ask-user-question-)/,
-      tool === 'Bash' ? 'response-' : 'ask-user-question-response-'));
-    writeFileSync(response, JSON.stringify(reply), { flag: 'wx' });
-    assert.match(text(await daemon.done(id)), expected);
-    assert.equal(existsSync(file), false);
-    assert.equal(existsSync(response), false);
+    assert.equal(ipc.executions.get(payload.executionScope)?.requestId, page.active()[0]);
+    assert.equal(scopes.has(payload.executionScope), false);
+    scopes.add(payload.executionScope);
+    const start = page.messages.length;
+    assert.equal(await page.send(event, { channelId: requestId, requestId, dialogToken, ...reply }), true);
+    await waitFor('answer', () => !page.active().length);
+    assert.match(JSON.stringify(page.messages.slice(start)), expected);
+    assert.equal(existsSync(requestPath), false);
+    assert.equal(existsSync(responsePath), false);
   }
 });

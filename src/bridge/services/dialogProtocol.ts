@@ -44,7 +44,9 @@ function dialogPayload(kind: DialogKind, data: Record<string, unknown>, requestI
   switch (kind) {
     case 'permission':
       if (!record(inputs)) return;
-      return { channelId: requestId, toolName, inputs, cwd: cwd ?? '' };
+      // Ignore correlation metadata from tool arguments. It may be user-supplied.
+      const { __bridgeRequestId, ...visible } = inputs;
+      return { channelId: requestId, toolName, inputs: visible, cwd: cwd ?? '' };
     case 'askUserQuestion':
       if (toolName !== 'AskUserQuestion' || !Array.isArray(questions) || !questions.length || !questions.every(validQuestion)) return;
       return { requestId, toolName, questions };
@@ -68,12 +70,11 @@ export function identifyDialog(name: string, sessionId: string) {
 export function parseDialogRequest(raw: string, kind: DialogKind, requestId: string) {
   const data = parseDialogObject(raw);
   if (!data || data.requestId !== requestId || typeof data.timestamp !== 'string') return;
-  const { bridgeRequestId } = data;
-  if (typeof bridgeRequestId !== 'string' || !bridgeRequestId.trim()) return;
+  const { bridgeRequestId, executionScope } = data;
   const startedAt = Date.parse(data.timestamp);
   if (!Number.isFinite(startedAt) || startedAt > Date.now()) return;
   const payload = dialogPayload(kind, data, requestId);
-  if (payload) return { bridgeRequestId, startedAt, payload };
+  if (payload) return { bridgeRequestId, executionScope, startedAt, payload };
 }
 
 const targetModes = new Set(['default', 'acceptEdits', 'auto', 'bypassPermissions']);
@@ -97,7 +98,9 @@ export function parseDialogResponse(kind: DialogKind, data: Record<string, unkno
       if (typeof allow !== 'boolean' || (remember !== undefined && typeof remember !== 'boolean')) return;
       return { result: { allow }, remember: allow && remember === true };
     case 'askUserQuestion':
-      if (validAnswers(answers, payload.questions)) return { result: { answers } };
+      if (record(answers) && validAnswers(answers, payload.questions)) {
+        return { result: Object.keys(answers).length ? { answers } : dialogs.askUserQuestion.deny };
+      }
       return;
     case 'planApproval':
       if (typeof approved !== 'boolean' || typeof targetMode !== 'string' || !targetModes.has(targetMode)

@@ -1,7 +1,7 @@
 import { loadHost } from './load-host.mjs';
 
-export function bridgeFixture(cwd, window = {}) {
-  const vscode = { window };
+export function bridgeFixture(cwd, window = {}, workspace = {}) {
+  const vscode = { window, workspace };
   const { ChatSessions, BridgeServer, HistoryService, SlashCommandService } =
     loadHost('scripts/test/bridge-modules.ts', vscode);
   const messages = [], writes = [], logs = [];
@@ -17,15 +17,17 @@ export function bridgeFixture(cwd, window = {}) {
     _workspacePath: cwd, _reqId: 0, _log: log, _logAppendLine: log.appendLine,
     _daemons: {
       release() {}, idle() {}, pids: () => new Set(),
+      async control(owner, packet) { return this.write(owner, packet); },
       write(owner, packet) {
         writes.push(structuredClone(packet));
         if (packet.confirm) bridge._handleDaemonLine({ id: packet.id, type: 'accepted' });
         return true;
       },
     },
-    _permissionIpc: { start() {}, replayPendingDialogs() {}, releaseRequest() {}, releaseWebview() {} },
+    _permissionIpc: { bindExecution: () => 'synthetic-scope', start() {}, replayPendingDialogs() {}, releaseRequest() {}, releaseWebview() {} },
     _fileUndo: { observe() {} },
-    _runtimeContext: { enrichSendParams() {} }, _settingsStore: { getAutoOpenFileEnabled: () => false },
+    _runtimeContext: { enrichSendParams() {} }, _settingsStore: { getAutoOpenFileEnabled: () => false,
+      getClaudeCliPath: () => '', getStreamingEnabled: () => true },
     _historyService: new HistoryService({ globalState }, log, () => {}, () => cwd),
     _usageStatistics: { recordUsage() {}, postUsageUpdate() {} }, _updateStatusBarItem() {},
     _textRequestResolvers: new Map(),

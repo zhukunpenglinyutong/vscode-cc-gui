@@ -66,6 +66,7 @@ export class HistoryService {
     callWebviewJson: CallWebviewJson,
     getWorkspacePath: () => string = () => '',
     private readonly isHistoryBusy: CheckHistoryBusy = () => true,
+    private readonly claudeDirectory?: () => string,
   ) {
     this.context = context;
     this.log = log;
@@ -78,7 +79,7 @@ export class HistoryService {
     if (provider && isRuntimeProvider(provider)) {
       this.chats.set(webview, { id: sessionId, provider, workspace: this.getWorkspacePath() });
     }
-    if (provider !== 'claude') return;
+    if (provider !== 'claude' || this.claudeDirectory) return;
     try {
       const dir = path.join(os.homedir(), '.codemoss');
       if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
@@ -1576,7 +1577,7 @@ export class HistoryService {
   }
 
   private getClaudeProjectsDir(): string {
-    return path.join(os.homedir(), '.claude', 'projects');
+    return path.join(this.claudeDirectory?.() ?? path.join(os.homedir(), '.claude'), 'projects');
   }
 
   private getCodexArchivedDir(): string {

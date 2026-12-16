@@ -6,12 +6,15 @@ import { sessionProfile } from './test/session-profile.mjs';
 import { repairProfile } from './test/repair-profile.mjs';
 
 const code = '/Applications/Visual Studio Code.app/Contents/Resources/app/bin/code';
+const preview = process.argv.includes('--preview');
+const legacy = process.argv.includes('--legacy');
 const sessions = process.argv.includes('--sessions');
-const vsix = resolve(sessions ? 'ccgui-phase-b.vsix' : 'ccgui-repair.vsix');
+const vsix = resolve(preview ? 'ccgui-phase-c-preview.vsix' : sessions ? 'ccgui-phase-b.vsix' : 'ccgui-repair.vsix');
 accessSync(code);
 accessSync(vsix);
-const { root, env, history, codeArgs } = sessions ? sessionProfile() : repairProfile();
-if (sessions) console.log('Phase B offline profile. Only Claude and Codex are simulated. Do not install SDK updates or import credentials.');
+const { root, env, history, codeArgs } = preview || sessions ? sessionProfile({ preview, legacy }) : repairProfile();
+if (preview) console.log('Offline Claude', env.CCGUI_OFFLINE_PREVIEW, '— quick / hold / approve / approve ask / approve plan / crash. No real tools or accounts.');
+else if (sessions) console.log('Phase B offline profile. Only Claude and Codex are simulated. Do not install SDK updates or import credentials.');
 console.log('CCGUI test profile', root);
 console.log('Test sessions (P target, Q target, P reference)', ...history);
 const cwd = join(root, 'P');

@@ -180,5 +180,7 @@ test('direct Claude persistence scopes a new transcript to its real workspace', 
   const { project, other, load } = await fixture(t);
   const { persistJsonlMessage } = await import('../ai-bridge/services/claude/session-service.js');
   persistJsonlMessage('direct', project, { type: 'user', cwd: other, message: { role: 'user', content: 'direct' } });
+  const file = path.join(process.env.CLAUDE_CONFIG_DIR, 'projects', sanitizeProjectPath(project), 'direct.jsonl');
+  assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).cwd, project);
   await load('claude', 'direct', true);
 });
