@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { SPECIAL_PROVIDER_IDS, type CodexProviderConfig, type ProviderConfig } from '../../../types/provider';
+import { useProviderWrite } from '../../../hooks/useProviderWrite';
 import { sendBridgeEvent } from '../../../utils/bridge';
 import {
   subscribeActiveCodexProvider,
@@ -57,6 +58,7 @@ export const RuntimeProviderSelect = ({ currentProvider, embedded = false, trigg
   });
 
   const providerKind: ProviderKind = currentProvider === 'codex' ? 'codex' : 'claude';
+  const write = useProviderWrite(providerKind, setLoading, message => window.addToast?.(message, 'error'));
   const visibleProviders = providersByKind[providerKind];
   const activeProvider = useMemo(
     () => visibleProviders.find((provider) => provider.isActive),
@@ -103,18 +105,12 @@ export const RuntimeProviderSelect = ({ currentProvider, embedded = false, trigg
 
   const handleSelect = useCallback((provider: RuntimeProvider) => {
     const eventName = providerKind === 'codex' ? 'switch_codex_provider' : 'switch_provider';
-    sendBridgeEvent(eventName, JSON.stringify({ id: provider.id }));
-    onProviderSwitched?.(getProviderDisplayName(provider, providerKind));
-    setProvidersByKind((previous) => ({
-      ...previous,
-      [providerKind]: previous[providerKind].map((item) => ({
-        ...item,
-        isActive: item.id === provider.id,
-      })),
-    }));
-    setIsOpen(false);
-    onClose?.();
-  }, [getProviderDisplayName, onClose, onProviderSwitched, providerKind]);
+    write(eventName, { id: provider.id }, () => {
+      onProviderSwitched?.(getProviderDisplayName(provider, providerKind));
+      setIsOpen(false);
+      onClose?.();
+    });
+  }, [write, getProviderDisplayName, onClose, onProviderSwitched, providerKind]);
 
   useEffect(() => {
     const unsubscribeProviders = subscribeProviderList((json) => {
@@ -237,6 +233,7 @@ export const RuntimeProviderSelect = ({ currentProvider, embedded = false, trigg
     <div
       ref={dropdownRef}
       role="listbox"
+      aria-busy={loading}
       className="selector-dropdown runtime-provider-dropdown"
       style={dropdownStyle}
       onMouseEnter={(event) => event.stopPropagation()}

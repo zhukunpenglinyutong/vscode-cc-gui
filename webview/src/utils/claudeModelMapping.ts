@@ -1,4 +1,4 @@
-import { STORAGE_KEYS } from '../types/provider';
+import { STORAGE_KEYS, type ProviderConfig } from '../types/provider';
 
 /**
  * Claude model mapping configuration.
@@ -39,8 +39,10 @@ function hasMappingValue(mapping: ClaudeModelMapping): boolean {
  */
 export function writeClaudeModelMapping(mapping: ClaudeModelMapping): void {
   try {
-    if (hasMappingValue(mapping)) {
-      localStorage.setItem(STORAGE_KEYS.CLAUDE_MODEL_MAPPING, JSON.stringify(mapping));
+    const value = hasMappingValue(mapping) ? JSON.stringify(mapping) : null;
+    if (localStorage.getItem(STORAGE_KEYS.CLAUDE_MODEL_MAPPING) === value) return;
+    if (value) {
+      localStorage.setItem(STORAGE_KEYS.CLAUDE_MODEL_MAPPING, value);
     } else {
       localStorage.removeItem(STORAGE_KEYS.CLAUDE_MODEL_MAPPING);
     }
@@ -52,4 +54,15 @@ export function writeClaudeModelMapping(mapping: ClaudeModelMapping): void {
   } catch {
     // Gracefully degrade when localStorage is unavailable or the write fails
   }
+}
+
+export function syncActiveProviderModelMapping(provider?: ProviderConfig | null): void {
+  const env = provider?.settingsConfig?.env;
+  const model = (value: unknown) => typeof value === 'string' ? value : '';
+  writeClaudeModelMapping({
+    main: model(env?.ANTHROPIC_MODEL),
+    haiku: model(env?.ANTHROPIC_DEFAULT_HAIKU_MODEL),
+    sonnet: model(env?.ANTHROPIC_DEFAULT_SONNET_MODEL),
+    opus: model(env?.ANTHROPIC_DEFAULT_OPUS_MODEL),
+  });
 }

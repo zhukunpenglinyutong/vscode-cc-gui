@@ -109,9 +109,11 @@ describe('planClaudeSettingsSync', () => {
   });
 
   it('clears managed env keys the new provider does not set', () => {
+    const env = { ANTHROPIC_DEFAULT_HAIKU_MODEL: 'MiniMax-M3', ANTHROPIC_API_KEY: 'old-key' };
     const decision = planClaudeSettingsSync(
-      { env: { ANTHROPIC_DEFAULT_HAIKU_MODEL: 'MiniMax-M3', ANTHROPIC_API_KEY: 'old-key' } },
+      { codemossProviderId: MINIMAX.id, env },
       DEEPSEEK,
+      { id: MINIMAX.id, settingsConfig: { env } },
     );
     assert.equal(decision.action, 'write');
     if (decision.action !== 'write') return;
@@ -121,8 +123,9 @@ describe('planClaudeSettingsSync', () => {
 
   it('keeps user-owned env keys such as proxies', () => {
     const decision = planClaudeSettingsSync(
-      { env: { HTTPS_PROXY: 'http://127.0.0.1:7890', ANTHROPIC_BASE_URL: 'https://old.example.com' } },
+      { codemossProviderId: MINIMAX.id, env: { HTTPS_PROXY: 'http://127.0.0.1:7890', ...MINIMAX.settingsConfig.env } },
       DEEPSEEK,
+      MINIMAX,
     );
     assert.equal(decision.action, 'write');
     if (decision.action !== 'write') return;
@@ -165,6 +168,7 @@ describe('planClaudeSettingsSync', () => {
     const decision = planClaudeSettingsSync(
       { model: 'old-model', codemossProviderId: 'old' },
       buildProvider('p1', 'claude-sonnet-4-6'),
+      buildProvider('old', 'old-model'),
     );
     assert.equal(decision.action, 'write');
     if (decision.action !== 'write') return;
@@ -193,4 +197,71 @@ describe('planClaudeSettingsSync', () => {
     assert.equal('hooks' in decision.nextSettings, false);
     assert.equal('permissions' in decision.nextSettings, false);
   });
+});
+
+describe('Claude switch back to CLI', () => {
+  it('removes only unchanged provider values, preserving hand edits and unrelated settings', () => {
+    const env = { ...MINIMAX.settingsConfig.env, API_TIMEOUT_MS: 'manual', HTTP_PROXY: 'manual' };
+    const decision = planClaudeSettingsSync(
+      { codemossProviderId: MINIMAX.id, env, model: 'manual', mcpServers: { a: {} } },
+      { id: '__cli_login__' },
+      MINIMAX,
+    );
+    assert.deepEqual(decision, {
+      action: 'write',
+      nextSettings: { env: { API_TIMEOUT_MS: 'manual', HTTP_PROXY: 'manual' }, model: 'manual', mcpServers: { a: {} } },
+    });
+    assert.ok(env.ANTHROPIC_BASE_URL);
+  });
+
+  it('does not let provider env overwrite a proxy or inject shell startup options', () => {
+    const decision = planClaudeSettingsSync(
+      { env: { HTTP_PROXY: 'manual' } },
+      { id: 'test', settingsConfig: { env: { ANTHROPIC_API_KEY: 'demo', HTTP_PROXY: 'other', NODE_OPTIONS: 'ignored' } } },
+    );
+    assert.equal(decision.action, 'write');
+    if (decision.action === 'write') assert.deepEqual(decision.nextSettings.env, { HTTP_PROXY: 'manual', ANTHROPIC_API_KEY: 'demo' });
+  });
+});
+
+it('declines CLI login when a different writer owns an old endpoint', () => {
+  const settings = { codemossProviderId: 'other', env: { ANTHROPIC_BASE_URL: 'https://demo.test' } };
+  assert.throws(() => planClaudeSettingsSync(settings, { id: '__cli_login__' }, DEEPSEEK), /conflict/i);
+  assert.equal(settings.env.ANTHROPIC_BASE_URL, 'https://demo.test');
+});
+
+it('preserves hand-edited preferences during a managed switch, even when the next preset includes them', () => {
+  const manual = {
+    ANTHROPIC_DEFAULT_HAIKU_MODEL: 'custom',
+    ANTHROPIC_DEFAULT_SONNET_MODEL: 'custom',
+    CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
+    API_TIMEOUT_MS: '15000',
+  };
+  const next = {
+    id: 'new',
+    settingsConfig: {
+      env: { ...DEEPSEEK.settingsConfig.env, API_TIMEOUT_MS: '1000', CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '0' },
+      temperature: 0.8,
+    },
+  };
+  const result = planClaudeSettingsSync({
+    codemossProviderId: MINIMAX.id,
+    env: { ...MINIMAX.settingsConfig.env, ...manual },
+    temperature: 0.2,
+  }, next, MINIMAX);
+  assert.deepEqual(result, { action: 'write', nextSettings: {
+    codemossProviderId: next.id,
+    env: { ...DEEPSEEK.settingsConfig.env, ...manual },
+    temperature: 0.2,
+  } });
+});
+
+it('does not claim user model settings without a matching ownership marker', () => {
+  const settings = { model: 'manual', env: { ANTHROPIC_DEFAULT_HAIKU_MODEL: 'local' } };
+  const result = planClaudeSettingsSync(settings, buildProvider('p1', 'provider-model'));
+  assert.equal(result.action, 'write');
+  if (result.action === 'write') {
+    assert.equal(result.nextSettings.model, 'manual');
+    assert.equal(result.nextSettings.env.ANTHROPIC_DEFAULT_HAIKU_MODEL, 'local');
+  }
 });

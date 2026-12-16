@@ -97,7 +97,16 @@ describe('ConfigSelect runtime provider submenu', () => {
 
     fireEvent.click(within(submenu).getByText('Proxy A'));
 
-    expect(window.sendToJava).toHaveBeenCalledWith('switch_provider:{"id":"proxy-a"}');
+    expect(screen.queryByText('Provider switched to Proxy A')).toBeNull();
+    const sent = vi.mocked(window.sendToJava!).mock.calls.at(-1)?.[0] ?? '';
+    expect(sent).toMatch(/^switch_provider:/);
+    const { id, requestId } = JSON.parse(sent.slice('switch_provider:'.length));
+    expect(id).toBe('proxy-a');
+    expect(requestId).toBeTruthy();
+    act(() => {
+      const content = JSON.stringify({ requestId, success: true });
+      window.dispatchEvent(new MessageEvent('message', { data: { type: 'provider_write_result', content } }));
+    });
     expect(await screen.findByText('Provider switched to Proxy A')).toBeTruthy();
   });
 
@@ -122,7 +131,8 @@ describe('ConfigSelect runtime provider submenu', () => {
 
     fireEvent.click(within(submenu).getByText('Codex Proxy'));
 
-    expect(window.sendToJava).toHaveBeenCalledWith('switch_codex_provider:{"id":"codex-proxy"}');
+    expect(window.sendToJava).toHaveBeenCalledWith(expect.stringMatching(/^switch_codex_provider:\{"id":"codex-proxy","requestId":"[^"]+"\}$/));
+    expect(within(submenu).getByText('Use local Codex config').closest('.selector-option')?.className).toContain('selected');
   });
 
   it('refreshes selected provider when backend confirms active provider change', async () => {

@@ -23,6 +23,7 @@ import { useZcodeProvider } from './providers/useZcodeProvider';
 import { isCliOnlyProvider, normalizeCliPermissionMode, ompModeForModelId } from './providers/cliProviders';
 import { useOmpRoles } from './providers/useCliModels';
 import { useUsageTracking } from './providers/useUsageTracking';
+import { useProviderWrite } from './useProviderWrite';
 import { useProviderSettings } from './providers/useProviderSettings';
 import { useModelStatePersistence } from './providers/useModelStatePersistence';
 
@@ -58,6 +59,9 @@ export function useModelProviderState({ addToast, t }: UseModelProviderStateOpti
   const zcode = useZcodeProvider();
   const { isSdkInstalled, ...usage } = useUsageTracking();
   const settings = useProviderSettings({ addToast, t });
+  const write = useProviderWrite('claude', undefined, message => addToast(message, 'error'));
+  const activeId = useRef(settings.activeProviderConfig?.id);
+  activeId.current = settings.activeProviderConfig?.id;
 
   const {
     selectedClaudeModel, setSelectedClaudeModel,
@@ -411,42 +415,35 @@ export function useModelProviderState({ addToast, t }: UseModelProviderStateOpti
 
   const handleToggleThinking = useCallback((enabled: boolean) => {
     const config = settings.activeProviderConfig;
-    const isSpecialProvider = isSpecialProviderId(config?.id || '');
-
-    setClaudeSettingsAlwaysThinkingEnabled(enabled);
-
-    if (!config || isSpecialProvider) {
-      settings.setActiveProviderConfig(prev => prev ? {
+    const confirm = () => {
+      if (activeId.current !== config?.id) return;
+      setClaudeSettingsAlwaysThinkingEnabled(enabled);
+      settings.setActiveProviderConfig(prev => prev && prev.id === config?.id ? {
         ...prev,
         settingsConfig: {
           ...prev.settingsConfig,
           alwaysThinkingEnabled: enabled,
         },
       } : prev);
-      sendBridgeEvent('set_thinking_enabled', JSON.stringify({ enabled }));
       addToast(enabled ? t('toast.thinkingEnabled') : t('toast.thinkingDisabled'), 'success');
+    };
+
+    if (!config || isSpecialProviderId(config.id)) {
+      sendBridgeEvent('set_thinking_enabled', JSON.stringify({ enabled }));
+      confirm();
       return;
     }
 
-    settings.setActiveProviderConfig(prev => prev ? {
-      ...prev,
-      settingsConfig: {
-        ...prev.settingsConfig,
-        alwaysThinkingEnabled: enabled,
-      },
-    } : null);
-
-    sendBridgeEvent('update_provider', JSON.stringify({
+    write('update_provider', {
       id: config.id,
       updates: {
         settingsConfig: {
-          ...(config.settingsConfig || {}),
+          ...config.settingsConfig,
           alwaysThinkingEnabled: enabled,
         },
       },
-    }));
-    addToast(enabled ? t('toast.thinkingEnabled') : t('toast.thinkingDisabled'), 'success');
-  }, [settings, setClaudeSettingsAlwaysThinkingEnabled, addToast, t]);
+    }, confirm);
+  }, [settings, setClaudeSettingsAlwaysThinkingEnabled, addToast, t, write]);
 
   return {
     ...claude,

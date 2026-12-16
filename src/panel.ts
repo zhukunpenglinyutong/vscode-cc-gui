@@ -336,6 +336,8 @@ export class CcGuiPanel implements vscode.WebviewViewProvider {
           'update_prompts':             'updatePrompts',
           'update_agents':              'updateAgents',
           'update_codex_providers':     'updateCodexProviders',
+          'update_active_codex_provider': 'updateActiveCodexProvider',
+          'update_current_codex_config':  'updateCurrentCodexConfig',
           // Skills
           'update_skills':              'updateSkills',
           'skill_import_result':        'skillImportResult',

@@ -6,12 +6,17 @@ import * as path from 'path';
 
 const originalHome = process.env.HOME;
 const originalUserprofile = process.env.USERPROFILE;
+const originalCodexHome = process.env.CODEX_HOME;
+const originalClaudeDir = process.env.CLAUDE_CONFIG_DIR;
 let tmpHome: string;
 
 before(() => {
   tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), 'provider-store-test-'));
   process.env.HOME = tmpHome;
   process.env.USERPROFILE = tmpHome;
+  process.env.CODEX_HOME = path.join(tmpHome, '.codex');
+  process.env.CLAUDE_CONFIG_DIR = path.join(tmpHome, '.claude');
+  assert.equal(os.homedir(), tmpHome);
 });
 
 after(() => {
@@ -19,6 +24,10 @@ after(() => {
   else process.env.HOME = originalHome;
   if (originalUserprofile === undefined) delete process.env.USERPROFILE;
   else process.env.USERPROFILE = originalUserprofile;
+  if (originalCodexHome === undefined) delete process.env.CODEX_HOME;
+  else process.env.CODEX_HOME = originalCodexHome;
+  if (originalClaudeDir === undefined) delete process.env.CLAUDE_CONFIG_DIR;
+  else process.env.CLAUDE_CONFIG_DIR = originalClaudeDir;
   try { fs.rmSync(tmpHome, { recursive: true, force: true }); } catch { /* ignore */ }
 });
 
@@ -56,27 +65,11 @@ function createContext(initialState: Record<string, any> = {}) {
 
 describe('ProviderStore shared config', () => {
   it('writes Claude providers into ~/.codemoss/config.json using the shared shape', async () => {
-    const syncedSnapshots: any[] = [];
-    const store = new ProviderStore(createContext(), {
-      syncProviderToDisk: (providers) => {
-        syncedSnapshots.push(providers);
-      },
-    });
-
-    await store.saveClaudeProviders([
-      { id: '__local_settings_json__', name: 'Local Settings (settings.json)', isActive: false },
-      {
-        id: 'proxy-a',
-        name: 'Proxy A',
-        remark: 'shared-provider',
-        settingsConfig: {
-          env: {
-            ANTHROPIC_BASE_URL: 'https://example.test',
-          },
-        },
-        isActive: true,
-      },
-    ], true);
+    const store = new ProviderStore(createContext());
+    store.apply('claude', { action: 'add', id: 'proxy-a', provider: {
+      name: 'Proxy A', remark: 'shared-provider', settingsConfig: { env: { ANTHROPIC_BASE_URL: 'https://example.test' } },
+    } });
+    store.apply('claude', { action: 'switch', id: 'proxy-a' });
 
     const config = readConfig();
     assert.equal(config.version, 2);
@@ -86,26 +79,17 @@ describe('ProviderStore shared config', () => {
     assert.equal(config.claude.providers['proxy-a'].remark, 'shared-provider');
     assert.equal(config.claude.providers['proxy-a'].settingsConfig.env.ANTHROPIC_BASE_URL, 'https://example.test');
     assert.equal(store.getActiveClaudeProvider()?.id, 'proxy-a');
-    assert.equal(syncedSnapshots.length, 1);
+    const settings = JSON.parse(fs.readFileSync(path.join(tmpHome, '.claude', 'settings.json'), 'utf8'));
+    assert.equal(settings.env.ANTHROPIC_BASE_URL, 'https://example.test');
   });
 
   it('clears claude.current when revoking local settings auth (all providers inactive)', async () => {
-    const store = new ProviderStore(createContext(), {
-      syncProviderToDisk: () => {},
-    });
-
-    await store.saveClaudeProviders([
-      { id: '__local_settings_json__', name: 'Local Settings', isActive: true },
-      { id: 'proxy-a', name: 'Proxy A', isActive: false },
-    ]);
+    const store = new ProviderStore(createContext());
+    store.apply('claude', { action: 'switch', id: '__local_settings_json__' });
     assert.equal(readConfig().claude.current, '__local_settings_json__');
     assert.equal(store.getActiveClaudeProvider()?.id, '__local_settings_json__');
 
-    // Mirrors switch_provider { id: '__disabled__' }: every card isActive=false.
-    await store.saveClaudeProviders([
-      { id: '__local_settings_json__', name: 'Local Settings', isActive: false },
-      { id: 'proxy-a', name: 'Proxy A', isActive: false },
-    ]);
+    store.apply('claude', { action: 'switch', id: '__disabled__' });
 
     assert.equal(readConfig().claude.current, '');
     assert.equal(store.getActiveClaudeProvider(), null);
@@ -122,7 +106,6 @@ describe('ProviderStore shared config', () => {
         'ccg.codex_current_provider_id': '__codex_cli_login__',
         'ccg.codex_local_config_authorized': true,
       }),
-      { syncProviderToDisk: () => {} },
     );
 
     const providers = store.getCodexProviders();
@@ -161,7 +144,6 @@ describe('ProviderStore shared config', () => {
         'ccg.codex_current_provider_id': 'legacy-codex',
         'ccg.codex_local_config_authorized': true,
       }),
-      { syncProviderToDisk: () => {} },
     );
 
     assert.equal(store.getActiveClaudeProvider()?.id, 'shared-claude');
@@ -188,10 +170,35 @@ describe('ProviderStore shared config', () => {
     };
     fs.writeFileSync(configPath(), JSON.stringify(original, null, 2), 'utf8');
 
-    const store = new ProviderStore(createContext(), { syncProviderToDisk: () => {} });
+    const store = new ProviderStore(createContext());
     const providers = store.getClaudeProviders();
 
-    assert.equal(providers.find((p: any) => p.id === 'real-provider')?.isActive, true);
+    assert.equal(providers.find(p => p.id === 'real-provider')?.isActive, false);
     assert.deepEqual(readConfig(), original);
   });
+});
+
+describe('ProviderStore refuses unsafe configuration', () => {
+  it('does not replace malformed shared configuration', async () => {
+    fs.mkdirSync(path.dirname(configPath()));
+    for (const invalid of ['{secret-value', '[]', '{"codex":{"providers":[]}}']) {
+      fs.writeFileSync(configPath(), invalid);
+      const store = new ProviderStore(createContext());
+      await assert.rejects(async () => store.apply('claude', { action: 'add', id: 'new', provider: {} }), error => !String(error).includes('secret-value'));
+      assert.equal(fs.readFileSync(configPath(), 'utf8'), invalid);
+    }
+  });
+});
+
+it('validates stored provider inputs before saving an inactive draft', () => {
+  const store = new ProviderStore(createContext());
+  for (const provider of [
+    { configToml: 'model = "invalid', authJson: '{}' },
+    { configToml: 'model = "ok"', authJson: '{broken' },
+    { configToml: 'model_provider = "missing"' },
+    { configToml: 'model = false' },
+  ]) {
+    assert.throws(() => store.apply('codex', { action: 'add', id: 'test', provider }));
+    assert.equal(fs.existsSync(configPath()), false);
+  }
 });

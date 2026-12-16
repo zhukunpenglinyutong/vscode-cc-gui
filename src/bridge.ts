@@ -36,6 +36,7 @@ import { sanitizeProjectPath } from './bridge/services/historyEntrypoint';
 import { UsageStatisticsService } from './bridge/services/UsageStatisticsService';
 import { ClaudePlanUsageService } from './bridge/services/ClaudePlanUsageService';
 import { FileUndoService } from './bridge/services/FileUndoService';
+import { sendErrorText } from './bridge/services/sendError';
 import { DiffService } from './bridge/services/DiffService';
 import { PermissionIpcService } from './bridge/services/PermissionIpcService';
 import { ProviderStore } from './bridge/services/ProviderStore';
@@ -61,7 +62,6 @@ import {
   isNodeVersionSupported,
   readNodeVersion,
 } from './nodeRequirements';
-import { planClaudeSettingsSync } from './bridge/services/claudeSettingsSync';
 import { dedupeTextChunks } from './bridge/services/textChunkDedupe';
 
 type MessageCallback = (event: string, content: string) => void;
@@ -191,11 +191,7 @@ export class BridgeServer {
       () => this._settingsStore.getPermissionDialogTimeoutSeconds(),
     );
     this._settingsStore = new SettingsStore(context);
-    this._providerStore = new ProviderStore(context, {
-      syncProviderToDisk: (providers) => {
-        this._syncProviderToDisk(providers);
-      },
-    });
+    this._providerStore = new ProviderStore(context);
     this._slashCommands = new SlashCommandService(
       () => this._workspacePath,
       () => this._activeProvider,
@@ -340,11 +336,8 @@ export class BridgeServer {
         getActiveProvider: () => this.getActiveProvider(),
         setSelectedModel: (model) => {
           this._selectedModel = model;
-          this._log.appendLine(`[BRIDGE] Model set to: ${this._selectedModel}`);
+          this._log.appendLine(`[BRIDGE] Model selected`);
           this._updateStatusBarItem();
-        },
-        syncProviderToDisk: (providers) => {
-          this._syncProviderToDisk(providers);
         },
         playSound: (content) => {
           this._playSound(content);
@@ -507,13 +500,15 @@ export class BridgeServer {
     });
   }
 
-  async handleWebviewMessage(message: any, webview: vscode.Webview) {
-    if (message.type !== 'bridge') return;
-    const payload: string = message.payload ?? '';
+  async handleWebviewMessage(message: unknown, webview: vscode.Webview) {
+    if (!message || typeof message !== 'object' || !('type' in message) || message.type !== 'bridge'
+      || !('payload' in message) || typeof message.payload !== 'string') return;
+    const payload = message.payload;
     const colonIdx = payload.indexOf(':');
     const event = colonIdx >= 0 ? payload.slice(0, colonIdx) : payload;
     const content = colonIdx >= 0 ? payload.slice(colonIdx + 1) : '';
 
+    if (!/^[a-zA-Z][a-zA-Z0-9_]{0,79}$/.test(event)) return;
     this._logBridgeEvent(event, content);
 
     if (await this._dispatcher.dispatch({ event, content, webview })) {
@@ -524,9 +519,7 @@ export class BridgeServer {
       case 'debug_log':
         // UI-surfaced failures must always hit Output (even when enableDebugLog is off).
         if (typeof content === 'string' && content.includes('[UI_SEND_ERROR]')) {
-          this._forceLog(`[WEBVIEW] ${content}`);
-        } else {
-          this._log.appendLine(`[WEBVIEW] ${content}`);
+          this._forceLog('[WEBVIEW] UI_SEND_ERROR');
         }
         break;
 
@@ -537,72 +530,8 @@ export class BridgeServer {
   }
 
   private _logBridgeEvent(event: string, content: string): void {
-    try {
-      const parsed = content ? JSON.parse(content) : '';
-      this._log.appendLine(`[CCG_PARAMS] ${event} ${JSON.stringify(this._summarizeForLog(parsed))}`);
-    } catch {
-      const preview = content.length > 240 ? `${content.slice(0, 240)}…` : content;
-      this._log.appendLine(`[CCG_PARAMS] ${event} ${JSON.stringify(preview)}`);
-    }
-  }
-
-  private _summarizeForLog(value: unknown, depth = 0): unknown {
-    if (depth > 4) {
-      return '[MaxDepth]';
-    }
-    if (value == null) {
-      return value;
-    }
-    if (typeof value === 'string') {
-      if (value.length <= 200) {
-        return value;
-      }
-      return {
-        type: 'string',
-        length: value.length,
-        preview: `${value.slice(0, 200)}…`,
-      };
-    }
-    if (typeof value === 'number' || typeof value === 'boolean') {
-      return value;
-    }
-    if (Array.isArray(value)) {
-      const summarizedItems = value.slice(0, 10).map((item) => this._summarizeForLog(item, depth + 1));
-      if (value.length > 10) {
-        summarizedItems.push(`[+${value.length - 10} more]`);
-      }
-      return summarizedItems;
-    }
-    if (typeof value === 'object') {
-      const input = value as Record<string, unknown>;
-      const result: Record<string, unknown> = {};
-      for (const [key, raw] of Object.entries(input)) {
-        if (key === 'apiKey' || key === 'authToken' || key === 'accessToken' || key === 'refreshToken') {
-          result[key] = '[REDACTED]';
-          continue;
-        }
-        if (key === 'data' && typeof raw === 'string') {
-          result[key] = `[base64:${raw.length}]`;
-          continue;
-        }
-        if (key === 'attachments' && Array.isArray(raw)) {
-          result[key] = raw.map((item) => {
-            const attachment = item as Record<string, unknown>;
-            return {
-              fileName: attachment.fileName,
-              mediaType: attachment.mediaType,
-              data: typeof attachment.data === 'string' ? `[base64:${attachment.data.length}]` : undefined,
-              path: attachment.path,
-              type: attachment.type,
-            };
-          });
-          continue;
-        }
-        result[key] = this._summarizeForLog(raw, depth + 1);
-      }
-      return result;
-    }
-    return String(value);
+    // Even malformed payloads may contain credentials or full chat messages.
+    this._log.appendLine(`[CCG_PARAMS] ${event} len=${content.length}`);
   }
 
   private _pushActiveFile(editor?: vscode.TextEditor, targetWebview?: vscode.Webview) {
@@ -700,19 +629,19 @@ export class BridgeServer {
       this._log.appendLine(`[BRIDGE] tab_loading_changed loading=${payload?.loading === true}`);
       this._updateStatusBarItem(payload?.loading === true ? 'Running' : 'Idle');
     } catch {
-      this._log.appendLine(`[BRIDGE] tab_loading_changed ${content}`);
+      this._log.appendLine(`[BRIDGE] invalid tab_loading_changed`);
     }
   }
 
   private _handleTabStatusChanged(content: string): void {
     try {
       const payload = JSON.parse(content);
-      this._log.appendLine(`[BRIDGE] tab_status_changed status=${payload?.status ?? ''}`);
+      this._log.appendLine(`[BRIDGE] tab_status_changed`);
       if (typeof payload?.status === 'string' && payload.status.trim()) {
         this._updateStatusBarItem(payload.status.trim());
       }
     } catch {
-      this._log.appendLine(`[BRIDGE] tab_status_changed ${content}`);
+      this._log.appendLine(`[BRIDGE] invalid tab_status_changed`);
     }
   }
 
@@ -774,7 +703,7 @@ export class BridgeServer {
       const detail = condensed || 'AI 任务已完成';
       const toastText = `${title}: ${detail.length > 80 ? `${detail.slice(0, 80)}…` : detail}`;
 
-      this._forceLog(`[STREAM] id=${id} taskCompletionNotification → panel toast "${toastText.slice(0, 120)}"`);
+      this._forceLog(`[STREAM] id=${id} taskCompletionNotification → panel toast`);
 
       const webview = this._pendingWebviews.get(id) ?? this._webview;
       if (!webview) {
@@ -788,7 +717,7 @@ export class BridgeServer {
           + 'catch(e){console.error("[CCG] task toast failed",e);}',
       });
     } catch (error) {
-      this._forceLog(`[STREAM] task completion notification failed: ${error}`);
+      this._forceLog(`[STREAM] task completion notification failed`);
     }
   }
 
@@ -902,19 +831,19 @@ export class BridgeServer {
    * Deliver a send failure to the webview chat UI and always log it.
    * Dual delivery (postMessage + js_eval) covers handler-registration races.
    */
-  private _postSendError(webview: vscode.Webview, payload: string, requestId?: string): void {
-    const content = typeof payload === 'string' ? payload : String(payload ?? 'Unknown error');
+  private _postSendError(webview: vscode.Webview, payload: string, requestId?: string, fromStderr = false): void {
+    const raw = typeof payload === 'string' ? payload : String(payload ?? 'Unknown error');
     // User Stop must not surface as a chat ERROR (Codex historically threw "Aborted").
     if (
       requestId
       && this._suppressTaskCompletionNotification.has(requestId)
-      && /Aborted|User interrupted|operation was aborted/i.test(content)
+      && /Aborted|User interrupted|operation was aborted/i.test(raw)
     ) {
       this._forceLog(`[CCG_ERROR] id=${requestId} suppress user-abort send_error`);
       return;
     }
-    const preview = content.length > 800 ? `${content.slice(0, 800)}…` : content;
-    this._forceLog(`[CCG_ERROR]${requestId ? ` id=${requestId}` : ''} ${preview}`);
+    const content = sendErrorText(raw, fromStderr);
+    this._forceLog(`[CCG_ERROR]${requestId ? ` id=${requestId}` : ''} send failed`);
     // When debug is on, also go through the gated logger for continuity in the stream.
     this._log.appendLine(`[CCG_ERROR] send_error posted${requestId ? ` id=${requestId}` : ''} len=${content.length}`);
 
@@ -1085,7 +1014,7 @@ export class BridgeServer {
     if (activeProvider === 'grok' || activeProvider === 'zcode') {
       const guardedCwd = guardWorkingDirectory(params.cwd, this._workspacePath);
       if (guardedCwd !== null && guardedCwd !== params.cwd) {
-        this._log.appendLine(`[BRIDGE] ${activeProvider} cwd guard: ${params.cwd} -> ${guardedCwd}`);
+        this._log.appendLine(`[BRIDGE] ${activeProvider} cwd guard applied`);
         params.cwd = guardedCwd;
       }
     }
@@ -1204,7 +1133,7 @@ export class BridgeServer {
 
     if (event === 'send_message' || event === 'send_message_with_attachments') {
       this._log.appendLine(
-        `[CCG_DEBUG] ${event} provider=${activeProvider} streaming=${String(params.streaming ?? false)} model=${String(params.model ?? '')}`,
+        `[CCG_DEBUG] ${event} provider=${activeProvider} streaming=${params.streaming === true}`,
       );
     }
 
@@ -1358,8 +1287,8 @@ export class BridgeServer {
       env: bridgeEnv,
     });
 
-    this._bridgeProcess.on('error', (err) => { this._log.appendLine(`[BRIDGE] Spawn error: ${err.message}`); });
-    this._bridgeProcess.stderr?.on('data', (d: Buffer) => this._log.appendLine(`[ERR] ${d.toString().trim().slice(0, 400)}`));
+    this._bridgeProcess.on('error', () => { this._log.appendLine('[BRIDGE] Spawn error'); });
+    this._bridgeProcess.stderr?.on('data', (d: Buffer) => this._log.appendLine(`[ERR] stderr bytes=${d.length}`));
 
     let buf = '';
     this._bridgeProcess.stdout?.on('data', (data: Buffer) => {
@@ -1373,7 +1302,7 @@ export class BridgeServer {
           parsed = JSON.parse(line);
           // Keep heartbeat alive, but avoid flooding output channel with repetitive noise.
           if (parsed?.type !== 'heartbeat') {
-            this._log.appendLine(`[D] ${line.slice(0, 400)}`);
+            this._log.appendLine(`[D] len=${line.length}`);
           }
           this._handleDaemonLine(parsed);
         } catch { /* ignore malformed */ }
@@ -1405,10 +1334,6 @@ export class BridgeServer {
         if (sessionId && title && this._webview) {
           this._callWebviewArgs(this._webview, 'updateSessionTitle', [sessionId, title]);
         }
-      } else if (msg.event === 'title_log') {
-        const level = typeof msg.level === 'string' ? msg.level : 'info';
-        const message = typeof msg.message === 'string' ? msg.message : '';
-        this._log.appendLine(`[TITLE] ${level}: ${message}`.slice(0, 400));
       }
       return;
     }
@@ -1448,15 +1373,15 @@ export class BridgeServer {
         || stderrLine.includes('ERROR')
         || /error/i.test(stderrLine)
       ) {
-        this._forceLog(`[BRIDGE] AI stderr: ${stderrLine.slice(0, 600)}`);
+        this._forceLog(`[BRIDGE] AI stderr id=${msg.id} len=${stderrLine.length}`);
       } else {
-        this._log.appendLine(`[BRIDGE] Internal AI stderr: ${stderrLine.slice(0, 400)}`);
+        this._log.appendLine(`[BRIDGE] Internal AI stderr id=${msg.id} len=${stderrLine.length}`);
       }
       const sendErrorIdx = stderrLine.indexOf('[SEND_ERROR] ');
       if (sendErrorIdx >= 0) {
         const payload = stderrLine.slice(sendErrorIdx + '[SEND_ERROR] '.length).trim();
         if (payload) {
-          this._postSendError(webview, payload, msg.id);
+          this._postSendError(webview, payload, msg.id, true);
         }
       }
       // Continue — a request may also emit stdout lines in the same envelope.
@@ -1815,10 +1740,6 @@ export class BridgeServer {
                 if (sessionId && title) {
                   this._callWebviewArgs(webview, 'updateSessionTitle', [sessionId, title]);
                 }
-              } else if (parsedBare.event === 'title_log') {
-                const level = typeof parsedBare.level === 'string' ? parsedBare.level : 'info';
-                const message = typeof parsedBare.message === 'string' ? parsedBare.message : '';
-                this._log.appendLine(`[TITLE] ${level}: ${message}`.slice(0, 400));
               } else {
                 this._log.appendLine(
                   `[STREAM] id=${msg.id} swallow daemon event event=${String(parsedBare.event ?? '')}`,
@@ -1913,7 +1834,7 @@ export class BridgeServer {
     }
 
     if (msg.stderr) {
-      this._log.appendLine(`[BRIDGE] Internal AI stderr: ${String(msg.stderr).slice(0, 400)}`);
+      this._log.appendLine(`[BRIDGE] Internal AI stderr id=${msg.id} len=${String(msg.stderr).length}`);
       return true;
     }
 
@@ -2203,41 +2124,5 @@ export class BridgeServer {
   }
   private _setState(key: string, value: string) {
     this.context.globalState.update(`ccg.${key}`, value);
-  }
-  /**
-   * Apply the active Claude provider to ~/.claude/settings.json so the daemon,
-   * CLI and usage indicator follow the selection stored in ~/.codemoss/config.json.
-   * Called on explicit switch / import; rules live in planClaudeSettingsSync.
-   */
-  private _syncProviderToDisk(providers: any[]) {
-    const active = providers.find((p: any) => p.isActive) ?? null;
-
-    try {
-      const claudeDir = path.join(os.homedir(), '.claude');
-      const settingsPath = path.join(claudeDir, 'settings.json');
-      let settings: any = {};
-      try {
-        if (fs.existsSync(settingsPath)) {
-          settings = JSON.parse(fs.readFileSync(settingsPath, 'utf8'));
-        }
-      } catch { /* start fresh */ }
-
-      const previous = providers.find((p: any) => p.id === settings?.codemossProviderId) ?? null;
-      const decision = planClaudeSettingsSync(settings, active, previous);
-      if (decision.action === 'skip') {
-        this._log.appendLine(
-          `[bridge] Skip settings.json sync: ${decision.reason}`
-          + (active?.id ? ` (active=${active.id})` : ''),
-        );
-        return;
-      }
-
-      if (!fs.existsSync(claudeDir)) {
-        fs.mkdirSync(claudeDir, { recursive: true });
-      }
-      fs.writeFileSync(settingsPath, JSON.stringify(decision.nextSettings, null, 2));
-    } catch (e: any) {
-      console.error('[bridge] Failed to write ~/.claude/settings.json:', e.message);
-    }
   }
 }

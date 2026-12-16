@@ -419,7 +419,7 @@ export const OFFICIAL_CODEX_CONFIG_TOML = buildCodexProviderConfigToml(
   OFFICIAL_CODEX_BASE_URL,
   'gpt-5.1-codex',
   'responses',
-  'openai',
+  'openai-direct',
 );
 
 export const CODEX_PROVIDER_PRESETS: CodexProviderPreset[] = [

@@ -1,4 +1,5 @@
 import { useState, useCallback } from 'react';
+import { useProviderWrite } from '../../../hooks/useProviderWrite';
 import { useTranslation } from 'react-i18next';
 import type { CodexProviderConfig } from '../../../types/provider';
 
@@ -26,14 +27,15 @@ export interface UseCodexProviderManagementOptions {
 
 export function useCodexProviderManagement(options: UseCodexProviderManagementOptions = {}) {
   const { t } = useTranslation();
-  const { onSuccess } = options;
+  const { onSuccess, onError } = options;
 
   // Codex provider list state
   const [codexProviders, setCodexProviders] = useState<CodexProviderConfig[]>([]);
   const [codexLoading, setCodexLoading] = useState(false);
+  const write = useProviderWrite('codex', setCodexLoading, onError);
 
   // Codex configuration (reserved for future display)
-  const [_codexConfig, setCodexConfig] = useState<any>(null);
+  const [_codexConfig, setCodexConfig] = useState<unknown>(null);
   const [_codexConfigLoading, setCodexConfigLoading] = useState(false);
 
   // Codex provider dialog state
@@ -72,7 +74,7 @@ export function useCodexProviderManagement(options: UseCodexProviderManagementOp
   }, []);
 
   // Update Codex configuration (used by window callback)
-  const updateCurrentCodexConfig = useCallback((config: any) => {
+  const updateCurrentCodexConfig = useCallback((config: unknown) => {
     setCodexConfig(config);
     setCodexConfigLoading(false);
   }, []);
@@ -95,52 +97,23 @@ export function useCodexProviderManagement(options: UseCodexProviderManagementOp
   // Save Codex provider
   const handleSaveCodexProvider = useCallback(
     (providerData: CodexProviderConfig) => {
-      const isAdding = !codexProviderDialog.provider;
-
-      if (isAdding) {
-        sendToJava(`add_codex_provider:${JSON.stringify(providerData)}`);
-        onSuccess?.(t('toast.providerAdded'));
-      } else {
-        const updateData = {
-          id: providerData.id,
-          updates: {
-            name: providerData.name,
-            remark: providerData.remark,
-            configToml: providerData.configToml,
-            authJson: providerData.authJson,
-            customModels: providerData.customModels,
-            messageEnvVars: providerData.messageEnvVars || [],
-            mcpEnvVars: providerData.mcpEnvVars || [],
-          },
-        };
-        sendToJava(`update_codex_provider:${JSON.stringify(updateData)}`);
-        onSuccess?.(t('toast.providerUpdated'));
-      }
-
-      // Custom models are now plugin-level, managed by PluginCustomModels in ProviderTabSection.
-      // No longer sync provider-level customModels to localStorage.
-
-      setCodexProviderDialog({ isOpen: false, provider: null });
-      setCodexLoading(true);
+      const existing = codexProviderDialog.provider;
+      const payload = existing ? { id: existing.id, updates: providerData } : providerData;
+      write(existing ? 'update_codex_provider' : 'add_codex_provider', payload, () => {
+        setCodexProviderDialog({ isOpen: false, provider: null });
+        onSuccess?.(t(existing ? 'toast.providerUpdated' : 'toast.providerAdded'));
+      });
     },
-    [codexProviderDialog.provider, codexProviders, onSuccess]
+    [codexProviderDialog.provider, write, onSuccess, t]
   );
 
-  // Switch Codex provider
   const handleSwitchCodexProvider = useCallback((id: string) => {
-    const data = { id };
-    sendToJava(`switch_codex_provider:${JSON.stringify(data)}`);
-    setCodexLoading(true);
-  }, []);
+    write('switch_codex_provider', { id });
+  }, [write]);
 
   const handleRevokeCodexLocalConfigAuthorization = useCallback((fallbackProviderId?: string) => {
-    const data = {
-      fallbackProviderId: fallbackProviderId ?? '',
-    };
-    sendToJava(`revoke_codex_local_config_authorization:${JSON.stringify(data)}`);
-    setCodexLoading(true);
-    setCodexConfigLoading(true);
-  }, []);
+    write('revoke_codex_local_config_authorization', { fallbackProviderId: fallbackProviderId ?? '' });
+  }, [write]);
 
   // Delete Codex provider
   const handleDeleteCodexProvider = useCallback((provider: CodexProviderConfig) => {
@@ -152,12 +125,11 @@ export function useCodexProviderManagement(options: UseCodexProviderManagementOp
     const provider = deleteCodexConfirm.provider;
     if (!provider) return;
 
-    const data = { id: provider.id };
-    sendToJava(`delete_codex_provider:${JSON.stringify(data)}`);
-    onSuccess?.(t('toast.providerDeleted'));
-    setCodexLoading(true);
-    setDeleteCodexConfirm({ isOpen: false, provider: null });
-  }, [deleteCodexConfirm.provider, onSuccess]);
+    write('delete_codex_provider', { id: provider.id }, () => {
+      onSuccess?.(t('toast.providerDeleted'));
+      setDeleteCodexConfirm({ isOpen: false, provider: null });
+    });
+  }, [deleteCodexConfirm.provider, write, onSuccess, t]);
 
   // Cancel Codex provider deletion
   const cancelDeleteCodexProvider = useCallback(() => {

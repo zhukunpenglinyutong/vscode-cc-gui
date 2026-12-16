@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CODEX_PROVIDER_PRESETS, PROVIDER_PRESETS } from './provider';
+import { CODEX_PROVIDER_PRESETS, OFFICIAL_CODEX_CONFIG_TOML, PROVIDER_PRESETS } from './provider';
 
 describe('PROVIDER_PRESETS', () => {
   it('uses the current DeepSeek Anthropic-compatible defaults', () => {
@@ -30,4 +30,8 @@ describe('CODEX_PROVIDER_PRESETS', () => {
   it('does not include DeepSeek (Claude Anthropic-compatible only)', () => {
     expect(CODEX_PROVIDER_PRESETS.find(preset => preset.id === 'deepseek')).toBeUndefined();
   });
+});
+
+it('does not emit a reserved custom [model_providers.openai] table for the official Codex preset', () => {
+  expect(OFFICIAL_CODEX_CONFIG_TOML).not.toContain('[model_providers.openai]');
 });

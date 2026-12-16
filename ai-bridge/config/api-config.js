@@ -4,7 +4,7 @@
  */
 
 import { readFileSync, existsSync } from 'fs';
-import { join } from 'path';
+import { isAbsolute, join } from 'path';
 import { getClaudeDir, getCodemossDir, getManagedSettingsPath } from '../utils/path-utils.js';
 
 // Conditional debug logging: set CLAUDE_DEBUG=1 to enable verbose diagnostics
@@ -332,7 +332,9 @@ function readJsonFile(filePath) {
 }
 
 function readClaudeSettingsFromDisk() {
-  return readJsonFile(join(getClaudeDir(), 'settings.json'));
+  const dir = process.env.CLAUDE_CONFIG_DIR?.trim() || getClaudeDir();
+  if (!isAbsolute(dir)) throw new Error('CLAUDE_CONFIG_DIR must be absolute.');
+  return readJsonFile(join(dir, 'settings.json'));
 }
 
 function loadCodemossConfig() {

@@ -201,7 +201,6 @@ export default function CodexProviderDialog({
     };
 
     onSave(providerData);
-    onClose();
   };
 
   if (!isOpen) {

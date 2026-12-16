@@ -255,7 +255,7 @@ const SettingsView = ({
     handleDeleteProvider,
     confirmDeleteProvider,
     cancelDeleteProvider,
-    syncActiveProviderModelMapping,
+    handleSaveProvider,
     setLoading,
   } = useProviderManagement({
     onError: (msg) => showAlert('error', t('common.error'), msg),
@@ -284,6 +284,7 @@ const SettingsView = ({
     setCodexLoading,
     setCodexConfigLoading,
   } = useCodexProviderManagement({
+    onError: (msg) => showAlert('error', t('common.error'), msg),
     onSuccess: (msg) => addToast(msg, 'success'),
   });
 
@@ -375,79 +376,6 @@ const SettingsView = ({
     setTaskCompletionNotificationEnabled,
     setAskUserQuestionNotificationEnabled,
   });
-
-  // Save provider (wrapper function with validation logic)
-  const handleSaveProviderFromDialog = (data: {
-    providerName: string;
-    remark: string;
-    apiKey: string;
-    apiUrl: string;
-    jsonConfig: string;
-  }) => {
-    if (!data.providerName) {
-      showAlert('warning', t('common.warning'), t('toast.pleaseEnterProviderName'));
-      return;
-    }
-
-    // Parse JSON configuration
-    let parsedConfig;
-    try {
-      parsedConfig = JSON.parse(data.jsonConfig || '{}');
-    } catch (e) {
-      showAlert('error', t('common.error'), t('toast.invalidJsonConfig'));
-      return;
-    }
-
-    const updates: Record<string, any> = {
-      name: data.providerName,
-      remark: data.remark,
-      websiteUrl: null, // Clear potentially existing legacy field to avoid display confusion
-      settingsConfig: parsedConfig,
-    };
-
-    const isAdding = !providerDialog.provider;
-
-    if (isAdding) {
-      // Add new provider
-      const newProvider = {
-        id: crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(),
-        ...updates
-      };
-      window.sendToJava?.(`add_provider:${JSON.stringify(newProvider)}`);
-      addToast(t('toast.providerAdded'), 'success');
-    } else {
-      // Update existing provider
-      if (!providerDialog.provider) return;
-
-      const providerId = providerDialog.provider.id;
-      // Check if the currently edited provider is active
-      // Prefer the latest state from providers list; fall back to dialog state if not found
-      const currentProviderItem = providers.find(p => p.id === providerId) || providerDialog.provider;
-      const isActive = currentProviderItem.isActive;
-
-      const updateData = {
-        id: providerId,
-        updates,
-      };
-      window.sendToJava?.(`update_provider:${JSON.stringify(updateData)}`);
-      addToast(t('toast.providerUpdated'), 'success');
-
-      // If this is the currently active provider, immediately re-apply the configuration after update
-      if (isActive) {
-        syncActiveProviderModelMapping({
-          ...currentProviderItem,
-          settingsConfig: parsedConfig,
-        });
-        // Use setTimeout for a slight delay to ensure update_provider finishes first
-        setTimeout(() => {
-          window.sendToJava?.(`switch_provider:${JSON.stringify({ id: providerId })}`);
-        }, 100);
-      }
-    }
-
-    handleCloseProviderDialog();
-    setLoading(true);
-  };
 
   // Save Codex provider (wrapper function with validation logic)
   const handleSaveCodexProviderFromDialog = (providerData: CodexProviderConfig) => {
@@ -704,7 +632,7 @@ const SettingsView = ({
         providerDialog={providerDialog}
         deleteConfirm={deleteConfirm}
         onCloseProviderDialog={handleCloseProviderDialog}
-        onSaveProvider={handleSaveProviderFromDialog}
+        onSaveProvider={handleSaveProvider}
         onDeleteProvider={handleDeleteProvider}
         onConfirmDeleteProvider={confirmDeleteProvider}
         onCancelDeleteProvider={cancelDeleteProvider}

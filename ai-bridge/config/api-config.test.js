@@ -18,6 +18,8 @@ function buildChildEnv(homeDir) {
     ...process.env,
     HOME: homeDir,
     USERPROFILE: homeDir,
+    CLAUDE_CONFIG_DIR: path.join(homeDir, '.claude'),
+    CODEX_HOME: path.join(homeDir, '.codex'),
   };
 
   for (const key of [
@@ -40,7 +42,7 @@ function buildChildEnv(homeDir) {
   return env;
 }
 
-function runSetupApiKey(homeDir) {
+function runSetupApiKey(homeDir, claudeDir = path.join(homeDir, '.claude')) {
   const script = `
     import { setupApiKey } from ${JSON.stringify(API_CONFIG_MODULE)};
     try {
@@ -56,7 +58,7 @@ function runSetupApiKey(homeDir) {
     ['--input-type=module', '--eval', script],
     {
       cwd: path.resolve('.'),
-      env: buildChildEnv(homeDir),
+      env: { ...buildChildEnv(homeDir), CLAUDE_CONFIG_DIR: claudeDir },
       encoding: 'utf8',
     }
   );
@@ -471,4 +473,18 @@ test('injectNetworkEnvVars clears previously injected proxy vars after switching
   const result = runResyncNetworkEnv(tempHome);
   assert.equal(result.HTTP_PROXY, null);
   assert.equal(result.HTTPS_PROXY, null);
+});
+
+test('reads switched provider settings from the same custom CLAUDE_CONFIG_DIR as the extension', t => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'cc-gui-provider-'));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  const dir = path.join(home, 'custom');
+  fs.mkdirSync(dir);
+  writeCodemossClaudeConfig(home, 'provider-a', { 'provider-a': { name: 'Test' } });
+  fs.writeFileSync(path.join(dir, 'settings.json'), JSON.stringify({
+    env: { ANTHROPIC_AUTH_TOKEN: 'test-token', ANTHROPIC_BASE_URL: 'https://custom.test' },
+  }));
+  const { ok, result } = runSetupApiKey(home, dir);
+  assert.equal(ok, true);
+  assert.equal(result.baseUrl, 'https://custom.test');
 });

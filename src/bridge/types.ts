@@ -18,7 +18,6 @@ export interface BridgeCallbacks {
   setActiveProvider(provider: RuntimeProviderId): void;
   getActiveProvider(): RuntimeProviderId;
   setSelectedModel(model: string): void;
-  syncProviderToDisk(providers: unknown[]): void;
   playSound(content: string): void;
   sendToBridge(event: string, content: string, webview: vscode.Webview): void;
   sendDaemonRequest(event: string, method: string, params: Record<string, unknown>, webview: vscode.Webview): void;

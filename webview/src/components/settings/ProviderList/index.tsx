@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import type { ProviderConfig } from '../../../types/provider';
 import { SPECIAL_PROVIDER_IDS } from '../../../types/provider';
 import { sendToJava } from '../../../utils/bridge';
+import { useProviderWrite } from '../../../hooks/useProviderWrite';
 import { useDragSort } from '../hooks/useDragSort';
 import ImportConfirmDialog from './ImportConfirmDialog';
 import styles from './style.module.less';
@@ -41,6 +42,8 @@ export default function ProviderList({
   const [showCliLoginDisableConfirm, setShowCliLoginDisableConfirm] = useState(false);
   const [cliLoginAccountEmail, setCliLoginAccountEmail] = useState<string | null>(null);
   const [isImporting, setIsImporting] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const write = useProviderWrite('claude', setSaving, message => addToast(message, 'error'), { listenForReads: false });
   const importMenuRef = useRef<HTMLDivElement>(null);
   const mountedRef = useRef(true);
 
@@ -162,40 +165,22 @@ export default function ProviderList({
   };
 
   const handleConvert = () => {
-    if (convertingProvider) {
-      // 1. Generate a new ID (e.g., append _custom or _local to the original ID, or keep the original ID but remove the source field)
-      // The user wants to "disconnect the ID link", meaning cc-switch imports match by ID.
-      // If we keep the original ID and only remove the source field:
-      //   - The next cc-switch import would still match by ID and prompt an "update".
-      //   - After overwriting, the source field would come back.
-      // Therefore, to fully "disconnect", we need to change the ID.
+    if (!convertingProvider) return;
+    const { id, name } = convertingProvider;
+    const local = { ...convertingProvider, id: `${id}_local`, name: name + ' (Local)' };
+    delete local.source;
 
-      const oldId = convertingProvider.id;
-      const newId = `${oldId}_local`; // Or use uuid; appending suffix here for simplicity
-
-      // 2. Build the new configuration
-      const newProvider = {
-          ...convertingProvider,
-          id: newId,
-          name: convertingProvider.name + ' (Local)', // Optional: rename to avoid confusion
-      };
-      delete newProvider.source;
-
-      // 3. Save the new configuration (as an addition)
-      sendToJava('add_provider', newProvider);
-
-      // 4. Delete the old configuration
-      sendToJava('delete_provider', { id: oldId });
-
-      setConvertingProvider(null);
-      addToast(t('settings.provider.convertSuccess'), 'success');
-
-      if (editingCcSwitchProvider && editingCcSwitchProvider.id === convertingProvider.id) {
+    // A failed or timed-out copy must never trigger deletion of the original.
+    write('add_provider', local, () => {
+      write('delete_provider', { id }, () => {
+        setConvertingProvider(null);
+        addToast(t('settings.provider.convertSuccess'), 'success');
+        if (editingCcSwitchProvider?.id === id) {
           setEditingCcSwitchProvider(null);
-          // Continue editing the new provider
-          onEdit(newProvider);
-      }
-    }
+          onEdit(local);
+        }
+      });
+    });
   };
 
   const handleSelectFileClick = () => {
@@ -213,8 +198,7 @@ export default function ProviderList({
           providers={importPreviewData}
           existingProviders={providers}
           onConfirm={(selectedProviders) => {
-            sendToJava('save_imported_providers', { providers: selectedProviders });
-            setShowImportDialog(false);
+            write('save_imported_providers', { providers: selectedProviders }, () => setShowImportDialog(false));
           }}
           onCancel={() => setShowImportDialog(false)}
         />
@@ -287,6 +271,7 @@ export default function ProviderList({
                   <div className={styles.warningActions}>
                       <button
                           className={styles.btnSecondary}
+                          disabled={saving}
                           onClick={() => {
                               setConvertingProvider(null);
                               // If triggered from editing, canceling conversion also cancels editing
@@ -299,6 +284,7 @@ export default function ProviderList({
                       </button>
                       <button
                           className={styles.btnPrimary}
+                          disabled={saving}
                           onClick={handleConvert}
                       >
                           {t('settings.provider.confirmConvert')}
