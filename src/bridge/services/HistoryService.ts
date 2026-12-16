@@ -16,7 +16,8 @@ import {
 } from './codexSubagentHistoryLoader';
 import { imageBlockFromLocalPath, restoreClaudeImageReferencesInContent } from './claudeImageRestore';
 import { workspaceImageLoader } from './ClaudeHistoryImages';
-import { filterDeadBranchEntries, isClaudeNoResponsePlaceholder } from './claudeConversationChain';
+import { isClaudeNoResponsePlaceholder } from './claudeConversationChain';
+import { claudeHistoryRows } from './ClaudeHistoryRows';
 import { CodexHistoryCache } from './codexHistoryCache';
 import { BindingEvidence, evidenceOwner } from './PageChannel';
 import { HistoryAnnotations, parseAnnotation, type AnnotationAction } from './historyAnnotations';
@@ -1395,7 +1396,12 @@ export class HistoryService {
     // place via parentUuid, leaving the discarded branch on disk as a dead
     // chain. A linear read would render it as live conversation, so filter to
     // the effective chain first (mirrors jetbrains-cc-gui's conversation-chain).
-    for (const msg of filterDeadBranchEntries(rawEntries)) {
+    const previewSession = resumeWorkspace && this.claudeDirectory ? sessionId : undefined;
+    for (const { source: msg, metadata, compact } of claudeHistoryRows(rawEntries, previewSession)) {
+      if (compact) {
+        messages.push(compact);
+        continue;
+      }
       try {
         let row = this.sessionMessageFromClaudeJsonlLine(msg);
         if (row?.type === 'user' && userInputIdx < userInputsAsTyped.length) {
@@ -1421,10 +1427,10 @@ export class HistoryService {
               };
             }
           }
-        } else if (row?.type === 'user' && restoreUserInput) {
+        } else if (row?.type === 'user' && restoreUserInput && metadata?.steered === undefined) {
           row = this.applyHistoryUserSkillFoldIfNoStoredInput(row);
         }
-        if (row) messages.push(row);
+        if (row) messages.push(metadata ? { ...row, raw: { ...metadata, ...row.raw } } : row);
       } catch { /* skip */ }
     }
     return messages;
