@@ -1,7 +1,9 @@
 import type * as vscode from 'vscode';
 import type { RuntimeProviderId } from '../cli/cliTools';
 
+export type Reply = (success: boolean, code?: string) => void;
 export interface BridgeMessage {
+  reply?: Reply;
   event: string;
   content: string;
   webview: vscode.Webview;
@@ -31,7 +33,7 @@ export interface BridgeCallbacks {
   deleteHistorySession(content: string, webview: vscode.Webview): Promise<void>;
   deleteHistorySessions(content: string, webview: vscode.Webview): Promise<void>;
   exportHistorySession(content: string, webview: vscode.Webview): void;
-  updateHistoryTitle(content: string, webview: vscode.Webview): void;
+  updateHistoryTitle(content: string, webview: vscode.Webview): Promise<void>;
   deleteHistoryTitle(content: string, webview: vscode.Webview): void;
   toggleFavoriteSession(content: string, webview: vscode.Webview): void;
   loadSubagentSession(content: string, webview: vscode.Webview): void;
@@ -43,6 +45,7 @@ export interface BridgeCallbacks {
   getActiveFile(webview: vscode.Webview): void;
   refreshSlashCommands(webview: vscode.Webview): void;
   listRuntimeContextItems(query?: string): unknown[];
+  pageStatus(event: string, content: string, webview: vscode.Webview): boolean;
   frontendReady(webview: vscode.Webview): void;
   createNewSession(webview: vscode.Webview): void;
   createNewTab(webview: vscode.Webview): void;

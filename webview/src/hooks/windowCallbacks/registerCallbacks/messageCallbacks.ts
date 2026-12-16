@@ -10,6 +10,7 @@
 import type { UseWindowCallbacksOptions } from '../../useWindowCallbacks';
 import type { ClaudeMessage } from '../../../types';
 import type { ContextUsageData } from '../../../components/ContextUsageDialog';
+import { isRecord } from '../../../contexts/pageState';
 import { sendBridgeEvent } from '../../../utils/bridge';
 import { debugError } from '../../../utils/debug';
 import {
@@ -489,7 +490,9 @@ export function registerMessageCallbacks(
     }
 
     // Notify backend about loading state change for tab indicator
-    sendBridgeEvent('tab_loading_changed', JSON.stringify({ loading: isLoading }));
+    if (!window.__CCGUI_DRAFT_CACHE_KEY__) {
+      sendBridgeEvent('tab_loading_changed', JSON.stringify({ loading: isLoading }));
+    }
 
     setLoading((prevLoading) => {
       if (isLoading) {
@@ -638,15 +641,20 @@ export function registerMessageCallbacks(
 
   window.onSessionMessages = (json: string) => {
     try {
-      const parsed = JSON.parse(json);
-      const messages = Array.isArray(parsed) ? parsed : [];
-      setMessages(dedupeAdjacentUserMessages(messages));
-    } catch (error) {
-      console.error('[Frontend] Failed to parse session messages:', error);
-      setMessages([]);
-    } finally {
-      window.historyLoadComplete?.();
+      const parsed: unknown = JSON.parse(json);
+      if (!Array.isArray(parsed) || !parsed.every((item: unknown): item is ClaudeMessage =>
+        isRecord(item) && typeof item.type === 'string')) {
+        throw new Error('Invalid session messages');
+      }
+      setMessages(dedupeAdjacentUserMessages(parsed));
+    } catch {
+      releaseSessionTransition();
+      addToast(options.t('history.loadFailed'), 'error');
+      return;
     }
+    window.historyLoadComplete?.();
+    const sessionId = options.currentSessionIdRef.current;
+    if (sessionId && window.__CCGUI_DRAFT_CACHE_KEY__) options.historyApplied?.(sessionId);
   };
 
   if (window.__pendingSessionMessages) {

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import HistoryView from './components/history/HistoryView';
 import SettingsView from './components/settings';
+import { usePageStatus } from './hooks/usePageStatus';
 import { sendBridgeEvent } from './utils/bridge';
 import { preloadSlashCommands, forceRefreshPrompts } from './components/ChatInputBox/providers';
 import {
@@ -442,6 +443,8 @@ const App = () => {
     currentSessionId, currentSessionIdRef, subagentHistories,
     getMessageText, getContentBlocks,
   });
+
+  usePageStatus(currentSessionId, loading, sessionTitle);
 
   const { handleUndoFile, handleDiscardAll: handleDiscardAllRaw, handleKeepAll } = fileChangeMgmt;
   const onDiscardAll = useCallback(

@@ -2,7 +2,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import * as vscode from 'vscode';
 import { BridgeContext, BridgeHandler, BridgeMessage } from '../types';
-import { callWindowFunction, parseJson, postJson } from './helpers';
+import { callWindowArgs, callWindowFunction, parseJson, postJson } from './helpers';
 
 export class FileHandler implements BridgeHandler {
   readonly supportedEvents = [
@@ -114,10 +114,7 @@ export class FileHandler implements BridgeHandler {
   }
 
   private addToast(webview: vscode.Webview, message: string, type: 'success' | 'error'): void {
-    webview.postMessage({
-      type: 'js_eval',
-      content: `window.addToast && window.addToast(${JSON.stringify(message)}, ${JSON.stringify(type)})`,
-    });
+    callWindowArgs(webview, 'addToast', [message, type]);
   }
 
   private async listFiles(content: string): Promise<{ files: any[]; root: string }> {

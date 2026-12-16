@@ -137,6 +137,57 @@ describe('useWindowCallbacks integration', () => {
     vi.unstubAllGlobals();
   });
 
+
+  it('announces frontend readiness once after handlers can receive immediate replay', () => {
+    const opts = createOptions();
+    const send = vi.fn((payload: string) => {
+      if (payload === 'frontend_ready:') window.setSessionId?.('replayed');
+    });
+    window.sendToJava = send;
+    const { rerender } = renderHook(() => useWindowCallbacks(opts));
+    rerender();
+    expect(send.mock.calls.filter(([payload]) => payload === 'frontend_ready:')).toHaveLength(1);
+    expect(opts.setCurrentSessionId).toHaveBeenCalledWith('replayed');
+  });
+
+  it('confirms history after React has committed it and retains old messages on malformed data', () => {
+    window.__CCGUI_DRAFT_CACHE_KEY__ = 'P';
+    try {
+      const opts = createOptions({ currentSessionIdRef: { current: 'owned' } });
+      const send = vi.fn();
+      window.sendToJava = send;
+      renderHook(() => useWindowCallbacks(opts));
+      act(() => window.onSessionMessages?.('{'));
+      expect(opts.setMessages).not.toHaveBeenCalled();
+      const receipts = () => send.mock.calls.map(([command]) => command)
+        .filter(command => command.startsWith('history_'));
+      expect(receipts()).toEqual([]);
+      act(() => {
+        window.onSessionMessages?.('[{"type":"user","content":"P"}]');
+        expect(receipts()).toEqual([]);
+      });
+      expect(receipts()).toEqual([
+        'history_dom_committed:{"sessionId":"owned"}',
+        'history_render_complete:{"sessionId":"owned"}',
+      ]);
+    } finally {
+      delete window.__CCGUI_DRAFT_CACHE_KEY__;
+    }
+  });
+
+  it('does not overwrite manual titles or re-apply identical generated titles', () => {
+    const opts = createOptions({ currentSessionIdRef: { current: 'owned' }, customSessionTitleRef: { current: 'manual' } });
+    renderHook(() => useWindowCallbacks(opts));
+    act(() => window.updateSessionTitle?.('owned', 'generated'));
+    expect(opts.setCustomSessionTitle).not.toHaveBeenCalled();
+    opts.customSessionTitleRef.current = null;
+    act(() => {
+      window.updateSessionTitle?.('owned', 'generated');
+      window.updateSessionTitle?.('owned', 'generated');
+    });
+    expect(opts.setCustomSessionTitle).toHaveBeenCalledTimes(1);
+  });
+
   // ===== historyLoadComplete releases transition guard =====
 
   it('historyLoadComplete releases __sessionTransitioning guard', () => {

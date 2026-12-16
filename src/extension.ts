@@ -78,8 +78,7 @@ export function activate(context: vscode.ExtensionContext) {
         await vscode.commands.executeCommand('ccGui.mainView.focus');
         return;
       }
-      insertIntoChatInput(bridge, buildSelectionReference(editor));
-      await vscode.commands.executeCommand('ccGui.mainView.focus');
+      await bridge.insertIntoChat(buildSelectionReference(editor));
     }),
 
     vscode.commands.registerCommand('ccGui.copySelectionReference', async () => {
@@ -97,8 +96,7 @@ export function activate(context: vscode.ExtensionContext) {
         if (!editor || editor.document.uri.scheme !== 'file') return;
         filePaths.push(editor.document.uri.fsPath);
       }
-      insertIntoChatInput(bridge, filePaths.map((filePath) => `@${filePath}`).join(' '));
-      await vscode.commands.executeCommand('ccGui.mainView.focus');
+      await bridge.insertIntoChat(filePaths.map((filePath) => `@${filePath}`).join(' '));
     }),
 
     vscode.commands.registerCommand('ccGui.generateCommitMessage', async () => {
@@ -134,17 +132,11 @@ export function activate(context: vscode.ExtensionContext) {
                 vscode.window.showInformationMessage('Commit message generated');
                 return;
               }
-              bridge.broadcast('js_eval',
-                `window.insertCodeSnippetAtCursor && window.insertCodeSnippetAtCursor(${JSON.stringify(result.commitMessage)})`
-              );
-              await vscode.commands.executeCommand('ccGui.mainView.focus');
+              await bridge.insertIntoChat(result.commitMessage);
               return;
             }
 
-            bridge.broadcast('js_eval',
-              `window.insertCodeSnippetAtCursor && window.insertCodeSnippetAtCursor(${JSON.stringify(result.prompt)})`
-            );
-            await vscode.commands.executeCommand('ccGui.mainView.focus');
+            await bridge.insertIntoChat(result.prompt);
             vscode.window.showWarningMessage(`Commit message generation fell back to chat prompt: ${result.error ?? 'unknown error'}`);
           } catch (error: any) {
             vscode.window.showWarningMessage(error?.message || String(error));
@@ -170,10 +162,7 @@ export function activate(context: vscode.ExtensionContext) {
 
       const availableActions = await collectQuickFixActions(document, diag);
       const prompt = buildQuickFixPrompt(document, diag, targetEditor, availableActions);
-      bridge.broadcast('js_eval',
-        `window.insertCodeSnippetAtCursor && window.insertCodeSnippetAtCursor(${JSON.stringify(prompt)})`
-      );
-      await vscode.commands.executeCommand('ccGui.mainView.focus');
+      await bridge.insertIntoChat(prompt);
     }),
 
     vscode.commands.registerCommand('ccGui.saveSessionTemplate', async () => {
@@ -187,12 +176,6 @@ export function activate(context: vscode.ExtensionContext) {
 }
 
 export function deactivate() {}
-
-function insertIntoChatInput(bridge: BridgeServer, text: string): void {
-  bridge.broadcast('js_eval',
-    `window.insertCodeSnippetAtCursor && window.insertCodeSnippetAtCursor(${JSON.stringify(text)})`
-  );
-}
 
 function buildSelectionReference(editor: vscode.TextEditor): string {
   const filePath = editor.document.uri.fsPath;

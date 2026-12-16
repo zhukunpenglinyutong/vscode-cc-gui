@@ -1,9 +1,12 @@
+import { PageChannel } from './PageChannel';
 import { randomUUID } from 'crypto';
 import type { Webview } from 'vscode';
 import type { RuntimeProviderId } from '../types';
 import type { SessionTemplate } from '../../sessionTemplate';
 
 export interface ChatBinding {
+  readonly page: PageChannel;
+  history?: 'committed' | 'rendered';
   readonly panelId: string;
   readonly webview: Webview;
   readonly generation: number;
@@ -40,10 +43,18 @@ export function inputKey(workspace: string, provider: string, sessionId: string)
 /** The panel persists across reloads. Switching sessions replaces its binding, never its neighbours. */
 export class ChatSessions {
   private readonly bindings = new Map<Webview, ChatBinding>();
+  private readonly aliases = new WeakMap<Webview, ChatBinding>();
   private readonly requests = new Map<string, Request>();
 
   get(webview?: Webview) {
-    return webview && this.bindings.get(webview);
+    if (!webview) return;
+    const binding = this.bindings.get(webview) ?? this.aliases.get(webview);
+    return binding && (binding.webview === webview || binding.page.view === webview)
+      && this.bindings.get(binding.webview) === binding ? binding : undefined;
+  }
+
+  open(binding: ChatBinding, epoch: unknown) {
+    if (binding.page.open(epoch)) this.aliases.set(binding.page.view, binding);
   }
 
   get pages() { return this.bindings.values(); }
@@ -53,7 +64,7 @@ export class ChatSessions {
     const existing = this.get(webview);
     if (existing) return existing;
     const binding: ChatBinding = {
-      panelId: randomUUID(), webview, generation: 1, workspace, cwd: template?.cwd || cwd,
+      page: new PageChannel(webview), panelId: randomUUID(), webview, generation: 1, workspace, cwd: template?.cwd || cwd,
       provider: template?.provider ?? 'claude', model: template?.model ?? '',
       mode: template?.permissionMode || mode, effort: template?.reasoningEffort ?? effort,
       sessionId: '', status: 'Idle',
@@ -64,16 +75,19 @@ export class ChatSessions {
 
   replace(old: ChatBinding, provider: RuntimeProviderId, sessionId = '', workspace = old.workspace, cwd = old.cwd) {
     const next: ChatBinding = {
-      panelId: old.panelId, webview: old.webview, generation: old.generation + 1,
+      page: old.page, panelId: old.panelId, webview: old.webview, generation: old.generation + 1,
       workspace, cwd, provider, sessionId, status: 'Idle',
       model: provider === old.provider ? old.model : '',
       mode: provider === old.provider ? old.mode : 'default', effort: old.effort,
     };
+    next.page.resetBinding();
+    this.aliases.set(next.page.view, next);
     this.bindings.set(old.webview, next);
     return next;
   }
 
   close(webview: Webview) {
+    this.get(webview)?.page.close();
     this.bindings.delete(webview);
   }
 
@@ -122,7 +136,8 @@ export class ChatSessions {
     for (const binding of this.pages) {
       if (binding.titleRequest === id && binding.sessionId === sessionId && !binding.manualTitle && binding.title !== title) {
         binding.title = title;
-        return binding.webview;
+        binding.page.setTitle?.(title);
+        return binding.page.view;
       }
     }
   }

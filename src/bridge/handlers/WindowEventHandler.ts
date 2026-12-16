@@ -3,6 +3,10 @@ import { BridgeContext, BridgeHandler, BridgeMessage } from '../types';
 export class WindowEventHandler implements BridgeHandler {
   readonly supportedEvents = [
     'frontend_ready',
+    'sync_loading_state',
+    'sync_completion_title',
+    'history_dom_committed',
+    'history_render_complete',
     'create_new_session',
     'create_new_tab',
     'tab_loading_changed',
@@ -12,8 +16,14 @@ export class WindowEventHandler implements BridgeHandler {
 
   constructor(private readonly context: BridgeContext) {}
 
-  handle({ event, content, webview }: BridgeMessage): boolean {
+  handle({ event, content, webview, reply }: BridgeMessage): boolean {
     switch (event) {
+      case 'sync_loading_state':
+      case 'sync_completion_title':
+      case 'history_dom_committed':
+      case 'history_render_complete':
+        if (!this.context.callbacks.pageStatus(event, content, webview)) reply?.(false, 'stale_status');
+        return true;
       case 'frontend_ready':
         this.context.callbacks.frontendReady(webview);
         return true;

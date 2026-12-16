@@ -1039,19 +1039,19 @@ export class HistoryService {
     return new HistoryAnnotations(this.context.globalState, this.getWorkspacePath(), provider);
   }
 
-  updateHistoryTitle(content: string, webview: vscode.Webview): Promise<void> {
+  updateHistoryTitle(content: string, webview: vscode.Webview) {
     return this.changeAnnotation('update_history_title', content, webview);
   }
 
-  deleteHistoryTitle(content: string, webview: vscode.Webview): Promise<void> {
+  deleteHistoryTitle(content: string, webview: vscode.Webview) {
     return this.changeAnnotation('delete_history_title', content, webview);
   }
 
-  toggleFavoriteSession(content: string, webview: vscode.Webview): Promise<void> {
+  toggleFavoriteSession(content: string, webview: vscode.Webview) {
     return this.changeAnnotation('toggle_favorite', content, webview);
   }
 
-  private async changeAnnotation(action: AnnotationAction, content: string, webview: vscode.Webview): Promise<void> {
+  private async changeAnnotation(action: AnnotationAction, content: string, webview: vscode.Webview) {
     const type = action + '_result';
     try {
       const input = parseAnnotation(content);
@@ -1065,6 +1065,7 @@ export class HistoryService {
       if (!provider || (input.provider && input.provider !== provider)) throw new Error('Stale history');
       const result = await this.annotations(provider).apply(action, input);
       webview.postMessage({ type, content: JSON.stringify({ success: true, ...result }) });
+      return result;
     } catch {
       webview.postMessage({ type, content: JSON.stringify({ success: false, error: 'Refresh history and retry.' }) });
     }

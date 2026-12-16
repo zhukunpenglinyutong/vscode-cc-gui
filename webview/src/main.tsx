@@ -10,8 +10,6 @@ import './codicon.css';
 import './styles/app.less';
 import './i18n/config';
 import i18n from './i18n/config';
-import { setupSlashCommandsCallback } from './components/ChatInputBox/providers/slashCommandProvider';
-import { setupDollarCommandsCallback } from './components/ChatInputBox/providers/dollarCommandProvider';
 import { applyLinkifyCapabilitiesPayload } from './utils/linkifyCapabilities';
 import { installRuntimeProviderDispatchers } from './utils/runtimeProviderCapabilities';
 import { sendBridgeEvent } from './utils/bridge';
@@ -739,45 +737,6 @@ ReactDOM.createRoot(document.getElementById('app') as HTMLElement).render(
   </ErrorBoundary>,
 );
 
-/**
- * Wait for the sendToJava bridge function to become available
- */
+// The heartbeat is independent of React's callback registration and runtime readiness.
 setupScaleRecovery();
-
-function waitForBridge(callback: () => void, maxAttempts = 50, interval = 100) {
-  let attempts = 0;
-
-  const check = () => {
-    attempts++;
-    if (window.sendToJava) {
-      debugLog('[Main] Bridge available after ' + attempts + ' attempts');
-      callback();
-    } else if (attempts < maxAttempts) {
-      setTimeout(check, interval);
-    } else {
-      console.error('[Main] Bridge not available after ' + maxAttempts + ' attempts');
-    }
-  };
-
-  check();
-}
-
-// Once the bridge is available, initialize slash commands
-waitForBridge(() => {
-  debugLog('[Main] Bridge ready, setting up slash commands');
-  setupSlashCommandsCallback();
-  setupDollarCommandsCallback();
-  startBridgeHeartbeat();
-
-  debugLog('[Main] Sending frontend_ready signal');
-  sendBridgeEvent('frontend_ready');
-
-  debugLog('[Main] Sending refresh_slash_commands request');
-  sendBridgeEvent('refresh_slash_commands');
-
-  // Ensure SDK dependency status is fetched on initial load (not only after opening Settings).
-  debugLog('[Main] Requesting dependency status');
-  sendBridgeEvent('get_dependency_status');
-
-  sendBridgeEvent('get_linkify_capabilities');
-});
+startBridgeHeartbeat();

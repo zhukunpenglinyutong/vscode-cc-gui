@@ -156,7 +156,9 @@ export function registerSessionAndSdkCallbacks(
     if (!title || !title.trim() || !sessionId) return;
     // Only apply the title if it matches the current session to prevent
     // stale events from overwriting the wrong session's title.
-    if (currentSessionIdRef.current !== sessionId) return;
+    if (currentSessionIdRef.current !== sessionId || customSessionTitleRef.current) return;
+    // Another title can arrive before React commits the first one.
+    customSessionTitleRef.current = title.trim();
     setCustomSessionTitle(title.trim());
     applyHistoryTitleLocal(sessionId, title.trim());
   };

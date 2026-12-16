@@ -1,6 +1,5 @@
 import { isJavaFqcnCandidate, normalizeFileNavigationTarget, parseFileLinkTarget } from './linkify';
 
-const BRIDGE_UNAVAILABLE_WARNED = new Set<string>();
 /** Canonical GitHub repository URL, used by star/promo banners across the UI. */
 export const GITHUB_REPO_URL = 'https://github.com/zhukunpenglinyutong/vscode-cc-gui';
 const SAFE_BROWSER_PROTOCOLS = /^(https?|mailto):/i;
@@ -158,13 +157,14 @@ const isValidFqcn = (className: string): boolean => {
 };
 
 const callBridge = (payload: string) => {
-  if (window.sendToJava) {
-    window.sendToJava(payload);
-    return true;
+  if (!window.sendToJava) return false;
+  try {
+    const result: unknown = window.sendToJava(payload);
+    // The original bridge returned void. A newer transport can explicitly refuse.
+    return result !== false;
+  } catch {
+    return false;
   }
-  // Track warned payloads to avoid spam, but don't log to console
-  BRIDGE_UNAVAILABLE_WARNED.add(payload);
-  return false;
 };
 
 export const sendBridgeEvent = (event: string, content = '') => {

@@ -2,9 +2,10 @@ import * as vscode from 'vscode';
 import * as path from 'path';
 import * as fs from 'fs';
 import * as os from 'os';
+import { pageBootstrap } from './bridge/pageBootstrap';
 import { BridgeServer } from './bridge';
 import type { SessionTemplate } from './sessionTemplate';
-import { clampTitle, extractTitleUpdate, resolveTabTitle } from './panelHelpers';
+import { clampTitle, resolveTabTitle } from './panelHelpers';
 
 /**
  * User-installed DSH agent preset ids under <dshHome>/.agent-presets/<id>/.
@@ -45,9 +46,6 @@ export class CcGuiPanel implements vscode.WebviewViewProvider {
     private readonly context: vscode.ExtensionContext,
     private readonly bridge: BridgeServer
   ) {
-    bridge.onMessage((event, content) => {
-      this._postToActiveWebview(event, content);
-    });
     bridge.onCreateTab(() => {
       this.openChatTab();
     });
@@ -112,6 +110,7 @@ export class CcGuiPanel implements vscode.WebviewViewProvider {
       { ...this._webviewOptions(), retainContextWhenHidden: true }
     );
     panel.iconPath = vscode.Uri.joinPath(this.context.extensionUri, 'media', 'icon-small.svg');
+    this.bridge.registerWebview(panel.webview, template, title => { panel.title = clampTitle(title); });
     const messageDisposables = this._bindWebview(panel.webview, panel);
     panel.webview.html = this._getHtml(panel.webview, template);
     const viewStateDisposable = panel.onDidChangeViewState((event) => {
@@ -152,21 +151,18 @@ export class CcGuiPanel implements vscode.WebviewViewProvider {
     });
     const trimmed = title?.trim();
     if (trimmed) {
-      panel.title = clampTitle(trimmed);
+      this.bridge.renameTab(panel.webview, clampTitle(trimmed));
     }
   }
 
   private _bindWebview(webview: vscode.Webview, panel?: vscode.WebviewPanel): vscode.Disposable[] {
     return [
       webview.onDidReceiveMessage((message) => {
-        if (message?.type === 'focus') {
+        if (this.bridge.isFocusEvent(webview, message)) {
           this._activateWebview(webview, panel);
           return;
         }
-        if (panel) {
-          this._syncPanelTitleFromMessage(panel, message);
-        }
-        this.bridge.handleWebviewMessage(message, webview);
+        void this.bridge.handleWebviewMessage(message, webview);
       }),
     ];
   }
@@ -200,26 +196,11 @@ export class CcGuiPanel implements vscode.WebviewViewProvider {
     this.bridge.setWebview(webview);
   }
 
-  private _postToActiveWebview(event: string, content: string): void {
-    const target = this._activeWebview ?? this._firstSidebarWebview();
-    if (!target) {
-      return;
-    }
-    void target.postMessage({ type: event, content });
-  }
-
   private _tabTitle(title?: string): string {
     if (!title?.trim()) {
       this._tabCounter += 1;
     }
     return resolveTabTitle(title, this._tabCounter);
-  }
-
-  private _syncPanelTitleFromMessage(panel: vscode.WebviewPanel, message: any): void {
-    const title = extractTitleUpdate(message);
-    if (title) {
-      panel.title = title;
-    }
   }
 
   private _getHtml(webview: vscode.Webview, template?: SessionTemplate): string {
@@ -260,11 +241,11 @@ export class CcGuiPanel implements vscode.WebviewViewProvider {
 
     // Seed language before app JS so i18n can follow VS Code locale on first paint
     const languageConfig = this.bridge.getLanguageConfig();
-    const languageSeed = JSON.stringify(languageConfig);
+    const languageSeed = JSON.stringify(languageConfig).replace(/</g, '\\u003c');
 
     // User-installed DSH agent presets (scanned from the same root the
     // dsh-agent-presets plugin uses), seeded before the frontend bundle starts.
-    const dshPresetSeed = JSON.stringify(discoverUserDshPresetIds());
+    const dshPresetSeed = JSON.stringify(discoverUserDshPresetIds()).replace(/</g, '\\u003c');
 
     const templateSeed = JSON.stringify(template ? {
       provider: template.provider, model: template.model,
@@ -281,142 +262,8 @@ export class CcGuiPanel implements vscode.WebviewViewProvider {
         window.__INITIAL_DSH_PRESETS__ = ${dshPresetSeed};
 
         window.__CCGUI_SESSION_TEMPLATE__ = ${templateSeed};
-        const vscode = acquireVsCodeApi();
         window.__CCGUI_DRAFT_CACHE_KEY__ = ${JSON.stringify(panelId)};
-        window.__ccguiPageState = { getState: () => vscode.getState(), setState: value => vscode.setState(value) };
-        window.addEventListener('focus', () => vscode.postMessage({ type: 'focus' }));
-        window.sendToJava = function(payload) {
-          vscode.postMessage({ type: 'bridge', payload });
-        };
-        // Map postMessage type → window function name (matches Java plugin convention)
-        const TYPE_TO_FN = {
-          'providers_updated':             'updateProviders',
-          'active_provider_updated':       'updateActiveProvider',
-          'update_dependency_status':      'updateDependencyStatus',
-          'dependency_update_available':   'dependencyUpdateAvailable',
-          'update_streaming_enabled':      'updateStreamingEnabled',
-          'update_send_shortcut':          'updateSendShortcut',
-          'update_auto_open_file_enabled': 'updateAutoOpenFileEnabled',
-          'update_thinking_enabled':       'updateThinkingEnabled',
-          'mode_received':                 'onModeReceived',
-          'workspace_path':                'onWorkspacePath',
-          'node_environment_status':       'nodeEnvironmentStatus',
-          'dependency_install_progress':   'dependencyInstallProgress',
-          'dependency_install_result':     'dependencyInstallResult',
-          'dependency_uninstall_result':   'dependencyUninstallResult',
-          'dependency_versions_loaded':    'dependencyVersionsLoaded',
-          'import_preview_result':         'import_preview_result',
-          'backend_notification':          'backend_notification',
-          // Streaming
-          'stream_start':    'onStreamStart',
-          'stream_end':      'onStreamEnd',
-          'content_delta':   'onContentDelta',
-          'thinking_delta':  'onThinkingDelta',
-          'block_reset':     'onBlockReset',
-          'session_id':      'setSessionId',
-          'message_data':    'onMessage',
-          'turn_messages':   'onTurnMessages',
-          'send_error':      'onSendError',
-          'usage_data':      'onUsage',
-          'usage_update':    'onUsageUpdate',
-          // Active file context
-          'add_selection_info':   'addSelectionInfo',
-          'clear_selection_info': 'clearSelectionInfo',
-          'undo_file_result':            'onUndoFileResult',
-          'undo_all_file_result':        'onUndoAllFileResult',
-          // File reference
-          'file_list_result':     'onFileListResult',
-          // MCP
-          'update_mcp_servers':         'updateMcpServers',
-          'update_mcp_server_status':   'updateMcpServerStatus',
-          'update_mcp_server_tools':    'updateMcpServerTools',
-          'update_codex_mcp_servers':   'updateCodexMcpServers',
-          'update_codex_mcp_server_status': 'updateCodexMcpServerStatus',
-          'update_codex_mcp_server_tools': 'updateCodexMcpServerTools',
-          // Usage statistics
-          'update_usage_statistics':    'updateUsageStatistics',
-          // Claude plan usage (rate_limit_event / z.ai quota snapshot)
-          'update_claude_plan_usage':   'updateClaudePlanUsage',
-          // Prompts
-          'update_prompts':             'updatePrompts',
-          'update_agents':              'updateAgents',
-          'update_codex_providers':     'updateCodexProviders',
-          'update_active_codex_provider': 'updateActiveCodexProvider',
-          'update_current_codex_config':  'updateCurrentCodexConfig',
-          // Skills
-          'update_skills':              'updateSkills',
-          'skill_import_result':        'skillImportResult',
-          'skill_delete_result':        'skillDeleteResult',
-          'skill_toggle_result':        'skillToggleResult',
-          // Slash commands
-          'update_slash_commands':       'updateSlashCommands',
-          'update_dollar_commands':      'updateDollarCommands',
-          // History
-          'history_data':               'setHistoryData',
-          'delete_history_session_result': 'onHistoryDeleteResult',
-          'delete_history_sessions_result': 'onHistoryDeleteResult',
-          'session_messages':           'onSessionMessages',
-          // Sound
-          'update_ask_user_question_notification_enabled': 'updateAskUserQuestionNotificationEnabled',
-          'update_task_completion_notification_enabled': 'updateTaskCompletionNotificationEnabled',
-          'update_sound_notification_config': 'updateSoundNotificationConfig',
-        };
-        window.addEventListener('message', function(event) {
-          const msg = event.data;
-          if (!msg || !msg.type) return;
-          if (msg.type === 'js_eval' && msg.content) {
-            try { eval(msg.content); } catch(e) { console.error('[BRIDGE] js_eval error:', e); }
-            return;
-          }
-          // Try direct window function first
-          const fnName = TYPE_TO_FN[msg.type];
-          // session_messages: buffer if handler not ready yet
-          if (msg.type === 'session_messages') {
-            var smFnExists = typeof window[fnName] === 'function';
-            if (smFnExists) {
-              window[fnName](msg.content);
-            } else {
-              console.log('[PANEL] session_messages: handler not ready, buffering');
-              window.__pendingSessionMessages = msg.content;
-            }
-            return;
-          }
-          if (fnName) {
-            // import_preview_result and backend_notification use CustomEvent dispatch
-            if (msg.type === 'import_preview_result' || msg.type === 'backend_notification') {
-              let detail = msg.content;
-              try { detail = JSON.parse(msg.content); } catch(e) {}
-              window.dispatchEvent(new CustomEvent(msg.type, { detail }));
-              return;
-            }
-            // history_data needs parsed object
-            if (msg.type === 'history_data') {
-              let data = msg.content;
-              try { data = JSON.parse(msg.content); } catch(e) {}
-              if (typeof window[fnName] === 'function') { window[fnName](data); }
-              return;
-            }
-            if (typeof window[fnName] === 'function') {
-              window[fnName](msg.content);
-              return;
-            }
-            // Handler not registered yet — buffer streaming lifecycle events so they
-            // are not lost during the React app mount race on first query.
-            var PRE_MOUNT_BUFFERABLE = {stream_start:1,content_delta:1,thinking_delta:1,block_reset:1,stream_end:1,send_error:1,session_id:1,message_data:1,usage_update:1,usage_data:1,turn_messages:1};
-            if (PRE_MOUNT_BUFFERABLE[msg.type]) {
-              if (!window.__preMountStreamBuffer) window.__preMountStreamBuffer = [];
-              window.__preMountStreamBuffer.push({fn: fnName, data: msg.content});
-              console.log('[CCG:bridge] pre-mount buffered', msg.type, '(total:', window.__preMountStreamBuffer.length, ')');
-              return;
-            }
-          }
-          // Fallback: __ccg_cb_ mechanism
-          const cb = window['__ccg_cb_' + msg.type];
-          if (cb) cb(msg.content);
-        });
-        window.__registerCallback = function(event, cb) {
-          window['__ccg_cb_' + event] = cb;
-        };
+${pageBootstrap}
       })();
     </script>`;
 

@@ -2,7 +2,7 @@ import * as vscode from 'vscode';
 import { isRuntimeProvider } from '../../cli/cliTools';
 import { BridgeContext, BridgeHandler, BridgeMessage } from '../types';
 import { SettingsStore } from '../services/SettingsStore';
-import { callWindowFunction, parseJson, postJson, postRaw } from './helpers';
+import { callWindowArgs, callWindowFunction, parseJson, postJson, postRaw } from './helpers';
 
 export class SettingsHandler implements BridgeHandler {
   readonly supportedEvents = [
@@ -107,7 +107,6 @@ export class SettingsHandler implements BridgeHandler {
         const provider = content.trim();
         if (isRuntimeProvider(provider) && provider !== this.context.callbacks.getActiveProvider(webview)) {
           this.context.callbacks.setActiveProvider(provider, webview);
-          this.context.callbacks.refreshSlashCommands(webview);
         }
         return true;
       }
@@ -150,9 +149,9 @@ export class SettingsHandler implements BridgeHandler {
         return true;
       case 'set_working_directory':
         await this.store.setWorkingDirectory(content);
-        this.context.callbacks.directoryChanged(webview);
         callWindowFunction(webview, 'updateWorkingDirectory', this.store.getWorkingDirectoryPayload(this.context.getWorkspacePath()));
         callWindowFunction(webview, 'showSuccess', 'Working directory saved');
+        this.context.callbacks.directoryChanged(webview);
         return true;
 
       case 'get_editor_font_config':
@@ -450,10 +449,7 @@ export class SettingsHandler implements BridgeHandler {
       title: 'Select Sound File',
     });
     if (uris?.[0]) {
-      webview.postMessage({
-        type: 'js_eval',
-        content: `window.__onBrowseSoundResult && window.__onBrowseSoundResult(${JSON.stringify(uris[0].fsPath)})`,
-      });
+      callWindowArgs(webview, '__onBrowseSoundResult', [uris[0].fsPath]);
     }
   }
 

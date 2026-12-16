@@ -1,4 +1,5 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { sendBridgeEvent } from '../utils/bridge';
 import type { TFunction } from 'i18next';
 import type { MutableRefObject, RefObject } from 'react';
 import type { ClaudeMessage, ClaudeRawMessage, HistoryData, SubagentHistoryResponse, TaskEventMap } from '../types';
@@ -24,6 +25,8 @@ export interface UseWindowCallbacksOptions {
   t: TFunction;
   addToast: (message: string, type?: 'info' | 'success' | 'warning' | 'error', durationMs?: number) => void;
   clearToasts: () => void;
+
+  historyApplied?: (sessionId: string) => void;
 
   // State setters
   setMessages: React.Dispatch<React.SetStateAction<ClaudeMessage[]>>;
@@ -135,8 +138,37 @@ export function useWindowCallbacks(options: UseWindowCallbacksOptions): void {
     tRef.current = t;
   }, [t]);
 
+  const [history, setHistory] = useState<{ sessionId: string } | null>(null);
+  useLayoutEffect(() => {
+    if (history && history.sessionId === options.currentSessionIdRef.current) {
+      sendBridgeEvent('history_dom_committed', JSON.stringify(history));
+    }
+  }, [history]);
   useEffect(() => {
-    registerWindowCallbacks(options, tRef);
+    if (history && history.sessionId === options.currentSessionIdRef.current) {
+      sendBridgeEvent('history_render_complete', JSON.stringify(history));
+    }
+  }, [history]);
+
+  useEffect(() => {
+    registerWindowCallbacks({
+      ...options,
+      historyApplied: sessionId => setHistory({ sessionId }),
+    }, tRef);
+    // A ready reply may synchronously replay an active stream or dialog.
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let attempts = 0;
+    const ready = () => {
+      if (!window.sendToJava && ++attempts < 50) {
+        timer = setTimeout(ready, 100);
+        return;
+      }
+      if (sendBridgeEvent('frontend_ready')) {
+        sendBridgeEvent('get_linkify_capabilities');
+      }
+    };
+    ready();
+    return () => clearTimeout(timer);
     // Callbacks are registered once on mount; re-registration would cause duplicate handlers.
     // Options object reference is intentionally excluded from deps.
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
