@@ -97,6 +97,7 @@ import {
   codexListModelsPersistent,
   codexListSkillsPersistent,
   codexGetMcpStatusPersistent,
+  codexGetRateLimitsPersistent,
   codexReloadMcpPersistent,
   codexShutdownPersistentRuntimes,
   getCodexRuntimeSnapshot,
@@ -1174,6 +1175,7 @@ async function runDaemonMain() {
       ['codex.listModels', codexListModelsPersistent],
       ['codex.listSkills', codexListSkillsPersistent],
       ['codex.getMcpStatus', codexGetMcpStatusPersistent],
+      ['codex.getRateLimits', codexGetRateLimitsPersistent],
       ['codex.reloadMcp', codexReloadMcpPersistent],
       ['grok.getPlanUsage', grokGetPlanUsagePersistent],
     ]);

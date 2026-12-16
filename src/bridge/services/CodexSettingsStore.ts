@@ -48,16 +48,16 @@ function providerToml(provider: Provider | null): string {
   return provider.configToml;
 }
 
-export class CodexSettingsStore {
-  private get codexDir(): string {
-    const dir = process.env.CODEX_HOME?.trim() || path.join(homedir(), '.codex');
-    if (!path.isAbsolute(dir)) throw new ConfigError('CODEX_HOME must be absolute.');
-    return dir;
-  }
+export function codexConfigDirectory(): string {
+  const dir = process.env.CODEX_HOME?.trim() || path.join(homedir(), '.codex');
+  if (!path.isAbsolute(dir)) throw new ConfigError('CODEX_HOME must be absolute.');
+  return dir;
+}
 
+export class CodexSettingsStore {
   plan(provider: Provider | null, previous: Provider | null, local: readonly string[] = []) {
-    const config = readSnapshot(path.join(this.codexDir, 'config.toml'));
-    const auth = readSnapshot(path.join(this.codexDir, 'auth.json'));
+    const config = readSnapshot(path.join(codexConfigDirectory(), 'config.toml'));
+    const auth = readSnapshot(path.join(codexConfigDirectory(), 'auth.json'));
     const credentials = authFields(provider?.authJson);
     const next = mergeCodexToml(
       config.content ?? '', providerToml(provider), providerToml(previous), !!Object.keys(credentials).length, local,
@@ -81,8 +81,8 @@ export class CodexSettingsStore {
   }
 
   getCurrentConfig() {
-    const configToml = readSnapshot(path.join(this.codexDir, 'config.toml')).content;
-    const authJson = readSnapshot(path.join(this.codexDir, 'auth.json')).content;
+    const configToml = readSnapshot(path.join(codexConfigDirectory(), 'config.toml')).content;
+    const authJson = readSnapshot(path.join(codexConfigDirectory(), 'auth.json')).content;
     return {
       configToml: configToml ?? '', authJson: authJson ?? '',
       exists: { configToml: configToml !== undefined, authJson: authJson !== undefined },

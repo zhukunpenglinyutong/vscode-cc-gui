@@ -4,6 +4,7 @@ const { randomUUID } = require('node:crypto');
 const { createInterface } = require('node:readline');
 const { realpathSync } = require('node:fs');
 const { join } = require('node:path');
+const catalog = require('./native-catalog.cjs');
 const home = process.env.HOME;
 if (!home || process.env.CODEX_HOME !== join(home,'.codex') || !process.env.CCGUI_OFFLINE_PREVIEW) process.exit(1);
 if (process.argv.includes('--version')) {
@@ -35,6 +36,7 @@ createInterface({input:process.stdin}).on('line', line => {
     return result({ data: [modes.plan()], nextCursor: null });
   }
   if (method === 'initialize') return result({userAgent:'codex-cli/0.163.0'});
+  if (catalog(method, cwd, result, error => send({ id, error }), params)) return;
   if (method === 'config/read') return result({config:{model:'gpt-5.4'}});
   if (method === 'thread/start' || method === 'thread/resume') {
     threadId = params.threadId || randomUUID();

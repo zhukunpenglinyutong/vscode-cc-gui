@@ -142,7 +142,7 @@ export const ProviderSelect = ({ value, onChange, compact = false, onOpenCliSett
       return;
     }
     const providerId = target.dataset.providerId ?? '';
-    if (event.key === 'ArrowRight' && hasProviderQuota(providerId)) {
+    if (event.key === 'ArrowRight' && hasProviderQuota(providerId, providerId === value)) {
       cancelQuotaSwitch();
       if (activeQuota === providerId) {
         dropdownRef.current?.querySelector<HTMLElement>('.provider-quota-panel')?.focus();
@@ -239,8 +239,8 @@ export const ProviderSelect = ({ value, onChange, compact = false, onOpenCliSett
 
   const handleActivate = useCallback((providerId: string) => {
     cancelQuotaSwitch();
-    setActiveQuota(hasProviderQuota(providerId) ? providerId : null);
-  }, [cancelQuotaSwitch]);
+    setActiveQuota(hasProviderQuota(providerId, providerId === value) ? providerId : null);
+  }, [cancelQuotaSwitch, value]);
 
   const quotaHasFocus = () => dropdownRef.current?.contains(document.activeElement)
     && document.activeElement?.closest('.provider-quota-panel');

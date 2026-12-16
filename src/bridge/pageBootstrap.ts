@@ -26,6 +26,8 @@ export const callbackNames = [
   'onCodeFontConfigReceived',
   'onCodexRuntimeEvent',
   'onCodexWorkspaceDiff',
+  'onCodexNativeData',
+  'updateCodexSubscriptionQuota',
   'onCodexInteractionResponse',
   'onContextUsageError',
   'onConversionResult',

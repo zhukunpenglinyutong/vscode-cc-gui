@@ -14,6 +14,7 @@ import { CodexTranscript } from './CodexTranscript';
 import { CodexModes } from './CodexModes';
 import type { FileUndoService } from './FileUndoService';
 import type { DiffService } from './DiffService';
+import { CodexCatalog } from './CodexCatalog';
 import type { DaemonPacket, DaemonPool } from './DaemonPool';
 import { isRecord } from './fileUndoPlan';
 import { isValidSessionId } from './historyEntrypoint';
@@ -59,12 +60,14 @@ export class CodexRuntime {
   private readonly transcripts = new WeakMap<ChatBinding, CodexTranscript>();
   private readonly writers = new Map<string, ChatBinding>();
   private readonly modes: CodexModes;
+  private readonly catalog: CodexCatalog;
 
   constructor(private readonly sessions: ChatSessions, private readonly pool: DaemonPool,
     private readonly extension: string, private readonly node: () => string | undefined,
     private readonly sequence: () => number, private readonly enrich: (data: Data) => void,
-    private readonly dialogTimeout: () => number, undo: FileUndoService, diff: DiffService) {
+    private readonly dialogTimeout: () => number, undo: FileUndoService, diff: DiffService, authorized: () => boolean) {
     this.modes = new CodexModes(this.call, this.run.bind(this), undo, diff);
+    this.catalog = new CodexCatalog(this.call, authorized);
   }
 
   transcript(binding: ChatBinding) {
@@ -207,6 +210,7 @@ export class CodexRuntime {
     const { event, content, turnId } = message;
     if (this.modes.supports(event)) return this.modes.handle(message, binding);
     if (!trustedClaudeDirectory(binding.workspace, binding.cwd, vscode.workspace.isTrusted)) return;
+    if (this.catalog.supports(event)) return this.catalog.handle(message, binding);
     const dialogs = this.state(binding).dialogs;
     if (dialogs.supports(event)) return dialogs.handle(message);
     if (isSend(event)) return this.send(binding, message);
@@ -227,7 +231,11 @@ export class CodexRuntime {
     const model = params.model || binding.model;
     if (typeof model !== 'string' || /[\s\x00-\x1F]/.test(model)) return false;
     const effort = params.reasoningEffort ?? binding.effort;
-    if (typeof effort !== 'string' || !['','low','medium','high','xhigh','max'].includes(effort)) return false;
+    if (typeof effort !== 'string' || !['','low','medium','high','xhigh','max','ultra'].includes(effort)) return false;
+    const skills = this.catalog.skills(binding, params.skills);
+    if (!skills || !this.catalog.allowsEffort(binding, model, effort)) {
+      return warn(binding, 'Refresh the Codex catalog and check the selected model and skills.');
+    }
     await this.modes.ready(binding);
     const options = this.modes.params(binding);
     if (this.sessions.get(message.webview) !== binding) return false;
@@ -235,7 +243,7 @@ export class CodexRuntime {
       return warn(binding, 'Check the Codex access settings before sending.');
     }
     const input = { text:params.text, message:params.text, attachments:params.attachments, model,
-      clientMessageId: params.clientMessageId, reasoningEffort: effort || undefined,
+      clientMessageId: params.clientMessageId, reasoningEffort: effort || undefined, skills,
       serviceTier: params.codexFastMode === 'fast' ? 'fast' : '', ...options };
     return new Promise<boolean>(resolve => {
       void this.run(binding, 'codex.send', input, resolve).then(() => resolve(false));
@@ -368,6 +376,10 @@ export class CodexRuntime {
       return;
     }
     if ((kind === 'turnStarted' || kind === 'operationAcked') && op && clientOperationId && threadId) this.accept(binding, op);
+    if (kind === 'nativeNotification' && (payload.method === 'account/updated' || payload.method === 'skills/changed')) {
+      if (payload.method === 'account/updated') this.catalog.invalidate(binding);
+      return callWindowFunction(binding.page.view, 'onCodexRuntimeEvent', { ...event, payload: { method: payload.method } });
+    }
     if (kind === 'nativeWarning') return;
     if (kind === 'operationDone' && !op) return;
     callWindowFunction(binding.page.view, 'onCodexRuntimeEvent', event);
@@ -376,6 +388,7 @@ export class CodexRuntime {
   dispose(binding: ChatBinding) {
     const state = this.runtimes.get(binding);
     if (!state) return;
+    this.catalog.invalidate(binding);
     this.runtimes.delete(binding);
     for (const complete of state.pending.values()) complete();
     this.finish(binding, state, false);

@@ -18,7 +18,8 @@ import {
   ZCODE_MODELS,
 } from '../../components/ChatInputBox/types';
 import { isCliOnlyProvider } from './cliProviders';
-import { subscribeActiveCodexProvider, subscribeActiveProvider } from '../../utils/runtimeProviderCapabilities';
+import { subscribeCodexIdentity } from '../../../../vscode-webview/codexIdentity';
+import { subscribeActiveProvider } from '../../utils/runtimeProviderCapabilities';
 import { type ClaudeModelMapping, writeClaudeModelMapping } from '../../utils/claudeModelMapping';
 import { getSessionClaudeModelCatalog, subscribeSessionClaudeModelCatalog } from '../../utils/sessionClaudeModelCatalog';
 
@@ -37,6 +38,13 @@ const defaultModelCache: Record<string, string> = {};
 const catalogHasEntriesCache: Record<string, boolean> = {};
 const replaceBuiltInsCache: Record<string, boolean> = {};
 const errorsCache: Record<string, string> = {};
+
+function clearCodexCatalogCache() {
+  delete modelsCache.codex;
+  delete defaultModelCache.codex;
+  delete catalogHasEntriesCache.codex;
+  delete errorsCache.codex;
+}
 
 /**
  * Dynamic model roles from the listModels payload (`roles: [{id,label,description}]`,
@@ -353,6 +361,11 @@ export function useCliModels(currentProvider: string, scope: 'global' | 'session
       }
       window.removeEventListener('codex-native-data', nativeCatalogHandler);
       if (pendingLoadRef.current?.provider === 'codex') failCodexReasoningCapabilities();
+      // VS can replace the binding from history while this listener is absent.
+      if (window.__ccguiPageState && scope === 'session') {
+        clearCodexCatalogCache();
+        updateCodexReasoningCapabilities([], true);
+      }
       clearPendingLoad();
     };
   }, [clearPendingLoad, scope]);
@@ -378,9 +391,7 @@ export function useCliModels(currentProvider: string, scope: 'global' | 'session
       nativeRequestRef.current = null;
       // Another supplier's catalog cannot vouch for this one's efforts (e.g. Ultra).
       if (previous && previous.supplierId !== detail.supplierId) updateCodexReasoningCapabilities([], true);
-      delete modelsCache.codex;
-      delete defaultModelCache.codex;
-      delete catalogHasEntriesCache.codex;
+      clearCodexCatalogCache();
       setModelsByProvider(prev => { const next = { ...prev }; delete next.codex; return next; });
       setDefaultModelByProvider(prev => { const next = { ...prev }; delete next.codex; return next; });
       setCatalogHasEntriesByProvider(prev => { const next = { ...prev }; delete next.codex; return next; });
@@ -424,13 +435,11 @@ export function useCliModels(currentProvider: string, scope: 'global' | 'session
   // cached catalog no longer reflects what the CLI would serve. Drop the cache
   // and refetch when the chat is currently on codex.
   useEffect(() => {
-    return subscribeActiveCodexProvider(() => {
-      if (scope === 'session' && codexBindingRef.current?.supplierId !== '__codex_cli_login__') return;
+    return subscribeCodexIdentity(() => {
+      if (!window.__ccguiPageState && scope === 'session' && codexBindingRef.current?.supplierId !== '__codex_cli_login__') return;
       nativeRequestRef.current = null;
       updateCodexReasoningCapabilities([], true);
-      delete modelsCache.codex;
-      delete defaultModelCache.codex;
-      delete catalogHasEntriesCache.codex;
+      clearCodexCatalogCache();
       setModelsByProvider((prev) => {
         if (!('codex' in prev)) return prev;
         const next = { ...prev };

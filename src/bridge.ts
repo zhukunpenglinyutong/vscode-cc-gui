@@ -101,7 +101,7 @@ export class BridgeServer {
       data => this._runtimeContext.enrichSendParams(data, {
         includeEditorContext: this._settingsStore.getAutoOpenFileEnabled(),
       }), () => this._settingsStore.getPermissionDialogTimeoutSeconds() * 1000,
-      this._fileUndo, this._diffService);
+      this._fileUndo, this._diffService, () => this._providerStore.isCodexLocalConfigAuthorized());
   }
   private _stream?: ClaudeStream;
   private get _claudeStream() {

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { subscribeCodexIdentity } from '../../../vscode-webview/codexIdentity';
 import { BRIDGE_READY_EVENT } from '../utils/bridgeStartup';
 import {
   requestCodexSubscriptionQuota,
@@ -99,6 +100,13 @@ export function useCodexSubscriptionQuota(pollMs?: number) {
       cancel?.();
       cancel = requestCodexSubscriptionQuota(setQuota);
     };
+    let active = true;
+    const unsubscribe = window.__ccguiPageState && subscribeCodexIdentity(() => {
+      cancel?.();
+      setQuota(undefined);
+      // The bar and menu share a request. Drop both subscriptions before polling again.
+      queueMicrotask(() => { if (active) poll(); });
+    });
     const onBridgeReady = () => {
       // Replacing a dispatched poll would discard its matching reply.
       if (!cancel) poll();
@@ -106,6 +114,8 @@ export function useCodexSubscriptionQuota(pollMs?: number) {
     window.addEventListener(BRIDGE_READY_EVENT, onBridgeReady);
     const interval = pollMs === undefined ? undefined : window.setInterval(poll, pollMs);
     return () => {
+      active = false;
+      unsubscribe?.();
       if (interval !== undefined) window.clearInterval(interval);
       window.removeEventListener(BRIDGE_READY_EVENT, onBridgeReady);
       cancel?.();
@@ -124,5 +134,9 @@ export function useCodexPlanUsageIndicator(): PlanUsageIndicatorState {
   }, [quota]);
 
   // API-key mode forgets any previous reading because it has no subscription.
-  return usePlanUsageIndicatorState(snapshot !== null, snapshot);
+  const state = usePlanUsageIndicatorState(snapshot !== null, snapshot);
+  if (window.__ccguiPageState && quota !== undefined && !snapshot?.present) {
+    return { status: 'unavailable', snapshot: null };
+  }
+  return state;
 }

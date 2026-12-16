@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as bridge from '../utils/bridge';
-import { subscribeActiveCodexProvider } from '../utils/runtimeProviderCapabilities';
+import { subscribeCodexIdentity } from '../../../vscode-webview/codexIdentity';
 
 export interface CodexNativeCatalogState {
   models: Record<string, unknown>[];
@@ -178,7 +178,7 @@ export function useCodexNativeCatalog(
     window.addEventListener('codex-native-data', onData);
     window.addEventListener('codex-runtime-event', onRuntime);
     window.addEventListener('codex-working-directory-changed', onWorkingDirectoryChanged);
-    const unsubscribeProvider = subscribeActiveCodexProvider(refresh);
+    const unsubscribeProvider = subscribeCodexIdentity(refresh);
     refresh();
     return () => {
       live = false;

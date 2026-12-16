@@ -2207,6 +2207,13 @@
     "firstHint": "History is processed locally. Progress is saved when you leave."
   },
   "mcp": {
+    "reloadRuntime": "Reload MCP",
+    "serverName": "Server ID",
+    "transportHint": "Enter a complete command and args array, or a URL, as JSON. Keep the existing transport type.",
+    "nativeError": "The CLI could not update MCP status. Check the CLI and reload MCP.",
+    "readOnly": "Local Codex configuration has not been authorized. Only runtime status is available.",
+    "readError": "Cannot read config.toml. Check syntax and permissions, then reload MCP.",
+    "writeError": "Change unconfirmed. Check the server ID, JSON and config.toml before retrying.",
     "nativeToolCount": "{{count}} tools",
     "nativeRuntime": {
       "notStarted": "Not started",

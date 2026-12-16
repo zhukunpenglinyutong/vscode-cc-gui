@@ -84,6 +84,10 @@ export function chatRequest(event: string, content: string, binding: ChatBinding
       if (typeof data.claudeUltracode !== 'boolean') return;
       params.ultracode = data.claudeUltracode;
     }
+    if (provider === 'codex' && data.codexSettings !== undefined) {
+      if (!isRecord(data.codexSettings)) return;
+      params.skills = data.codexSettings.skills;
+    }
     params.text ??= params.message;
     params.message = params.text;
     if (typeof data.streaming === 'boolean') params.streaming = data.streaming;

@@ -901,6 +901,19 @@ export async function codexListSkillsPersistent(stdinData) {
   return await codexReadOnlyPersistent('skills/list', stdinData);
 }
 
+// A managed endpoint can coexist with an unrelated OAuth login. Never
+// read that account's subscription as the active provider's quota.
+export async function codexGetRateLimitsPersistent(stdinData) {
+  const { service, sessionKey } = ensureSessionService(stdinData);
+  const { launchOptions } = sessionServices.get(sessionKey);
+  if (launchOptions.authMode !== 'cli_login') return { reasonCode: 'api_key_mode' };
+  const response = await service.readOnly('account/rateLimits/read');
+  if (sessionServices.get(sessionKey)?.launchOptions !== launchOptions) {
+    throw new Error('Codex account changed during quota lookup');
+  }
+  return response;
+}
+
 export async function codexGetMcpStatusPersistent(stdinData) {
   return await codexReadOnlyPersistent('mcpServerStatus/list', stdinData);
 }

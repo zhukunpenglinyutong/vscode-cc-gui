@@ -2211,6 +2211,13 @@
     "firstHint": "首次同步需要读取历史用量。离开页面后会保留进度。"
   },
   "mcp": {
+    "reloadRuntime": "重载 MCP",
+    "serverName": "服务器 ID",
+    "transportHint": "输入包含 command 与 args 数组，或 url 的完整 JSON。编辑时请保留原连接类型。",
+    "nativeError": "CLI 未能更新 MCP 状态。请检查 CLI 后重载 MCP。",
+    "readOnly": "尚未授权访问 Codex 本地配置，仅显示运行状态。",
+    "readError": "无法读取 config.toml，请检查格式和权限后重载 MCP。",
+    "writeError": "未确认更改。请检查服务器 ID、JSON 和 config.toml 后再重试。",
     "nativeToolCount": "{{count}} 个工具",
     "nativeRuntime": {
       "notStarted": "尚未启动",

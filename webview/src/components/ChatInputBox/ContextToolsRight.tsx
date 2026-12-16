@@ -7,6 +7,7 @@ import { useGeminiPlanUsageIndicator } from '../../hooks/useGeminiPlanUsage';
 import { useGrokPlanUsage } from '../../hooks/useGrokPlanUsage';
 import { useOmpPlanUsage } from '../../hooks/useOmpPlanUsage';
 import { SPECIAL_PROVIDER_IDS } from '../../types/provider';
+import { CodexMcpMenu } from '../mcp/CodexMcpMenu';
 import { PlanUsageIndicator } from './PlanUsageIndicator';
 
 interface ContextToolsRightProps {
@@ -64,7 +65,9 @@ export const ContextToolsRight: React.FC<ContextToolsRightProps> = memo(({
           status={claudePlanUsage.status}
         />
       )}
-      {currentProvider === 'codex' && <SessionCodexPlanUsage />}
+      {currentProvider === 'codex' && (window.__ccguiPageState
+        ? <><CodexPlanUsage /><CodexMcpMenu /></>
+        : <SessionCodexPlanUsage />)}
       {isGemini && (
         <PlanUsageIndicator
           snapshot={geminiPlanUsage.snapshot}
