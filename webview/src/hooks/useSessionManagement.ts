@@ -445,6 +445,7 @@ export function useSessionManagement({
   ) => {
     const session = historyDataRef.current?.sessions?.find(s => s.sessionId === sessionId);
     const effectiveProvider = provider || session?.provider || currentProvider || 'claude';
+    if (window.__ccguiPageState && effectiveProvider !== 'claude') return;
     const effectiveModel = (model || session?.model || '').trim();
     const effectiveAgent = (agent || session?.agent || '').trim();
 
@@ -612,11 +613,25 @@ export function useSessionManagement({
     }
   }, [historyData, setHistoryData, addToast, t]);
 
-  // Update session title
-  const updateHistoryTitle = useCallback((sessionId: string, newTitle: string) => {
-    // Send update title request to backend
-    const updateData = JSON.stringify({ sessionId, customTitle: newTitle });
-    sendBridgeEvent('update_title', updateData);
+  const pendingTitles = useRef(new Set<string>());
+  const updateHistoryTitle = useCallback(async (sessionId: string, newTitle: string) => {
+    if (window.__ccguiPageState) {
+      const generation = window.__ccguiBinding;
+      const listId = sessionId !== currentSessionId && historyData && 'listId' in historyData
+        && typeof historyData.listId === 'string' ? historyData.listId : undefined;
+      const payload = JSON.stringify({ sessionId, title: newTitle, provider: 'claude', listId });
+      if (pendingTitles.current.has(sessionId)) return;
+      pendingTitles.current.add(sessionId);
+      const accepted = await window.__ccguiRequest?.('update_title:' + payload).catch(() => false);
+      pendingTitles.current.delete(sessionId);
+      if (generation !== window.__ccguiBinding) return;
+      if (!accepted) {
+        addToast(t('chat.bridgeUnavailable'), 'error');
+        return;
+      }
+    } else {
+      sendBridgeEvent('update_title', JSON.stringify({ sessionId, customTitle: newTitle }));
+    }
 
     // The chat header derives its title from customSessionTitle, which only the
     // header editor used to update. Retitle the session on screen when the edit

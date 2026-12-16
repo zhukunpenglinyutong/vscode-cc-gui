@@ -73,3 +73,16 @@ test('Claude directory resolves machine settings only and rejects switching acco
   assert.equal(bindClaudeConfig({}, ''), false);
   assert.throws(claudeConfigDirectory);
 });
+
+test('permission mode changes cannot modify a running turn or silently relax its next turn', async () => {
+  const { bridge, ready, send, writes, webview } = preview();
+  await ready();
+  const page = bridge._sessions.get(webview);
+  assert.equal(await send('send_message:{"text":"test","clientMessageId":"safe"}'), true);
+  assert.equal(await send('set_mode:bypassPermissions'), false);
+  assert.equal(page.mode, 'default');
+  assert.equal(writes.length, 1);
+  bridge._handleDaemonLine({ id: writes[0].id, done: true, success: true });
+  assert.equal(await send('set_mode:plan'), true);
+  assert.equal(page.mode, 'plan');
+});

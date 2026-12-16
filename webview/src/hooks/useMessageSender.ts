@@ -1,4 +1,5 @@
-import { useCallback, useMemo, useSyncExternalStore, type RefObject } from 'react';
+import { savePageState } from '../../../vscode-webview/pageState';
+import { useCallback, useEffect, useRef, useMemo, useSyncExternalStore, type RefObject } from 'react';
 import type { MessageDispatchResult, QueuedMessage } from './useMessageQueue';
 import { getSessionTransitionPending } from '../utils/sessionTransitionState';
 import { selectedCodexSkillInputs } from '../components/ChatInputBox/providers/dollarCommandProvider';
@@ -11,7 +12,7 @@ import {
   apply1MContextSuffix,
 } from '../components/ChatInputBox/types';
 import { claudeModelAllowsEffort, getAvailableReasoningLevels, resolveCurrentReasoningLevel } from '../components/ChatInputBox/reasoningUtils';
-import type { Attachment, ChatInputBoxHandle, OmpApprovalMode, PermissionMode, ReasoningEffort, SelectedAgent, CodexFastMode } from '../components/ChatInputBox/types';
+import type { Attachment, FileTagInfo, ChatInputBoxHandle, OmpApprovalMode, PermissionMode, ReasoningEffort, SelectedAgent, CodexFastMode } from '../components/ChatInputBox/types';
 import { expandQuoteTokens, restoreQuotes } from '../components/ChatInputBox/utils/quoteRegistry';
 import { encodeReviewMessage, parseReviewMessage } from '../utils/markdownReviewMessage';
 import type { ViewMode } from './useModelProviderState';
@@ -75,6 +76,10 @@ export interface SteerMessageOptions {
 }
 
 export interface UseMessageSenderOptions {
+  sessionId?: string | null;
+  contextBarFile?: string;
+  streaming?: boolean;
+  onRefused?: (row: QueuedMessage) => void;
   t: TFunction;
   addToast: (message: string, type?: 'info' | 'success' | 'warning' | 'error') => void;
   currentProvider: string;
@@ -118,6 +123,7 @@ export interface UseMessageSenderOptions {
  * Handles message building, validation, and sending to the backend.
  */
 export function useMessageSender({
+  sessionId, contextBarFile, streaming, onRefused,
   t,
   addToast,
   currentProvider,
@@ -156,6 +162,15 @@ export function useMessageSender({
   codexTurnActive = false,
   codexCompactionPending = false,
 }: UseMessageSenderOptions) {
+  const pending = useRef<string | null>(null);
+  useEffect(() => {
+    const invalidate = () => { pending.current = null; };
+    window.addEventListener('ccgui-binding', invalidate);
+    return () => {
+      window.removeEventListener('ccgui-binding', invalidate);
+      invalidate();
+    };
+  }, []);
   // Retry a blocked message when switching to Suggest removes an auto-review conflict.
   const codexApprovalPreset = codexRequiresManualFileReview(permissionMode) ? 'request' : savedCodexPreset;
   // Queued messages stay queued while a restored Ultra choice is unconfirmed.
@@ -410,6 +425,10 @@ export function useMessageSender({
         agent: agentInfo,
         fileTags: fileTagsInfo,
         permissionMode: effectivePermissionMode,
+        ...(window.__ccguiPageState ? {
+          provider: currentProvider, sessionId, contextBarFile, streaming,
+          model: apply1MContextSuffix(selectedModel, longContextEnabled ?? false),
+        } : {}),
         clientMessageId,
         ...reasoningEffortPayload,
         ...(currentProvider === 'claude' ? { claudeUltracode } : {}),
@@ -426,6 +445,10 @@ export function useMessageSender({
           },
         } : {}),
       });
+      if (window.__ccguiPageState) {
+        const name = hasAttachments ? 'send_message_with_attachments' : 'send_message';
+        return window.__ccguiRequest?.(name + ':' + payload) ?? false;
+      }
       // Catalog refreshes can change a route's capability without changing its id.
       // Re-sync at send time so restored or queued messages cannot use stale 1M state.
       if (currentProvider === 'claude' && selectedModel.startsWith('ccs-claude-')) {
@@ -436,7 +459,7 @@ export function useMessageSender({
       // Losing attachments changes the user's task; never retry it as text-only work.
       return false;
     }
-  }, [claudeUltracode, savedCodexPreset, codexCollaborationMode, codexFastMode, codexNativeAutoReviewAvailable,
+  }, [sessionId, contextBarFile, streaming, claudeUltracode, savedCodexPreset, codexCollaborationMode, codexFastMode, codexNativeAutoReviewAvailable,
     codexSandboxSelection, currentProvider, dshPreset, geminiSandbox, ompApprovalMode, selectedModel, reasoningEffort, longContextEnabled]);
 
   /**
@@ -446,6 +469,7 @@ export function useMessageSender({
     content: string,
     attachments?: Attachment[],
     permissionModeOverride?: PermissionMode,
+    queuedTags?: FileTagInfo[],
   ): MessageDispatchResult => {
     if (getSessionTransitionPending()) return 'blocked';
     // Expand inline quote chips (tokens) into their full Markdown blockquotes.
@@ -495,6 +519,8 @@ export function useMessageSender({
       return 'blocked';
     }
 
+    if (window.__ccguiPageState && pending.current) return 'refused';
+    const clientMessageId = createContextUsageRequestId();
     // Build user message content blocks
     const userContentBlocks = buildUserContentBlocks(text, attachments);
     if (userContentBlocks.length === 0) return 'handled';
@@ -505,7 +531,7 @@ export function useMessageSender({
       content: text || '',
       timestamp: new Date().toISOString(),
       isOptimistic: true,
-      raw: { clientMessageId: createContextUsageRequestId(), message: { content: userContentBlocks } },
+      raw: { clientMessageId, message: { content: userContentBlocks } },
     };
     window.__resetActiveInterTurnId?.();
     setMessages((prev) => [...prev, userMessage]);
@@ -517,7 +543,7 @@ export function useMessageSender({
     // (or an error snapshot) arrives, late backend cleanup echoes from a just
     // interrupted turn must not reset the loading state (see streamLifecycle.ts).
     markPendingStreamStart(currentProvider === 'codex'
-      ? (userMessage.raw as { clientMessageId: string }).clientMessageId : undefined);
+      ? clientMessageId : undefined);
 
     // Scroll to bottom
     userPausedRef.current = false;
@@ -529,7 +555,7 @@ export function useMessageSender({
     });
 
     // Sync provider setting
-    const providerSynced = sendBridgeEvent('set_provider', currentProvider);
+    const providerSynced = !!window.__ccguiPageState || sendBridgeEvent('set_provider', currentProvider);
 
     // Build agent info
     const agentInfo = selectedAgent ? {
@@ -539,7 +565,7 @@ export function useMessageSender({
     } : null;
 
     // Extract file tag info
-    const fileTags = chatInputRef.current?.getFileTags() ?? [];
+    const fileTags = queuedTags ?? chatInputRef.current?.getFileTags() ?? [];
     const fileTagsInfo = fileTags.length > 0 ? fileTags.map(tag => ({
       displayPath: tag.displayPath,
       absolutePath: tag.absolutePath,
@@ -552,9 +578,9 @@ export function useMessageSender({
       agentInfo,
       fileTagsInfo,
       turnMode,
-      (userMessage.raw as { clientMessageId: string }).clientMessageId,
+      clientMessageId,
     );
-    if (!sent) {
+    const refuse = () => {
       clearPendingStreamStart();
       setLoading(false);
       setLoadingStartTime(null);
@@ -563,7 +589,27 @@ export function useMessageSender({
       // bubble so retrying it cannot produce a duplicate user message.
       setMessages(prev => prev.filter(message => message !== userMessage));
       addToast(t('chat.bridgeUnavailable', { defaultValue: 'Bridge is not available right now' }), 'error');
+    };
+    if (!sent) {
+      refuse();
       return 'refused';
+    }
+    if (typeof sent !== 'boolean') {
+      // Only the SDK's start can complete a handoff. Persist before returning
+      // to the input; the host will replay its own transcript after a reload.
+      const row = { id: clientMessageId, content: text, attachments, fileTags, queuedAt: Date.now() };
+      pending.current = clientMessageId;
+      savePageState({ handoff: row });
+      const generation = window.__ccguiBinding;
+      void sent.catch(() => false).then(accepted => {
+        if (generation !== window.__ccguiBinding || pending.current !== clientMessageId) return;
+        pending.current = null;
+        if (!accepted) {
+          refuse();
+          onRefused?.(row);
+        }
+        savePageState({ handoff: null });
+      });
     }
     return 'started';
   }, [
@@ -579,7 +625,7 @@ export function useMessageSender({
     codexSandboxSelection,
     selectedAgent,
     buildUserContentBlocks,
-    sendMessageToBackend,
+    sendMessageToBackend, onRefused,
     addToast,
     t,
   ]);
@@ -642,7 +688,7 @@ export function useMessageSender({
   /**
    * Handle message submission (from ChatInputBox)
    */
-  const handleSubmit = useCallback((content: string, attachments?: Attachment[]): MessageDispatchResult => {
+  const handleSubmit = useCallback((content: string, attachments?: Attachment[], fileTags?: FileTagInfo[]): MessageDispatchResult => {
     // Native commands such as /review bypass executeMessage, so guard their
     // dispatch too while Java is deciding whether a session swap can commit.
     if (getSessionTransitionPending()) return 'blocked';
@@ -684,13 +730,17 @@ export function useMessageSender({
     if (checkUnimplementedCommand(text)) return 'handled';
 
     // Execute message
-    return executeMessage(content, attachments);
+    return executeMessage(content, attachments, undefined, fileTags);
   }, [checkNewSessionCommand, checkLocalCommand, checkContextCommand, checkCodexControlCommand, checkUnimplementedCommand, executeMessage, currentProvider, handleModeSelect]);
 
   /**
    * Interrupt the current session
    */
   const interruptSession = useCallback(() => {
+    if (window.__ccguiPageState) {
+      // A successful postMessage only means the host received the request.
+      return window.__ccguiRequest?.('interrupt_session:').catch(() => false) ?? Promise.resolve(false);
+    }
     if (!sendBridgeEvent('interrupt_session')) {
       addToast(t('chat.bridgeUnavailable', { defaultValue: 'Bridge is not available right now' }), 'error');
       return false;

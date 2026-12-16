@@ -23,16 +23,26 @@ export function claudeConfigDirectory() {
 // A restarted daemon must not resume a session under a new account.
 const frozen = new WeakMap<ChatBinding, { directory?: string; cli: string }>();
 
-export function bindClaudeConfig(binding: ChatBinding, cli: string) {
+export function captureClaudeConfig(cli: string) {
   try {
-    const directory = claudeConfigOverride();
-    const existing = frozen.get(binding);
-    if (existing) return existing.directory === directory && existing.cli === cli;
-    frozen.set(binding, { directory, cli });
-    return true;
+    return { directory: claudeConfigOverride(), cli };
   } catch {
-    return false;
+    return undefined;
   }
+}
+
+export function bindClaudeConfig(binding: ChatBinding, cli: string) {
+  const config = captureClaudeConfig(cli);
+  if (!config) return false;
+  const { directory } = config;
+  const existing = frozen.get(binding);
+  if (existing) return existing.directory === directory && existing.cli === cli;
+  freezeClaudeConfig(binding, config);
+  return true;
+}
+
+export function freezeClaudeConfig(binding: ChatBinding, config: { directory?: string; cli: string }) {
+  frozen.set(binding, config);
 }
 
 export function boundClaudeConfig(binding: ChatBinding) {

@@ -125,3 +125,7 @@ describe('isExternalFileDrag / isInsideChatInputDropZone', () => {
     box.remove();
   });
 });
+
+it('rejects a malformed escaped URI without throwing during a drop', () => {
+  expect(uriToLocalPath('file:///workspace/invalid%XX')).toBe('');
+});

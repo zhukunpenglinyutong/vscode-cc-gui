@@ -117,7 +117,7 @@ export function useCompletionTriggerDetection({
     timer.mark('detectTrigger');
 
     // Close currently open completion
-    if (!trigger) {
+    if (!trigger || (window.__ccguiPageState && !['@', '/'].includes(trigger.trigger))) {
       fileCompletion.close();
       commandCompletion.close();
       agentCompletion.close();

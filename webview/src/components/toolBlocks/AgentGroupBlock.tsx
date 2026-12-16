@@ -64,7 +64,7 @@ const AgentGroupBlock = memo(function AgentGroupBlock({
   const pollingTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
-    if (!expanded || !currentSessionId || !toolId || hasSubagentTranscript(history)) return;
+    if (window.__ccguiPageState || !expanded || !currentSessionId || !toolId || hasSubagentTranscript(history)) return;
     sendBridgeEvent('load_subagent_session', JSON.stringify({
       sessionId: currentSessionId,
       provider: currentProvider,
@@ -79,7 +79,7 @@ const AgentGroupBlock = memo(function AgentGroupBlock({
 
   useEffect(() => {
     // Clear existing timer when dependencies change or conditions no longer met
-    if (!expanded || !currentSessionId || !toolId || isCompleted || isError) {
+    if (window.__ccguiPageState || !expanded || !currentSessionId || !toolId || isCompleted || isError) {
       if (pollingTimerRef.current !== null) {
         window.clearInterval(pollingTimerRef.current);
         pollingTimerRef.current = null;
@@ -125,7 +125,7 @@ const AgentGroupBlock = memo(function AgentGroupBlock({
       {expanded && (
         <AgentGroupContent
           derived={derived}
-          canLoad={Boolean(currentSessionId)}
+          canLoad={!window.__ccguiPageState && Boolean(currentSessionId)}
           followingBlocks={followingBlocks}
           messageIndex={messageIndex}
           isStreaming={isStreaming}

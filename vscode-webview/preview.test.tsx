@@ -1,53 +1,12 @@
-import { render, renderHook, act, cleanup } from '@testing-library/react';
-import type { ReactNode } from 'react';
+import { Providers, attachment } from './testPage';
+import { render, renderHook, act, fireEvent, waitFor } from '@testing-library/react';
+import SubagentList from '../webview/src/components/StatusPanel/SubagentList';
+import EditDiffTopBar from '../webview/src/components/toolBlocks/EditDiffTopBar';
 import App from '../webview/src/App';
-import { UIStateProvider, useUIState } from '../webview/src/contexts/UIStateContext';
-import { SessionProvider } from '../webview/src/contexts/SessionContext';
-import { MessagesProvider } from '../webview/src/contexts/MessagesContext';
-import { TaskEventProvider } from '../webview/src/contexts/SubagentContext';
-import { DialogProvider } from '../webview/src/contexts/DialogContext';
-import { finishSessionTransition } from '../webview/src/utils/sessionTransitionState';
-import { clearPendingStreamStart } from '../webview/src/utils/streamLifecycle';
+import { useUIState } from '../webview/src/contexts/UIStateContext';
 import { readDialogDraft, writeDialogDraft } from '../webview/src/utils/dialogStateStorage';
 import { readDraft, mirrorDraft } from '../webview/src/contexts/draftStorage';
 import { useAttachmentPersistence } from '../webview/src/components/ChatInputBox/hooks/useAttachmentPersistence';
-
-function Providers({ children }: { children: ReactNode }) {
-  return <UIStateProvider><SessionProvider><MessagesProvider><TaskEventProvider><DialogProvider>
-    {children}
-  </DialogProvider></TaskEventProvider></MessagesProvider></SessionProvider></UIStateProvider>;
-}
-
-const attachment = { id: 'a', fileName: 'a.png', mediaType: 'image/png', data: 'aGk=' };
-const sent = vi.fn<(line: string) => Promise<boolean>>();
-let state: unknown;
-beforeEach(() => {
-  state = { keep: true };
-  localStorage.clear();
-  sessionStorage.clear();
-  finishSessionTransition();
-  clearPendingStreamStart();
-  window.__sessionTransitioning = false;
-  window.__sessionTransitionToken = undefined;
-  window.__ccguiPageState = {
-    getState: () => state, setState: (next: unknown) => { state = structuredClone(next); },
-  };
-  window.__ccguiRequest = sent.mockReset().mockResolvedValue(true);
-  window.__ccguiBinding = 1;
-  window.__CCGUI_DRAFT_CACHE_KEY__ = 'P';
-  window.__INITIAL_TAB_PROVIDER__ = 'claude';
-  window.__CCGUI_PAGE_CONTEXT_READY__ = true;
-  window.sendToJava = vi.fn();
-});
-
-afterEach(() => {
-  cleanup();
-  delete window.__ccguiPageState;
-  delete window.__ccguiRequest;
-  delete window.__ccguiBinding;
-  delete window.__CCGUI_DRAFT_CACHE_KEY__;
-  delete window.sendToJava;
-});
 
 it('closes unadapted writes and channel pickers at their actual controls', async () => {
   localStorage.setItem('model-selection-state', JSON.stringify({ currentProvider: 'codex' }));
@@ -75,7 +34,7 @@ it('persists text, attachments and pending answers only for the owning panel and
   window.__CCGUI_DRAFT_CACHE_KEY__ = 'Q';
   expect(await readDraft()).toBe('');
   expect(readDialogDraft('askUserQuestion', 'question', deadlineMs, 'x')).toBeNull();
-  expect(state).toMatchObject({ keep: true });
+  expect(window.__ccguiPageState?.getState()).toMatchObject({ keep: true });
 });
 
 it('protects page identity when a second binding replaces this session', async () => {
@@ -88,4 +47,80 @@ it('protects page identity when a second binding replaces this session', async (
   expect(page.result.current.currentView).toBe('chat');
   act(() => page.result.current.setCurrentView('history'));
   expect(page.result.current.currentView).toBe('history');
+});
+
+it('exposes local tool details without invoking sidechain reads or reporting an IDE refresh as successful', async () => {
+  const bridge = vi.fn<(payload: string) => boolean>().mockReturnValue(true);
+  window.sendToJava = bridge;
+  const view = render(<>
+    <SubagentList currentProvider="claude" currentSessionId="parent" subagents={[{
+      id: 'agent', type: 'Task', description: 'local summary', messageIndex: 0, status: 'running',
+    }]} />
+    <EditDiffTopBar toggle={vi.fn()} row={{
+      key: 'a', fileName: 'a.ts', filePath: 'a.ts', openPath: 'a.ts', displayPath: 'a.ts', edits: [],
+      additions: 0, deletions: 0, isCompleted: false, isUnknown: true, isError: false, errorOutputs: [],
+    }} />
+  </>);
+  fireEvent.click(view.getByText('local summary'));
+  expect(bridge.mock.calls.filter(([name]) => name.startsWith('load_subagent_session'))).toHaveLength(0);
+  expect(view.container.querySelector('.edit-actions .codicon-refresh')).toBeNull();
+});
+
+it('opens the Claude history list, scopes the rows and dispatches the selected session', async () => {
+  const bridge = vi.fn<(payload: string) => boolean>().mockReturnValue(true);
+  window.sendToJava = bridge;
+  const view = render(<App />, { wrapper: Providers });
+  await act(async () => {});
+  expect(bridge.mock.calls.some(([name]) => name.startsWith('get_claude_plan_usage'))).toBe(false);
+  const history = view.container.querySelector('.codicon-history');
+  if (!history) throw new Error('Missing history control');
+  fireEvent.click(history);
+  await waitFor(() => expect(bridge).toHaveBeenCalledWith('load_history_data:claude'));
+  act(() => window.setHistoryData?.({ success: true, provider: 'claude', listId: 'list', sessions: [
+    { sessionId: 's', provider: 'claude', title: 'Saved Claude session', messageCount: 2 },
+    { sessionId: 'c', provider: 'codex', title: 'Different provider', messageCount: 3 },
+  ] }));
+  await waitFor(() => expect(view.container.querySelectorAll('.history-item')).toHaveLength(1));
+  const row = view.container.querySelector('.history-item');
+  if (!row) throw new Error('Missing Claude row');
+  fireEvent.click(row);
+  expect(bridge.mock.calls.find(([line]) => line.startsWith('load_session:'))?.[0]).toContain('"sessionId":"s"');
+});
+
+it('handles VS Code explorer drops, bounds host replies to the input and retires native image requests', async () => {
+  const bridge = vi.fn<(payload: string) => boolean>().mockReturnValue(true);
+  window.sendToJava = bridge;
+  const view = render(<App />, { wrapper: Providers });
+  await act(async () => {});
+  const input = view.container.querySelector('.input-editable');
+  if (!input) throw new Error('Missing editor');
+  const transfer = new DataTransfer();
+  transfer.setData('resourceurls', JSON.stringify(['file:///workspace/source%20file.ts']));
+  const drag = (name: string, dataTransfer: DataTransfer) =>
+    Object.assign(new Event(name, { cancelable: true, bubbles: true }), { dataTransfer });
+  const guard = drag('dragover', transfer);
+  document.dispatchEvent(guard);
+  expect(guard.defaultPrevented).toBe(true);
+  expect(bridge.mock.calls.some(([line]) => line.startsWith('paste_image_scope:'))).toBe(false);
+  await act(async () => {
+    fireEvent(input, drag('drop', transfer));
+    await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+  });
+  expect(input.textContent).toContain('source file.ts');
+  const bare = new DataTransfer();
+  bare.setData('text/plain', 'src/note.ts');
+  fireEvent(input, drag('drop', bare));
+  const request = bridge.mock.calls.find(([line]) => line.startsWith('resolve_drop_paths:'))?.[0];
+  if (!request) throw new Error('Missing drop resolution request');
+  const { requestId } = JSON.parse(request.slice(request.indexOf(':') + 1));
+  const insert = vi.fn();
+  window.insertFileReferencesAtCursor = insert;
+  act(() => window.onDropPathsResolved?.(JSON.stringify({ requestId: 'other', paths: ['/workspace/stale.ts'] })));
+  expect(insert).toHaveBeenCalledTimes(0);
+  const reply = JSON.stringify({ requestId, paths: ['/workspace/src/note.ts'] });
+  act(() => {
+    window.onDropPathsResolved?.(reply);
+    window.onDropPathsResolved?.(reply);
+  });
+  expect(insert).toHaveBeenCalledExactlyOnceWith(['/workspace/src/note.ts']);
 });

@@ -69,15 +69,27 @@ export function matchesHistoryIdentity(
   return found;
 }
 
-export function removeListedFile(
+export function verifyListedFile(
   target: ListedFile, provider: FileHistoryProvider, id: string, workspace: string,
-): 'deleted' | 'changed' | 'unverified' | 'failed' | 'busy' {
+): 'verified' | 'changed' | 'unverified' | 'failed' {
   const unchanged = () => captureListedFile(target.root, target.file)?.version === target.version;
   try {
     if (!unchanged()) return 'changed';
     if (provider === 'claude' && path.basename(target.file) !== id + '.jsonl') return 'unverified';
     if (!matchesHistoryIdentity(readRows(target.file), provider, id, workspace)) return 'unverified';
     if (!unchanged()) return 'changed';
+    return 'verified';
+  } catch {
+    return 'failed';
+  }
+}
+
+export function removeListedFile(
+  target: ListedFile, provider: FileHistoryProvider, id: string, workspace: string,
+): 'deleted' | 'changed' | 'unverified' | 'failed' | 'busy' {
+  const status = verifyListedFile(target, provider, id, workspace);
+  if (status !== 'verified') return status;
+  try {
     if (fs.existsSync(target.file + '.lock') || fs.existsSync(target.file.slice(0, -6) + '.lock')) return 'busy';
     fs.unlinkSync(target.file);
     return 'deleted';

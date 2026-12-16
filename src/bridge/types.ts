@@ -35,7 +35,7 @@ export interface BridgeCallbacks {
   deleteHistorySession(content: string, webview: vscode.Webview): Promise<void>;
   deleteHistorySessions(content: string, webview: vscode.Webview): Promise<void>;
   exportHistorySession(content: string, webview: vscode.Webview): void;
-  updateHistoryTitle(content: string, webview: vscode.Webview): Promise<void>;
+  updateHistoryTitle(content: string, webview: vscode.Webview): Promise<boolean>;
   deleteHistoryTitle(content: string, webview: vscode.Webview): void;
   toggleFavoriteSession(content: string, webview: vscode.Webview): void;
   loadSubagentSession(content: string, webview: vscode.Webview): void;

@@ -51,7 +51,7 @@ export const ContextToolsRight: React.FC<ContextToolsRightProps> = memo(({
   const isGemini = currentProvider === 'gemini';
   const isGrok = currentProvider === 'grok';
   const isOmp = currentProvider === 'omp';
-  const claudePlanUsage = useClaudePlanUsage(currentProvider);
+  const claudePlanUsage = useClaudePlanUsage(window.__ccguiPageState ? '' : currentProvider);
   const geminiPlanUsage = useGeminiPlanUsageIndicator(currentProvider, selectedModel);
   const grokPlanUsage = useGrokPlanUsage(currentProvider);
   const ompPlanUsage = useOmpPlanUsage(currentProvider, selectedModel ?? '');

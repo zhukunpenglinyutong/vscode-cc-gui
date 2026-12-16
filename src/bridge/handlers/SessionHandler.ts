@@ -3,6 +3,8 @@ import { BridgeContext } from '../types';
 
 export class SessionHandler implements BridgeHandler {
   readonly supportedEvents = [
+    'steerCapabilitiesRequest',
+    'steer_message',
     'send_message',
     'send_message_with_attachments',
     'preconnect',

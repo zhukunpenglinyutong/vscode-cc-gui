@@ -247,6 +247,7 @@ export function useEditToolState({ items, groupKey, autoOpen = true, live = true
   const previewKey = preview === undefined && single && defaultDiffOpen() ? rows[0].key : preview;
   const refreshed = useRef(new Map<string, number>());
   useEffect(() => {
+    if (window.__ccguiPageState) return;
     // Providers may reuse or omit IDs. Count successful occurrences without replaying old receipts.
     const completed = new Map<string, number>();
     const paths = new Map<string, string>();

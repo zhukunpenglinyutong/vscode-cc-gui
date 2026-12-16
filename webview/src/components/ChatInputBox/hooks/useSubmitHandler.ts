@@ -180,6 +180,12 @@ export function useSubmitHandler({
     // Defer clearing only for a review submission: the target check below must
     // pass first, or a session switch would swallow the typed input and draft.
     if (submittingRef.current) return;
+    if (window.__ccguiPageState && !reviews) {
+      // Hand over the live file tags and persist the work before clearing.
+      onSubmit(content, attachmentsToSend);
+      clearSubmittedDraft();
+      return;
+    }
     submittingRef.current = true;
     const transcript = getTranscriptIdentity();
     const quotes = snapshotQuotes(content);

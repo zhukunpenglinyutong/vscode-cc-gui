@@ -1,6 +1,6 @@
 // Development only. Use the real loaders but resolve both providers entirely
 // inside a fresh disposable HOME. No patching of the installed VSIX.
-import { copyFileSync, mkdirSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { loadHost } from './load-host.mjs';
 import { repairProfile } from './repair-profile.mjs';
@@ -29,6 +29,9 @@ export function sessionProfile({ preview = false, legacy = false } = {}) {
   copyFileSync(new URL('./offline-claude.mjs', import.meta.url), join(claude, 'sdk.mjs'));
 
   if (preview) {
+    const config = join(env.HOME, '.codemoss/config.json');
+    const settings = JSON.parse(readFileSync(config, 'utf8'));
+    writeFileSync(config, JSON.stringify({ ...settings, aiTitleGenerationEnabled: false }));
     env.CCGUI_OFFLINE_PREVIEW = legacy ? 'legacy' : 'current';
     writeFileSync(join(claude, 'manifest.json'), JSON.stringify({ version: legacy ? '2.1.182' : '2.1.311' }));
     return profile;

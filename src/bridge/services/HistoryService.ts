@@ -15,13 +15,14 @@ import {
   type SubagentStatusRequest,
 } from './codexSubagentHistoryLoader';
 import { imageBlockFromLocalPath, restoreClaudeImageReferencesInContent } from './claudeImageRestore';
+import { workspaceImageLoader } from './ClaudeHistoryImages';
 import { filterDeadBranchEntries, isClaudeNoResponsePlaceholder } from './claudeConversationChain';
 import { CodexHistoryCache } from './codexHistoryCache';
 import { BindingEvidence, evidenceOwner } from './PageChannel';
 import { HistoryAnnotations, parseAnnotation, type AnnotationAction } from './historyAnnotations';
 import { codexImageTagRegex, imagePathFromCodexImageTagMatch, stripCodexInlineImageTags as stripCodexInlineImageTagsText } from './codexImageTags';
 import { isRecord } from './codemossJsonStore';
-import { matchesHistoryIdentity } from './historyDeletionFile';
+import { captureListedFile, matchesHistoryIdentity } from './historyDeletionFile';
 import { HistoryDeletion, type HistoryDeleteList, type CheckHistoryBusy } from './historyDeletion';
 import { GrokHistoryReader } from './GrokHistoryReader';
 import { OmpHistoryReader } from './OmpHistoryReader';
@@ -507,6 +508,7 @@ export class HistoryService {
 
           const filePath = path.join(projectsDir, projectDir, `${sessionId}.jsonl`);
           try {
+            if (this.claudeDirectory && !captureListedFile(projectsDir, filePath)) continue;
             const stat = fs.statSync(filePath);
             // Lite-read head/tail (64KB each) so session-list metadata matches jetbrains-cc-gui's
             // ClaudeSessionLiteReader exactly (counts + title priority), keeping the two panels consistent.
@@ -546,6 +548,7 @@ export class HistoryService {
             sessions.push({
               sessionId,
               title,
+              hasCustomTitle: !!localTitle,
               messageCount,
               lastTimestamp: stat.mtime.toISOString(),
               fileSize: stat.size,
@@ -808,12 +811,33 @@ export class HistoryService {
       if (!commit) webview.postMessage({ type: 'session_messages', content: '[]' });
       return false;
     }
-    const content = JSON.stringify(messages);
     const target = commit ? commit() : webview;
     if (!target) return false;
     this.chats.set(target, { id: sessionId, provider, workspace });
-    target.postMessage({ type: 'session_messages', content });
+    target.postMessage({ type: 'session_messages', content: JSON.stringify(messages) });
     return true;
+  }
+
+  // Preview callbacks need typed rows, not the legacy session_messages envelope.
+  // Perform all fallible reads before retiring the previous panel binding.
+  readClaudePreview(sessionId: string) {
+    const workspace = this.getWorkspacePath();
+    if (!this.claudeDirectory || !workspace || !isValidSessionId(sessionId)) return;
+    try {
+      const rows = this.readClaudeHistory(sessionId, workspace);
+      if (!rows.length || !rows.every(isRecord)) return;
+      const title = this.annotations('claude').read().vscTitles[sessionId];
+      return { rows, title: typeof title === 'string' ? title : '' };
+    } catch {
+      this.log.appendLine('[HISTORY] Claude session unavailable');
+    }
+  }
+
+  private readClaudeHistory(sessionId: string, workspace: string) {
+    const root = this.getClaudeProjectsDir();
+    const file = path.join(root, sanitizeProjectPath(workspace), sessionId + '.jsonl');
+    if (this.claudeDirectory && !captureListedFile(root, file)) return [];
+    return fs.existsSync(file) ? this.readClaudeSessionFile(file, sessionId, workspace) : [];
   }
 
   private readSession(sessionId: string, provider: RuntimeProviderId, workspace: string) {
@@ -823,10 +847,7 @@ export class HistoryService {
       case 'grok': return new GrokHistoryReader().getSessionMessages(sessionId, workspace);
       case 'omp': return new OmpHistoryReader().getSessionMessages(sessionId, workspace);
       case 'minimax': return new MiniMaxHistoryReader().getSessionMessages(sessionId, workspace);
-      case 'claude': {
-        const file = path.join(this.getClaudeProjectsDir(), sanitizeProjectPath(workspace), sessionId + '.jsonl');
-        return fs.existsSync(file) ? this.readClaudeSessionFile(file, sessionId, workspace) : [];
-      }
+      case 'claude': return this.readClaudeHistory(sessionId, workspace);
       case 'codex': {
         const live = this.readCodexMessages(sessionId);
         if (live.length) return live;
@@ -976,6 +997,10 @@ export class HistoryService {
         ? (chat.workspace === workspace ? chat.provider : undefined)
         : this.deletion.providerFor(webview, workspace, input.listId);
       if (!provider || (input.provider && input.provider !== provider)) throw new Error('Stale history');
+      if (this.claudeDirectory && !fromChat && (!input.listId
+        || !this.deletion.verifiesClaudeRow(webview, input.id, this.getClaudeProjectsDir()))) {
+        throw new Error('Refresh Claude history before renaming');
+      }
       const result = await this.annotations(provider).apply(action, input);
       webview.postMessage({ type, content: JSON.stringify({ success: true, ...result }) });
       return result;
@@ -1350,7 +1375,8 @@ export class HistoryService {
   private readClaudeSessionFile(filePath: string, sessionId: string, resumeWorkspace?: string) {
     const restoreUserInput = !!resumeWorkspace;
     const messages: unknown[] = [];
-    const userInputsAsTyped = restoreUserInput ? this.getStoredUserInputs(sessionId, 'claude') : [];
+    // Resumed sessions and inserted prompts break B's positional correspondence.
+    const userInputsAsTyped = restoreUserInput && !this.claudeDirectory ? this.getStoredUserInputs(sessionId, 'claude') : [];
     let userInputIdx = 0;
 
     const rawEntries: unknown[] = [];
@@ -1432,7 +1458,8 @@ export class HistoryService {
     if (msg?.type !== 'user' && msg?.type !== 'assistant') return null;
     const inner = msg.message;
     if (!inner || typeof inner !== 'object') return null;
-    const c = msg.type === 'user' ? restoreClaudeImageReferencesInContent(inner.content).content : inner.content;
+    const loader = this.claudeDirectory ? workspaceImageLoader(this.getWorkspacePath()) : imageBlockFromLocalPath;
+    const c = msg.type === 'user' ? restoreClaudeImageReferencesInContent(inner.content, loader).content : inner.content;
 
     let textOnly = '';
     if (typeof c === 'string') {

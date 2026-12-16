@@ -134,7 +134,9 @@ export function registerWindowCallbacks(
       // optimistically and let an explicit `steer:false` answer turn it off.
       // A click against an unsupported runtime is rejected and requeued, never
       // dropped, so a briefly stale button is safe.
-      options.applySteerCapabilities?.({ steer: true });
+      // The VS Code daemon may wrap an older CLI. Only a positive probe
+      // for the current host turn can enable insertion.
+      options.applySteerCapabilities?.({ steer: !window.__ccguiPageState });
       sendBridgeEvent('steerCapabilitiesRequest', '');
     };
   }
@@ -143,7 +145,7 @@ export function registerWindowCallbacks(
   registerPermissionCallbacks(options, () => tRef.current);
   const pageGeneration = (window.__codexFrontendPageGeneration ?? 0) + 1;
   window.__codexFrontendPageGeneration = pageGeneration;
-  sendBridgeEvent('codex_runtime_frontend_ready', JSON.stringify({ pageGeneration }));
+  if (!window.__ccguiPageState) sendBridgeEvent('codex_runtime_frontend_ready', JSON.stringify({ pageGeneration }));
   registerAgentAndSelectionCallbacks(options);
 
   window.onSubagentHistoryChunk = appendSubagentHistoryChunk;
@@ -349,9 +351,17 @@ export function registerWindowCallbacks(
   // Request Initial States
   // =========================================================================
 
-  startActiveProviderRequest();
-  startModeRequest();
-  startThinkingEnabledRequest();
+  if (!window.__ccguiPageState) {
+    startActiveProviderRequest();
+    startModeRequest();
+    startThinkingEnabledRequest();
+  }
 
-  return disposeStreamingReplay;
+  const retireCapabilities = () => options.resetSteerCapabilities?.();
+  if (window.__ccguiPageState) window.addEventListener('ccgui-turn', retireCapabilities);
+  return () => {
+    window.removeEventListener('ccgui-turn', retireCapabilities);
+    steerCallbacks?.resetSteerState();
+    disposeStreamingReplay();
+  };
 }

@@ -222,6 +222,8 @@
     "noAvailableAgents": "No available agents",
     "collapse": "Collapse",
     "expand": "Expand",
+    "interruptUnconfirmed": "Stop was not confirmed. Check the current turn before trying again.",
+    "modeLocked": "Permission mode unchanged. Wait for this turn to finish and try again.",
     "bridgeUnavailable": "Bridge is not available right now",
     "backToTop": "Back to top",
     "backToBottom": "Back to bottom",

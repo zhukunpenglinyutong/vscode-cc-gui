@@ -43,7 +43,7 @@ export class HistoryHandler implements BridgeHandler {
         return true;
       case 'update_title':
       case 'update_history_title':
-        await this.context.callbacks.updateHistoryTitle(content, webview);
+        if (!await this.context.callbacks.updateHistoryTitle(content, webview)) reply?.(false, 'stale_history');
         return true;
       case 'delete_title':
         this.context.callbacks.deleteHistoryTitle(content, webview);

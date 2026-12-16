@@ -104,6 +104,7 @@ export function usePasteAndDrop({
   const [isPreparingImages, setIsPreparingImages] = useState(false);
 
   const publishImageScope = useCallback(function publishImageScope() {
+    if (window.__ccguiPageState) return;
     if (scopeRetryTimerRef.current !== null) {
       clearTimeout(scopeRetryTimerRef.current);
       scopeRetryTimerRef.current = null;
@@ -206,6 +207,7 @@ export function usePasteAndDrop({
   }, [setInternalAttachments, hasPendingImagePastes]);
 
   const requestNativeImage = useCallback((snapshotId?: string) => {
+    if (window.__ccguiPageState) return;
     queuePastedImage(() => new Promise<Attachment | null>((resolve) => {
       const requestId = generateId();
       const finish = (attachment: Attachment | null) => {
@@ -464,8 +466,8 @@ export function usePasteAndDrop({
       }
 
       if (window.__ccguiPageState) {
-        const scope = pasteScopeRef.current;
-        if (insertDroppedReferences(e.dataTransfer, () => mountedRef.current && pasteScopeRef.current === scope)) return;
+        const scope = draftScopeIdRef.current;
+        if (insertDroppedReferences(e.dataTransfer, () => mountedRef.current && draftScopeIdRef.current === scope)) return;
       }
 
       // No image files, process text (file path or other text)

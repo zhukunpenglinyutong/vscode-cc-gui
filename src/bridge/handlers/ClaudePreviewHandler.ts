@@ -18,7 +18,6 @@ const trusted = new Set([
   'refresh_slash_commands', 'list_files', 'resolve_file_path', 'resolve_drop_paths',
   'open_file', 'open_class', 'get_context_usage', 'steerCapabilitiesRequest', 'steer_message',
   'permission_decision', 'ask_user_question_response', 'plan_approval_response', 'load_session',
-  'update_title', 'update_history_title',
 ]);
 
 export function restoreClaudeOptions(binding: ChatBinding) {
@@ -31,7 +30,7 @@ export function restoreClaudeOptions(binding: ChatBinding) {
 /** Only shared, adapted commands reach B's dispatcher. Page options never
  * write global preferences, even if sent from a modified Webview. */
 export function previewRoute(message: BridgeMessage, binding: ChatBinding, cli: string,
-  changeMode: (mode: string) => void): 'dispatch' | boolean {
+  running: boolean): 'dispatch' | boolean {
   const { event, content, confirmed } = message;
   if (binding.provider !== 'claude') return false;
   if (event === 'sync_loading_state' && !content) {
@@ -47,7 +46,11 @@ export function previewRoute(message: BridgeMessage, binding: ChatBinding, cli: 
     return true;
   }
   if (event === 'set_mode' && ['default','acceptEdits','autoEdit','auto','plan','bypassPermissions'].includes(content)) {
-    changeMode(content);
+    if (running && content !== binding.mode) {
+      restoreClaudeOptions(binding);
+      return false;
+    }
+    binding.mode = content;
     return true;
   }
   if (event === 'set_reasoning_effort' && ['low','medium','high','xhigh','max'].includes(content)) {
@@ -62,7 +65,12 @@ export function previewRoute(message: BridgeMessage, binding: ChatBinding, cli: 
     callWindowFunction(message.webview, 'updateClaudeConfigDir', { path: claudeConfigOverride() ?? '' });
     return true;
   }
-  if (!trustedClaudeDirectory(binding.workspace, binding.cwd, vscode.workspace.isTrusted)) return false;
+  if (!trustedClaudeDirectory(binding.workspace, binding.cwd, vscode.workspace.isTrusted)) {
+    if (isSend(event)) callWindowArgs(message.webview, 'addToast',
+      ['Open a trusted workspace and check the chat working directory.', 'error']);
+    return false;
+  }
+  if (event === 'update_title' || event === 'update_history_title') return confirmed ? 'dispatch' : false;
   if (event === 'load_history_data' || event === 'deep_search_history') return content === 'claude' ? 'dispatch' : false;
   return trusted.has(event) || (isSend(event) && confirmed) ? 'dispatch' : false;
 }

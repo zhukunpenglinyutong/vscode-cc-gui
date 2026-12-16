@@ -140,6 +140,7 @@ export function registerUsageModeCallbacks(options: UseWindowCallbacksOptions): 
     try {
       const state = JSON.parse(json) as Record<string, unknown>;
       const provider = state.provider;
+      if (window.__ccguiPageState && provider !== 'claude') return;
       if (provider !== 'claude' && provider !== 'codex' && provider !== 'gemini') {
         throw new Error('invalid provider');
       }

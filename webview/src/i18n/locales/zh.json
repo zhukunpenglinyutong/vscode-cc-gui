@@ -220,6 +220,8 @@
     "noAvailableAgents": "无可用智能体",
     "collapse": "收起",
     "expand": "展开",
+    "interruptUnconfirmed": "未确认停止，请先检查当前轮状态再重试。",
+    "modeLocked": "权限模式未更改。请等本轮结束后重试。",
     "bridgeUnavailable": "桥接当前不可用",
     "backToTop": "回到顶部",
     "backToBottom": "回到底部",

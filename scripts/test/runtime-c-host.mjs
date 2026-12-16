@@ -45,6 +45,7 @@ export function activatePreview(t, packaged, legacy = false) {
   const cwd = join(root, 'P');
   const previous = { ...process.env };
   const subscriptions = [], children = [], closed = new Set();
+  const allowedCwds = new Set([cwd]);
   t.after(async () => {
     try {
       for (const entry of subscriptions.reverse()) entry.dispose?.();
@@ -63,7 +64,7 @@ export function activatePreview(t, packaged, legacy = false) {
   const transport = { ...childProcess, spawn(node, args, options) {
     assert.equal(realpathSync(node), realpathSync(process.execPath));
     assert.deepEqual(args, [join(extensionPath, 'ai-bridge', 'daemon.js')]);
-    assert.equal(options.cwd, cwd);
+    assert.ok(allowedCwds.has(options.cwd) && realpathSync(options.cwd).startsWith(root + sep));
     for (const key of ['HOME', 'USERPROFILE', 'CLAUDE_CONFIG_DIR', 'CODEX_HOME', 'TMPDIR']) {
       assert.equal(options.env[key], env[key]);
     }
@@ -91,14 +92,14 @@ export function activatePreview(t, packaged, legacy = false) {
   loadExtension(vscode, transport, packaged, extensionPath).activate({ extensionPath, subscriptions, globalState });
   const bridge = subscriptions.find(service => service.handleWebviewMessage);
   assert.ok(bridge);
-  return { bridge, children, vscode, root, env };
+  return { bridge, children, vscode, root, env, allowedCwds };
 }
 
-export function openPage(bridge) {
+export function openPage(bridge, template) {
   const messages = [];
   let epoch = 0, seq = 0;
   const raw = { postMessage: data => messages.push(data) };
-  bridge.registerWebview(raw);
+  bridge.registerWebview(raw, template);
   bridge.setWebview(raw);
   const binding = () => bridge._sessions.get(raw);
   const dialogs = () => messages.filter(msg => msg.name === 'showPermissionDialog')
@@ -106,7 +107,7 @@ export function openPage(bridge) {
   const send = async (event, payload = {}, from = epoch) => {
     const requestId = String(++seq);
     await bridge.handleWebviewMessage({
-      type: 'bridge', epoch: from, requestId, payload: event + ':' + JSON.stringify(payload),
+      type: 'bridge', epoch: from, requestId, payload: event + ':' + (typeof payload === 'string' ? payload : JSON.stringify(payload)),
       turnId: messages.findLast(msg => msg.type === 'turn_changed')?.turnId,
       revision: messages.findLast(msg => msg.type === 'binding_changed')?.revision,
     }, raw);

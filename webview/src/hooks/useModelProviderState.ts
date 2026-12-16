@@ -450,10 +450,21 @@ export function useModelProviderState({ addToast, t }: UseModelProviderStateOpti
       });
       return;
     }
+    if (window.__ccguiPageState) {
+      const generation = window.__ccguiBinding;
+      void window.__ccguiRequest?.('set_mode:' + normalizedMode).then(accepted => {
+        if (generation !== window.__ccguiBinding) return;
+        if (!accepted) return addToast(t('chat.modeLocked'), 'warning');
+        setPermissionMode(normalizedMode);
+        setClaudePermissionMode(normalizedMode);
+      });
+      return;
+    }
     setPermissionMode(normalizedMode);
     setClaudePermissionMode(normalizedMode);
     sendBridgeEvent('set_mode', normalizedMode);
   }, [
+    addToast, t,
     currentProvider,
     codexCollaborationMode,
     codexApprovalPreset,

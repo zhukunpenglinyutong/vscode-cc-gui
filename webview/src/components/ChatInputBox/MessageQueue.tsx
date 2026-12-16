@@ -180,6 +180,7 @@ export function MessageQueue({
               </div>
             )}
             <span className="message-queue-number">{queuePosition}</span>
+            {queuedRow && item.manual && <span className="codicon codicon-debug-pause" title={t('chat.queue.sendNow')} />}
             <span className="message-queue-content" title={item.content}>
               {item.content}
             </span>

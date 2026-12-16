@@ -85,7 +85,7 @@ export function registerSessionAndSdkCallbacks(
     // data loss when Codex creates new threads for continued conversations.
     // Orphaned title entries are harmless and cleaned up on session deletion.
     const title = customSessionTitleRef.current;
-    if (title && oldId !== sessionId && !wasTransitioning) {
+    if (!window.__ccguiPageState && title && oldId !== sessionId && !wasTransitioning) {
       // AI-generated titles can exceed the backend limit. Fall back to
       // local-only update so the UI keeps the title visible without a
       // silent backend write failure.

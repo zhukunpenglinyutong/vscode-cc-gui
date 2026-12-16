@@ -6,9 +6,11 @@ import * as cp from 'child_process';
 import { NodeDetector } from './nodeDetector';
 import { callWindowArgs, callWindowFunction } from './bridge/handlers/helpers';
 import { applyPageStatus } from './bridge/services/pageStatus';
+import { isValidSessionId } from './bridge/services/historyEntrypoint';
 import { isRecord } from './bridge/services/fileUndoPlan';
 import { MessageDispatcher } from './bridge/MessageDispatcher';
 import type { BridgeContext, BridgeMessage, Reply } from './bridge/types';
+import { ClaudeStream } from './bridge/services/ClaudeStream';
 import { DaemonPool, type DaemonPacket } from './bridge/services/DaemonPool';
 import { chatRequest, transitionTarget } from './bridge/services/chatRequest';
 import { ProviderHandler } from './bridge/handlers/ProviderHandler';
@@ -38,7 +40,7 @@ import { CustomModelPricingHandler } from './bridge/handlers/CustomModelPricingH
 import { RuntimeContextService } from './bridge/services/RuntimeContextService';
 import { previewRoute, restoreClaudeOptions } from './bridge/handlers/ClaudePreviewHandler';
 import { canRequestUltracode, prepareClaudeRuntime, trustedClaudeDirectory } from './bridge/services/ClaudeRuntime';
-import { claudeConfigDirectory, bindClaudeConfig, boundClaudeConfig } from './bridge/services/claudeConfigDirectory';
+import { claudeConfigDirectory, captureClaudeConfig, freezeClaudeConfig, bindClaudeConfig, boundClaudeConfig } from './bridge/services/claudeConfigDirectory';
 import { HistoryService } from './bridge/services/HistoryService';
 import { ChatSessions, inputKey, isSend, type ChatBinding, type BindingTarget } from './bridge/services/ChatSessions';
 import { UsageStatisticsService, mergeMeasurement, type TurnMeasurement } from './bridge/services/UsageStatisticsService';
@@ -83,11 +85,26 @@ export class BridgeServer {
         return;
       }
       if (packet.type === 'daemon' && packet.event === 'ready') owner.page.runtimeReady();
+      else if (this._preview && this._claudeStream.packet(owner, packet)) return;
       else if (packet.type === 'daemon' ? owner.titleRequest === packet.id
         : this._sessions.request(packet.id)?.binding === owner) this._handleDaemonLine(packet);
     },
     owner => this._daemonExited(owner),
   );
+  private _stream?: ClaudeStream;
+  private get _claudeStream() {
+    return this._stream ??= new ClaudeStream(this._sessions, {
+      control: (binding, packet) => this._daemons.control(binding, packet),
+      idle: binding => this._daemons.idle(binding),
+      write: (binding, packet) => this._daemons.write(binding, packet, false),
+      measure: (id, value) => this._recordMeasurement(id, value, true),
+      observe: (binding, requestId, message) => this._fileUndo.observe({
+        webview: binding.page.view, provider: binding.provider, sessionId: binding.sessionId, requestId,
+      }, message),
+      quota: info => this._claudePlanUsage.cacheRateLimitInfo(info),
+      suppressNotification: id => this._suppressTaskCompletionNotification.add(id),
+    });
+  }
   private _bridgePath: string;
   private _workspacePath: string;
   private _webview?: vscode.Webview;
@@ -115,6 +132,7 @@ export class BridgeServer {
   }>();
   private readonly _runtimeContext: RuntimeContextService;
   private readonly _historyService: HistoryService;
+  private readonly _scopedHistory = new WeakMap<ChatBinding, HistoryService>();
   private readonly _usageStatistics: UsageStatisticsService;
   private readonly _claudePlanUsage: ClaudePlanUsageService;
   private readonly _diffService: DiffService;
@@ -327,6 +345,17 @@ export class BridgeServer {
     });
   }
 
+  private _historyFor(webview: vscode.Webview): HistoryService {
+    const owner = this._sessions.get(webview);
+    if (!this._preview || !owner || owner.cwd === this._workspacePath) return this._historyService;
+    const existing = this._scopedHistory.get(owner);
+    if (existing) return existing;
+    const service = new HistoryService(this.context, this._log, callWindowFunction,
+      () => fs.realpathSync(owner.cwd), (provider, id) => this._sessions.busy(provider, id), claudeConfigDirectory);
+    this._scopedHistory.set(owner, service);
+    return service;
+  }
+
   private _createDispatcher(): MessageDispatcher {
     const bridgeContext: BridgeContext = {
       extensionContext: this.context,
@@ -368,10 +397,10 @@ export class BridgeServer {
           if (binding) this._pushPermissionModeLive(mode, binding);
         },
         loadHistoryData: (provider, webview) => {
-          this._historyService.loadHistoryData(provider, webview);
+          this._historyFor(webview).loadHistoryData(provider, webview);
         },
         deepSearchHistory: (provider, webview) => {
-          this._historyService.deepSearchHistory(provider, webview);
+          this._historyFor(webview).deepSearchHistory(provider, webview);
         },
         transition: (content, load, webview, reply) => this._transition(content, load, webview, reply),
         deleteHistorySession: (content, webview) => this._historyService.deleteHistorySession(content, webview),
@@ -380,8 +409,10 @@ export class BridgeServer {
           this._historyService.exportHistorySession(content, webview);
         },
         updateHistoryTitle: async (content, webview) => {
-          const result = await this._historyService.updateHistoryTitle(content, webview);
-          if (result?.title && result.sessionId === this._sessions.get(webview)?.sessionId) this.renameTab(webview, result.title);
+          const result = await this._historyFor(webview).updateHistoryTitle(content, webview);
+          if (!result) return false;
+          if (result.title && result.sessionId === this._sessions.get(webview)?.sessionId) this.renameTab(webview, result.title);
+          return true;
         },
         deleteHistoryTitle: (content, webview) => {
           this._historyService.deleteHistoryTitle(content, webview);
@@ -504,6 +535,7 @@ export class BridgeServer {
 
   private _release(binding: ChatBinding) {
     binding.cancelTransition?.();
+    this._stream?.release(binding);
     this._daemons.release(binding);
     for (const id of this._sessions.ids(binding)) this._finishRequest(id);
     this._permissionIpc.releaseWebview(binding.webview);
@@ -562,7 +594,7 @@ export class BridgeServer {
       }
       try {
         const result = previewRoute(incoming, binding, this._settingsStore.getClaudeCliPath(),
-          mode => this._pushPermissionModeLive(mode, binding));
+          !!binding.followUpId || this._sessions.ids(binding, true).length > 0);
         if (result !== 'dispatch') return incoming.reply?.(result, result ? 'accepted' : 'preview_unsupported');
       } catch {
         return incoming.reply?.(false, 'invalid_claude_configuration');
@@ -628,7 +660,7 @@ export class BridgeServer {
     try {
       this._slashCommands.refresh(webview, this._sessions.get(webview)?.provider);
     } catch {
-      callWindowArgs(webview, 'showError', ['Check ccGui.claudeConfigDir and refresh commands.']);
+      callWindowArgs(webview, 'addToast', ['Check ccGui.claudeConfigDir and refresh commands.', 'error']);
     }
   }
 
@@ -640,6 +672,7 @@ export class BridgeServer {
     if (!binding) return;
     if (this._preview) restoreClaudeOptions(binding);
     binding.page.restore();
+    if (this._preview) this._claudeStream.restore(binding);
     if (binding.titleSource === 'generated' && binding.title) {
       callWindowArgs(webview, 'updateSessionTitle', [binding.sessionId, binding.title]);
     }
@@ -653,7 +686,33 @@ export class BridgeServer {
     const binding = this._sessions.get(webview);
     if (!binding) return reply?.(false, 'closed');
     const target = transitionTarget(content, load, binding.provider);
-    if (!target || (this._preview && target.provider !== 'claude') || (target.token && target.token === binding.previousToken)) return reply?.(false, 'invalid_target');
+    const failed = (reason: string) => {
+      if (this._preview && target?.token) callWindowArgs(webview, 'sessionTransitionFailed',
+        ['Cannot open this conversation. Refresh Claude history and retry.', target.token]);
+      reply?.(false, reason);
+    };
+    if (!target || (this._preview && target.provider !== 'claude') || (target.token && target.token === binding.previousToken)) {
+      return failed('invalid_target');
+    }
+    if (this._preview) {
+      if (load && !target.token && binding.sessionId === target.sessionId) {
+        // HistoryView reopens the live transcript without starting a transition.
+        return reply?.(true, 'unchanged');
+      }
+      const config = captureClaudeConfig(this._settingsStore.getClaudeCliPath());
+      const history = load ? this._historyFor(webview).readClaudePreview(target.sessionId) : { rows: [], title: '' };
+      if (!history || !config) return failed('history_unavailable');
+      reply?.(true);
+      const next = this._switch(binding, target.provider, { sessionId: target.sessionId,
+        cwd: binding.cwd });
+      freezeClaudeConfig(next, config);
+      next.previousToken = target.token;
+      if (target.model) next.model = target.model;
+      if (load) this._historyFor(next.page.view).recordSessionId(next.sessionId, next.page.view, next.provider);
+      if (history.title) this.renameTab(next.page.view, history.title);
+      this._claudeStream.load(next, history.rows, target.token);
+      return;
+    }
     binding.cancelTransition?.();
     let resolveCancel: () => void;
     const cancelled = new Promise<false>(resolve => { resolveCancel = () => resolve(false); });
@@ -679,7 +738,7 @@ export class BridgeServer {
     const timer = setTimeout(cancel, 25000);
     try {
       const read = this._historyService.loadSession(target.sessionId, target.provider, webview, commit);
-      if (!await Promise.race([read, cancelled])) reply?.(false, 'history_unavailable');
+      if (!await Promise.race([read, cancelled])) failed('history_unavailable');
     } finally {
       clearTimeout(timer);
       if (binding.cancelTransition === cancel) binding.cancelTransition = undefined;
@@ -832,6 +891,7 @@ export class BridgeServer {
       this._textRequestResolvers.clear();
       return;
     }
+    this._stream?.disconnect(binding);
     for (const id of this._sessions.ids(binding)) {
       this._handleDaemonLine({ id, done: true, success: false, error: 'AI bridge stopped. Check Node.js and retry.' });
     }
@@ -881,7 +941,8 @@ export class BridgeServer {
     // When debug is on, also go through the gated logger for continuity in the stream.
     this._log.appendLine(`[CCG_ERROR] send_error posted${requestId ? ` id=${requestId}` : ''} len=${content.length}`);
 
-    webview.postMessage({ type: 'send_error', content });
+    if (!this._preview) webview.postMessage({ type: 'send_error', content });
+    else if (!request) callWindowArgs(webview, 'addErrorMessage', [content]);
   }
 
   private _emitStreamStart(id: string, webview: vscode.Webview) {
@@ -902,7 +963,7 @@ export class BridgeServer {
     // Flush turn message buffer BEFORE sending stream_end so the webview can
     // patch tool_use / tool_result blocks before it finalises the assistant message.
     const turnMessages = this._turnMessageBuffer.get(id);
-    const shouldPostStreamEnd = this._sessions.request(id)?.chat;
+    const request = this._sessions.request(id);
     if (turnMessages && turnMessages.length > 0) {
       const usage = this._lastUsage.get(id);
       if (usage && turnMessages.some((message) => message?.type === 'assistant')) {
@@ -932,9 +993,13 @@ export class BridgeServer {
     this._contentStarted.delete(id);
     this._inThinking.delete(id);
     this._requestStatus(id, 'Idle');
-    if (shouldPostStreamEnd) {
-      this._log.appendLine(`[STREAM] id=${id} → stream_end posted to webview`);
-      webview.postMessage({ type: 'stream_end' });
+    if (request?.chat) {
+      if (this._preview) {
+        const preview = this._claudeStream.finish(request.binding, id, request.failure);
+        if (preview) this._latestAssistantPreview.set(id, preview);
+      } else {
+        webview.postMessage({ type: 'stream_end' });
+      }
       this._notifyTaskCompletion(id);
     }
     this._lastUsage.delete(id);
@@ -945,7 +1010,10 @@ export class BridgeServer {
   /** Drop request-scoped maps after the turn is fully finished (done envelope). */
   private _finishRequest(id: string): void {
     const request = this._sessions.request(id);
-    if (request?.chat) request.binding.page.endTurn();
+    if (request?.chat) {
+      this._stream?.abandon(request.binding, id);
+      request.binding.page.endTurn();
+    }
     this._permissionIpc.releaseRequest(id);
     this._sessions.finish(id);
     if (request && !this._sessions.ids(request.binding).length) this._daemons.idle(request.binding);
@@ -976,6 +1044,7 @@ export class BridgeServer {
    */
   private _flushUserInputDisplayForRequest(reqId: string, sessionId: string): void {
     if (!sessionId) return;
+    if (this._preview) return;
     const text = this._reqIdToUserInputAsTyped.get(reqId);
     if (text == null) return;
     this._reqIdToUserInputAsTyped.delete(reqId);
@@ -992,6 +1061,9 @@ export class BridgeServer {
   private _sendToBridge(event: string, content: string, webview: vscode.Webview, message?: BridgeMessage) {
     let binding = this._sessions.get(webview);
     if (!binding) return false;
+    if (this._preview && (event === 'steerCapabilitiesRequest' || event === 'steer_message')) {
+      return this._claudeStream.control(binding, event, content, message?.turnId);
+    }
     const command = chatRequest(event, content, binding);
     if (!command) return false;
     const { method, params, provider } = command;
@@ -1011,6 +1083,7 @@ export class BridgeServer {
       if (message?.confirmed || !isSend(event) || binding.sessionId) return false;
       binding = this._switch(binding, provider);
     }
+    if (this._preview && isSend(event) && this._claudeStream.hasPrompt(binding, params.clientMessageId)) return false;
     if (isSend(event) && (binding.cancelTransition || this._sessions.hasWriter(binding))) return false;
     if (event === 'reset_runtime' && this._sessions.ids(binding, true).length) this._interrupt(binding);
     const id = String(++this._reqId);
@@ -1021,6 +1094,10 @@ export class BridgeServer {
     }
     const confirm = isSend(event) && message?.confirmed === true;
     const request = this._sessions.track(id, event, binding, params, confirm);
+    if (this._preview && request.chat) {
+      this._claudeStream.prepare(binding, id, { ...params, text: this._reqIdToUserInputAsTyped.get(id) ?? params.text });
+      if (!confirm) this._claudeStream.accept(binding, id);
+    }
     const acceptance = confirm && new Promise<boolean>(resolve => {
       request.resolve = accepted => {
         message?.reply?.(accepted, accepted ? 'accepted' : 'not_accepted');
@@ -1052,6 +1129,7 @@ export class BridgeServer {
 
   private _interrupt(binding: ChatBinding, target?: string): boolean | Promise<boolean> {
     const ids = this._sessions.ids(binding, true);
+    if (this._preview && !ids.length) return this._claudeStream.stopFollowUp(binding, target);
     if (ids.length !== 1 || (target && target !== ids[0])) return false;
     const request = this._sessions.request(ids[0]);
     if (!request || request.phase === 'stopping') return false;
@@ -1085,7 +1163,9 @@ export class BridgeServer {
    */
   private _pushPermissionModeLive(mode: string, binding: ChatBinding): void {
     binding.mode = mode;
-    if (this._preview && !this._sessions.ids(binding, true).length && !binding.followUpId) return;
+    // In the preview the plan hook applies its own approved mode. Ordinary
+    // changes are frozen for the next turn, never sent twice to the SDK.
+    if (this._preview) return;
     const provider = binding.provider;
     if (provider !== 'claude' && provider !== 'grok' && provider !== 'zcode') {
       return;
@@ -1127,14 +1207,13 @@ export class BridgeServer {
     const nodePath = NodeDetector.find(this.context);
     if (!nodePath) {
       const msg = formatNodeRequirementError(undefined, null);
-      this._forceLog(`[BRIDGE] ERROR: ${msg}`);
+      this._forceLog('[BRIDGE] unsupported_node_version');
       // Log only — do not toast on every start attempt (frontend polls often).
       return;
     }
     const nodeVersion = readNodeVersion(nodePath);
     if (!isNodeVersionSupported(nodeVersion)) {
-      const msg = formatNodeRequirementError(nodePath, nodeVersion);
-      this._forceLog(`[BRIDGE] ERROR: ${msg}`);
+      this._forceLog('[BRIDGE] unsupported_node_version');
       // Log only. Settings Environment tab shows a persistent banner; chat
       // is notified (debounced) when the user actually sends a message.
       return;
@@ -1253,6 +1332,10 @@ export class BridgeServer {
       clearTimeout(request.timer);
       request.phase = 'running';
       request.resolve?.(true);
+      if (this._preview && request.chat) {
+        this._requestStatus(msg.id, 'Running');
+        this._claudeStream.accept(request.binding, msg.id);
+      }
       request.resolve = undefined;
       return;
     }
@@ -1311,6 +1394,7 @@ export class BridgeServer {
       }
 
       if (!request.chat) return;
+      if (this._preview && this._claudeStream.line(request.binding, msg.id, line)) return;
       if (line === '[STREAM_START]') {
         this._emitStreamStart(msg.id, webview);
       } else if (line === '[STREAM_END]' || line === '[MESSAGE_END]') {
@@ -1381,15 +1465,16 @@ export class BridgeServer {
         }
       } else if (line.startsWith('[SESSION_ID] ') || line.startsWith('[THREAD_ID] ')) {
         const sessionId = line.slice(line.indexOf(' ') + 1).trim();
-        if (!sessionId || !this._sessions.claim(request, sessionId)) {
+        if (!sessionId || (this._preview && !isValidSessionId(sessionId)) || !this._sessions.claim(request, sessionId)) {
           this._postSendError(webview, 'Session conflict. Start a new chat and retry.', msg.id);
           this._interrupt(request.binding, msg.id);
           return;
         }
         this._recordMeasurement(msg.id, this._lastUsage.get(msg.id), false);
         this._flushUserInputDisplayForRequest(msg.id, sessionId);
-        webview.postMessage({ type: 'session_id', content: sessionId });
-        this._historyService.recordSessionId(sessionId, webview, provider);
+        if (this._preview) callWindowArgs(webview, 'setSessionId', [sessionId]);
+        else webview.postMessage({ type: 'session_id', content: sessionId });
+        this._historyFor(webview).recordSessionId(sessionId, webview, provider);
       } else if (line.startsWith('[MODEL] ')) {
         const model = line.slice('[MODEL] '.length).trim();
         if (model) request.model = model;

@@ -377,8 +377,8 @@ export const ChatScreen = ({
                       provider={currentProvider} sessionId={currentSessionId}
                       ordinal={directory.selectedIndex + 1} onReturn={returnToLatest} />
                   )}
-                  onNavigateToProviderSettings={onNavigateToProviderSettings}
-                  onNavigateToDependencySettings={handleNavigateToDependencySettings}
+                  onNavigateToProviderSettings={window.__ccguiPageState ? undefined : onNavigateToProviderSettings}
+                  onNavigateToDependencySettings={window.__ccguiPageState ? undefined : handleNavigateToDependencySettings}
                   currentProvider={currentProvider}
                   currentSessionId={currentSessionId}
                 />

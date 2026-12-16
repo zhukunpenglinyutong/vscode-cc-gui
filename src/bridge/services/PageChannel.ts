@@ -168,7 +168,7 @@ export class PageChannel {
       settled = true;
       if (requestId !== undefined || !success) {
         // The promise continuation may send settings before the next postMessage.
-        const nextRevision = success && (event === 'create_new_session' || event === 'load_session')
+        const nextRevision = success && code !== 'unchanged' && (event === 'create_new_session' || event === 'load_session')
           ? this.revision + 1 : undefined;
         webview.postMessage({ type: 'bridge_result', requestId, success, code, nextRevision });
       }

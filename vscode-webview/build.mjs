@@ -21,6 +21,8 @@ if (!process.argv.includes('--prepare')) {
   await build({
     root,
     base: './',
+    // Upstream debugging calls include the current prompt and file names.
+    esbuild: { pure: ['console.debug', 'console.log', 'console.info'] },
     plugins: [{
       name: 'ccgui-vscode',
       enforce: 'pre',

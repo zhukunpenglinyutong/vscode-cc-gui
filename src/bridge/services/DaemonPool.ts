@@ -51,6 +51,14 @@ interface Connection {
   idleToken?: number;
 }
 
+// These out-of-band commands have their own lifetimes on the owning turn.
+// A dropped probe must not keep an otherwise idle SDK alive indefinitely.
+const outOfBand = new Set(['claude.getCapabilities', 'claude.steer', 'claude.abortTurn', 'claude.setPermissionMode']);
+
+function busy(connection: Connection) {
+  return connection.pending.size || connection.controls.size || connection.owner?.followUpId;
+}
+
 function retire(child: ChildProcess, message: object) {
   // An active SDK call may keep the daemon's shutdown command queued.
   const timeout = setTimeout(() => child.kill('SIGKILL'), 5000);
@@ -88,7 +96,8 @@ export class DaemonPool {
   }
 
   idle(owner: Owner) {
-    if (this.retiring.has(owner) && !this.current.get(owner)?.controls.size) this.release(owner);
+    const connection = this.current.get(owner);
+    if (connection && this.retiring.has(owner) && !busy(connection)) this.release(owner);
   }
 
   pids() {
@@ -104,7 +113,7 @@ export class DaemonPool {
   }): Promise<boolean> {
     const connection = this.current.get(owner);
     const { id } = request;
-    if (!connection || connection.pending.has(id)) return Promise.resolve(false);
+    if (!connection || connection.pending.has(id) || connection.controls.has(id)) return Promise.resolve(false);
     return new Promise(resolve => {
       // Upstream bounds native interrupt at 5s and runtime disposal at 3s.
       const timer = setTimeout(() => this.fail(connection), 10000);
@@ -138,7 +147,7 @@ export class DaemonPool {
       }
       if (isRecord(packet) && typeof packet.id === 'string' && packet.method !== 'heartbeat' && packet.method !== 'status') {
         if (connection.idleToken) this.respondToIdle(connection, false);
-        pending.add(packet.id);
+        if (typeof packet.method === 'string' && !outOfBand.has(packet.method)) pending.add(packet.id);
         if (packet.confirm === true && (packet.method === 'claude.send' || packet.method === 'claude.sendWithAttachments')) {
           confirmations.add(packet.id);
         }
@@ -184,7 +193,7 @@ export class DaemonPool {
       // Drain this stdout batch before ACK. Concurrent work cancels the token.
       queueMicrotask(() => {
         if (connection.idleToken !== token) return;
-        try { this.respondToIdle(connection, !connection.pending.size && !connection.owner?.followUpId); }
+        try { this.respondToIdle(connection, !busy(connection)); }
         catch { this.fail(connection); }
       });
       return;

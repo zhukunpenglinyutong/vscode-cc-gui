@@ -1,3 +1,4 @@
+import type { QueuedMessage } from '../webview/src/hooks/useMessageQueue';
 import type { Attachment } from '../webview/src/components/ChatInputBox/types';
 
 declare global {
@@ -11,6 +12,8 @@ declare global {
 }
 
 interface PageDraft {
+  queue: QueuedMessage[];
+  handoff: QueuedMessage | null;
   draft: string;
   attachments: Attachment[];
   dialogDrafts: Record<string, unknown>;
@@ -48,7 +51,7 @@ export function readTextDraft(): string {
   return typeof draft === 'string' ? draft : '';
 }
 
-function isAttachment(value: unknown): value is Attachment {
+export function isAttachment(value: unknown): value is Attachment {
   return isRecord(value) && typeof value.id === 'string' && typeof value.fileName === 'string'
     && typeof value.mediaType === 'string' && typeof value.data === 'string';
 }

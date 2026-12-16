@@ -102,7 +102,7 @@ const SubagentList = memo(({ subagents, histories = EMPTY_HISTORIES, currentSess
   const expandedStatus = subagents.find((item) => item.id === expandedId)?.status;
 
   useEffect(() => {
-    if (!expandedId) return;
+    if (window.__ccguiPageState || !expandedId) return;
     const subagent = subagentsRef.current.find((item) => item.id === expandedId);
     if (!subagent || !currentSessionId) return;
     const candidate = historiesRef.current[expandedId]
@@ -126,7 +126,7 @@ const SubagentList = memo(({ subagents, histories = EMPTY_HISTORIES, currentSess
     setExpandedId((prev) => (prev === id ? null : id));
   }, []);
 
-  const canLoad = Boolean(currentSessionId);
+  const canLoad = !window.__ccguiPageState && Boolean(currentSessionId);
 
   if (subagents.length === 0) {
     return <div className="status-panel-empty">{t('statusPanel.noSubagents')}</div>;

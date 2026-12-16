@@ -25,24 +25,36 @@ export function query({ prompt, options }) {
   let release;
   const closed = new Promise(resolve => { release = resolve; });
   let pending = false;
+  const applied = {};
+  const result = (text, uuid) => ({
+    type: 'result', subtype: 'success', session_id: session, is_error: false,
+    user_message_uuid: uuid, result: text,
+  });
   async function* read() {
     for await (const user of prompt) {
       const message = user.message.content.map(block => block.text || '').join(' ');
       if (preview && /\bcrash\b/i.test(message)) process.exit(23);
       if (pending && user.uuid) {
-        if (/unconfirmed/i.test(message)) continue;
-        if (/defer/i.test(message)) {
-          yield { type: 'result', subtype: 'success', session_id: session, is_error: false, result: '首轮结束' };
-        }
-        yield { type: 'command_lifecycle', state: /reject/i.test(message) ? 'cancelled' : 'started', command_uuid: user.uuid };
         pending = false;
+        if (/unconfirmed/i.test(message)) {
+          yield result('首轮结束');
+          continue;
+        }
+        if (/defer/i.test(message)) yield result('首轮结束');
+        const cancelled = /reject/i.test(message);
+        yield { type: 'command_lifecycle', state: cancelled ? 'cancelled' : 'started', command_uuid: user.uuid };
+        if (cancelled) {
+          yield result('首轮结束');
+          continue;
+        }
       } else {
         yield { type: 'system', subtype: 'init', session_id: session, model: options.model };
       }
       const decision = /approve/i.test(message) ? await decide(options, message) : '';
       const hold = /hold/i.test(message);
-      const text = ['Claude', hold ? '等待停止' : '离线回复', decision, session.slice(0, 8)].filter(Boolean).join(' ');
-      yield { type: 'assistant', session_id: session, message: {
+      const text = ['Claude', hold ? '等待停止' : '离线回复', applied.ultracode ? 'Ultracode' : '',
+        decision, session.slice(0, 8)].filter(Boolean).join(' ');
+      yield { type: 'assistant', uuid: randomUUID(), session_id: session, message: {
         role: 'assistant', model: options.model, content: [{ type: 'text', text }],
         usage: { input_tokens: 21, output_tokens: 8 },
       } };
@@ -54,13 +66,18 @@ export function query({ prompt, options }) {
         await closed;
         return;
       }
-      yield { type: 'result', subtype: 'success', session_id: session, is_error: false, result: text };
+      yield result(text, user.uuid);
     }
   }
   const stream = read();
   return Object.assign(stream, {
     close: release,
-    ...(preview === 'current' ? { async cancelAsyncMessage() { return false; } } : {}),
+    ...(preview === 'current' ? {
+      async cancelAsyncMessage() { return false; },
+      async initializationResult() { return { claude_code_version: '2.1.311' }; },
+      async applyFlagSettings(settings) { Object.assign(applied, settings); },
+      async getSettings() { return { applied }; },
+    } : {}),
     async interrupt() { pending = false; release(); },
     async setModel(model) { options.model = model; },
     async setPermissionMode() {},

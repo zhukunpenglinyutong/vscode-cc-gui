@@ -3,7 +3,7 @@ import { realpathSync } from 'fs';
 import { isAbsolute } from 'path';
 import type { Webview } from 'vscode';
 import { isValidSessionId } from './historyEntrypoint';
-import { captureListedFile, removeListedFile, type ListedFile } from './historyDeletionFile';
+import { captureListedFile, removeListedFile, verifyListedFile, type ListedFile } from './historyDeletionFile';
 
 interface Request {
   ids: string[];
@@ -78,6 +78,12 @@ export class HistoryDeleteList {
     this.targets.set(id, captureListedFile(root, file) ?? 'unverified');
   }
 
+  verifiesClaudeRow(id: string, root: string) {
+    const target = this.targets.get(id);
+    return this.provider === 'claude' && !!this.workspace && !!target && typeof target !== 'string'
+      && target.root === root && verifyListedFile(target, 'claude', id, this.workspace) === 'verified';
+  }
+
   remove(id: string, busy: CheckHistoryBusy): Code {
     if (this.provider !== 'claude' && this.provider !== 'codex' && this.provider !== 'omp') return 'readOnly';
     if (!this.workspace) return 'refresh';
@@ -100,6 +106,10 @@ export class HistoryDeletion {
     if (!list?.workspace || list.workspace !== realWorkspace(workspace)) return;
     if (listId && list.listId !== listId) return;
     return list.provider;
+  }
+
+  verifiesClaudeRow(view: Webview, id: string, root: string) {
+    return this.lists.get(view)?.verifiesClaudeRow(id, root) === true;
   }
 
   private alreadyReceived(view: Webview, requestId: string): boolean {

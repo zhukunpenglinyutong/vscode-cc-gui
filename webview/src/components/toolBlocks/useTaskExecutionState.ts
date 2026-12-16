@@ -81,7 +81,7 @@ export function useTaskExecutionState({ name, input, result, toolId, expanded }:
   });
 
   useEffect(() => {
-    if (!input || !expanded || !isAgentTool || !currentSessionId || !toolId || hasSubagentTranscript(history)) return;
+    if (window.__ccguiPageState || !input || !expanded || !isAgentTool || !currentSessionId || !toolId || hasSubagentTranscript(history)) return;
     sendBridgeEvent('load_subagent_session', JSON.stringify({
       sessionId: currentSessionId,
       provider: currentProvider,
@@ -99,7 +99,7 @@ export function useTaskExecutionState({ name, input, result, toolId, expanded }:
   // end_turn without relying on the live-only task_notification event. Stop once
   // the agent reaches a terminal state (completed or error) so a failed
   // background agent does not leak an interval forever.
-  const shouldPollHistory = expanded
+  const shouldPollHistory = !window.__ccguiPageState && expanded
     && isAgentTool
     && Boolean(currentSessionId)
     && Boolean(toolId)
@@ -141,6 +141,6 @@ export function useTaskExecutionState({ name, input, result, toolId, expanded }:
     detailTokens: details.detailTokens,
     detailToolUseCount: details.detailToolUseCount,
     detailResultText: states[0]?.resultText ?? details.detailResultText,
-    canLoad: Boolean(currentSessionId),
+    canLoad: !window.__ccguiPageState && Boolean(currentSessionId),
   };
 }
