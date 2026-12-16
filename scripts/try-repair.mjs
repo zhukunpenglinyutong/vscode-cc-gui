@@ -1,15 +1,12 @@
 // Developer-only macOS smoke profile. Use the installed VSIX, never the development checkout.
 import { execFileSync } from 'node:child_process';
 import { accessSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
+import { launchOptions } from './test/launch-options.mjs';
 import { sessionProfile } from './test/session-profile.mjs';
 import { repairProfile } from './test/repair-profile.mjs';
 
-const code = '/Applications/Visual Studio Code.app/Contents/Resources/app/bin/code';
-const preview = process.argv.includes('--preview');
-const legacy = process.argv.includes('--legacy');
-const sessions = process.argv.includes('--sessions');
-const vsix = resolve(preview ? 'ccgui-phase-c-preview.vsix' : sessions ? 'ccgui-phase-b.vsix' : 'ccgui-repair.vsix');
+const { code, preview, sessions, legacy, vsix, installOnly } = launchOptions(process.argv.slice(2));
 accessSync(code);
 accessSync(vsix);
 const { root, env, history, codeArgs } = preview || sessions ? sessionProfile({ preview, legacy }) : repairProfile();
@@ -23,6 +20,6 @@ execFileSync('git', ['init', '-q'], options);
 execFileSync('git', ['add', 'one.js', 'two.js', 'three.js'], options);
 execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '-qm', 'Fixture'], options);
 execFileSync(code, [...codeArgs, '--install-extension', vsix], options);
-if (!process.argv.includes('--install-only')) {
+if (!installOnly) {
   execFileSync(code, [...codeArgs, '--new-window', '--skip-welcome', '--skip-release-notes', cwd], options);
 }
