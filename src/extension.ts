@@ -9,7 +9,7 @@ import { SessionTemplateService } from './sessionTemplate';
 export function activate(context: vscode.ExtensionContext) {
   const bridge = new BridgeServer(context, true);
   const panel = new CcGuiPanel(context, bridge);
-  const sessionTemplates = new SessionTemplateService(context, bridge, panel);
+  const sessionTemplates = new SessionTemplateService(context, bridge, panel, true);
   context.subscriptions.push(bridge);
 
   const unavailable = () => vscode.window.showWarningMessage('This command is disabled in the Claude preview.');
