@@ -1,6 +1,7 @@
 import { useCallback, useRef, useState } from 'react';
 import type { TFunction } from 'i18next';
 import type { ClaudeMessage, HistoryData } from '../types';
+import { useHistoryDeletion } from './useHistoryDeletion';
 import { sendBridgeEvent } from '../utils/bridge';
 import { getSkipNewSessionConfirm } from '../utils/skipNewSessionConfirm';
 import { clearAllPersistedExpanded } from '../utils/expandedState';
@@ -20,6 +21,7 @@ interface UseSessionManagementOptions {
   customSessionTitle?: string | null;
   /** Active runtime provider (claude/codex/grok/…); used when snapshotting live sessions. */
   currentProvider?: string;
+  currentView?: ViewMode;
   setHistoryData: React.Dispatch<React.SetStateAction<HistoryData | null>>;
   setMessages: React.Dispatch<React.SetStateAction<ClaudeMessage[]>>;
   setCurrentView: (view: ViewMode) => void;
@@ -60,11 +62,12 @@ interface UseSessionManagementReturn {
   hasReturnableSession: boolean;
   /** Restores the session that was active before the user opened a history item. */
   returnToLiveSession: () => void;
+  pendingHistoryDeletes: ReadonlySet<string>;
   deleteHistorySession: (sessionId: string) => void;
   deleteHistorySessions: (sessionIds: string[]) => void;
   exportHistorySession: (sessionId: string, title: string) => void;
   toggleFavoriteSession: (sessionId: string) => void;
-  updateHistoryTitle: (sessionId: string, newTitle: string) => void;
+  updateHistoryTitle: (sessionId: string, newTitle: string, source?: 'history') => void;
   applyHistoryTitleLocal: (sessionId: string, newTitle: string) => void;
   convertToCliSession: (sessionId: string) => void;
 }
@@ -79,6 +82,7 @@ export function useSessionManagement({
   currentSessionId,
   customSessionTitle = null,
   currentProvider,
+  currentView,
   setHistoryData,
   setMessages,
   setCurrentView,
@@ -124,15 +128,6 @@ export function useSessionManagement({
     liveSessionSnapshotRef.current = null;
     setHasReturnableSession(false);
   }, []);
-  const showSessionDeletedToast = useCallback((afterSessionTransition = false) => {
-    const toast = { message: t('history.sessionDeleted'), type: 'success' as const };
-    if (afterSessionTransition) {
-      window.__pendingSessionTransitionToast = toast;
-      return;
-    }
-    addToast(toast.message, toast.type);
-  }, [addToast, t]);
-
   const beginSessionTransition = useCallback((nextSessionId: string | null, nextTitle: string | null) => {
     window.__sessionTransitioning = true;
     window.__sessionTransitionToken = createSessionTransitionToken();
@@ -353,87 +348,15 @@ export function useSessionManagement({
     setCurrentView('chat');
   }, [beginSessionTransition, setCurrentSessionId, setCustomSessionTitle, setCurrentView, setMessages]);
 
-  // Delete history session
-  const deleteHistorySession = useCallback((sessionId: string) => {
-    // Send delete request to Java backend
-    sendBridgeEvent('delete_session', sessionId);
-    let startedSessionTransition = false;
-
-    // Immediately update frontend state, remove session from history list
-    if (historyData && historyData.sessions) {
-      setHistoryData(prevHistoryData => {
-        if (!prevHistoryData?.sessions) {
-          return prevHistoryData;
-        }
-
-        const deletedSession = prevHistoryData.sessions.find(s => s.sessionId === sessionId);
-        return {
-          ...prevHistoryData,
-          sessions: prevHistoryData.sessions.filter(s => s.sessionId !== sessionId),
-          total: Math.max(0, (prevHistoryData.total || 0) - (deletedSession?.messageCount || 0))
-        };
-      });
-
-      // If deleted session is current session, clear messages and reset state
-      if (sessionId === currentSessionId) {
-        // [FIX] Send interrupt signal if AI is responding
-        if (loading) {
-          sendBridgeEvent('interrupt_session');
-        }
-        clearLiveSessionSnapshot();
-        beginSessionTransition(null, null);
-        startedSessionTransition = true;
-        // Set flag to suppress next updateStatus toast
-        suppressNextStatusToastRef.current = true;
-        sendBridgeEvent('create_new_session');
-      }
-
-    }
-    showSessionDeletedToast(startedSessionTransition);
-  }, [historyData, currentSessionId, loading, setHistoryData, setMessages, setCurrentSessionId, setCustomSessionTitle, setUsagePercentage, setUsageUsedTokens, clearLiveSessionSnapshot, showSessionDeletedToast]);
-
-  // Batch delete history sessions
-  const deleteHistorySessions = useCallback((sessionIds: string[]) => {
-    const uniqueSessionIds = Array.from(new Set(sessionIds.filter(Boolean)));
-    if (uniqueSessionIds.length === 0) {
-      return;
-    }
-
-    sendBridgeEvent('delete_sessions', JSON.stringify(uniqueSessionIds));
-    let startedSessionTransition = false;
-
-    if (historyData && historyData.sessions) {
-      const deletedSessionIds = new Set(uniqueSessionIds);
-      setHistoryData(prevHistoryData => {
-        if (!prevHistoryData?.sessions) {
-          return prevHistoryData;
-        }
-
-        const deletedMessageCount = prevHistoryData.sessions.reduce((sum, session) => (
-          deletedSessionIds.has(session.sessionId) ? sum + (session.messageCount || 0) : sum
-        ), 0);
-
-        return {
-          ...prevHistoryData,
-          sessions: prevHistoryData.sessions.filter(session => !deletedSessionIds.has(session.sessionId)),
-          total: Math.max(0, (prevHistoryData.total || 0) - deletedMessageCount)
-        };
-      });
-
-      if (currentSessionId && deletedSessionIds.has(currentSessionId)) {
-        if (loading) {
-          sendBridgeEvent('interrupt_session');
-        }
-        clearLiveSessionSnapshot();
-        beginSessionTransition(null, null);
-        startedSessionTransition = true;
-        suppressNextStatusToastRef.current = true;
-        sendBridgeEvent('create_new_session');
-      }
-
-    }
-    showSessionDeletedToast(startedSessionTransition);
-  }, [historyData, currentSessionId, loading, setHistoryData, beginSessionTransition, clearLiveSessionSnapshot, showSessionDeletedToast]);
+  const historyDeletion = useHistoryDeletion({
+    historyData, currentSessionId, currentView, currentProvider, loading, setHistoryData, addToast, t,
+    onDeleteCurrent() {
+      clearLiveSessionSnapshot();
+      beginSessionTransition(null, null);
+      suppressNextStatusToastRef.current = true;
+      sendBridgeEvent('create_new_session');
+    },
+  });
 
   // Export history session
   const exportHistorySession = useCallback((sessionId: string, title: string) => {
@@ -475,33 +398,20 @@ export function useSessionManagement({
     }
   }, [historyData, setHistoryData, addToast, t]);
 
-  // Update session title
-  const updateHistoryTitle = useCallback((sessionId: string, newTitle: string) => {
-    // Send update title request to backend
-    const updateData = JSON.stringify({ sessionId, customTitle: newTitle });
-    sendBridgeEvent('update_title', updateData);
+  const updateHistoryTitle = useCallback((sessionId: string, newTitle: string, source?: 'history') => {
+    const data = historyDataRef.current;
+    const row = data?.sessions?.find(session => session.sessionId === sessionId);
+    // A chat can acquire its real SDK ID while a different provider's list is open.
+    const provider = source === 'history' ? row?.provider ?? data?.provider : currentProviderRef.current;
+    const listId = source === 'history' ? data?.listId : undefined;
+    sendBridgeEvent('update_title', JSON.stringify({ sessionId, customTitle: newTitle, provider, listId }));
 
-    // Immediately update frontend state
-    if (historyData && historyData.sessions) {
-      const updatedSessions = historyData.sessions.map(session => {
-        if (session.sessionId === sessionId) {
-          return {
-            ...session,
-            title: newTitle
-          };
-        }
-        return session;
-      });
-
-      setHistoryData({
-        ...historyData,
-        sessions: updatedSessions
-      });
-
-      // Show success toast
+    if (data?.sessions && row && (row.provider ?? data.provider) === provider) {
+      const sessions = data.sessions.map(session => session === row ? { ...session, title: newTitle } : session);
+      setHistoryData({ ...data, sessions });
       addToast(t('history.titleUpdated'), 'success');
     }
-  }, [historyData, setHistoryData, addToast, t]);
+  }, [setHistoryData, addToast, t]);
 
   // AI-generated titles are already persisted by saveAiTitle to the JSONL
   // session file. This skips the round-trip through the customTitle endpoint,
@@ -554,8 +464,7 @@ export function useSessionManagement({
     loadHistorySession,
     hasReturnableSession,
     returnToLiveSession,
-    deleteHistorySession,
-    deleteHistorySessions,
+    ...historyDeletion,
     exportHistorySession,
     toggleFavoriteSession,
     updateHistoryTitle,

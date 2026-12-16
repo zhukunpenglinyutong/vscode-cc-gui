@@ -26,8 +26,8 @@ export interface BridgeCallbacks {
   loadHistoryData(provider: string, webview: vscode.Webview): void;
   deepSearchHistory(provider: string, webview: vscode.Webview): void;
   loadSession(sessionId: string, provider: string | undefined, webview: vscode.Webview): void;
-  deleteHistorySession(content: string, webview: vscode.Webview): void;
-  deleteHistorySessions(content: string, webview: vscode.Webview): void;
+  deleteHistorySession(content: string, webview: vscode.Webview): Promise<void>;
+  deleteHistorySessions(content: string, webview: vscode.Webview): Promise<void>;
   exportHistorySession(content: string, webview: vscode.Webview): void;
   updateHistoryTitle(content: string, webview: vscode.Webview): void;
   deleteHistoryTitle(content: string, webview: vscode.Webview): void;

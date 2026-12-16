@@ -113,6 +113,7 @@ interface Window {
    * infoCode carries extra context on success (e.g. ALREADY_CLI_SESSION);
    * errorCode identifies the failure reason for i18n lookup.
    */
+  onHistoryDeleteResult?: (json: string) => void;
   onConversionResult?: (json: string) => void;
 
   /**

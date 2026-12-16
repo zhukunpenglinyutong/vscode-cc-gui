@@ -127,21 +127,6 @@ export class GrokHistoryReader {
     return this.parseChatHistoryToMessages(chatPath);
   }
 
-  deleteSession(sessionId: string, projectPath?: string): boolean {
-    if (!this.isValidSessionId(sessionId)) return false;
-    let sessionDir = this.resolveSessionDir(sessionId, projectPath);
-    if (!sessionDir) sessionDir = this.findSessionDirById(sessionId) ?? undefined;
-    if (!sessionDir || !fs.existsSync(sessionDir)) return false;
-    this.deleteRecursively(sessionDir);
-    const parent = path.dirname(sessionDir);
-    try {
-      if (fs.existsSync(parent) && fs.readdirSync(parent).length === 0) {
-        fs.rmdirSync(parent);
-      }
-    } catch { /* ignore */ }
-    return true;
-  }
-
   private readSessionSummary(sessionDir: string, cwd: string): GrokSessionInfo | null {
     const sessionId = path.basename(sessionDir);
     if (!this.isValidSessionId(sessionId)) return null;
@@ -648,7 +633,7 @@ export class GrokHistoryReader {
   private isValidSessionId(sessionId: string): boolean {
     if (!sessionId || typeof sessionId !== 'string') return false;
     const trimmed = sessionId.trim();
-    return !!trimmed && !trimmed.includes('/') && !trimmed.includes('\\') && !trimmed.includes('..');
+    return !!trimmed && trimmed !== '.' && !trimmed.includes('/') && !trimmed.includes('\\') && !trimmed.includes('..');
   }
 
   private encodeCwd(cwd: string): string {
@@ -689,10 +674,6 @@ export class GrokHistoryReader {
     if (typeof value !== 'string' || !value.trim()) return 0;
     const ms = Date.parse(value);
     return Number.isFinite(ms) ? ms : 0;
-  }
-
-  private deleteRecursively(target: string): void {
-    fs.rmSync(target, { recursive: true, force: true });
   }
 
   private defaultSessionsRoots(): string[] {

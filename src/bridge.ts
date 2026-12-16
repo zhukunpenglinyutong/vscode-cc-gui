@@ -158,7 +158,14 @@ export class BridgeServer {
     this._runtimeContext = new RuntimeContextService(() => this._workspacePath, this._log);
     this._historyService = new HistoryService(this.context, this._log, (webview, functionName, payload) => {
       this._callWebviewJson(webview, functionName, payload);
-    }, () => this._workspacePath);
+    }, () => this._workspacePath, (provider, sessionId) => {
+      for (const [requestId, owner] of this._requestProvider) {
+        if (owner !== provider) continue;
+        const writing = this._lastSessionId.get(requestId);
+        if (!writing || writing === sessionId) return true;
+      }
+      return false;
+    });
     this._usageStatistics = new UsageStatisticsService(this.context, () => this._workspacePath);
     this._claudePlanUsage = new ClaudePlanUsageService(
       undefined,
@@ -360,12 +367,8 @@ export class BridgeServer {
         loadSession: (sessionId, provider, webview) => {
           this._historyService.loadSession(sessionId, provider, webview);
         },
-        deleteHistorySession: (content, webview) => {
-          this._historyService.deleteHistorySession(content, webview);
-        },
-        deleteHistorySessions: (content, webview) => {
-          this._historyService.deleteHistorySessions(content, webview);
-        },
+        deleteHistorySession: (content, webview) => this._historyService.deleteHistorySession(content, webview),
+        deleteHistorySessions: (content, webview) => this._historyService.deleteHistorySessions(content, webview),
         exportHistorySession: (content, webview) => {
           this._historyService.exportHistorySession(content, webview);
         },
@@ -1558,7 +1561,7 @@ export class BridgeServer {
         this._flushUserInputDisplayForRequest(msg.id, sessionId);
         webview.postMessage({ type: 'session_id', content: sessionId });
         // Record this session in our own index so history only shows plugin sessions
-        this._historyService.recordSessionId(sessionId);
+        this._historyService.recordSessionId(sessionId, webview, this._requestProvider.get(msg.id));
         // Send back the epoch (tabId) so webview can route messages to the correct tab
         const epoch = this._lastEpoch.get(msg.id);
         if (epoch) {
@@ -1572,7 +1575,7 @@ export class BridgeServer {
         this._activeSessionId = threadId;
         this._flushUserInputDisplayForRequest(msg.id, threadId);
         webview.postMessage({ type: 'session_id', content: threadId });
-        this._historyService.recordSessionId(threadId);
+        this._historyService.recordSessionId(threadId, webview, this._requestProvider.get(msg.id));
         const epoch = this._lastEpoch.get(msg.id);
         if (epoch) {
           this._activeRuntimeEpoch = epoch;

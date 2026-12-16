@@ -20,7 +20,7 @@ export class HistoryHandler implements BridgeHandler {
 
   constructor(private readonly context: BridgeContext) {}
 
-  handle({ event, content, webview }: BridgeMessage): boolean {
+  async handle({ event, content, webview }: BridgeMessage): Promise<boolean> {
     switch (event) {
       case 'load_history_data':
         this.context.callbacks.loadHistoryData(content, webview);
@@ -37,10 +37,10 @@ export class HistoryHandler implements BridgeHandler {
         return true;
       case 'delete_session':
       case 'delete_history_session':
-        this.context.callbacks.deleteHistorySession(content, webview);
+        await this.context.callbacks.deleteHistorySession(content, webview);
         return true;
       case 'delete_sessions':
-        this.context.callbacks.deleteHistorySessions(content, webview);
+        await this.context.callbacks.deleteHistorySessions(content, webview);
         return true;
       case 'export_session':
         this.context.callbacks.exportHistorySession(content, webview);

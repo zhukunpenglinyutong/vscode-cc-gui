@@ -127,6 +127,7 @@ export interface HistorySessionSummary {
 }
 
 export interface HistoryData {
+  listId?: string;
   success: boolean;
   error?: string;
   sessions?: HistorySessionSummary[];

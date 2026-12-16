@@ -60,6 +60,7 @@ const EMPTY_HINT_STYLE: React.CSSProperties = {
 
 interface HistoryViewProps {
   historyData: HistoryData | null;
+  pendingHistoryDeletes?: ReadonlySet<string>;
   currentProvider?: string; // Current provider (claude or codex)
   currentSessionId?: string | null; // Active session ID; its row must not offer conversion
   onLoadSession: (sessionId: string, provider?: string) => void;
@@ -113,7 +114,7 @@ const deduplicateHistorySessions = (sessions: HistorySessionSummary[]) => {
   return Array.from(deduplicated.values());
 };
 
-const HistoryView = ({ historyData, currentProvider, currentSessionId, onLoadSession, onDeleteSession, onDeleteSessions, onExportSession, onToggleFavorite, onUpdateTitle, onConvertToCliSession }: HistoryViewProps) => {
+const HistoryView = ({ historyData, pendingHistoryDeletes, currentProvider, currentSessionId, onLoadSession, onDeleteSession, onDeleteSessions, onExportSession, onToggleFavorite, onUpdateTitle, onConvertToCliSession }: HistoryViewProps) => {
   const { t } = useTranslation();
   const [viewportHeight, setViewportHeight] = useState(() => window.innerHeight || 600);
   const [deletingSessionId, setDeletingSessionId] = useState<string | null>(null); // Session ID pending deletion
@@ -205,6 +206,7 @@ const HistoryView = ({ historyData, currentProvider, currentSessionId, onLoadSes
       });
 
   const selectedCount = selectedSessionIds.size;
+  const deletingSelection = Array.from(selectedSessionIds).some(id => pendingHistoryDeletes?.has(id));
   const allVisibleSelected = sessions.length > 0 && sessions.every(session => selectedSessionIds.has(session.sessionId));
 
   useEffect(() => {
@@ -228,6 +230,12 @@ const HistoryView = ({ historyData, currentProvider, currentSessionId, onLoadSes
     setSelectedSessionIds(new Set());
     setIsDeletingSelected(false);
   }, []);
+
+  // A confirmation shown for an earlier list must not target a same-ID replacement.
+  useEffect(() => {
+    setDeletingSessionId(null);
+    exitSelectionMode();
+  }, [currentProvider, historyData?.listId, exitSelectionMode]);
 
   const toggleSessionSelection = useCallback((sessionId: string) => {
     setSelectedSessionIds(prev => {
@@ -447,6 +455,7 @@ const HistoryView = ({ historyData, currentProvider, currentSessionId, onLoadSes
     <HistoryListItem
       key={`${session.sessionId}-${session.lastTimestamp ?? '0'}`}
       session={session}
+      isDeleting={pendingHistoryDeletes?.has(session.sessionId)}
       isEditing={editingSessionId === session.sessionId}
       isSelected={selectedSessionIds.has(session.sessionId)}
       isSelectionMode={isSelectionMode}
@@ -485,7 +494,7 @@ const HistoryView = ({ historyData, currentProvider, currentSessionId, onLoadSes
           )}
           <HistoryActions
             isSelectionMode={isSelectionMode}
-            selectedCount={selectedCount}
+            selectedCount={deletingSelection ? 0 : selectedCount}
             visibleCount={sessions.length}
             allVisibleSelected={allVisibleSelected}
             isDeepSearching={isDeepSearching}

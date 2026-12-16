@@ -14,7 +14,8 @@ export type EntrypointConversionResult = {
 };
 
 export function isValidSessionId(sessionId: string): boolean {
-  return SESSION_ID_PATTERN.test(String(sessionId || '').trim());
+  return typeof sessionId === 'string' && sessionId !== '.' && sessionId !== '..'
+    && sessionId === sessionId.trim() && SESSION_ID_PATTERN.test(sessionId);
 }
 
 /** Matches the Claude CLI's own project-directory naming: every non-alphanumeric char becomes `-`. */

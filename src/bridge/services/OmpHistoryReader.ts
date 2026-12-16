@@ -3,6 +3,8 @@ import * as os from 'os';
 import * as path from 'path';
 
 export interface OmpSessionInfo {
+  /** Host-only source, omitted when mapping list entries for the webview. */
+  filePath: string;
   sessionId: string;
   title: string;
   messageCount: number;
@@ -40,7 +42,7 @@ interface SessionHeader {
  * shape as GrokHistoryReader so the webview renders them unchanged.
  */
 export class OmpHistoryReader {
-  private readonly sessionsRoot: string;
+  readonly sessionsRoot: string;
 
   constructor(sessionsRoot?: string) {
     this.sessionsRoot = sessionsRoot ?? OmpHistoryReader.defaultSessionsRoot();
@@ -152,6 +154,7 @@ export class OmpHistoryReader {
       const firstTimestamp = header.timestamp > 0 ? header.timestamp : mtime;
       const lastTimestamp = lastTs > 0 ? lastTs : mtime;
       return {
+        filePath: file,
         sessionId: header.sessionId,
         title: firstUserPrompt && firstUserPrompt.trim()
           ? truncate(firstUserPrompt, MAX_TITLE_CHARS)
@@ -191,24 +194,6 @@ export class OmpHistoryReader {
       return this.parseMessages(file);
     } catch {
       return [];
-    }
-  }
-
-  deleteSession(sessionId: string, projectPath?: string): boolean {
-    if (!isSafeSessionId(sessionId)) return false;
-    const file = this.resolveSessionFile(sessionId, projectPath);
-    if (!file || !this.isFile(file)) return false;
-    try {
-      fs.rmSync(file, { force: true });
-      const parent = path.dirname(file);
-      if (this.isDirectory(parent)) {
-        try {
-          if (fs.readdirSync(parent).length === 0) fs.rmdirSync(parent);
-        } catch { /* ignore */ }
-      }
-      return true;
-    } catch {
-      return false;
     }
   }
 

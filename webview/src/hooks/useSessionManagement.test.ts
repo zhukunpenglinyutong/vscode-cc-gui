@@ -33,6 +33,32 @@ describe('useSessionManagement', () => {
     localStorage.removeItem('skipNewSessionConfirm');
   });
 
+  it('uses the chat provider before loading history and when a stale list has an identical ID', () => {
+    const mocks = createMocks();
+    const history: HistoryData = {
+      success: true, provider: 'claude', listId: 'old',
+      sessions: [{ sessionId: 'same', title: 'old', provider: 'claude', messageCount: 1 }],
+    };
+    const { result, rerender } = renderHook(({ loaded, browsing }) => useSessionManagement({
+      messages: [], loading: false, historyData: loaded ? history : null,
+      currentSessionId: 'same', currentProvider: 'codex', currentView: browsing ? 'history' : 'chat',
+      ...mocks, t,
+    }), { initialProps: { loaded: false, browsing: false } });
+    const rename = () => act(() => result.current.updateHistoryTitle('same', 'new'));
+    rename();
+    const chat = 'update_title:' + JSON.stringify({ sessionId: 'same', customTitle: 'new', provider: 'codex' });
+    expect(window.sendToJava).toHaveBeenLastCalledWith(chat);
+    rerender({ loaded: true, browsing: false });
+    rename();
+    expect(window.sendToJava).toHaveBeenLastCalledWith(chat);
+    expect(mocks.setHistoryData).not.toHaveBeenCalled();
+    rerender({ loaded: true, browsing: true });
+    act(() => result.current.updateHistoryTitle('same', 'new', 'history'));
+    expect(window.sendToJava).toHaveBeenLastCalledWith('update_title:' + JSON.stringify({
+      sessionId: 'same', customTitle: 'new', provider: 'claude', listId: 'old',
+    }));
+  });
+
   it('starts a clean session transition for a direct new session', () => {
     const mocks = createMocks();
 
@@ -142,181 +168,130 @@ describe('useSessionManagement', () => {
     expect(mocks.setCurrentView).toHaveBeenCalledWith('chat');
   });
 
-  it('applies repeated history deletes against the latest state', () => {
-    let historyData = {
+  function deletionFixture() {
+    const send = vi.fn();
+    window.sendToJava = send;
+    let historyData: HistoryData = {
       success: true,
-      sessions: [
-        {
-          sessionId: 'history-1',
-          title: 'History One',
-          provider: 'claude',
-          messageCount: 3,
-          lastTimestamp: Date.now(),
-        },
-        {
-          sessionId: 'history-2',
-          title: 'History Two',
-          provider: 'codex',
-          messageCount: 5,
-          lastTimestamp: Date.now(),
-        },
-      ],
-      total: 8,
-    } as unknown as HistoryData;
-
+      provider: 'claude',
+      sessions: ['one', 'two', 'three'].map(sessionId =>
+        ({ sessionId, title: sessionId, provider: 'claude', messageCount: 5 })),
+      total: 3,
+      favorites: { one: { favoritedAt: 1 }, two: { favoritedAt: 2 } },
+    };
     const mocks = {
       ...createMocks(),
-      setHistoryData: vi.fn((next: HistoryData | null | ((current: HistoryData | null) => HistoryData | null)) => {
-        historyData = typeof next === 'function' ? next(historyData) as HistoryData : next as HistoryData;
+      setHistoryData: vi.fn((next: React.SetStateAction<HistoryData | null>) => {
+        const updated = typeof next === 'function' ? next(historyData) : next;
+        if (updated) historyData = updated;
       }),
     };
-
-    const { result } = renderHook(() =>
-      useSessionManagement({
-        messages: [],
-        loading: false,
-        historyData,
-        currentSessionId: null,
-        ...mocks,
-        t,
-      })
-    );
-
-    act(() => {
-      result.current.deleteHistorySession('history-1');
-      result.current.deleteHistorySession('history-2');
-    });
-
-    expect(historyData.sessions).toEqual([]);
-    expect(historyData.total).toBe(0);
-    expect(window.sendToJava).toHaveBeenCalledWith('delete_session:history-1');
-    expect(window.sendToJava).toHaveBeenCalledWith('delete_session:history-2');
-  });
-
-  it('sends one backend request when deleting multiple history sessions', () => {
-    let historyData = {
-      success: true,
-      sessions: [
-        {
-          sessionId: 'history-1',
-          title: 'History One',
-          provider: 'claude',
-          messageCount: 3,
-          lastTimestamp: Date.now(),
-        },
-        {
-          sessionId: 'history-2',
-          title: 'History Two',
-          provider: 'codex',
-          messageCount: 5,
-          lastTimestamp: Date.now(),
-        },
-      ],
-      total: 8,
-    } as unknown as HistoryData;
-
-    const mocks = {
-      ...createMocks(),
-      setHistoryData: vi.fn((next: HistoryData | null | ((current: HistoryData | null) => HistoryData | null)) => {
-        historyData = typeof next === 'function' ? next(historyData) as HistoryData : next as HistoryData;
-      }),
+    const api = renderHook(({ id, provider, loading }) => useSessionManagement({
+      messages: [], currentSessionId: id, currentProvider: provider, loading, historyData, ...mocks, t,
+    }), { initialProps: { id: 'one', provider: 'claude', loading: false } });
+    const sent = (i: number) => {
+      const payload = send.mock.calls[i][0];
+      return JSON.parse(payload.slice(payload.indexOf(':') + 1));
     };
+    function reply(index: number, ...deleted: string[]) {
+      const request = sent(index);
+      const ids: string[] = request.sessionIds ?? [request.sessionId];
+      const results = ids.map(sessionId => ({
+        sessionId, success: deleted.includes(sessionId), code: deleted.includes(sessionId) ? 'deleted' : 'busy',
+      }));
+      act(() => window.onHistoryDeleteResult?.(JSON.stringify({
+        requestId: request.requestId, provider: request.provider, results, success: ids.length === deleted.length,
+      })));
+    }
+    return { ...api, history: () => historyData, mocks, send, sent, reply };
+  }
 
-    const { result } = renderHook(() =>
-      useSessionManagement({
-        messages: [],
-        loading: false,
-        historyData,
-        currentSessionId: null,
-        ...mocks,
-        t,
-      })
-    );
-
+  it('waits for a matching receipt and only removes successful sessions, one request per batch', () => {
+    const { result, send, sent, reply, history, mocks } = deletionFixture();
     act(() => {
-      result.current.deleteHistorySessions(['history-1', 'history-2', 'history-1']);
+      result.current.deleteHistorySessions(['two', 'three', 'two']);
+      result.current.deleteHistorySession('two');
     });
-
-    expect(historyData.sessions).toEqual([]);
-    expect(historyData.total).toBe(0);
-    expect(window.sendToJava).toHaveBeenCalledTimes(1);
-    expect(window.sendToJava).toHaveBeenCalledWith('delete_sessions:["history-1","history-2"]');
-    expect(mocks.addToast).toHaveBeenCalledWith('history.sessionDeleted', 'success');
-  });
-
-  it('still shows a success toast for batch delete when history data is temporarily unavailable', () => {
-    const mocks = createMocks();
-
-    const { result } = renderHook(() =>
-      useSessionManagement({
-        messages: [],
-        loading: false,
-        historyData: null,
-        currentSessionId: null,
-        ...mocks,
-        t,
-      })
-    );
-
-    act(() => {
-      result.current.deleteHistorySessions(['history-1', 'history-2', 'history-1']);
-    });
-
-    expect(window.sendToJava).toHaveBeenCalledWith('delete_sessions:["history-1","history-2"]');
-    expect(mocks.addToast).toHaveBeenCalledWith('history.sessionDeleted', 'success');
-  });
-
-  it('defers the deleted toast until transition completion when batch delete removes current session', () => {
-    let historyData = {
-      success: true,
-      sessions: [
-        {
-          sessionId: 'history-1',
-          title: 'History One',
-          provider: 'claude',
-          messageCount: 3,
-          lastTimestamp: Date.now(),
-        },
-        {
-          sessionId: 'history-2',
-          title: 'History Two',
-          provider: 'codex',
-          messageCount: 5,
-          lastTimestamp: Date.now(),
-        },
-      ],
-      total: 8,
-    } as unknown as HistoryData;
-
-    const mocks = {
-      ...createMocks(),
-      setHistoryData: vi.fn((next: HistoryData | null | ((current: HistoryData | null) => HistoryData | null)) => {
-        historyData = typeof next === 'function' ? next(historyData) as HistoryData : next as HistoryData;
-      }),
-    };
-
-    const { result } = renderHook(() =>
-      useSessionManagement({
-        messages: [],
-        loading: false,
-        historyData,
-        currentSessionId: 'history-1',
-        ...mocks,
-        t,
-      })
-    );
-
-    act(() => {
-      result.current.deleteHistorySessions(['history-1', 'history-2']);
-    });
-
-    expect(window.sendToJava).toHaveBeenCalledWith('delete_sessions:["history-1","history-2"]');
-    expect(window.sendToJava).toHaveBeenCalledWith('create_new_session:');
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(sent(0)).toMatchObject({ sessionIds: ['two', 'three'], requestId: expect.any(String), provider: 'claude' });
+    expect(result.current.pendingHistoryDeletes.has('two')).toBe(true);
+    expect(history().total).toBe(3);
+    expect(mocks.addToast).not.toHaveBeenCalled();
+    reply(0, 'two');
+    expect(history().sessions?.map(item => item.sessionId)).toEqual(['one', 'three']);
+    expect(history().total).toBe(2);
+    expect(history().favorites).toEqual({ one: { favoritedAt: 1 } });
+    expect(result.current.pendingHistoryDeletes.size).toBe(0);
     expect(mocks.addToast).not.toHaveBeenCalledWith('history.sessionDeleted', 'success');
-    expect(window.__pendingSessionTransitionToast).toEqual({
-      message: 'history.sessionDeleted',
-      type: 'success',
+  });
+
+  it('ignores stale or repeated results and never interrupts a switched conversation', () => {
+    const { result, rerender, send, sent, reply, history, mocks } = deletionFixture();
+    act(() => {
+      result.current.deleteHistorySession('one');
+      result.current.deleteHistorySession('two');
     });
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(sent(0).requestId).not.toBe(sent(1).requestId);
+    rerender({ id: 'three', provider: 'claude', loading: true });
+    reply(1, 'two');
+    reply(0, 'one');
+    reply(1, 'two');
+    expect(history().total).toBe(1);
+    expect(mocks.setHistoryData).toHaveBeenCalledTimes(2);
+    expect(mocks.setMessages).not.toHaveBeenCalled();
+    expect(send).toHaveBeenCalledTimes(2);
+  });
+
+  it('rejects mismatched or failed replies without clearing the current conversation', () => {
+    const { result, sent, reply, send, history, mocks } = deletionFixture();
+    act(() => result.current.deleteHistorySession('one'));
+    for (const override of [{ requestId: 'wrong' }, { provider: 'codex' }, { results: [] }]) {
+      act(() => window.onHistoryDeleteResult?.(JSON.stringify({
+        ...sent(0), results: [{ sessionId: 'one', success: true, code: 'deleted' }], ...override,
+      })));
+    }
+    expect(result.current.pendingHistoryDeletes.has('one')).toBe(true);
+    reply(0);
+    expect(history().total).toBe(3);
+    expect(mocks.setMessages).not.toHaveBeenCalled();
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(result.current.pendingHistoryDeletes.size).toBe(0);
+  });
+
+  it('creates a new session only after confirming deletion of the idle current session', () => {
+    const { result, reply, send, mocks } = deletionFixture();
+    act(() => result.current.deleteHistorySession('one'));
+    expect(mocks.setMessages).not.toHaveBeenCalled();
+    reply(0, 'one');
+    expect(send).toHaveBeenNthCalledWith(2, 'create_new_session:');
+    expect(mocks.setCurrentSessionId).toHaveBeenCalledWith(null);
+  });
+
+  it('refreshes once on timeout without retrying deletion and ignores late success', () => {
+    vi.useFakeTimers();
+    try {
+      const { result, reply, send, history, mocks } = deletionFixture();
+      act(() => result.current.deleteHistorySession('one'));
+      act(() => vi.advanceTimersByTime(60_000));
+      expect(send).toHaveBeenNthCalledWith(2, 'load_history_data:claude');
+      expect(send).toHaveBeenCalledTimes(2);
+      reply(0, 'one');
+      expect(history().total).toBe(3);
+      expect(mocks.setMessages).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('requires a known history source before sending deletion', () => {
+    const mocks = createMocks();
+    const { result } = renderHook(() => useSessionManagement({
+      messages: [], loading: false, historyData: null, currentSessionId: null, ...mocks, t,
+    }));
+    act(() => result.current.deleteHistorySessions(['one', 'two']));
+    expect(window.sendToJava).not.toHaveBeenCalled();
+    expect(mocks.addToast).toHaveBeenCalledWith(expect.any(String), 'error');
   });
 
   it('forceCreateNewSession interrupts loading session and cleans state', () => {

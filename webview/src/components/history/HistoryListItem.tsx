@@ -90,6 +90,7 @@ const CONVERTIBLE_ENTRYPOINTS = new Set(['sdk-cli', 'claude-vscode']);
 export interface HistoryListItemProps {
   session: HistorySessionSummary;
   isEditing: boolean;
+  isDeleting?: boolean;
   isSelected: boolean;
   isSelectionMode: boolean;
   isCopied: boolean;
@@ -114,6 +115,7 @@ export interface HistoryListItemProps {
 export const HistoryListItem = memo(({
   session,
   isEditing,
+  isDeleting,
   isSelected,
   isSelectionMode,
   isCopied,
@@ -135,8 +137,8 @@ export const HistoryListItem = memo(({
   onConvertToCliSession,
 }: HistoryListItemProps) => {
   const handleRowClick = useCallback(() => {
-    onItemClick(session, isEditing);
-  }, [onItemClick, session, isEditing]);
+    if (!isDeleting) onItemClick(session, isEditing);
+  }, [onItemClick, session, isEditing, isDeleting]);
 
   const handleCheckboxChange = useCallback(() => {
     onSelectionToggle(session.sessionId);
@@ -205,6 +207,7 @@ export const HistoryListItem = memo(({
   return (
     <div
       className={`history-item ${isSelectionMode ? 'selection-mode' : ''} ${isSelected ? 'selected' : ''}`}
+      aria-busy={isDeleting}
       onClick={handleRowClick}
     >
       <div className="history-item-header">
@@ -217,6 +220,7 @@ export const HistoryListItem = memo(({
             <input
               type="checkbox"
               className="history-selection-checkbox"
+              disabled={isDeleting}
               checked={isSelected}
               onChange={handleCheckboxChange}
               onClick={stopPropagationHandler}
@@ -265,8 +269,8 @@ export const HistoryListItem = memo(({
             highlightText(extractCommandMessageContent(session.title), searchQuery)
           )}
         </div>
-        <div className="history-item-time">{formatTimeAgo(session.lastTimestamp, t)}</div>
-        {!isEditing && !isSelectionMode && (
+        <div className="history-item-time">{isDeleting ? t('history.deleting') : formatTimeAgo(session.lastTimestamp, t)}</div>
+        {!isEditing && !isDeleting && !isSelectionMode && (
           <div className={`history-action-buttons ${session.isFavorited ? 'has-favorite' : ''}`}>
             <button
               className="history-edit-btn"
@@ -344,7 +348,7 @@ export const HistoryListItem = memo(({
             <span className={`codicon ${isCopied ? 'codicon-check' : isCopyFailed ? 'codicon-error' : 'codicon-copy'}`}></span>
           </button>
         </div>
-        {showConvertButton && (
+        {!isDeleting && showConvertButton && (
           <button
             className={`history-convert-btn history-convert-${session.entrypoint}`}
             onClick={handleConvertToCliSession}

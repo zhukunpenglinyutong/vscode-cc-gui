@@ -346,6 +346,8 @@ export class CcGuiPanel implements vscode.WebviewViewProvider {
           'update_dollar_commands':      'updateDollarCommands',
           // History
           'history_data':               'setHistoryData',
+          'delete_history_session_result': 'onHistoryDeleteResult',
+          'delete_history_sessions_result': 'onHistoryDeleteResult',
           'session_messages':           'onSessionMessages',
           // Sound
           'update_ask_user_question_notification_enabled': 'updateAskUserQuestionNotificationEnabled',

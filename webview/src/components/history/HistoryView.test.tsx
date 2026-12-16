@@ -284,3 +284,16 @@ describe('HistoryView favorite visibility', () => {
     expect(unfavoritedButton.closest('.history-action-buttons')?.classList.contains('has-favorite')).toBe(false);
   });
 });
+
+it('keeps pending rows visible and blocks further actions until a receipt', () => {
+  const load = vi.fn();
+  render(<HistoryView historyData={historyData} pendingHistoryDeletes={new Set(['session-one'])}
+    onLoadSession={load} onDeleteSession={vi.fn()} onDeleteSessions={vi.fn()} onExportSession={vi.fn()}
+    onToggleFavorite={vi.fn()} onUpdateTitle={vi.fn()} onConvertToCliSession={vi.fn()} />);
+  const row = screen.getByText('First session').closest('.history-item');
+  expect(row?.getAttribute('aria-busy')).toBe('true');
+  expect(screen.getByText('history.deleting')).toBeTruthy();
+  fireEvent.click(screen.getByText('First session'));
+  expect(load).not.toHaveBeenCalled();
+  expect(screen.getAllByRole('button', { name: 'history.deleteSession' })).toHaveLength(1);
+});

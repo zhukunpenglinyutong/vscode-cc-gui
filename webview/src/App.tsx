@@ -291,10 +291,10 @@ const App = () => {
     handleConfirmNewSession, handleCancelNewSession,
     handleConfirmInterrupt, handleCancelInterrupt,
     loadHistorySession, hasReturnableSession, returnToLiveSession,
-    deleteHistorySession, deleteHistorySessions, exportHistorySession,
+    deleteHistorySession, deleteHistorySessions, pendingHistoryDeletes, exportHistorySession,
     toggleFavoriteSession, updateHistoryTitle, applyHistoryTitleLocal, convertToCliSession,
   } = useSessionManagement({
-    messages, loading, historyData, currentSessionId, customSessionTitle,
+    messages, loading, historyData, currentSessionId, customSessionTitle, currentView,
     currentProvider,
     setHistoryData, setMessages, setCurrentView, setCurrentSessionId,
     setCustomSessionTitle, setUsagePercentage, setUsageUsedTokens, setUsageMaxTokens,
@@ -586,11 +586,12 @@ const App = () => {
           currentProvider={currentProvider}
           currentSessionId={currentSessionId}
           onLoadSession={loadHistorySession}
+          pendingHistoryDeletes={pendingHistoryDeletes}
           onDeleteSession={deleteHistorySession}
           onDeleteSessions={deleteHistorySessions}
           onExportSession={exportHistorySession}
           onToggleFavorite={toggleFavoriteSession}
-          onUpdateTitle={updateHistoryTitle}
+          onUpdateTitle={(id, title) => updateHistoryTitle(id, title, 'history')}
           onConvertToCliSession={convertToCliSession}
         />
       )}

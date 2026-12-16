@@ -183,3 +183,9 @@ describe('convertClaudeSessionEntrypoint', () => {
     assert.deepEqual(stray, []);
   });
 });
+
+it('rejects directory pseudo-IDs and untrimmed native IDs', () => {
+  for (const id of ['.', '..', ' leading', 'tail ', 'a\nb']) {
+    assert.equal(isValidSessionId(id), false);
+  }
+});
