@@ -37,10 +37,10 @@ export class FileUndoService {
   private readonly evidence = new FileUndoEvidence();
   private readonly busy = new Set<string>();
 
-  constructor(private readonly getCwd: () => string) {}
+  constructor(private readonly getCwd: (webview: vscode.Webview) => string) {}
 
-  observe(source: Parameters<FileUndoEvidence['observe']>[0], message: unknown) {
-    this.evidence.observe(source, message, this.getCwd());
+  observe(source: Parameters<FileUndoEvidence['observe']>[0] & { webview: vscode.Webview }, message: unknown) {
+    this.evidence.observe(source, message, this.getCwd(source.webview));
   }
 
   async undo(scope: UndoScope, file: unknown): Promise<FileResult> {
@@ -53,7 +53,7 @@ export class FileUndoService {
       if (status === 'A' && vscode.env?.remoteName) {
         throw new UndoConflict('Cannot verify trash support in a remote workspace. Review the file manually.');
       }
-      const snapshot = await captureUndoTarget(filePath, this.getCwd);
+      const snapshot = await captureUndoTarget(filePath, () => this.getCwd(scope.webview));
       const { target, content, verify } = snapshot;
       if (this.busy.has(target)) throw new UndoConflict('Undo in progress.');
       if (!Array.isArray(operations) || !operations.every(isUndoOperation)) {

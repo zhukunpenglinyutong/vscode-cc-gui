@@ -89,9 +89,9 @@ export class SettingsHandler implements BridgeHandler {
    * alias migrates to acceptEdits (or default on omp), and native auto review is
    * limited to claude/codex — every other provider falls back to default.
    */
-  private normalizeModeForCurrentProvider(mode: string | null | undefined): string {
+  private normalizeModeForCurrentProvider(webview: vscode.Webview, mode: string | null | undefined): string {
     let normalized = (mode ?? '').trim() || 'default';
-    const provider = this.context.callbacks.getActiveProvider() || 'claude';
+    const provider = this.context.callbacks.getActiveProvider(webview) || 'claude';
     if (normalized === 'autoEdit') {
       normalized = provider === 'omp' ? 'default' : 'acceptEdits';
     }
@@ -105,17 +105,18 @@ export class SettingsHandler implements BridgeHandler {
     switch (event) {
       case 'set_provider': {
         const provider = content.trim();
-        if (isRuntimeProvider(provider) && provider !== this.context.callbacks.getActiveProvider()) {
-          this.context.callbacks.setActiveProvider(provider);
+        if (isRuntimeProvider(provider) && provider !== this.context.callbacks.getActiveProvider(webview)) {
+          this.context.callbacks.setActiveProvider(provider, webview);
           this.context.callbacks.refreshSlashCommands(webview);
         }
         return true;
       }
       case 'set_model':
-        this.context.callbacks.setSelectedModel(content || '');
+        this.context.callbacks.setSelectedModel(content || '', webview);
         return true;
       case 'set_reasoning_effort':
         await this.store.setReasoningEffort(content);
+        this.context.callbacks.setEffort(content, webview);
         return true;
       case 'set_codex_fast_mode':
         await this.store.setCodexFastMode(content);
@@ -149,6 +150,7 @@ export class SettingsHandler implements BridgeHandler {
         return true;
       case 'set_working_directory':
         await this.store.setWorkingDirectory(content);
+        this.context.callbacks.directoryChanged(webview);
         callWindowFunction(webview, 'updateWorkingDirectory', this.store.getWorkingDirectoryPayload(this.context.getWorkspacePath()));
         callWindowFunction(webview, 'showSuccess', 'Working directory saved');
         return true;
@@ -252,7 +254,7 @@ export class SettingsHandler implements BridgeHandler {
         return true;
 
       case 'get_mode':
-        postRaw(webview, 'mode_received', this.normalizeModeForCurrentProvider(this.store.getPermissionMode()));
+        postRaw(webview, 'mode_received', this.normalizeModeForCurrentProvider(webview, this.context.callbacks.getMode(webview) ?? this.store.getPermissionMode()));
         return true;
       case 'set_mode':
         // Normalize per provider so read and write paths map the same stored
@@ -260,12 +262,12 @@ export class SettingsHandler implements BridgeHandler {
         // legacy autoEdit → acceptEdits (omp → default), native auto only for
         // claude/codex — headless CLI providers degrade to default.
         const parsed = parseJson<{ mode?: string } | null>(content, null);
-        const effectiveMode = this.normalizeModeForCurrentProvider(parsed?.mode ?? content);
+        const effectiveMode = this.normalizeModeForCurrentProvider(webview, parsed?.mode ?? content);
         await this.store.setPermissionMode(effectiveMode);
         postRaw(webview, 'mode_received', effectiveMode);
         // Hot-swap on the live Claude runtime so the next tool call in the
         // current turn honors the new mode (v0.4.6 parity).
-        this.context.callbacks.pushPermissionModeLive(effectiveMode);
+        this.context.callbacks.pushPermissionModeLive(effectiveMode, webview);
         return true;
 
       case 'get_commit_prompt':

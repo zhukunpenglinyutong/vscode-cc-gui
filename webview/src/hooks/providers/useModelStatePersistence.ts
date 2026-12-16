@@ -1,3 +1,4 @@
+import { isRecord, readPageState, savePageState } from '../../contexts/pageState';
 import { useEffect } from 'react';
 import { templateSelection } from './templateSelection';
 import { sendBridgeEvent } from '../../utils/bridge';
@@ -171,7 +172,9 @@ export function useModelStatePersistence(options: UseModelStatePersistenceOption
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => {
     try {
-      const saved = localStorage.getItem(STORAGE_KEY);
+      const cached = readPageState().model;
+      const legacy = isRecord(cached) ? null : localStorage.getItem(STORAGE_KEY);
+      const saved: unknown = legacy ? JSON.parse(legacy) : cached;
       let restoredProvider = 'claude';
       let restoredClaudeModel = CLAUDE_MODELS[0].id;
       let restoredCodexModel = CODEX_MODELS[0].id;
@@ -197,9 +200,9 @@ export function useModelStatePersistence(options: UseModelStatePersistenceOption
       let restoredCodexFastMode: CodexFastMode = 'normal';
       let restoredDshPreset = DSH_PRESET_NONE;
 
-      const template = window.__CCGUI_SESSION_TEMPLATE__;
+      const template = isRecord(cached) ? null : window.__CCGUI_SESSION_TEMPLATE__;
       if (saved || template) {
-        const state = templateSelection(saved ? JSON.parse(saved) : {}, template);
+        const state = templateSelection(isRecord(saved) ? saved : {}, template);
 
         if (
           state.provider === 'claude'
@@ -364,6 +367,7 @@ export function useModelStatePersistence(options: UseModelStatePersistenceOption
       else if (restoredProvider === 'zcode') initialPermissionMode = restoredZcodePermissionMode;
       setPermissionMode(initialPermissionMode);
 
+      let timer: ReturnType<typeof setTimeout> | undefined;
       let syncRetryCount = 0;
       const MAX_SYNC_RETRIES = 30;
 
@@ -386,11 +390,12 @@ export function useModelStatePersistence(options: UseModelStatePersistenceOption
         } else {
           syncRetryCount++;
           if (syncRetryCount < MAX_SYNC_RETRIES) {
-            setTimeout(syncToBackend, 100);
+            timer = setTimeout(syncToBackend, 100);
           }
         }
       };
-      setTimeout(syncToBackend, 200);
+      syncToBackend();
+      return () => clearTimeout(timer);
     } catch {
       // Failed to load model selection state — fall back to defaults.
     }
@@ -398,7 +403,7 @@ export function useModelStatePersistence(options: UseModelStatePersistenceOption
 
   useEffect(() => {
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify({
+      const model = {
         provider: currentProvider,
         claudeModel: selectedClaudeModel,
         codexModel: selectedCodexModel,
@@ -424,7 +429,9 @@ export function useModelStatePersistence(options: UseModelStatePersistenceOption
         reasoningEffort,
         codexFastMode,
         dshPreset,
-      }));
+      };
+      if (window.__CCGUI_DRAFT_CACHE_KEY__) savePageState({ model });
+      else localStorage.setItem(STORAGE_KEY, JSON.stringify(model));
     } catch {
       // Failed to save model selection state — non-fatal.
     }

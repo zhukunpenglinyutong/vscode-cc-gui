@@ -26,6 +26,7 @@ import { DshHistoryReader } from './DshHistoryReader';
 import { ZcodeHistoryReader } from './ZcodeHistoryReader';
 import { MiniMaxHistoryReader } from './MiniMaxHistoryReader';
 import { hasLocalHistorySupport, isCliOnlyProvider, isRuntimeProvider } from '../../cli/cliTools';
+import { inputKey } from './ChatSessions';
 
 const USER_INPUT_BY_SESSION_KEY = 'ccg.userInputBySession';
 /** Head/tail lite-read window (64KB), matching jetbrains-cc-gui's SessionLiteReader.LITE_READ_BUF_SIZE. */
@@ -74,6 +75,7 @@ export class HistoryService {
     if (provider && isRuntimeProvider(provider)) {
       this.chats.set(webview, { id: sessionId, provider, workspace: this.getWorkspacePath() });
     }
+    if (provider !== 'claude') return;
     try {
       const dir = path.join(os.homedir(), '.codemoss');
       if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
@@ -458,7 +460,7 @@ export class HistoryService {
 
     const usageStats = this.context.globalState.get<any>('ccg.usageStats') ?? { sessions: [] };
     for (const s of (usageStats.sessions ?? [])) {
-      if (s.sessionId) pluginSessionIds.add(s.sessionId);
+      if (s.sessionId && (!s.provider || s.provider === 'claude')) pluginSessionIds.add(s.sessionId);
     }
 
     let codemossTitles: Record<string, { customTitle: string }> = {};
@@ -1433,7 +1435,7 @@ export class HistoryService {
 
   private readClaudeSessionFile(filePath: string, sessionId: string, restoreUserInput: boolean): any[] {
     const messages: any[] = [];
-    const userInputsAsTyped = restoreUserInput ? this.getStoredUserInputs(sessionId) : [];
+    const userInputsAsTyped = restoreUserInput ? this.getStoredUserInputs(sessionId, 'claude') : [];
     let userInputIdx = 0;
 
     const rawEntries: any[] = [];
@@ -1511,7 +1513,7 @@ export class HistoryService {
       const liveFile = this.findCodexLiveSessionFile(sessionId);
       if (!liveFile) return [];
       this.log.appendLine(`[BRIDGE] readCodexLiveMessages: sessionId="${sessionId}" file="${liveFile}"`);
-      const userInputsAsTyped = this.getStoredUserInputs(sessionId);
+      const userInputsAsTyped = this.getStoredUserInputs(sessionId, 'codex');
       const messages = transformCodexHistoryRows(loadCodexHistoryRowsFromFile(liveFile), { imageBlockFromLocalPath }, {
         storedUserInputs: userInputsAsTyped,
         shouldApplyStoredUserInput: (text) => this.shouldApplyStoredCodexUserInput(text),
@@ -1655,10 +1657,10 @@ export class HistoryService {
     }
   }
 
-  private getStoredUserInputs(sessionId: string): string[] {
+  private getStoredUserInputs(sessionId: string, provider: 'claude' | 'codex'): string[] {
     const bySid = this.context.globalState.get<Record<string, string[]>>(USER_INPUT_BY_SESSION_KEY) ?? {};
-    const scope = sanitizeProjectPath(this.getWorkspacePath());
-    const key = scope ? scope + '::' + sessionId : sessionId;
+    const key = inputKey(this.getWorkspacePath(), provider, sessionId);
+    // Legacy display overrides have no provider. Prefer the original transcript if ambiguous.
     return Array.isArray(bySid[key]) ? bySid[key] : [];
   }
 
@@ -1836,7 +1838,7 @@ export class HistoryService {
           ? sessionMeta.payload.id.trim()
           : '';
       const summary = summarizeCodexHistoryRows(rows, { imageBlockFromLocalPath }, {
-        storedUserInputs: sessionId ? this.getStoredUserInputs(sessionId) : [],
+        storedUserInputs: sessionId ? this.getStoredUserInputs(sessionId, 'codex') : [],
         shouldApplyStoredUserInput: (text) => this.shouldApplyStoredCodexUserInput(text),
         normalizeUserDisplayText: (text) => this.normalizeCodexUserTextForHistory(text),
       });

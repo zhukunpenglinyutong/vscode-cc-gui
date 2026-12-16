@@ -32,7 +32,7 @@ import { TokenTrackerHandler } from './bridge/handlers/TokenTrackerHandler';
 import { CustomModelPricingHandler } from './bridge/handlers/CustomModelPricingHandler';
 import { RuntimeContextService } from './bridge/services/RuntimeContextService';
 import { HistoryService } from './bridge/services/HistoryService';
-import { sanitizeProjectPath } from './bridge/services/historyEntrypoint';
+import { ChatSessions, inputKey, isSend, type ChatBinding } from './bridge/services/ChatSessions';
 import { UsageStatisticsService } from './bridge/services/UsageStatisticsService';
 import { ClaudePlanUsageService } from './bridge/services/ClaudePlanUsageService';
 import { FileUndoService } from './bridge/services/FileUndoService';
@@ -47,7 +47,7 @@ import {
   shouldSyncActiveFileToWebview,
 } from './bridge/activeFileSync';
 import { sanitizeUserMessagePayload } from './bridge/services/userMessageSanitizer';
-import { supportsTemplates, type SessionTemplate } from './sessionTemplate';
+import type { SessionTemplate } from './sessionTemplate';
 import type { RuntimeProviderId } from './bridge/types';
 import { isRuntimeProvider } from './cli/cliTools';
 import { commonCliBinDirs } from './cli/cliBinDirs';
@@ -77,8 +77,7 @@ export class BridgeServer {
   private _workspacePath: string;
   private _webview?: vscode.Webview;
   /** All live CC GUI webviews (sidebar + editor tabs) for multi-window routing. */
-  private readonly _knownWebviews = new Set<vscode.Webview>();
-  /** Flag-gated facade passed to services (append* no-op when debug log is off). */
+  private readonly _sessions = new ChatSessions();
   private _log: vscode.OutputChannel;
   /** Underlying OutputChannel — never monkey-patched. */
   private _rawLog: vscode.OutputChannel;
@@ -86,9 +85,6 @@ export class BridgeServer {
   private _logAppend: (value: string) => void;
   private _debugLogEnabled = false;
   private _configListener?: vscode.Disposable;
-  private _activeProvider: RuntimeProviderId = 'claude';
-  private _selectedModel: string = '';
-  /** request id → text as typed in the input before skill / bridge expansion (for history UI). */
   private _reqIdToUserInputAsTyped = new Map<string, string>();
   private readonly _dispatcher: MessageDispatcher;
   private readonly _statusBarItem: vscode.StatusBarItem;
@@ -107,18 +103,12 @@ export class BridgeServer {
   private readonly _usageStatistics: UsageStatisticsService;
   private readonly _claudePlanUsage: ClaudePlanUsageService;
   private readonly _diffService: DiffService;
-  private readonly _fileUndo = new FileUndoService(() => this.getEffectiveWorkingDirectory());
+  private readonly _fileUndo = new FileUndoService(webview => this._sessions.get(webview)?.cwd ?? '');
   private readonly _permissionIpc: PermissionIpcService;
   private readonly _providerStore: ProviderStore;
   private readonly _slashCommands: SlashCommandService;
   private readonly _settingsStore: SettingsStore;
   /** Buffer of assistant blocks accumulated during a streaming turn, keyed by request id. */
-  private _assistantTurnBuffer = new Map<string, {
-    blocks: Array<Record<string, unknown>>;
-    text: string;
-    usage?: Record<string, unknown>;
-    model?: string;
-  }>();
   constructor(private readonly context: vscode.ExtensionContext) {
     // Gate via a facade + flag. Do NOT replace OutputChannel.appendLine with a
     // no-op: VS Code reuses named channels across reloads, so a previous no-op
@@ -159,12 +149,7 @@ export class BridgeServer {
     this._historyService = new HistoryService(this.context, this._log, (webview, functionName, payload) => {
       this._callWebviewJson(webview, functionName, payload);
     }, () => this._workspacePath, (provider, sessionId) => {
-      for (const [requestId, owner] of this._requestProvider) {
-        if (owner !== provider) continue;
-        const writing = this._lastSessionId.get(requestId);
-        if (!writing || writing === sessionId) return true;
-      }
-      return false;
+      return this._sessions.busy(provider, sessionId);
     });
     this._usageStatistics = new UsageStatisticsService(this.context, () => this._workspacePath);
     this._claudePlanUsage = new ClaudePlanUsageService(
@@ -176,7 +161,7 @@ export class BridgeServer {
       // The daemon edits files under the *effective* working directory, which
       // may differ from workspaceFolders[0] — issue #3: diff/undo broke when a
       // custom working directory was configured.
-      () => this.getEffectiveWorkingDirectory() || this._workspacePath,
+      webview => this._sessions.get(webview)?.cwd ?? this._workspacePath,
       context.subscriptions,
     );
     this._permissionIpc = new PermissionIpcService(
@@ -184,9 +169,9 @@ export class BridgeServer {
       () => this._webview,
       this.context.globalState,
       // Multi-window: route permission dialogs to the webview that owns the daemon turn.
-      (bridgeRequestId) => this._pendingWebviews.get(bridgeRequestId),
+      (bridgeRequestId) => this._sessions.owner(bridgeRequestId),
       // Used to refuse "active webview" fallback when multiple tabs are open.
-      () => this._knownWebviews.size,
+      () => this._sessions.size,
       // Dialog deadlines must match the webview's countdown setting.
       () => this._settingsStore.getPermissionDialogTimeoutSeconds(),
     );
@@ -194,7 +179,7 @@ export class BridgeServer {
     this._providerStore = new ProviderStore(context);
     this._slashCommands = new SlashCommandService(
       () => this._workspacePath,
-      () => this._activeProvider,
+      () => this.getActiveProvider(),
       this._log,
       () => this._providerStore.isCodexLocalConfigAuthorized(),
     );
@@ -212,7 +197,7 @@ export class BridgeServer {
         }
       }),
       vscode.workspace.onDidChangeWorkspaceFolders(() => {
-        this._workspacePath = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? '';
+        this._changeWorkspace(vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? '');
       })
     );
   }
@@ -230,19 +215,19 @@ export class BridgeServer {
   }
 
   getActiveProvider(): RuntimeProviderId {
-    return this._activeProvider;
+    return this._sessions.get(this._webview)?.provider ?? 'claude';
   }
 
   getSelectedModel(): string {
-    return this._selectedModel;
+    return this._sessions.get(this._webview)?.model ?? '';
   }
 
   getPermissionMode(): string {
-    return this.context.globalState.get<string>('ccg.permission_mode') ?? 'default';
+    return this._sessions.get(this._webview)?.mode ?? this.context.globalState.get<string>('ccg.permission_mode') ?? 'default';
   }
 
   getReasoningEffort(): string {
-    return this.context.globalState.get<string>('ccg.reasoning_effort') ?? '';
+    return this._sessions.get(this._webview)?.effort ?? this.context.globalState.get<string>('ccg.reasoning_effort') ?? '';
   }
 
   getCodexSandboxMode(): 'workspace-write' | 'danger-full-access' {
@@ -251,18 +236,7 @@ export class BridgeServer {
   }
 
   getEffectiveWorkingDirectory(): string {
-    return this.context.globalState.get<string>('ccg.working_directory') || this._workspacePath;
-  }
-
-  applySessionTemplate(template: SessionTemplate): boolean {
-    if (!supportsTemplates(template.provider)) return false;
-    this._activeProvider = template.provider;
-    this._selectedModel = template.model ?? '';
-    void this.context.globalState.update('ccg.permission_mode', template.permissionMode || 'default');
-    void this.context.globalState.update('ccg.reasoning_effort', template.reasoningEffort || '');
-    void this.context.globalState.update('ccg.working_directory', template.cwd || '');
-    this._updateStatusBarItem();
-    return true;
+    return this._sessions.get(this._webview)?.cwd || this._state('working_directory', '') || this._workspacePath;
   }
 
   requestAiText(
@@ -305,7 +279,6 @@ export class BridgeServer {
     return new Promise((resolve, reject) => {
       const timeout = setTimeout(() => {
         this._textRequestResolvers.delete(id);
-        this._requestEvents.delete(id);
         reject(new Error('AI text request timed out'));
       }, 120000);
       this._textRequestResolvers.set(id, {
@@ -315,7 +288,6 @@ export class BridgeServer {
         timeout,
         onProgress: options.onProgress,
       });
-      this._requestEvents.set(id, 'internal_ai_text_request');
       const msg = JSON.stringify({ id, method, params }) + '\n';
       this._log.appendLine(`[BRIDGE] Sending internal AI text request: id=${id} provider=${provider}`);
       this._bridgeProcess!.stdin!.write(msg);
@@ -328,16 +300,25 @@ export class BridgeServer {
       log: this._log,
       getWorkspacePath: () => this._workspacePath,
       callbacks: {
-        setActiveProvider: (provider) => {
-          this._selectedModel = '';
-          this._activeProvider = provider;
-          this._updateStatusBarItem();
+        setActiveProvider: (provider, webview) => {
+          const binding = this._sessions.get(webview);
+          if (binding && binding.provider !== provider) this._switch(binding, provider);
         },
-        getActiveProvider: () => this.getActiveProvider(),
-        setSelectedModel: (model) => {
-          this._selectedModel = model;
-          this._log.appendLine(`[BRIDGE] Model selected`);
-          this._updateStatusBarItem();
+        getActiveProvider: webview => this._sessions.get(webview)?.provider ?? 'claude',
+        getMode: webview => this._sessions.get(webview)?.mode,
+        setSelectedModel: (model, webview) => {
+          const binding = this._sessions.get(webview);
+          if (binding) binding.model = model;
+          if (webview === this._webview) this._updateStatusBarItem();
+        },
+        setEffort: (effort, webview) => {
+          const binding = this._sessions.get(webview);
+          if (binding) binding.effort = effort;
+        },
+        directoryChanged: webview => {
+          const binding = this._sessions.get(webview);
+          const cwd = this._state('working_directory', '') || this._workspacePath;
+          if (binding && binding.cwd !== cwd) this._switch(binding, binding.provider, '', this._workspacePath, cwd);
         },
         playSound: (content) => {
           this._playSound(content);
@@ -348,8 +329,9 @@ export class BridgeServer {
         sendDaemonRequest: (event, method, params, webview) => {
           this._sendDaemonRequest(event, method, params, webview);
         },
-        pushPermissionModeLive: (mode) => {
-          this._pushPermissionModeLive(mode);
+        pushPermissionModeLive: (mode, webview) => {
+          const binding = this._sessions.get(webview);
+          if (binding) this._pushPermissionModeLive(mode, binding);
         },
         loadHistoryData: (provider, webview) => {
           this._historyService.loadHistoryData(provider, webview);
@@ -358,7 +340,11 @@ export class BridgeServer {
           this._historyService.deepSearchHistory(provider, webview);
         },
         loadSession: (sessionId, provider, webview) => {
-          this._historyService.loadSession(sessionId, provider, webview);
+          const binding = this._sessions.get(webview);
+          if (!binding) return;
+          const runtime = isRuntimeProvider(provider) ? provider : binding.provider;
+          this._switch(binding, runtime, sessionId);
+          this._historyService.loadSession(sessionId, runtime, webview);
         },
         deleteHistorySession: (content, webview) => this._historyService.deleteHistorySession(content, webview),
         deleteHistorySessions: (content, webview) => this._historyService.deleteHistorySessions(content, webview),
@@ -402,11 +388,11 @@ export class BridgeServer {
         createNewTab: () => {
           this._createTabCallback?.();
         },
-        tabLoadingChanged: (content) => {
-          this._handleTabLoadingChanged(content);
+        tabLoadingChanged: (content, webview) => {
+          if (webview === this._webview) this._handleTabLoadingChanged(content);
         },
-        tabStatusChanged: (content) => {
-          this._handleTabStatusChanged(content);
+        tabStatusChanged: (content, webview) => {
+          if (webview === this._webview) this._handleTabStatusChanged(content);
         },
         updateStatusBarWidgetEnabled: (enabled) => {
           this._updateStatusBarWidgetEnabled(enabled);
@@ -452,30 +438,43 @@ export class BridgeServer {
 
   setWebview(webview: vscode.Webview) {
     this._webview = webview;
-    this._knownWebviews.add(webview);
+    this.registerWebview(webview);
     this._permissionIpc.start();
-    // Push UI language early so first paint can follow VS Code locale / user override
+    this._updateStatusBarItem();
     this.pushLanguageConfig(webview);
-    // Push current active file immediately when webview is ready
-    setTimeout(() => this._pushActiveFile(vscode.window.activeTextEditor), 500);
+    this._pushActiveFile(vscode.window.activeTextEditor, webview);
   }
 
-  /** Register a webview without making it the active target (multi-tab isolation). */
-  registerWebview(webview: vscode.Webview): void {
-    this._knownWebviews.add(webview);
+  registerWebview(webview: vscode.Webview, template?: SessionTemplate): string {
+    return this._sessions.register(webview, this._workspacePath,
+      this._state('working_directory', '') || this._workspacePath, this._state('permission_mode', 'default'),
+      this._state('reasoning_effort', ''), template).panelId;
   }
 
-  /** Drop a disposed webview so permission routing count stays accurate. */
   unregisterWebview(webview: vscode.Webview): void {
-    this._knownWebviews.delete(webview);
-    if (this._webview === webview) {
-      this._webview = undefined;
-    }
-    // Drop request→webview mappings that pointed at the disposed surface.
-    for (const [id, mapped] of this._pendingWebviews.entries()) {
-      if (mapped === webview) {
-        this._pendingWebviews.delete(id);
-      }
+    const binding = this._sessions.get(webview);
+    if (binding) this._release(binding);
+    this._sessions.close(webview);
+    if (this._webview === webview) this._webview = undefined;
+  }
+
+  private _release(binding: ChatBinding) {
+    for (const id of this._sessions.ids(binding)) this._finishRequest(id);
+  }
+
+  private _switch(binding: ChatBinding, provider: RuntimeProviderId, id = '', workspace = binding.workspace, cwd = binding.cwd) {
+    this._release(binding);
+    const next = this._sessions.replace(binding, provider, id, workspace, cwd);
+    if (binding.webview === this._webview) this._updateStatusBarItem();
+    return next;
+  }
+
+  private _changeWorkspace(workspace: string) {
+    if (workspace === this._workspacePath) return;
+    this._workspacePath = workspace;
+    for (const binding of this._sessions.pages) {
+      this._switch(binding, binding.provider, '', workspace, this._state('working_directory', '') || workspace);
+      binding.webview.postMessage({ type: 'session_id', content: '' });
     }
   }
 
@@ -597,28 +596,23 @@ export class BridgeServer {
   }
 
   private _refreshSlashCommands(webview: vscode.Webview): void {
-    this._slashCommands.refresh(webview);
+    this._slashCommands.refresh(webview, this._sessions.get(webview)?.provider);
   }
 
   private _handleFrontendReady(webview: vscode.Webview): void {
-    this._webview = webview;
     this._permissionIpc.start();
     // A page (re)load can silently drop the one-shot dialog-show injection;
     // replay pending dialogs (and unacknowledged closes) now that the page is ready.
     this._permissionIpc.replayPendingDialogs(webview);
     this._refreshSlashCommands(webview);
-    webview.postMessage({ type: 'mode_received', content: this._state('permission_mode', 'default') });
-    setTimeout(() => this._pushActiveFile(vscode.window.activeTextEditor), 100);
+    webview.postMessage({ type: 'mode_received', content: this._sessions.get(webview)?.mode });
+    this._pushActiveFile(vscode.window.activeTextEditor, webview);
   }
 
   private _handleCreateNewSession(webview: vscode.Webview): void {
-    this._lastModel.clear();
-    this._lastSessionId.clear();
-    this._activeSessionId = '';
-    this._activeRuntimeEpoch = '';
-    this._lastUsage.clear();
-    this._lastEpoch.clear();
-    this._reqIdToUserInputAsTyped.clear();
+    const binding = this._sessions.get(webview);
+    if (!binding) return;
+    this._switch(binding, binding.provider);
     webview.postMessage({ type: 'session_id', content: '' });
     this._log.appendLine('[BRIDGE] create_new_session handled');
   }
@@ -667,8 +661,9 @@ export class BridgeServer {
       zcode: 'ZCode',
       minimax: 'MiniMax',
     };
-    const provider = providerLabels[this._activeProvider] ?? this._activeProvider;
-    const model = this._selectedModel ? ` ${this._selectedModel}` : '';
+    const provider = providerLabels[this.getActiveProvider()];
+    const model = this.getSelectedModel() ? ` ${this.getSelectedModel()}` : '';
+    status ??= this._sessions.get(this._webview)?.status;
     const state = status ? ` ${status}` : '';
     this._statusBarItem.text = `$(comment-discussion) ${provider}${model}${state}`;
     this._statusBarItem.show();
@@ -705,7 +700,7 @@ export class BridgeServer {
 
       this._forceLog(`[STREAM] id=${id} taskCompletionNotification → panel toast`);
 
-      const webview = this._pendingWebviews.get(id) ?? this._webview;
+      const webview = this._resolveWebview(id);
       if (!webview) {
         this._forceLog(`[STREAM] id=${id} taskCompletionNotification skipped: no webview`);
         return;
@@ -795,18 +790,8 @@ export class BridgeServer {
     }
   }
 
-  private _lastModel = new Map<string, string>(); // id → model name
-  private _lastSessionId = new Map<string, string>(); // id → session id
-  /** Most recent Claude session id (for live permission-mode hot-swap). */
-  private _activeSessionId = '';
-  private _activeRuntimeEpoch = '';
   private _lastUsage = new Map<string, any>(); // id → last usage data
-  private _lastEpoch = new Map<string, string>(); // id → runtimeSessionEpoch (tabId)
   private _reqId = 0;
-  private _pendingWebviews = new Map<string, vscode.Webview>();
-  private _requestEvents = new Map<string, string>();
-  /** request id → runtime provider that owned the turn (for provider-scoped history writes). */
-  private _requestProvider = new Map<string, RuntimeProviderId>();
   private _streamStarted = new Set<string>();
   private _contentStarted = new Set<string>();
   private _inThinking = new Set<string>();
@@ -859,7 +844,7 @@ export class BridgeServer {
   private _emitStreamStart(id: string, webview: vscode.Webview) {
     if (!this._streamStarted.has(id)) {
       this._streamStarted.add(id);
-      this._updateStatusBarItem('Running');
+      this._requestStatus(id, 'Running');
       this._log.appendLine(`[STREAM] id=${id} → stream_start posted to webview`);
       webview.postMessage({ type: 'stream_start' });
     }
@@ -868,7 +853,7 @@ export class BridgeServer {
   private _emitStreamEnd(id: string, webview: vscode.Webview) {
     // Idempotent: STREAM_END line and msg.done both call this. After the first
     // delivery, request maps are cleared — a second call must not re-post stream_end.
-    if (!this._streamStarted.has(id) && !this._turnMessageBuffer.has(id) && !this._pendingWebviews.has(id)) {
+    if (!this._streamStarted.has(id) && !this._turnMessageBuffer.has(id) && !this._sessions.request(id)) {
       return;
     }
 
@@ -904,47 +889,39 @@ export class BridgeServer {
     this._streamStarted.delete(id);
     this._contentStarted.delete(id);
     this._inThinking.delete(id);
-    this._lastModel.delete(id);
-    this._lastSessionId.delete(id);
-    this._updateStatusBarItem('Idle');
+    this._requestStatus(id, 'Idle');
     if (shouldPostStreamEnd) {
       this._log.appendLine(`[STREAM] id=${id} → stream_end posted to webview`);
       webview.postMessage({ type: 'stream_end' });
       this._notifyTaskCompletion(id);
     }
     this._lastUsage.delete(id);
-    this._lastEpoch.delete(id);
-    // Keep _pendingWebviews / _requestEvents until msg.done so late SEND_ERROR
-    // (emitted after STREAM_END in some paths) can still resolve the request webview.
-    // Final cleanup happens in _cleanupRequest / done branch below via _finishRequest.
     this._latestAssistantPreview.delete(id);
     this._suppressTaskCompletionNotification.delete(id);
   }
 
   /** Drop request-scoped maps after the turn is fully finished (done envelope). */
   private _finishRequest(id: string): void {
-    this._pendingWebviews.delete(id);
-    this._requestEvents.delete(id);
-    this._requestProvider.delete(id);
+    this._sessions.finish(id);
+    this._reqIdToUserInputAsTyped.delete(id);
     this._streamStarted.delete(id);
     this._contentStarted.delete(id);
     this._inThinking.delete(id);
     this._turnMessageBuffer.delete(id);
     this._lastUsage.delete(id);
-    this._lastEpoch.delete(id);
-    this._lastModel.delete(id);
-    this._lastSessionId.delete(id);
     this._latestAssistantPreview.delete(id);
     this._suppressTaskCompletionNotification.delete(id);
   }
 
-  /** Prefer request-scoped webview; fall back to active panel after stream_end cleanup. */
-  private _resolveWebview(requestId?: string): vscode.Webview | undefined {
-    if (requestId) {
-      const pending = this._pendingWebviews.get(requestId);
-      if (pending) return pending;
-    }
-    return this._webview;
+  private _requestStatus(id: string, status: string) {
+    const binding = this._sessions.request(id)?.binding;
+    if (!binding) return;
+    binding.status = status;
+    if (binding.webview === this._webview) this._updateStatusBarItem(status);
+  }
+
+  private _resolveWebview(id: string) {
+    return this._sessions.request(id)?.binding.webview;
   }
 
   /**
@@ -956,17 +933,14 @@ export class BridgeServer {
     const text = this._reqIdToUserInputAsTyped.get(reqId);
     if (text == null) return;
     this._reqIdToUserInputAsTyped.delete(reqId);
-    const storageKey = this._getHistorySessionStorageKey(sessionId);
+    const binding = this._sessions.request(reqId)?.binding;
+    if (!binding) return;
+    const storageKey = inputKey(binding.workspace, binding.provider, sessionId);
     const all = this.context.globalState.get<Record<string, string[]>>(CCG_USER_INPUT_BY_SESSION_KEY) ?? {};
     const list = all[storageKey] ? [...all[storageKey]] : [];
     list.push(text);
     all[storageKey] = list;
     void this.context.globalState.update(CCG_USER_INPUT_BY_SESSION_KEY, all);
-  }
-
-  private _getHistorySessionStorageKey(sessionId: string): string {
-    const workspaceScope = sanitizeProjectPath(this._workspacePath);
-    return workspaceScope ? `${workspaceScope}::${sessionId}` : sessionId;
   }
 
   private _sendToBridge(event: string, content: string, webview: vscode.Webview) {
@@ -998,15 +972,14 @@ export class BridgeServer {
 
     let params: any = {};
     try { params = content ? JSON.parse(content) : {}; } catch { params = { text: content }; }
-    const effectiveWorkingDirectory = this.getEffectiveWorkingDirectory();
-    params.workspacePath = params.workspacePath ?? (effectiveWorkingDirectory || this._workspacePath);
-    params.cwd = params.cwd ?? effectiveWorkingDirectory;
-
-    const providerFromPayload = typeof params?.provider === 'string' ? params.provider : '';
-    const activeProvider: RuntimeProviderId =
-      isRuntimeProvider(providerFromPayload)
-        ? providerFromPayload
-        : this._activeProvider;
+    let binding = this._sessions.get(webview);
+    if (!binding) return;
+    params.workspacePath = binding.cwd;
+    params.cwd = binding.cwd;
+    const activeProvider = typeof params.provider === 'string' && isRuntimeProvider(params.provider)
+      ? params.provider : binding.provider;
+    if (isSend(event) && activeProvider !== binding.provider) binding = this._switch(binding, activeProvider);
+    params.runtimeSessionEpoch = binding.panelId + '-' + binding.generation;
 
     // Keep the Grok ACP daemon's long-lived cwd inside the workspace: a deleted
     // or out-of-project directory would otherwise root the persistent runtime
@@ -1049,18 +1022,7 @@ export class BridgeServer {
     // Scope abort to this webview's in-flight send requests so multi-window
     // stop only cancels that window (not every concurrent turn).
     if (event === 'abort') {
-      const targetRequestIds: string[] = [];
-      for (const [reqId, wv] of this._pendingWebviews.entries()) {
-        if (wv !== webview) continue;
-        const reqEvent = this._requestEvents.get(reqId);
-        if (
-          reqEvent === 'send_message' ||
-          reqEvent === 'send_message_with_attachments' ||
-          this._streamStarted.has(reqId)
-        ) {
-          targetRequestIds.push(reqId);
-        }
-      }
+      const targetRequestIds = this._sessions.ids(binding, true);
       // User Stop is not a successful completion — do not fire "任务完成" toast/sound
       // when the CLI process exits and stream_end is emitted after abort.
       for (const reqId of targetRequestIds) {
@@ -1120,8 +1082,8 @@ export class BridgeServer {
     }
 
     // Inject the selected model if not already set in params
-    if (!params.model && activeProvider === this._activeProvider && this._selectedModel) {
-      params.model = this._selectedModel;
+    if (!params.model && activeProvider === binding.provider && binding.model) {
+      params.model = binding.model;
     }
 
     if (
@@ -1137,11 +1099,7 @@ export class BridgeServer {
       );
     }
 
-    this._pendingWebviews.set(id, webview);
-    this._requestEvents.set(id, event);
-    if (event === 'send_message' || event === 'send_message_with_attachments') {
-      this._requestProvider.set(id, activeProvider);
-    }
+    this._sessions.track(id, event, binding, params);
     const msg = JSON.stringify({ id, method, params }) + '\n';
       if (!isHeartbeat) {
         this._log.appendLine(`[BRIDGE] Sending to daemon: id=${id} method=${method} msg_len=${msg.length}`);
@@ -1169,16 +1127,14 @@ export class BridgeServer {
    * Codex rebuilds thread options per turn, so only Claude and Grok (persistent
    * ACP runtime) and ZCode (persistent app-server) are hot-swapped.
    */
-  private _pushPermissionModeLive(mode: string): void {
-    const provider = this.getActiveProvider();
+  private _pushPermissionModeLive(mode: string, binding: ChatBinding): void {
+    binding.mode = mode;
+    const provider = binding.provider;
     if (provider !== 'claude' && provider !== 'grok' && provider !== 'zcode') {
       return;
     }
-    const sessionId = this._activeSessionId || undefined;
-    const runtimeSessionEpoch = this._activeRuntimeEpoch || undefined;
-    this._log.appendLine(
-      `[BRIDGE] pushPermissionModeLive mode=${mode} sessionId=${sessionId || '(none)'} epoch=${runtimeSessionEpoch || '(none)'}`,
-    );
+    const sessionId = binding.sessionId;
+    const runtimeSessionEpoch = binding.panelId + '-' + binding.generation;
     if (!this._bridgeProcess || this._bridgeProcess.killed) {
       this._startBridge();
     }
@@ -1205,13 +1161,10 @@ export class BridgeServer {
     }
 
     const id = String(++this._reqId);
-    this._pendingWebviews.set(id, webview);
-    this._requestEvents.set(id, event);
-    const normalizedParams = {
-      workspacePath: this.getEffectiveWorkingDirectory() || this._workspacePath,
-      cwd: this.getEffectiveWorkingDirectory(),
-      ...params,
-    };
+    const binding = this._sessions.get(webview);
+    if (!binding) return;
+    this._sessions.track(id, event, binding, params);
+    const normalizedParams = { ...params, workspacePath: binding.cwd, cwd: binding.cwd };
     const msg = JSON.stringify({ id, method, params: normalizedParams }) + '\n';
     this._log.appendLine(`[BRIDGE] Sending daemon request: id=${id} event=${event} method=${method}`);
     this._bridgeProcess.stdin.write(msg);
@@ -1315,7 +1268,6 @@ export class BridgeServer {
         clearTimeout(request.timeout);
         request.reject(new Error(`AI bridge daemon exited before request completed (${code ?? 'unknown'})`));
         this._textRequestResolvers.delete(id);
-        this._requestEvents.delete(id);
       }
     });
   }
@@ -1331,8 +1283,9 @@ export class BridgeServer {
       } else if (msg.event === 'title_generated') {
         const sessionId = typeof msg.sessionId === 'string' ? msg.sessionId.trim() : '';
         const title = typeof msg.title === 'string' ? msg.title.trim() : '';
-        if (sessionId && title && this._webview) {
-          this._callWebviewArgs(this._webview, 'updateSessionTitle', [sessionId, title]);
+        const owner = this._sessions.titleOwner(msg.id, sessionId, title);
+        if (owner) {
+          this._callWebviewArgs(owner, 'updateSessionTitle', [sessionId, title]);
         }
       }
       return;
@@ -1340,7 +1293,7 @@ export class BridgeServer {
 
     // heartbeat response — ignore after clearing request bookkeeping.
     if (msg.type === 'heartbeat') {
-      if (msg.id) this._cleanupRequest(msg.id);
+      if (msg.id) this._finishRequest(msg.id);
       return;
     }
 
@@ -1348,18 +1301,9 @@ export class BridgeServer {
       return;
     }
 
-    // Prefer request-scoped webview; fall back to active panel after STREAM_END
-    // clears _pendingWebviews (Codex often emits SEND_ERROR after STREAM_END).
-    const webview = this._resolveWebview(msg.id);
-    if (!webview) {
-      if (
-        msg.stderr !== undefined
-        || (typeof msg.line === 'string' && (msg.line.includes('[SEND_ERROR]') || msg.line.includes('"success":false')))
-      ) {
-        this._forceLog(`[CCG_ERROR] drop: no webview for id=${msg.id ?? ''} (send_error lost)`);
-      }
-      return;
-    }
+    const request = this._sessions.request(msg.id);
+    if (!request) return;
+    const { webview, provider, workspace } = request.binding;
 
     // Tagged stderr (e.g. [SEND_ERROR]) must still reach the UI. Daemon routes
     // console.error to msg.stderr; without this branch config/auth failures are
@@ -1393,7 +1337,7 @@ export class BridgeServer {
     // Streaming line events
     if (msg.line !== undefined) {
       const line: string = msg.line;
-      const requestEvent = this._requestEvents.get(msg.id);
+      const requestEvent = request.event;
 
       if (requestEvent === 'get_context_usage' && this._handleContextUsageLine(line, webview)) {
         return;
@@ -1479,45 +1423,25 @@ export class BridgeServer {
             content: `window.addToast && window.addToast(${JSON.stringify(hint)}, 'info')`,
           });
         }
-      } else if (line.startsWith('[SESSION_ID] ')) {
-        const sessionId = line.slice('[SESSION_ID] '.length).trim();
-        this._lastSessionId.set(msg.id, sessionId);
-        this._activeSessionId = sessionId;
+      } else if (line.startsWith('[SESSION_ID] ') || line.startsWith('[THREAD_ID] ')) {
+        const sessionId = line.slice(line.indexOf(' ') + 1).trim();
+        if (!request.chat || !sessionId) return;
+        request.sessionId = request.binding.sessionId = sessionId;
         this._flushUserInputDisplayForRequest(msg.id, sessionId);
         webview.postMessage({ type: 'session_id', content: sessionId });
-        // Record this session in our own index so history only shows plugin sessions
-        this._historyService.recordSessionId(sessionId, webview, this._requestProvider.get(msg.id));
-        // Send back the epoch (tabId) so webview can route messages to the correct tab
-        const epoch = this._lastEpoch.get(msg.id);
-        if (epoch) {
-          this._activeRuntimeEpoch = epoch;
-          webview.postMessage({ type: 'js_eval', content: `window.__ccg_onSessionEpoch && window.__ccg_onSessionEpoch(${JSON.stringify(sessionId)}, ${JSON.stringify(epoch)})` });
-        }
-      } else if (line.startsWith('[THREAD_ID] ')) {
-        // Codex runtime emits thread IDs; treat them as session IDs for UI/history compatibility.
-        const threadId = line.slice('[THREAD_ID] '.length).trim();
-        this._lastSessionId.set(msg.id, threadId);
-        this._activeSessionId = threadId;
-        this._flushUserInputDisplayForRequest(msg.id, threadId);
-        webview.postMessage({ type: 'session_id', content: threadId });
-        this._historyService.recordSessionId(threadId, webview, this._requestProvider.get(msg.id));
-        const epoch = this._lastEpoch.get(msg.id);
-        if (epoch) {
-          this._activeRuntimeEpoch = epoch;
-          webview.postMessage({ type: 'js_eval', content: `window.__ccg_onSessionEpoch && window.__ccg_onSessionEpoch(${JSON.stringify(threadId)}, ${JSON.stringify(epoch)})` });
-        }
+        this._historyService.recordSessionId(sessionId, webview, provider);
       } else if (line.startsWith('[MODEL] ')) {
         const model = line.slice('[MODEL] '.length).trim();
-        if (model) this._lastModel.set(msg.id, model);
+        if (model) request.model = model;
       } else if (line.startsWith('[MESSAGE] ')) {
         let payload = line.slice('[MESSAGE] '.length);
         // Extract model from assistant messages
         try {
           let parsed = JSON.parse(payload);
-          if (this._pendingWebviews.get(msg.id) === webview) {
+          if (request.chat) {
             this._fileUndo.observe({
-              webview, requestId: msg.id, provider: this._requestProvider.get(msg.id),
-              sessionId: this._lastSessionId.get(msg.id),
+              webview, requestId: msg.id, provider,
+              sessionId: request.sessionId,
             }, parsed);
           }
           parsed = sanitizeUserMessagePayload(parsed);
@@ -1548,7 +1472,7 @@ export class BridgeServer {
             });
           }
           if ((parsed.type === 'assistant' || parsed.type === 'user') && parsed.message?.content) {
-            const sid = this._lastSessionId.get(msg.id) ?? '';
+            const sid = request.sessionId;
             const text = this._historyService.extractCodexTextFromContent(parsed.message.content);
             if (parsed.type === 'assistant' && text.trim()) {
               // Codex non-streaming (or final-only CLI snapshots) may only send
@@ -1567,10 +1491,8 @@ export class BridgeServer {
             // [MESSAGE] with session ids — writing them here incorrectly lists those
             // turns under Codex history when the user switches providers.
             if (sid) {
-              const requestProvider =
-                this._requestProvider.get(msg.id) ?? this._activeProvider;
               if (
-                requestProvider === 'codex'
+                provider === 'codex'
                 && (text || this._historyService.extractCodexBlocksFromContent(parsed.message.content).length > 0)
               ) {
                 this._historyService.appendCodexHistoryMessage(
@@ -1583,7 +1505,7 @@ export class BridgeServer {
             }
           }
           if (parsed.type === 'assistant' && parsed.message?.model) {
-            this._lastModel.set(msg.id, parsed.message.model);
+            request.model = parsed.message.model;
           }
           // Also record usage from assistant messages directly (model + usage available together)
           if (parsed.type === 'assistant' && parsed.message?.usage) {
@@ -1592,16 +1514,17 @@ export class BridgeServer {
             const outputTokens = u.output_tokens ?? 0;
             const cacheRead = u.cache_read_input_tokens ?? 0;
             const cacheWrite = u.cache_creation_input_tokens ?? 0;
-            const model = parsed.message.model ?? this._lastModel.get(msg.id) ?? 'unknown';
-            const sessionId = this._lastSessionId.get(msg.id) ?? '';
+            const model = parsed.message.model ?? (request.model || 'unknown');
+            const sessionId = request.sessionId;
             this._usageStatistics.recordUsage({
+              provider, workspace, turnId: request.binding.panelId + msg.id,
               sessionId,
               model,
               inputTokens,
               outputTokens,
               cacheRead,
               cacheWrite,
-            }, { avoidDailyDoubleCount: true });
+            });
           }
           // Parse result message for token usage and final content
           if (parsed.type === 'result') {
@@ -1610,9 +1533,10 @@ export class BridgeServer {
             const outputTokens = usage.output_tokens ?? 0;
             const cacheRead = usage.cache_read_input_tokens ?? 0;
             const cacheWrite = usage.cache_creation_input_tokens ?? 0;
-            const model = this._lastModel.get(msg.id) ?? 'unknown';
-            const sessionId = parsed.session_id ?? '';
+            const model = (request.model || 'unknown');
+            const sessionId = request.sessionId || parsed.session_id || '';
             this._usageStatistics.recordUsage({
+              provider, workspace, turnId: request.binding.panelId + msg.id,
               sessionId,
               model,
               inputTokens,
@@ -1621,7 +1545,7 @@ export class BridgeServer {
               cacheWrite,
               costOverride: parsed.total_cost_usd,
               summary: typeof parsed.result === 'string' ? parsed.result.slice(0, 100) : undefined,
-            }, { avoidDailyDoubleCount: false });
+            });
             this._lastUsage.set(msg.id, {
               inputTokens,
               outputTokens,
@@ -1643,7 +1567,7 @@ export class BridgeServer {
                 webview.postMessage({ type: 'content_delta', content: parsed.result });
               }
             }
-            this._usageStatistics.postUsageUpdate(webview, inputTokens);
+            this._usageStatistics.postUsageUpdate(webview, inputTokens, { provider, model });
           }
           // Structural assistant/user messages (tool_use / tool_result) must open
           // the stream even when no CONTENT_DELTA has arrived yet — otherwise the
@@ -1696,19 +1620,20 @@ export class BridgeServer {
           const outputTokens: number = usage.output_tokens ?? 0;
           const cacheRead: number = usage.cache_read_input_tokens ?? 0;
           const cacheWrite: number = usage.cache_creation_input_tokens ?? 0;
-          const model = this._lastModel.get(msg.id) ?? 'unknown';
-          const sessionId = this._lastSessionId.get(msg.id) ?? '';
+          const model = (request.model || 'unknown');
+          const sessionId = request.sessionId;
 
           const { cost } = this._usageStatistics.recordUsage({
+            provider, workspace, turnId: request.binding.panelId + msg.id,
             sessionId,
             model,
             inputTokens,
             outputTokens,
             cacheRead,
             cacheWrite,
-          }, { avoidDailyDoubleCount: true });
+          });
           this._lastUsage.set(msg.id, { inputTokens, outputTokens, cacheRead, cacheWrite, cost, model, sessionId });
-          this._usageStatistics.postUsageUpdate(webview, inputTokens);
+          this._usageStatistics.postUsageUpdate(webview, inputTokens, { provider, model });
         } catch { /* ignore */ }
       } else if (!line.startsWith('[')) {
         // Daemon request-result envelopes (no protocol tag) must never become chat text.
@@ -1780,32 +1705,32 @@ export class BridgeServer {
     if (msg.done) {
       if (!msg.success) {
         this._reqIdToUserInputAsTyped.delete(msg.id);
-        const requestEvent = this._requestEvents.get(msg.id);
+        const requestEvent = request.event;
         if (requestEvent === 'get_context_usage') {
           this._callWebviewArgs(webview, 'onContextUsageError', [msg.error ?? 'Unknown error']);
-          this._cleanupRequest(msg.id);
+          this._finishRequest(msg.id);
           return;
         }
         if (requestEvent === 'rewind_files') {
           this._callWebviewJson(webview, 'onRewindResult', { success: false, message: msg.error ?? 'Unknown error' });
-          this._cleanupRequest(msg.id);
+          this._finishRequest(msg.id);
           return;
         }
         this._postSendError(webview, JSON.stringify(msg.error ?? 'Unknown error'), msg.id);
       } else {
-        const sid = this._lastSessionId.get(msg.id);
+        const sid = request.sessionId;
         if (sid) {
           this._flushUserInputDisplayForRequest(msg.id, sid);
         }
       }
-      const requestEvent = this._requestEvents.get(msg.id);
+      const requestEvent = request.event;
       if (
         requestEvent === 'get_context_usage' ||
         requestEvent === 'rewind_files' ||
         requestEvent === 'heartbeat' ||
         this._isMcpRequestEvent(requestEvent)
       ) {
-        this._cleanupRequest(msg.id);
+        this._finishRequest(msg.id);
       } else {
         this._emitStreamEnd(msg.id, webview);
         // STREAM_END keeps pending webview for late SEND_ERROR; done is the final envelope.
@@ -1877,7 +1802,6 @@ export class BridgeServer {
 
     if (msg.done) {
       this._textRequestResolvers.delete(msg.id);
-      this._requestEvents.delete(msg.id);
       clearTimeout(request.timeout);
       if (!msg.success) {
         request.reject(new Error(msg.error ?? 'Internal AI text request failed'));
@@ -2033,22 +1957,6 @@ export class BridgeServer {
     } catch {
       return null;
     }
-  }
-
-  private _cleanupRequest(id: string): void {
-    this._turnMessageBuffer.delete(id);
-    this._streamStarted.delete(id);
-    this._contentStarted.delete(id);
-    this._inThinking.delete(id);
-    this._lastModel.delete(id);
-    this._lastSessionId.delete(id);
-    this._lastUsage.delete(id);
-    this._lastEpoch.delete(id);
-    this._pendingWebviews.delete(id);
-    this._requestEvents.delete(id);
-    this._requestProvider.delete(id);
-    this._latestAssistantPreview.delete(id);
-    this._assistantTurnBuffer.delete(id);
   }
 
   private _playSound(content: string) {

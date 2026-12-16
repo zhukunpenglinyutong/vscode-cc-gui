@@ -25,6 +25,9 @@ const MODEL_PRICING: Record<string, { input: number; output: number; cacheRead: 
 };
 
 export interface UsageRecordInput {
+  turnId: string;
+  provider: string;
+  workspace: string;
   sessionId: string;
   model: string;
   inputTokens: number;
@@ -61,7 +64,7 @@ export class UsageStatisticsService {
     );
   }
 
-  recordUsage(input: UsageRecordInput, options: { avoidDailyDoubleCount: boolean }): { cost: number } {
+  recordUsage(input: UsageRecordInput): { cost: number } {
     const cost = input.costOverride ?? this.estimateCost(input.model, input.inputTokens, input.outputTokens, input.cacheRead, input.cacheWrite);
     const now = input.timestamp ?? Date.now();
     const dateKey = new Date(now).toISOString().slice(0, 10);
@@ -69,10 +72,13 @@ export class UsageStatisticsService {
     stats.sessions = Array.isArray(stats.sessions) ? stats.sessions : [];
     stats.dailyMap = stats.dailyMap && typeof stats.dailyMap === 'object' ? stats.dailyMap : {};
 
+    const sameSession = (s: UsageRecordInput) => s.sessionId === input.sessionId
+      && s.provider === input.provider && s.workspace === input.workspace;
+    const existing = stats.sessions.findIndex(sameSession);
+    const previous = stats.sessions[existing];
     if (input.sessionId) {
-      const existing = stats.sessions.findIndex((s: any) => s.sessionId === input.sessionId);
       const entry: any = {
-        sessionId: input.sessionId,
+        turnId: input.turnId, sessionId: input.sessionId, provider: input.provider, workspace: input.workspace,
         timestamp: now,
         model: input.model,
         usage: {
@@ -91,17 +97,17 @@ export class UsageStatisticsService {
     }
 
     const day = stats.dailyMap[dateKey] ?? { cost: 0, inputTokens: 0, outputTokens: 0, sessions: 0, modelsUsed: [] };
-    const alreadyToday = input.sessionId && stats.sessions.some((s: any) =>
-      s.sessionId === input.sessionId && new Date(s.timestamp).toISOString().slice(0, 10) === dateKey
-    );
+    const alreadyToday = previous && new Date(previous.timestamp).toISOString().slice(0, 10) === dateKey;
 
-    if (!options.avoidDailyDoubleCount || !alreadyToday || !input.sessionId) {
+    if (!alreadyToday || previous.turnId !== input.turnId) {
       day.cost += cost;
       day.inputTokens += input.inputTokens;
       day.outputTokens += input.outputTokens;
       day.sessions++;
     } else {
-      day.cost = (day.cost - (stats.sessions.find((s: any) => s.sessionId === input.sessionId)?.cost ?? 0)) + cost;
+      day.cost += cost - previous.cost;
+      day.inputTokens += input.inputTokens - previous.usage.inputTokens;
+      day.outputTokens += input.outputTokens - previous.usage.outputTokens;
     }
 
     if (!Array.isArray(day.modelsUsed)) {

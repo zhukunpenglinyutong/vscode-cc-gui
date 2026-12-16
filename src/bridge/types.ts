@@ -15,13 +15,16 @@ export interface BridgeHandler {
 export type { RuntimeProviderId };
 
 export interface BridgeCallbacks {
-  setActiveProvider(provider: RuntimeProviderId): void;
-  getActiveProvider(): RuntimeProviderId;
-  setSelectedModel(model: string): void;
+  setActiveProvider(provider: RuntimeProviderId, webview: vscode.Webview): void;
+  getActiveProvider(webview: vscode.Webview): RuntimeProviderId;
+  getMode(webview: vscode.Webview): string | undefined;
+  setEffort(effort: string, webview: vscode.Webview): void;
+  directoryChanged(webview: vscode.Webview): void;
+  setSelectedModel(model: string, webview: vscode.Webview): void;
   playSound(content: string): void;
   sendToBridge(event: string, content: string, webview: vscode.Webview): void;
   sendDaemonRequest(event: string, method: string, params: Record<string, unknown>, webview: vscode.Webview): void;
-  pushPermissionModeLive(mode: string): void;
+  pushPermissionModeLive(mode: string, webview: vscode.Webview): void;
   loadHistoryData(provider: string, webview: vscode.Webview): void;
   deepSearchHistory(provider: string, webview: vscode.Webview): void;
   loadSession(sessionId: string, provider: string | undefined, webview: vscode.Webview): void;
@@ -43,8 +46,8 @@ export interface BridgeCallbacks {
   frontendReady(webview: vscode.Webview): void;
   createNewSession(webview: vscode.Webview): void;
   createNewTab(webview: vscode.Webview): void;
-  tabLoadingChanged(content: string): void;
-  tabStatusChanged(content: string): void;
+  tabLoadingChanged(content: string, webview: vscode.Webview): void;
+  tabStatusChanged(content: string, webview: vscode.Webview): void;
   updateStatusBarWidgetEnabled(enabled: boolean): void;
   restartBridgeDaemon(): void;
   getBridgeProcessPid(): number | undefined;

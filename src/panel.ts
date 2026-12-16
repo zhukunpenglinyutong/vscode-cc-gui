@@ -59,9 +59,8 @@ export class CcGuiPanel implements vscode.WebviewViewProvider {
     previous?.forEach((disposable) => disposable.dispose());
 
     this._configureWebview(webviewView.webview);
-    webviewView.webview.html = this._getHtml(webviewView.webview);
-
     const disposables = this._bindWebview(webviewView.webview);
+    webviewView.webview.html = this._getHtml(webviewView.webview);
     disposables.push(
       webviewView.onDidChangeVisibility(() => {
         if (webviewView.visible) {
@@ -113,9 +112,8 @@ export class CcGuiPanel implements vscode.WebviewViewProvider {
       { ...this._webviewOptions(), retainContextWhenHidden: true }
     );
     panel.iconPath = vscode.Uri.joinPath(this.context.extensionUri, 'media', 'icon-small.svg');
-    panel.webview.html = this._getHtml(panel.webview, template);
-
     const messageDisposables = this._bindWebview(panel.webview, panel);
+    panel.webview.html = this._getHtml(panel.webview, template);
     const viewStateDisposable = panel.onDidChangeViewState((event) => {
       if (event.webviewPanel.active) {
         this._activateWebview(panel.webview, panel);
@@ -161,7 +159,10 @@ export class CcGuiPanel implements vscode.WebviewViewProvider {
   private _bindWebview(webview: vscode.Webview, panel?: vscode.WebviewPanel): vscode.Disposable[] {
     return [
       webview.onDidReceiveMessage((message) => {
-        this._activateWebview(webview, panel);
+        if (message?.type === 'focus') {
+          this._activateWebview(webview, panel);
+          return;
+        }
         if (panel) {
           this._syncPanelTitleFromMessage(panel, message);
         }
@@ -222,6 +223,7 @@ export class CcGuiPanel implements vscode.WebviewViewProvider {
   }
 
   private _getHtml(webview: vscode.Webview, template?: SessionTemplate): string {
+    const panelId = this.bridge.registerWebview(webview, template);
     const indexPath = path.join(this.context.extensionPath, 'webview', 'dist', 'index.html');
     if (!fs.existsSync(indexPath)) {
       return this._getLoadingHtml();
@@ -280,6 +282,9 @@ export class CcGuiPanel implements vscode.WebviewViewProvider {
 
         window.__CCGUI_SESSION_TEMPLATE__ = ${templateSeed};
         const vscode = acquireVsCodeApi();
+        window.__CCGUI_DRAFT_CACHE_KEY__ = ${JSON.stringify(panelId)};
+        window.__ccguiPageState = { getState: () => vscode.getState(), setState: value => vscode.setState(value) };
+        window.addEventListener('focus', () => vscode.postMessage({ type: 'focus' }));
         window.sendToJava = function(payload) {
           vscode.postMessage({ type: 'bridge', payload });
         };

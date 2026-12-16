@@ -24,10 +24,10 @@ export class WindowEventHandler implements BridgeHandler {
         this.context.callbacks.createNewTab(webview);
         return true;
       case 'tab_loading_changed':
-        this.context.callbacks.tabLoadingChanged(content);
+        this.context.callbacks.tabLoadingChanged(content, webview);
         return true;
       case 'tab_status_changed':
-        this.context.callbacks.tabStatusChanged(content);
+        this.context.callbacks.tabStatusChanged(content, webview);
         return true;
       case 'refresh_slash_commands':
         this.context.callbacks.refreshSlashCommands(webview);

@@ -1,4 +1,5 @@
-import { createContext, useContext, useMemo, useState, type ReactNode } from 'react';
+import { createContext, useContext, useMemo, useState, useEffect, useRef, type ReactNode } from 'react';
+import { readPageState, readTranscript, savePageState } from './pageState';
 import type { ClaudeMessage, SubagentHistoryResponse } from '../types';
 
 export const DEFAULT_STATUS = 'ready';
@@ -31,10 +32,24 @@ const MessagesContext = createContext<MessagesContextValue | null>(null);
  * to read setters via useMessages() directly, prop drilling will collapse.
  */
 export function MessagesProvider({ children }: { children: ReactNode }) {
-  const [messages, setMessages] = useState<ClaudeMessage[]>([]);
+  const [messages, setMessages] = useState(readTranscript);
   const [subagentHistories, setSubagentHistories] = useState<Record<string, SubagentHistoryResponse>>({});
   const [status, setStatus] = useState<string>(DEFAULT_STATUS);
-  const [loading, setLoading] = useState<boolean>(false);
+  const [loading, setLoading] = useState(() => readPageState().loading === true);
+  // The host replays the in-progress answer. Save accepted prompts and settled
+  // replies, avoiding a full transcript serialization for every text delta.
+  const savedPrompt = useRef<ClaudeMessage | undefined>(undefined);
+  useEffect(() => {
+    if (!loading) {
+      savedPrompt.current = undefined;
+      savePageState({ messages, loading });
+      return;
+    }
+    const prompt = messages.at(-1)?.isStreaming ? messages.at(-2) : messages.at(-1);
+    if (prompt && savedPrompt.current === prompt) return;
+    savedPrompt.current = prompt;
+    savePageState({ messages: messages.at(-1)?.isStreaming ? messages.slice(0, -1) : messages, loading });
+  }, [messages, loading]);
   const [loadingStartTime, setLoadingStartTime] = useState<number | null>(null);
   const [isThinking, setIsThinking] = useState<boolean>(false);
   const [streamingActive, setStreamingActive] = useState<boolean>(false);

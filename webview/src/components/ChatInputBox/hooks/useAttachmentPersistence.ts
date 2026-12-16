@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef } from 'react';
 import type { Attachment } from '../types.js';
-import { debugLog, debugError } from '../../../utils/debug.js';
+import { isAttachment, readPageState, savePageState } from '../../../contexts/pageState';
 
 /** localStorage key for chat input attachments draft */
 export const ATTACHMENTS_DRAFT_KEY = 'chat-input-attachments-draft';
@@ -8,134 +8,31 @@ export const ATTACHMENTS_DRAFT_KEY = 'chat-input-attachments-draft';
 /** Maximum size for serialized attachments draft (2MB) */
 const MAX_DRAFT_SIZE = 2097152; // 2 * 1024 * 1024
 
-/**
- * Check if localStorage is available and working
- */
-function canUseLocalStorage(): boolean {
-  try {
-    const testKey = '__localStorage_test__';
-    window.localStorage.setItem(testKey, 'test');
-    window.localStorage.removeItem(testKey);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-/**
- * Check if error is a quota exceeded error
- */
-function isQuotaExceededError(err: unknown): boolean {
-  const domError = err as { name?: unknown; code?: unknown } | null;
-  const name = typeof domError?.name === 'string' ? domError.name : '';
-  const code = typeof domError?.code === 'number' ? domError.code : undefined;
-
-  return (
-    name === 'QuotaExceededError' ||
-    name === 'NS_ERROR_DOM_QUOTA_REACHED' ||
-    code === 22 ||
-    code === 1014
-  );
-}
-
-/**
- * Validate if an object is a valid Attachment
- */
-function isValidAttachment(obj: unknown): obj is Attachment {
-  if (typeof obj !== 'object' || obj === null) return false;
-  const att = obj as Record<string, unknown>;
-  return (
-    typeof att.id === 'string' &&
-    typeof att.fileName === 'string' &&
-    typeof att.mediaType === 'string' &&
-    typeof att.data === 'string'
-  );
-}
-
-/**
- * Save attachments draft to localStorage
- * WARNING: Stores base64-encoded image data which can be large.
- * If size exceeds MAX_DRAFT_SIZE, silently skips save to prevent quota errors.
- */
 function saveAttachmentsDraft(attachments: Attachment[]): void {
-  if (!canUseLocalStorage()) {
+  if (window.__CCGUI_DRAFT_CACHE_KEY__) {
+    savePageState({ attachments });
     return;
   }
-
   try {
-    if (attachments.length === 0) {
-      // If no attachments, remove the draft
-      window.localStorage.removeItem(ATTACHMENTS_DRAFT_KEY);
-      debugLog('[AttachmentPersistence] Draft cleared');
+    const serialized = JSON.stringify(attachments);
+    if (!attachments.length || serialized.length > MAX_DRAFT_SIZE) {
+      localStorage.removeItem(ATTACHMENTS_DRAFT_KEY);
     } else {
-      const serialized = JSON.stringify(attachments);
-
-      // Check size before saving to prevent quota errors
-      if (serialized.length > MAX_DRAFT_SIZE) {
-        debugError(
-          `[AttachmentPersistence] Draft too large (${(serialized.length / 1024).toFixed(1)}KB), ` +
-          `max allowed is ${(MAX_DRAFT_SIZE / 1024).toFixed(0)}KB. Skipping save.`
-        );
-        return;
-      }
-
-      window.localStorage.setItem(ATTACHMENTS_DRAFT_KEY, serialized);
-      debugLog(`[AttachmentPersistence] Draft saved, count: ${attachments.length}, size: ${(serialized.length / 1024).toFixed(1)}KB`);
+      localStorage.setItem(ATTACHMENTS_DRAFT_KEY, serialized);
     }
-  } catch (error) {
-    if (isQuotaExceededError(error)) {
-      debugError('[AttachmentPersistence] Storage quota exceeded - cannot save attachments. Try removing some images.');
-    } else {
-      debugError('[AttachmentPersistence] Failed to save draft:', error);
-    }
+  } catch {
+    console.warn('[Chat] Attachment draft unavailable');
   }
 }
 
-/**
- * Load attachments draft from localStorage
- * Validates each attachment structure to prevent crashes from corrupted data
- */
 function loadAttachmentsDraft(): Attachment[] {
-  if (!canUseLocalStorage()) {
-    return [];
-  }
-
   try {
-    const stored = window.localStorage.getItem(ATTACHMENTS_DRAFT_KEY);
-    if (!stored) {
-      return [];
-    }
-
-    const parsed = JSON.parse(stored);
-    if (!Array.isArray(parsed)) {
-      debugError('[AttachmentPersistence] Invalid draft format, expected array');
-      window.localStorage.removeItem(ATTACHMENTS_DRAFT_KEY);
-      return [];
-    }
-
-    // Validate each attachment structure
-    const validAttachments = parsed.filter((item): item is Attachment => {
-      const isValid = isValidAttachment(item);
-      if (!isValid) {
-        debugError('[AttachmentPersistence] Invalid attachment structure, skipping:', item);
-      }
-      return isValid;
-    });
-
-    if (validAttachments.length < parsed.length) {
-      debugError(`[AttachmentPersistence] Skipped ${parsed.length - validAttachments.length} invalid attachments`);
-    }
-
-    debugLog('[AttachmentPersistence] Draft loaded, valid count:', validAttachments.length);
-    return validAttachments;
-  } catch (error) {
-    debugError('[AttachmentPersistence] Failed to load draft:', error);
-    // Clear corrupted data
-    try {
-      window.localStorage.removeItem(ATTACHMENTS_DRAFT_KEY);
-    } catch {
-      // Ignore cleanup errors
-    }
+    const value: unknown = window.__CCGUI_DRAFT_CACHE_KEY__
+      ? readPageState().attachments
+      : JSON.parse(localStorage.getItem(ATTACHMENTS_DRAFT_KEY) ?? '[]');
+    return Array.isArray(value) && value.every(isAttachment) ? value : [];
+  } catch {
+    // Corrupt drafts are never sent or merged with the current page.
     return [];
   }
 }
@@ -151,49 +48,24 @@ export interface UseAttachmentPersistenceOptions {
    */
   isControlled: boolean;
   /**
-   * Callback to restore attachments from localStorage on mount
+   * Callback to restore attachments from page storage on mount
    */
   onRestore: (attachments: Attachment[]) => void;
 }
 
 export interface UseAttachmentPersistenceReturn {
   /**
-   * Save current attachments to localStorage
+   * Save current attachments to page storage
    */
   saveDraft: () => void;
   /**
-   * Clear attachments draft from localStorage
+   * Clear attachments draft from page storage
    */
   clearDraft: () => void;
 }
 
-/**
- * useAttachmentPersistence - Persist input box attachments to localStorage
- *
- * IMPORTANT: This hook stores attachment metadata AND base64-encoded image data
- * in localStorage, which has limited quota (typically 5-10MB per domain).
- * Large images or multiple attachments may exceed the 2MB limit and fail to persist.
- *
- * Current Limitations:
- * - Max draft size: 2MB (base64 images can be 1-5MB each)
- * - If size exceeds limit, draft is silently skipped (logged to console)
- * - Consider IndexedDB for larger attachments in future
- *
- * Features:
- * - Auto-restore attachments on mount (uncontrolled mode only)
- * - Auto-save on attachments change (via useEffect)
- * - Clear draft when attachments are submitted
- * - Validates attachment structure on load to prevent crashes
- * - Handles localStorage quota errors gracefully
- *
- * This ensures attachments survive page navigation (history/settings view switches).
- * Fixes bug where attachments were lost while text drafts were preserved.
- *
- * @param options.attachments - Current attachments state
- * @param options.isControlled - Whether parent manages attachments (if true, persistence disabled)
- * @param options.onRestore - Callback to restore attachments from localStorage on mount
- * @returns Methods to manually save or clear draft (auto-save is default)
- */
+// VS Code keeps the attachment draft in its own Webview state. The legacy
+// transport retains its previous localStorage limit.
 export function useAttachmentPersistence({
   attachments,
   isControlled,
@@ -238,10 +110,7 @@ export function useAttachmentPersistence({
 
   // Clear draft (stable reference - no dependencies)
   const clearDraft = useCallback(() => {
-    if (canUseLocalStorage()) {
-      window.localStorage.removeItem(ATTACHMENTS_DRAFT_KEY);
-      debugLog('[AttachmentPersistence] Draft cleared manually');
-    }
+    saveAttachmentsDraft([]);
   }, []);
 
   return { saveDraft, clearDraft };

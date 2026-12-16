@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { readPageText, savePageState } from './pageState';
 import type { HistoryData } from '../types';
 
 export interface SessionContextValue {
@@ -23,8 +24,11 @@ const SessionContext = createContext<SessionContextValue | null>(null);
  * Stage 2 of TASK-P1-01.
  */
 export function SessionProvider({ children }: { children: ReactNode }) {
-  const [currentSessionId, setCurrentSessionIdState] = useState<string | null>(null);
-  const [customSessionTitle, setCustomSessionTitleState] = useState<string | null>(null);
+  const [currentSessionId, setCurrentSessionIdState] = useState(() => readPageText('sessionId'));
+  const [customSessionTitle, setCustomSessionTitleState] = useState(() => readPageText('title'));
+  useEffect(() => {
+    savePageState({ sessionId: currentSessionId, title: customSessionTitle });
+  }, [currentSessionId, customSessionTitle]);
   const [historyData, setHistoryData] = useState<HistoryData | null>(null);
 
   const currentSessionIdRef = useRef<string | null>(currentSessionId);

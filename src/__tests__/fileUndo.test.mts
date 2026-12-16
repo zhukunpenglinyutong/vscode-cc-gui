@@ -226,9 +226,10 @@ test('the same Claude Edit pair reaches the host from daemon messages with or wi
   for (const id of ['initial', 'resumed']) {
     const f = file(id, 'user\r\nbefore');
     bridge._fileUndo = service;
-    bridge._pendingWebviews.set(id, webview);
-    bridge._requestProvider.set(id, 'claude');
-    if (id === 'initial') bridge._lastSessionId.set(id, 'session');
+    bridge.registerWebview(webview);
+    const binding = bridge._sessions.get(webview);
+    binding.sessionId = id === 'initial' ? 'session' : '';
+    bridge._sessions.track(id, 'send_message', binding, {});
     function message(type: string, block: object) {
       const data = { type, session_id: 'session', message: { role: type, content: [block] } };
       bridge._handleDaemonLine({ id, line: '[MESSAGE] ' + JSON.stringify(data) });

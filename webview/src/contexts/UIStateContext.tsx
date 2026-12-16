@@ -1,9 +1,10 @@
-import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useMemo, useState, useEffect, type ReactNode } from 'react';
 import type { ToastMessage } from '../components/Toast';
 import type { SettingsTab } from '../components/settings/SettingsSidebar';
 import type { ProviderManageTab } from '../components/settings/ProviderTabSection';
 import type { ContextInfo, ViewMode } from '../hooks';
 import { APP_VERSION } from '../version/version';
+import { readPageText, savePageState } from './pageState';
 import { DEFAULT_STATUS } from './MessagesContext';
 import { forceWebviewRepaint } from '../utils/forceWebviewRepaint';
 
@@ -64,7 +65,8 @@ export function UIStateProvider({ children }: { children: ReactNode }) {
     return lastSeen !== APP_VERSION;
   });
   const [contextInfo, setContextInfo] = useState<ContextInfo | null>(null);
-  const [draftInput, setDraftInput] = useState<string>('');
+  const [draftInput, setDraftInput] = useState(() => readPageText('draft') ?? '');
+  useEffect(() => { savePageState({ draft: draftInput }); }, [draftInput]);
   const [searchOpen, setSearchOpen] = useState<boolean>(false);
 
   const addToast = useCallback((message: string, type: ToastMessage['type'] = 'info', durationMs?: number) => {

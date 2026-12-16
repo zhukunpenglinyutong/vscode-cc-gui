@@ -99,7 +99,7 @@ export class SessionTemplateService {
     );
     if (!picked) return;
 
-    if (!this.bridge.applySessionTemplate(picked.template)) return this.unsupported();
+    if (!supportsTemplates(picked.template.provider)) return this.unsupported();
     this.panel.openChatTab(picked.template.name, picked.template);
     vscode.window.showInformationMessage(`Created session from template: ${picked.template.name}`);
   }

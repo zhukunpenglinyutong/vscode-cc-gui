@@ -1,4 +1,5 @@
-import { useState, useCallback, useEffect } from 'react';
+import { useState, useCallback, useEffect, useRef } from 'react';
+import { readQueue, savePageState } from '../contexts/pageState';
 import type { Attachment } from '../components/ChatInputBox/types';
 
 export interface QueuedMessage {
@@ -36,7 +37,9 @@ export function useMessageQueue({
   isLoading,
   onExecute,
 }: UseMessageQueueOptions): UseMessageQueueReturn {
-  const [queue, setQueue] = useState<QueuedMessage[]>([]);
+  const [queue, setQueue] = useState(readQueue);
+  const paused = useRef(queue.length > 0 && !isLoading);
+  useEffect(() => { savePageState({ queue }); }, [queue]);
 
   // Generate unique ID
   const generateId = useCallback(() => {
@@ -72,8 +75,10 @@ export function useMessageQueue({
   // covers messages enqueued while `isLoading` was already flipping to false.
   useEffect(() => {
     if (isLoading || queue.length === 0) {
+      paused.current = false;
       return;
     }
+    if (paused.current) return;
     const nextMessage = queue[0];
     setQueue(prev => prev.slice(1));
     onExecute(nextMessage.content, nextMessage.attachments);

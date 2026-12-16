@@ -8,7 +8,7 @@ for (const type of ['assistant', 'result']) {
     test(`${type} emits text exactly once (streamed=${streamed})`, () => {
       const { bridge, webview, messages } = bridgeFixture('');
       const id = '1';
-      bridge._pendingWebviews.set(id, webview);
+      bridge._sendToBridge('send_message', JSON.stringify({ text: '1+1' }), webview);
       if (streamed) bridge._handleDaemonLine({ id, line: '[CONTENT_DELTA] "2"' });
       const snapshot = type === 'assistant'
         ? { type, message: { content: [{ type: 'text', text: '2' }] } }

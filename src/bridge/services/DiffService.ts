@@ -23,7 +23,7 @@ export class DiffService {
    * working directory). Used to resolve relative paths and as git cwd.
    */
   constructor(
-    private readonly getBaseDir: () => string,
+    private readonly getBaseDir: (webview?: vscode.Webview) => string,
     subscriptions: vscode.Disposable[],
   ) {
     subscriptions.push(
@@ -59,11 +59,12 @@ export class DiffService {
   }
 
   /** Use immutable documents on both sides, including for stale or unverified edits. */
-  async showFileChangeDiff(content: string): Promise<void> {
+  async showFileChangeDiff(content: string, webview?: vscode.Webview): Promise<void> {
     const data = this.safeJson<unknown>(content, null);
     if (!isRecord(data) || typeof data.filePath !== 'string') return;
     try {
-      const filePath = resolveUndoTarget(data.filePath, this.baseDir());
+      const baseDir = this.getBaseDir(webview);
+      const filePath = resolveUndoTarget(data.filePath, baseDir);
       const name = path.basename(filePath);
       const editor = vscode.workspace.textDocuments.find(doc =>
         doc.uri.scheme === 'file' && doc.uri.fsPath === filePath);
@@ -77,7 +78,7 @@ export class DiffService {
           label = 'Before edits';
         } catch {
           // HEAD is only an alternative comparison. Never restore a file from it.
-          const head = await this.gitShowHeadFile(filePath);
+          const head = await this.gitShowHeadFile(filePath, baseDir);
           const snippets = operations.filter(isUndoOperation).map(op => op.newString).join('\n…\n');
           before = head ?? snippets;
           label = head !== null ? 'HEAD' : 'Recorded snippets';
@@ -182,8 +183,7 @@ export class DiffService {
   }
 
   /** Read file content at HEAD, or null if unavailable. */
-  private async gitShowHeadFile(filePath: string): Promise<string | null> {
-    const baseDir = this.baseDir();
+  private async gitShowHeadFile(filePath: string, baseDir: string): Promise<string | null> {
     if (!baseDir) return null;
     // Tolerate case-only differences (Windows drive letter, macOS FS) — a
     // case-sensitive path.relative would report the file as outside the base.
@@ -204,12 +204,6 @@ export class DiffService {
     } catch {
       return null;
     }
-  }
-
-  /** Effective working directory of the daemon, falling back to workspace folder[0]. */
-  private baseDir(): string {
-    const dir = this.getBaseDir() || vscode.workspace.workspaceFolders?.[0]?.uri.fsPath || '';
-    return dir ? path.resolve(dir) : '';
   }
 
   /**

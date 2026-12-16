@@ -63,8 +63,7 @@ export class SlashCommandService {
     private readonly isCodexLocalConfigAuthorized: () => boolean = () => false,
   ) {}
 
-  refresh(webview: vscode.Webview): void {
-    const provider = this.getActiveProvider();
+  refresh(webview: vscode.Webview, provider = this.getActiveProvider()): void {
     const workspacePath = this.getWorkspacePath();
     const activeFile = vscode.window.activeTextEditor?.document.uri.scheme === 'file'
       ? vscode.window.activeTextEditor.document.uri.fsPath

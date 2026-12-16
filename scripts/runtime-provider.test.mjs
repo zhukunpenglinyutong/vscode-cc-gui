@@ -13,14 +13,14 @@ test('slash commands and send fallbacks respect the actual provider', t => {
   mkdirSync(skill, { recursive: true });
   writeFileSync(join(skill, 'SKILL.md'), 'Claude instruction');
   const { bridge, webview, messages, writes } = bridgeFixture(cwd);
-  bridge._selectedModel = 'claude-model';
+  bridge._sessions.get(webview).model = 'claude-model';
   for (const provider of ['claude', 'codex', 'grok']) {
     bridge._sendToBridge('send_message', JSON.stringify({ provider, text: '/demo' }), webview);
   }
   assert.deepEqual(writes.map(w => w.params.text), ['Claude instruction', '/demo', '/demo']);
   assert.deepEqual(writes.map(w => w.params.model), ['claude-model', undefined, undefined]);
   for (const provider of ['claude', 'codex', 'grok']) {
-    bridge._activeProvider = provider;
+    bridge._switch(bridge._sessions.get(webview), provider);
     bridge._slashCommands.refresh(webview);
   }
   const menus = messages.filter(m => m.type === 'update_slash_commands').map(m => JSON.parse(m.content));
@@ -37,11 +37,14 @@ function templateFixture(provider) {
     showWarningMessage: message => warnings.push(message), showInformationMessage() {},
   };
   const { SessionTemplateService } = loadHost('src/sessionTemplate.ts', { window });
-  const { bridge, state } = bridgeFixture('/project', window);
-  bridge._activeProvider = provider;
-  bridge._selectedModel = 'model-' + provider;
+  const { bridge, state, webview } = bridgeFixture('/project', window);
+  bridge._switch(bridge._sessions.get(webview), provider).model = 'model-' + provider;
   const service = new SessionTemplateService(bridge.context, bridge, {
-    openChatTab: (...args) => opened.push(args),
+    openChatTab: (...args) => {
+      opened.push(args);
+      bridge._webview = {};
+      bridge.registerWebview(bridge._webview, args[1]);
+    },
   });
   return { service, bridge, state, opened, warnings };
 }
@@ -63,11 +66,13 @@ for (const provider of ['claude', 'codex']) {
   test(provider + ' template seeds the new tab even if preferences changed', async () => {
     const { service, bridge, opened } = templateFixture(provider);
     await service.saveCurrentSessionAsTemplate();
-    bridge._activeProvider = 'pi';
-    bridge._selectedModel = 'other';
+    const other = bridge._switch(bridge._sessions.get(bridge._webview), 'pi');
+    other.model = 'other';
     await service.createSessionFromTemplate();
     assert.equal(bridge.getActiveProvider(), provider);
     assert.equal(bridge.getSelectedModel(), 'model-' + provider);
+    assert.equal(other.model, 'other');
+    assert.equal(other.provider, 'pi');
     assert.equal(opened[0][0], 'Demo');
     assert.equal(opened[0][1]?.provider, provider);
   });
