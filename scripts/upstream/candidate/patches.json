@@ -1,8 +1,8 @@
 {
   "raw": "25c7d523a8d7352ca5e73f0e1436929015a6a1f7",
   "patched": {
-    "webview": "fe9a0d7c5730c04ccc7ecda4312ee2a50972f3f1",
-    "ai-bridge": "eda2b85173d116435e98e6e37f40cadd592cd46d"
+    "webview": "20cfbbee8dcae752754bdf3f92080e79f3d88124",
+    "ai-bridge": "636ab7767c53051c44fcf22ef2a6317e91138f8b"
   },
   "samples": {
     "path": "docs/opencode/samples/opencode-1.18.32",
@@ -46,7 +46,7 @@
         "webview/src/main.tsx",
         "webview/src/utils/dialogStateStorage.ts"
       ],
-      "tests": "page-protocol、preview、chat、dialog-routing",
+      "tests": "page-protocol、preview、chat、dialog-routing、chat、codex-interactions-d",
       "retireWhen": "上游可注入 VS 页面存储、对话框令牌和本地化回执"
     },
     {
@@ -58,7 +58,7 @@
         "webview/src/components/ChatInputBox/hooks/useNativeEventCapture.ts",
         "webview/src/components/ChatInputBox/hooks/usePasteAndDrop.ts"
       ],
-      "tests": "dropPathUtils、preview、runtime-c",
+      "tests": "dropPathUtils、preview、runtime-c、codexCatalog",
       "retireWhen": "上游支持 VS 资源 URI、文件解析和选区"
     },
     {
@@ -75,11 +75,11 @@
         "webview/src/hooks/windowCallbacks/registerCallbacks/usageModeCallbacks.ts",
         "webview/src/useAppChatController.ts"
       ],
-      "tests": "chat、stream.integration、stream-c、steer-c、history-c",
+      "tests": "chat、stream.integration、stream-c、steer-c、history-c、codex-runtime-d、codexModes、codexHistory",
       "retireWhen": "上游支持有代次的确认、恢复、停止与插入协议"
     },
     {
-      "responsibility": "Claude 专属能力与状态",
+      "responsibility": "渠道专属能力与状态",
       "paths": [
         "webview/src/components/ChatInputBox/SdkStatusBar.tsx",
         "webview/src/components/ChatInputBox/selectors/ModelConfigSelect.tsx",
@@ -89,11 +89,11 @@
         "webview/src/hooks/useModelProviderState.ts",
         "webview/src/hooks/useSessionSuppliers.ts"
       ],
-      "tests": "preview、chat、preview-host、session-profile",
+      "tests": "preview、chat、preview-host、session-profile、codexModes、codexCatalog",
       "retireWhen": "按 D/F/G 各渠道适配进度拆掉对应开关"
     },
     {
-      "responsibility": "暂未适配的入口和平台能力",
+      "responsibility": "预览入口、分渠道开关和平台能力",
       "paths": [
         "webview/src/components/AppHeader.tsx",
         "webview/src/components/ChatHeader/ChatHeader.tsx",
@@ -114,8 +114,67 @@
         "webview/src/contexts/UIStateContext.tsx",
         "webview/src/useAppGlobalEffects.ts"
       ],
-      "tests": "preview、preview-host、runtime-provider",
+      "tests": "preview、preview-host、runtime-provider、codex、codexModes、codexHistory、codexCatalog",
       "retireWhen": "E/G 恢复有权限校验及真实回执的操作，平台豁免保留"
+    },
+    {
+      "responsibility": "原生 CLI 解析与额度查询",
+      "paths": [
+        "ai-bridge/daemon.js",
+        "ai-bridge/services/codex/codex-appserver-service.js",
+        "ai-bridge/services/codex/codex-cli-probe.js",
+        "ai-bridge/services/codex/persistent-codex-service.js"
+      ],
+      "tests": "codex-cli-d、codex-catalog-integration-d、native-chat-real",
+      "retireWhen": "上游支持 argv 探测输出和当前 CLI 登录态的只读额度查询"
+    },
+    {
+      "responsibility": "Codex 渠道菜单与重载审批",
+      "paths": [
+        "webview/src/components/AskUserQuestionDialog.tsx",
+        "webview/src/components/ChatInputBox/selectors/ProviderOptionRow.tsx",
+        "webview/src/components/ChatInputBox/selectors/ProviderSelect.tsx",
+        "webview/src/components/PermissionDialog.tsx",
+        "webview/src/hooks/windowCallbacks/registerCallbacks/permissionCallbacks.ts"
+      ],
+      "tests": "codex、chat、codex-interactions-d",
+      "retireWhen": "上游按宿主能力隐藏渠道，并回传每次投递的令牌和序号"
+    },
+    {
+      "responsibility": "权限、工作区差异与撤销",
+      "paths": [
+        "webview/src/components/ChatInputBox/selectors/ModeSelect.tsx",
+        "webview/src/components/StatusPanel/StatusPanel.tsx",
+        "webview/src/hooks/useCodexWorkspaceDiff.ts",
+        "webview/src/hooks/useFileUndo.ts"
+      ],
+      "tests": "codexModes、codex-modes-integration-d",
+      "retireWhen": "上游区分已选和实际权限，撤销等待 VS 会话匹配的结果"
+    },
+    {
+      "responsibility": "原生模型、技能、额度与 MCP 配置",
+      "paths": [
+        "webview/src/components/mcp/CodexMcpMenu.css",
+        "webview/src/components/mcp/CodexMcpMenu.tsx",
+        "webview/src/components/mcp/useCodexMcpConfig.ts",
+        "webview/src/hooks/providers/useCliModels.ts",
+        "webview/src/hooks/useCodexNativeCatalog.ts",
+        "webview/src/hooks/useCodexPlanUsage.ts"
+      ],
+      "tests": "codexCatalog、codex-catalog-d、codex-catalog-integration-d",
+      "retireWhen": "上游按 VS 绑定失效目录缓存，支持受保护 TOML 更新和失败重试"
+    },
+    {
+      "responsibility": "原生历史来源、归档与子代理",
+      "paths": [
+        "webview/src/App.tsx",
+        "webview/src/components/history/HistoryItemMeta.tsx",
+        "webview/src/hooks/useHistoryLoader.ts",
+        "webview/src/types/index.ts",
+        "webview/src/utils/subagentResult.ts"
+      ],
+      "tests": "codexHistory、codex-history-d、native-history-real",
+      "retireWhen": "上游提供 VS 当前页的真实归档状态、子代理归属和空页续查"
     }
   ]
 }

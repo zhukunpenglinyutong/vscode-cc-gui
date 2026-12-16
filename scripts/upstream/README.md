@@ -8,7 +8,7 @@
 
 ## 执行文档
 
-**A 已确认，B 已交付，C1–C5 已形成 Claude 单渠道候选包，等待人工界面验收。** 见 [C 执行记录](phases/03-claude-preview.md#执行记录)、[离线手测与回退](verify-claude-preview.md)、[固定来源与补丁](candidate/README.md)、[B 双页验证](verify-sessions.md)和 [A 回退包](phases/01-baseline.md#执行记录)。D–H 尚未开始。`lastVerified` 与 `lastPublished` 保持空值。
+**A、B、C 已完成开发，D1–D6 已形成 Claude 与 Codex 双渠道候选，待人工验收。** 见 [D 执行记录](phases/04-codex.md#执行记录)、[离线手测及回退](verify-codex.md)、[24 项协议](v0.7-events.md#d-预览协议实测范围)、[固定来源与补丁](candidate/README.md)、[C 回退包](verify-claude-preview.md)、[B 双页验证](verify-sessions.md)和 [A 数据保护](phases/01-baseline.md#执行记录)。E–H 尚未开始。`lastVerified` 与 `lastPublished` 保持空值。
 
 下文的差距、工期与初始实测保留为规划时的历史基准。当前安装和检查命令以 [跟版流程](sync.md) 与各阶段执行记录为准。
 

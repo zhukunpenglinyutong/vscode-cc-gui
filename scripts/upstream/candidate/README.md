@@ -34,7 +34,18 @@
 | webview | `939b3e88aea2b30c09d246f3ed7a68875e020646` | `fe9a0d7c5730c04ccc7ecda4312ee2a50972f3f1` |
 | ai-bridge | `2c7dda56f4c87becf52df31cbffcbbe2977f83db` | `eda2b85173d116435e98e6e37f40cadd592cd46d` |
 
-[patches.json](patches.json) 按 8 组登记全部 52 个路径、测试及退出条件。相对原树，前端 48 个文件，桥接 4 个文件，共增加 427 行、移除 147 行。宿主、VS 构建、启动、输入和队列辅助逻辑及回归由 `src/`、`vscode-webview/` 和 `scripts/` 独立维护。
+C 结束时按 8 组登记全部 52 个路径、测试及退出条件。相对原树，前端 48 个文件，桥接 4 个文件，共增加 427 行、移除 147 行。宿主、VS 构建、启动、输入和队列辅助逻辑及回归由 `src/`、`vscode-webview/` 和 `scripts/` 独立维护。
+
+## D 的补丁复核
+
+沿用 C 的导入点与固定上游，未变更依赖和锁文件。[patches.json](patches.json) 的 13 组覆盖 76 个不同路径，包含前端 68、桥接 8，相对原始导入增加 980 行、移除 209 行。C 已登记的跨阶段文件仍各归一组，同时补列 D 的回归。D 修改了 17 个原登记文件，新增 24 条路径。每组都记录了适配何时可以移除。
+
+| 目录 | D 适配 tree | 主要边界 |
+| --- | --- | --- |
+| webview | `20cfbbee8dcae752754bdf3f92080e79f3d88124` | 页面回执、交互身份、原生能力与历史展示。VS 专用订阅和回归保留在共享目录外 |
+| ai-bridge | `636ab7767c53051c44fcf22ef2a6317e91138f8b` | 探测 CLI 的参数和版本、当前 CLI 账号只读额度。沿用原有 app-server 线程、问答和历史实现 |
+
+宿主按 [24 项消息记录](../v0.7-events.md#d-预览协议实测范围)复核新上游。优先重验失去页面归属、跨线程、拒绝权限、配置冲突和空中间页。候选尚待人工验收，`source.json` 的原始上游标识、验收和发布字段保持不动。
 
 **依赖复核**　根依赖未升级。共享目录使用原快照锁文件。React/React DOM 的声明由 ^19.2.0 变为 ^19.3.0。新增开发依赖 es-module-lexer 和 Playwright，前者用于解析分块引用，后者仅保留上游测试。移除旧 singlefile、Tailwind Vite 插件、clsx、motion、react-day-picker、tailwind-merge。桥接新增 smol-toml 1.9.0 与 yaml 2.9.1，保留 sql.js 与实际 WASM。VS 构建只产出 VS Webview 所需资源，跳过 JetBrains 原生 Markdown 独立窗口及 Java 资源复制。
 

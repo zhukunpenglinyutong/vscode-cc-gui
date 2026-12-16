@@ -111,10 +111,10 @@ npm --prefix ai-bridge ci
 npm --prefix webview ci
 node scripts/upstream/candidate/check-patches.mjs
 npm run check:baseline
-npm run package:preview
+npm run package:codex
 ```
 
-`package:preview` 先执行 `npm run check`。已有包时用 `npm run package:preview -- ccgui-review.vsix` 指定未占用的本地文件名。当前使用 VS 自有的版本生成和构建入口。**不能原样执行上游的 Gradle 版本读取及资源拷贝**。同时补测依赖的实际运行位置，区分 CI 的 Node、Extension Host 内置 Node、用户配置的外部 Node。
+D 的 `package:codex` 调用 `package:preview`，默认输出 `ccgui-phase-d-preview.vsix`。C 的回退包从 `1b46f08` 独立导出，不能用 D 的源码重建 C。打包先执行 `npm run check`。已有包时用 `npm run package:preview -- ccgui-review.vsix` 指定未占用的本地文件名。当前使用 VS 自有的版本生成和构建入口。**不能原样执行上游的 Gradle 版本读取及资源拷贝**。同时补测依赖的实际运行位置，区分 CI 的 Node、Extension Host 内置 Node、用户配置的外部 Node。
 
 | 必过项 | 具体检查 |
 | --- | --- |
