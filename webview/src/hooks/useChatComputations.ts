@@ -22,7 +22,6 @@ import {
 import { FILE_MODIFY_TOOL_NAMES, isToolName } from '../utils/toolConstants';
 import { extractSubagentsFromMessages, useSubagents } from './useSubagents';
 import { useCodexSubagentStatusPolling } from './useCodexSubagentStatusPolling';
-import { useFileChanges } from './useFileChanges';
 import { useFileChangesManagement } from './useFileChangesManagement';
 import type { useMessageProcessing } from './useMessageProcessing';
 
@@ -196,21 +195,8 @@ export function useChatComputations({
   // File changes (depend on findToolResult which is now stable above).
   const fileChangeMgmt = useFileChangesManagement({
     currentSessionId, currentSessionIdRef, messages,
-    getContentBlocks, findToolResult,
+    getContentBlocks, findToolResult, subagentHistories,
   });
-  const fileChanges = useFileChanges({
-    messages, getContentBlocks, findToolResult,
-    startFromIndex: fileChangeMgmt.baseMessageIndex,
-    // Async subagent Write/Edit only appear on sidechain transcripts loaded into
-    // subagentHistories — without this the StatusPanel "编辑" tab stays empty.
-    subagentHistories,
-    currentSessionId,
-  });
-
-  const filteredFileChanges = useMemo(() => {
-    if (fileChangeMgmt.processedFiles.length === 0) return fileChanges;
-    return fileChanges.filter((fc) => !fileChangeMgmt.processedFiles.includes(fc.filePath));
-  }, [fileChanges, fileChangeMgmt.processedFiles]);
 
   const latestTurnMessages = useMemo(() => sliceLatestConversationTurn(messages), [messages]);
 
@@ -337,7 +323,7 @@ export function useChatComputations({
     findToolResult,
     getToolResultRaw,
     fileChangeMgmt,
-    filteredFileChanges,
+    filteredFileChanges: fileChangeMgmt.filteredFileChanges,
     subagents,
     globalTodos,
     rewindableMessages,

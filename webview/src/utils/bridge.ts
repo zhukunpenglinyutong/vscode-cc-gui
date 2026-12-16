@@ -422,20 +422,21 @@ export const rewindFiles = (sessionId: string, userMessageId: string) => {
   sendToJava('rewind_files', { sessionId, userMessageId });
 };
 
-/**
- * Undo changes for a single file
- * @param filePath - Absolute path to the file
- * @param status - File status: 'A' (added) or 'M' (modified)
- * @param operations - Array of edit operations to reverse
- */
+type UndoScope = { requestId: string; sessionId: string; provider: string };
+type UndoFile = {
+  filePath: string;
+  status: 'A' | 'M';
+  operations: { toolUseId?: string; oldString: string; newString: string; replaceAll?: boolean }[];
+};
+
 export const undoFileChanges = (
   filePath: string,
-  status: 'A' | 'M',
-  operations: Array<{ oldString: string; newString: string; replaceAll?: boolean }>
-) => {
-  // Security: Validate file path (defense-in-depth, backend also validates)
-  if (!isValidMutatingPath(filePath)) {
-    return;
-  }
-  sendToJava('undo_file_changes', { filePath, status, operations });
-};
+  status: UndoFile['status'],
+  operations: UndoFile['operations'],
+  scope: UndoScope,
+) => isValidMutatingPath(filePath)
+  && sendBridgeEvent('undo_file_changes', JSON.stringify({ filePath, status, operations, ...scope }));
+
+// The host validates each path and returns a result even for a malformed entry.
+export const undoAllFileChanges = (files: UndoFile[], scope: UndoScope) =>
+  sendBridgeEvent('undo_all_file_changes', JSON.stringify({ files, ...scope }));

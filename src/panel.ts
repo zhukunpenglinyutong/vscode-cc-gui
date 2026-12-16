@@ -317,6 +317,8 @@ export class CcGuiPanel implements vscode.WebviewViewProvider {
           // Active file context
           'add_selection_info':   'addSelectionInfo',
           'clear_selection_info': 'clearSelectionInfo',
+          'undo_file_result':            'onUndoFileResult',
+          'undo_all_file_result':        'onUndoAllFileResult',
           // File reference
           'file_list_result':     'onFileListResult',
           // MCP

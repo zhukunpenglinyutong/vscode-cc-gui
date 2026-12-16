@@ -18,13 +18,14 @@ interface FileChangesListProps {
 interface FileChangeRowProps {
   fileChange: FileChangeSummary;
   isUndoing: boolean;
+  busy: boolean;
   onOpen: (fileChange: FileChangeSummary) => void;
   onShowDiff: (fileChange: FileChangeSummary) => void;
   onUndo: (fileChange: FileChangeSummary) => void;
   t: TFunction;
 }
 
-const FileChangeRow = memo(({ fileChange, isUndoing, onOpen, onShowDiff, onUndo, t }: FileChangeRowProps) => {
+const FileChangeRow = memo(({ fileChange, isUndoing, busy, onOpen, onShowDiff, onUndo, t }: FileChangeRowProps) => {
   const status = String(fileChange.status || 'M');
   const statusClass = status === 'A' ? 'added' : 'modified';
 
@@ -105,7 +106,7 @@ const FileChangeRow = memo(({ fileChange, isUndoing, onOpen, onShowDiff, onUndo,
           className="file-change-action-btn undo-btn"
           onClick={handleUndo}
           title={t('statusPanel.undoChanges')}
-          disabled={isUndoing}
+          disabled={busy}
         >
           {isUndoing ? (
             <span className="codicon codicon-loading codicon-modifier-spin" />
@@ -140,7 +141,7 @@ const FileChangesList = memo(({
       newString: op.newString,
       replaceAll: op.replaceAll,
     }));
-    // Use editable diff view for selective accept/reject of changes
+    // The host renders read-only snapshots for both sides.
     const status = fileChange.status === 'A' ? 'A' : 'M';
     showEditableDiff(fileChange.filePath, operations, status);
   }, []);
@@ -156,7 +157,7 @@ const FileChangesList = memo(({
         <button
           className="file-changes-action-btn discard-all-btn"
           onClick={onDiscardAllClick}
-          disabled={isDiscardingAll}
+          disabled={isDiscardingAll || !!undoingFile}
           title={t('statusPanel.discardAll')}
         >
           {isDiscardingAll ? (
@@ -169,6 +170,7 @@ const FileChangesList = memo(({
         <button
           className="file-changes-action-btn keep-all-btn"
           onClick={onKeepAllClick}
+          disabled={isDiscardingAll || !!undoingFile}
           title={t('statusPanel.keepAll')}
         >
           <span className="codicon codicon-check-all" />
@@ -183,6 +185,7 @@ const FileChangesList = memo(({
             key={fileChange.filePath}
             fileChange={fileChange}
             isUndoing={undoingFile === fileChange.filePath}
+            busy={isDiscardingAll || !!undoingFile}
             onOpen={handleOpenFile}
             onShowDiff={handleShowDiff}
             onUndo={onUndoClick}

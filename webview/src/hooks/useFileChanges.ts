@@ -176,7 +176,8 @@ function sameFileChangeSummaries(a: FileChangeSummary[], b: FileChangeSummary[])
       const p = xOps[k];
       const q = yOps[k];
       if (
-        p.toolName !== q.toolName
+        p.toolUseId !== q.toolUseId
+        || p.toolName !== q.toolName
         || p.oldString !== q.oldString
         || p.newString !== q.newString
         || p.additions !== q.additions
@@ -194,6 +195,7 @@ function sameFileChangeSummaries(a: FileChangeSummary[], b: FileChangeSummary[])
 
 function collectLedgerOpsFromToolUse(params: {
   toolName: string;
+  toolUseId?: string;
   rawName?: string;
   input: Record<string, unknown>;
   result: ToolResultBlock | null | undefined;
@@ -216,6 +218,7 @@ function collectLedgerOpsFromToolUse(params: {
 
     out.push({
       filePath,
+      toolUseId: params.toolUseId,
       toolName,
       oldString: pair.oldString,
       newString: pair.newString,
@@ -325,6 +328,7 @@ function collectFromSubagentHistories(
         if (!rawInput || typeof rawInput !== 'object') continue;
 
         collectLedgerOpsFromToolUse({
+          toolUseId,
           toolName,
           rawName: name,
           input: rawInput as Record<string, unknown>,
@@ -343,6 +347,8 @@ interface UseFileChangesParams {
   findToolResult: (toolUseId?: string, messageIndex?: number) => ToolResultBlock | null;
   /** Start processing messages from this index (for Keep All feature) */
   startFromIndex?: number;
+  /** Filter before aggregation so the next undo never includes an earlier acknowledged edit. */
+  processedTools?: ReadonlyMap<string, ReadonlySet<string>>;
   /** Background agent sidechain transcripts — their Edit/Write tools must also count */
   subagentHistories?: Record<string, SubagentHistoryResponse>;
   /** Current chat tab session id — for cross-tab multi-agent marks */
@@ -398,6 +404,7 @@ export function useFileChanges({
   getContentBlocks,
   findToolResult,
   startFromIndex = 0,
+  processedTools,
   subagentHistories,
   currentSessionId = null,
 }: UseFileChangesParams): FileChangeSummary[] {
@@ -435,6 +442,7 @@ export function useFileChanges({
 
         const result = findToolResult(block.id, messageIndex);
         collectLedgerOpsFromToolUse({
+          toolUseId: toolId,
           toolName,
           rawName,
           input: rawInput,
@@ -456,10 +464,13 @@ export function useFileChanges({
       );
     }
 
-    const entries = buildSessionFileLedger(ops);
+    const active = processedTools?.size
+      ? ops.filter(op => !op.toolUseId || !processedTools.get(op.filePath)?.has(op.toolUseId))
+      : ops;
+    const entries = buildSessionFileLedger(active);
     const summaries = ledgerEntriesToSummaries(entries);
     return { entries, summaries };
-  }, [messages, getContentBlocks, findToolResult, startFromIndex, subagentHistories]);
+  }, [messages, getContentBlocks, findToolResult, startFromIndex, subagentHistories, processedTools]);
 
   const [enriched, setEnriched] = useState<FileChangeSummary[]>(base.summaries);
   // Last (sessionId + filePath + agentIds) signature actually written to the

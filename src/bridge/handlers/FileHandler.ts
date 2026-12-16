@@ -36,7 +36,7 @@ export class FileHandler implements BridgeHandler {
         await this.saveFile(content, 'md', webview);
         return true;
       case 'refresh_file':
-        await this.refreshFile(content);
+        // VS Code watches workspace files. A forced revert could discard unsaved edits.
         return true;
       case 'get_workspace_path':
         postJson(webview, 'workspace_path', this.context.getWorkspacePath());
@@ -91,15 +91,6 @@ export class FileHandler implements BridgeHandler {
       const pos = new vscode.Position(Math.max(0, Number(line) - 1), 0);
       editor.selection = new vscode.Selection(pos, pos);
       editor.revealRange(new vscode.Range(pos, pos), vscode.TextEditorRevealType.InCenter);
-    }
-  }
-
-  private async refreshFile(content: string): Promise<void> {
-    const data = parseJson<any>(content, { filePath: content });
-    const filePath = data.filePath ?? content;
-    const doc = vscode.workspace.textDocuments.find((item) => item.uri.fsPath === filePath);
-    if (doc) {
-      await vscode.commands.executeCommand('workbench.action.files.revert', doc.uri);
     }
   }
 

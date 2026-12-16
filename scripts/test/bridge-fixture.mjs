@@ -16,6 +16,7 @@ export function bridgeFixture(cwd, window = {}) {
     context: { globalState }, _activeProvider: 'claude', _selectedModel: '', _callbacks: [],
     _workspacePath: cwd, _reqId: 0, _log: log, _logAppendLine: log.appendLine,
     _bridgeProcess: { stdin: { write: line => writes.push(JSON.parse(line)) } },
+    _fileUndo: { observe() {} },
     _runtimeContext: { enrichSendParams() {} }, _settingsStore: { getAutoOpenFileEnabled: () => false },
     _historyService: new HistoryService({ globalState }, log, () => {}, () => cwd),
     _usageStatistics: { recordUsage() {}, postUsageUpdate() {} }, _updateStatusBarItem() {},

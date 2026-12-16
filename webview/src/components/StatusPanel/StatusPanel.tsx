@@ -1,8 +1,8 @@
 import { useState, useMemo, useEffect, useRef, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { FileChangeSummary } from '../../types';
-import { undoFileChanges, sendToJava, sendBridgeEvent } from '../../utils/bridge';
-import { getFileName } from '../../utils/helpers';
+import { sendBridgeEvent } from '../../utils/bridge';
+import { useUndoRequests } from './useUndoRequests';
 import TodoList from './TodoList';
 import SubagentList from './SubagentList';
 import FileChangesList from './FileChangesList';
@@ -19,12 +19,17 @@ const StatusPanel = ({ todos, fileChanges, subagents, subagentHistories, current
   useEffect(() => { subagentsRef.current = subagents; }, [subagents]);
 
   // Undo related state
-  const [undoingFile, setUndoingFile] = useState<string | null>(null);
+  const { undoingFile, isDiscardingAll, requestUndo } = useUndoRequests({
+    currentSessionId, currentProvider, fileChanges, onUndoFile, onDiscardAll,
+  });
   const [confirmUndoFile, setConfirmUndoFile] = useState<FileChangeSummary | null>(null);
 
   // Discard All confirmation state
   const [confirmDiscardAll, setConfirmDiscardAll] = useState(false);
-  const [isDiscardingAll, setIsDiscardingAll] = useState(false);
+  useEffect(() => {
+    setConfirmUndoFile(null);
+    setConfirmDiscardAll(false);
+  }, [currentSessionId, currentProvider]);
 
   const hasTodos = todos.length > 0;
   const hasFileChanges = fileChanges.length > 0;
@@ -147,20 +152,9 @@ const StatusPanel = ({ todos, fileChanges, subagents, subagentHistories, current
   const handleConfirmUndo = useCallback(() => {
     if (!confirmUndoFile) return;
 
-    const { filePath, operations } = confirmUndoFile;
-    const safeStatus = confirmUndoFile.status === 'A' ? 'A' : 'M';
-
-    setUndoingFile(filePath);
     setConfirmUndoFile(null);
-
-    const ops = operations.map((op) => ({
-      oldString: op.oldString,
-      newString: op.newString,
-      replaceAll: op.replaceAll,
-    }));
-
-    undoFileChanges(filePath, safeStatus, ops);
-  }, [confirmUndoFile]);
+    requestUndo(confirmUndoFile);
+  }, [confirmUndoFile, requestUndo]);
 
   const handleCancelUndo = useCallback(() => {
     setConfirmUndoFile(null);
@@ -174,21 +168,9 @@ const StatusPanel = ({ todos, fileChanges, subagents, subagentHistories, current
   const handleConfirmDiscardAll = useCallback(() => {
     if (fileChanges.length === 0) return;
 
-    setIsDiscardingAll(true);
     setConfirmDiscardAll(false);
-
-    const files = fileChanges.map((fc) => ({
-      filePath: fc.filePath,
-      status: fc.status === 'A' ? 'A' : 'M',
-      operations: fc.operations.map((op) => ({
-        oldString: op.oldString,
-        newString: op.newString,
-        replaceAll: op.replaceAll,
-      })),
-    }));
-
-    sendToJava('undo_all_file_changes', { files });
-  }, [fileChanges]);
+    requestUndo();
+  }, [fileChanges, requestUndo]);
 
   const handleCancelDiscardAll = useCallback(() => {
     setConfirmDiscardAll(false);
@@ -199,65 +181,6 @@ const StatusPanel = ({ todos, fileChanges, subagents, subagentHistories, current
     onKeepAll?.();
     window.addToast?.(t('statusPanel.keepAllSuccess'), 'success');
   }, [onKeepAll, t]);
-
-  // Register undo result callback
-  useEffect(() => {
-    const handleUndoResult = (resultJson: string) => {
-      try {
-        const result = JSON.parse(resultJson);
-        setUndoingFile(null);
-
-        if (result.success) {
-          onUndoFile?.(result.filePath);
-          window.addToast?.(
-            t('statusPanel.undoSuccess', { fileName: getFileName(result.filePath) }),
-            'success'
-          );
-        } else {
-          window.addToast?.(
-            t('statusPanel.undoFailed', { error: result.error || 'Unknown error' }),
-            'error'
-          );
-        }
-      } catch {
-        // JSON parse failed, reset state silently
-        setUndoingFile(null);
-      }
-    };
-
-    window.onUndoFileResult = handleUndoResult;
-    return () => {
-      delete window.onUndoFileResult;
-    };
-  }, [onUndoFile, t]);
-
-  // Register batch undo result callback
-  useEffect(() => {
-    const handleUndoAllResult = (resultJson: string) => {
-      try {
-        const result = JSON.parse(resultJson);
-        setIsDiscardingAll(false);
-
-        if (result.success) {
-          onDiscardAll?.();
-          window.addToast?.(t('statusPanel.discardAllSuccess'), 'success');
-        } else {
-          window.addToast?.(
-            t('statusPanel.discardAllFailed', { error: result.error || 'Unknown error' }),
-            'error'
-          );
-        }
-      } catch {
-        // JSON parse failed, reset state silently
-        setIsDiscardingAll(false);
-      }
-    };
-
-    window.onUndoAllFileResult = handleUndoAllResult;
-    return () => {
-      delete window.onUndoAllFileResult;
-    };
-  }, [onDiscardAll, t]);
 
   if (!expanded) {
     return null;

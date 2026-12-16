@@ -35,6 +35,7 @@ import { HistoryService } from './bridge/services/HistoryService';
 import { sanitizeProjectPath } from './bridge/services/historyEntrypoint';
 import { UsageStatisticsService } from './bridge/services/UsageStatisticsService';
 import { ClaudePlanUsageService } from './bridge/services/ClaudePlanUsageService';
+import { FileUndoService } from './bridge/services/FileUndoService';
 import { DiffService } from './bridge/services/DiffService';
 import { PermissionIpcService } from './bridge/services/PermissionIpcService';
 import { ProviderStore } from './bridge/services/ProviderStore';
@@ -106,6 +107,7 @@ export class BridgeServer {
   private readonly _usageStatistics: UsageStatisticsService;
   private readonly _claudePlanUsage: ClaudePlanUsageService;
   private readonly _diffService: DiffService;
+  private readonly _fileUndo = new FileUndoService(() => this.getEffectiveWorkingDirectory());
   private readonly _permissionIpc: PermissionIpcService;
   private readonly _providerStore: ProviderStore;
   private readonly _slashCommands: SlashCommandService;
@@ -168,7 +170,7 @@ export class BridgeServer {
       // may differ from workspaceFolders[0] — issue #3: diff/undo broke when a
       // custom working directory was configured.
       () => this.getEffectiveWorkingDirectory() || this._workspacePath,
-      (webview, functionName, payload) => this._callWebviewJson(webview, functionName, payload),
+      context.subscriptions,
     );
     this._permissionIpc = new PermissionIpcService(
       this._log,
@@ -431,7 +433,7 @@ export class BridgeServer {
     dispatcher.register(new NodeProcessHandler(bridgeContext));
     dispatcher.register(new ContextUsageHandler(bridgeContext));
     dispatcher.register(new RewindHandler(bridgeContext));
-    dispatcher.register(new UndoFileHandler(this._diffService));
+    dispatcher.register(new UndoFileHandler(this._fileUndo));
     dispatcher.register(new UsageStatisticsHandler(bridgeContext));
     dispatcher.register(new ClaudePlanUsageHandler(bridgeContext, this._claudePlanUsage));
     dispatcher.register(new TokenTrackerHandler(bridgeContext));
@@ -1584,6 +1586,12 @@ export class BridgeServer {
         // Extract model from assistant messages
         try {
           let parsed = JSON.parse(payload);
+          if (this._pendingWebviews.get(msg.id) === webview) {
+            this._fileUndo.observe({
+              webview, requestId: msg.id, provider: this._requestProvider.get(msg.id),
+              sessionId: this._lastSessionId.get(msg.id),
+            }, parsed);
+          }
           parsed = sanitizeUserMessagePayload(parsed);
           // Resolve local_image file paths to base64 so webview CSP can render them
           if (parsed?.message?.content && Array.isArray(parsed.message.content)) {

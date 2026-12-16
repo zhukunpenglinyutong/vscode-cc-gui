@@ -1,217 +1,156 @@
 import { useCallback, useEffect, useState, type RefObject } from 'react';
-import type { ClaudeMessage, ToolResultBlock } from '../types';
-import { debugLog } from '../utils/debug';
+import type { FileChangeSummary } from '../types';
 import { clearLedgerMeta } from '../utils/sessionFileLedger';
+import { useFileChanges } from './useFileChanges';
 
-export interface UseFileChangesManagementOptions {
+export interface UseFileChangesManagementOptions extends Pick<Parameters<typeof useFileChanges>[0],
+  'messages' | 'getContentBlocks' | 'findToolResult' | 'subagentHistories'> {
   currentSessionId: string | null;
   currentSessionIdRef: RefObject<string | null>;
-  messages: ClaudeMessage[];
-  getContentBlocks: (message: ClaudeMessage) => any[];
-  findToolResult: (toolUseId?: string, messageIndex?: number) => ToolResultBlock | null;
 }
 
-export interface FileChange {
-  filePath: string;
-  [key: string]: any;
+export type FileChange = Pick<FileChangeSummary, 'filePath' | 'operations'>;
+type ProcessedTools = Map<string, Set<string>>;
+
+function readProcessedTools(sessionId: string | null): ProcessedTools {
+  const tools: ProcessedTools = new Map();
+  if (!sessionId) return tools;
+  try {
+    const value: unknown = JSON.parse(localStorage.getItem(`processed-files-${sessionId}`) ?? '{}');
+    // Legacy path-only lists cannot tell which edits were acknowledged.
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return tools;
+    for (const [filePath, ids] of Object.entries(value)) {
+      if (Array.isArray(ids) && ids.every((id): id is string => typeof id === 'string' && !!id)) {
+        tools.set(filePath, new Set(ids));
+      }
+    }
+  } catch {
+    console.warn('Failed to restore processed edits.');
+  }
+  return tools;
 }
 
-/**
- * Manages file change tracking: processedFiles, baseMessageIndex,
- * undo/discard/keep handlers, diff result callbacks, and session state restore.
- */
+function readBaseIndex(sessionId: string | null) {
+  if (!sessionId) return 0;
+  try {
+    const index = Number(localStorage.getItem(`keep-all-base-${sessionId}`));
+    return Number.isSafeInteger(index) && index >= 0 ? index : 0;
+  } catch {
+    console.warn('Failed to restore Keep All state.');
+    return 0;
+  }
+}
+
+function persistProcessedTools(sessionId: string, tools: ProcessedTools) {
+  const key = `processed-files-${sessionId}`;
+  try {
+    if (tools.size) {
+      const entries = Array.from(tools, ([path, ids]) => [path, [...ids]]);
+      localStorage.setItem(key, JSON.stringify(Object.fromEntries(entries)));
+    } else {
+      localStorage.removeItem(key);
+    }
+  } catch {
+    console.warn('Failed to persist processed edits.');
+  }
+}
+
+function pruneSessionStorage() {
+  const maxKeys = 50;
+  try {
+    const keys = Object.keys(localStorage)
+      .filter(key => key.startsWith('processed-files-') || key.startsWith('keep-all-base-'));
+    for (const key of keys.slice(0, -maxKeys)) localStorage.removeItem(key);
+  } catch {
+    // Storage cleanup is optional. Current edits remain available in memory.
+  }
+}
+
+function readSession(sessionId: string | null) {
+  return { sessionId, tools: readProcessedTools(sessionId), base: readBaseIndex(sessionId), changed: false };
+}
+
+function readLegacyPath(json: string, interactive: boolean) {
+  try {
+    const value: unknown = JSON.parse(json);
+    if (!value || typeof value !== 'object' || !('filePath' in value) || typeof value.filePath !== 'string') return;
+    if ('error' in value && value.error) return;
+    if (interactive && (!('action' in value) || (value.action !== 'APPLY' && value.action !== 'REJECT'))) return;
+    return value.filePath;
+  } catch {
+    // An unrecognized callback cannot dismiss an edit.
+    return;
+  }
+}
+
+/** Acknowledge specific tool calls so later edits of the same path remain visible. */
 export function useFileChangesManagement({
   currentSessionId,
   currentSessionIdRef,
   messages,
+  ...options
 }: UseFileChangesManagementOptions) {
-  // List of processed file paths (filtered from fileChanges after Apply/Reject, persisted to localStorage)
-  const [processedFiles, setProcessedFiles] = useState<string[]>([]);
-  // Base message index (for Keep All feature, only counts changes after this index)
-  const [baseMessageIndex, setBaseMessageIndex] = useState(0);
+  const [session, setSession] = useState(() => readSession(currentSessionId));
 
-  // Callback after file undo success (triggered from StatusPanel)
+  useEffect(pruneSessionStorage, [currentSessionId]);
+
+  useEffect(() => {
+    if (session.sessionId !== currentSessionId) {
+      setSession(readSession(currentSessionId));
+    } else if (currentSessionId && session.changed) {
+      persistProcessedTools(currentSessionId, session.tools);
+    }
+  }, [session, currentSessionId]);
+
+  const filteredFileChanges = useFileChanges({
+    ...options, messages, currentSessionId, startFromIndex: session.base, processedTools: session.tools,
+  });
+
+  const handleDiscardAll = useCallback((confirmed: FileChange[]) => {
+    if (currentSessionId !== currentSessionIdRef.current) return;
+    setSession(prev => {
+      if (currentSessionId !== prev.sessionId) return prev;
+      const tools = new Map(prev.tools);
+      for (const { filePath, operations } of confirmed) {
+        const ids = new Set(tools.get(filePath));
+        for (const op of operations) {
+          if (op.toolUseId) ids.add(op.toolUseId);
+        }
+        if (ids.size) tools.set(filePath, ids);
+      }
+      return { ...prev, tools, changed: true };
+    });
+  }, [currentSessionId, currentSessionIdRef]);
+
   const handleUndoFile = useCallback((filePath: string) => {
-    setProcessedFiles(prev => {
-      if (prev.includes(filePath)) return prev;
-      const newList = [...prev, filePath];
+    const file = filteredFileChanges.find(item => item.filePath === filePath);
+    if (file) handleDiscardAll([file]);
+  }, [filteredFileChanges, handleDiscardAll]);
 
-      // Persist to localStorage
-      if (currentSessionId) {
-        try {
-          localStorage.setItem(
-            `processed-files-${currentSessionId}`,
-            JSON.stringify(newList)
-          );
-        } catch (e) {
-          console.error('Failed to persist processed files:', e);
-        }
-      }
-
-      return newList;
-    });
-  }, [currentSessionId]);
-
-  // Helper to add a file to the processed list with localStorage persistence
-  const addFileToProcessed = useCallback((filePath: string) => {
-    setProcessedFiles(prev => {
-      if (prev.includes(filePath)) return prev;
-      const newList = [...prev, filePath];
-
-      const sessionId = currentSessionIdRef.current;
-      if (sessionId) {
-        try {
-          localStorage.setItem(
-            `processed-files-${sessionId}`,
-            JSON.stringify(newList)
-          );
-        } catch (e) {
-          console.error('Failed to persist processed files:', e);
-        }
-      }
-
-      return newList;
-    });
-  }, [currentSessionIdRef]);
-
-  // Callback after batch undo success (Discard All)
-  const handleDiscardAll = useCallback((filteredFileChanges: FileChange[]) => {
-    setProcessedFiles(prev => {
-      const filesToAdd = filteredFileChanges.map(fc => fc.filePath);
-      const newList = [...prev, ...filesToAdd.filter(f => !prev.includes(f))];
-
-      if (currentSessionId) {
-        try {
-          localStorage.setItem(
-            `processed-files-${currentSessionId}`,
-            JSON.stringify(newList)
-          );
-        } catch (e) {
-          console.error('Failed to persist processed files:', e);
-        }
-      }
-
-      return newList;
-    });
-  }, [currentSessionId]);
-
-  // Callback for Keep All - set current changes as the new baseline (ledger rebuilds from index)
   const handleKeepAll = useCallback(() => {
-    const newBaseIndex = messages.length;
-    setBaseMessageIndex(newBaseIndex);
-    setProcessedFiles([]);
-
-    if (currentSessionId) {
-      try {
-        localStorage.setItem(`keep-all-base-${currentSessionId}`, String(newBaseIndex));
-        localStorage.removeItem(`processed-files-${currentSessionId}`);
-        clearLedgerMeta(currentSessionId);
-      } catch (e) {
-        console.error('Failed to persist Keep All state:', e);
-      }
+    const base = messages.length;
+    setSession({ sessionId: currentSessionId, tools: new Map(), base, changed: true });
+    if (!currentSessionId) return;
+    try {
+      localStorage.setItem(`keep-all-base-${currentSessionId}`, String(base));
+      clearLedgerMeta(currentSessionId);
+    } catch {
+      console.warn('Failed to persist Keep All state.');
     }
   }, [messages.length, currentSessionId]);
 
-  // Register window callbacks for editable diff operations from Java backend
   useEffect(() => {
-    // Handle remove file from edits list (legacy callback)
-    window.handleRemoveFileFromEdits = (jsonStr: string) => {
-      try {
-        const data = JSON.parse(jsonStr);
-        const filePath = data.filePath;
-        if (filePath) {
-          addFileToProcessed(filePath);
-        }
-      } catch {
-        // JSON parse failed, ignore
-      }
+    const remove = (json: string, interactive: boolean) => {
+      const path = readLegacyPath(json, interactive);
+      if (path) handleUndoFile(path);
     };
-
-    // Handle interactive diff result (Apply/Reject from the new interactive diff view)
-    window.handleDiffResult = (jsonStr: string) => {
-      try {
-        const data = JSON.parse(jsonStr);
-        const { filePath, action, error } = data;
-
-        if (error) {
-          console.error('[InteractiveDiff] Error:', error);
-          return;
-        }
-
-        if (action === 'APPLY' || action === 'REJECT') {
-          addFileToProcessed(filePath);
-          debugLog(`[InteractiveDiff] ${action} changes to:`, filePath);
-        }
-      } catch {
-        // JSON parse failed, ignore
-      }
-    };
-
+    window.handleRemoveFileFromEdits = raw => remove(raw, false);
+    window.handleDiffResult = raw => remove(raw, true);
     return () => {
       delete window.handleRemoveFileFromEdits;
       delete window.handleDiffResult;
     };
-  }, [addFileToProcessed]);
+  }, [handleUndoFile]);
 
-  // Restore/reset state on session switch
-  useEffect(() => {
-    setProcessedFiles([]);
-
-    if (!currentSessionId) {
-      setBaseMessageIndex(0);
-      return;
-    }
-
-    // Cleanup old localStorage entries to prevent infinite growth
-    const MAX_STORED_SESSIONS = 50;
-    try {
-      const keysToCheck = Object.keys(localStorage)
-        .filter(k => k.startsWith('processed-files-') || k.startsWith('keep-all-base-'));
-      if (keysToCheck.length > MAX_STORED_SESSIONS) {
-        const toRemove = keysToCheck.slice(0, keysToCheck.length - MAX_STORED_SESSIONS);
-        toRemove.forEach(k => localStorage.removeItem(k));
-      }
-    } catch {
-      // Ignore cleanup errors
-    }
-
-    // Restore processed files from localStorage
-    try {
-      const savedProcessedFiles = localStorage.getItem(
-        `processed-files-${currentSessionId}`
-      );
-      if (savedProcessedFiles) {
-        const files = JSON.parse(savedProcessedFiles);
-        if (Array.isArray(files)) {
-          setProcessedFiles(files);
-        }
-      }
-    } catch (e) {
-      console.error('Failed to load processed files:', e);
-    }
-
-    // Restore Keep All base index
-    try {
-      const savedBaseIndex = localStorage.getItem(`keep-all-base-${currentSessionId}`);
-      if (savedBaseIndex) {
-        const index = parseInt(savedBaseIndex, 10);
-        if (!isNaN(index) && index >= 0) {
-          setBaseMessageIndex(index);
-          return;
-        }
-      }
-    } catch (e) {
-      console.error('Failed to load Keep All state:', e);
-    }
-
-    setBaseMessageIndex(0);
-  }, [currentSessionId]);
-
-  return {
-    processedFiles,
-    baseMessageIndex,
-    handleUndoFile,
-    handleDiscardAll,
-    handleKeepAll,
-  };
+  return { filteredFileChanges, handleUndoFile, handleDiscardAll, handleKeepAll };
 }

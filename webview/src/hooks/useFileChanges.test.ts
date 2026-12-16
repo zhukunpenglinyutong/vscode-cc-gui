@@ -1,4 +1,6 @@
-import { renderHook } from '@testing-library/react';
+import { t } from 'i18next';
+import { useChatComputations } from './useChatComputations';
+import { act, renderHook } from '@testing-library/react';
 import type { ClaudeMessage, ClaudeContentBlock, ToolResultBlock } from '../types';
 import type { SubagentHistoryResponse } from '../types/subagent';
 import {
@@ -242,6 +244,7 @@ describe('useFileChanges', () => {
     expect(file.additions).toBe(2);
     expect(file.deletions).toBe(3);
     expect(file.operations).toHaveLength(2);
+    expect(file.operations.map(op => op.toolUseId)).toEqual(['m1', 'm1']);
   });
 
   it('counts large equal-line Edit stats correctly in the hook', () => {
@@ -639,5 +642,53 @@ describe('useFileChanges', () => {
     );
 
     expect(result.current.map((f) => f.filePath)).toEqual(['/proj/new.ts']);
+  });
+});
+
+describe('file changes after confirmed undo', () => {
+  const filePath = '/demo/a.ts';
+  const currentSessionId = 'undo-session';
+  const currentSessionIdRef = { current: currentSessionId };
+  const messagesFor = (id: string) => [
+    assistantWithTools([{ id, name: 'Edit', input: { file_path: filePath, old_string: 'before', new_string: id } }]),
+    userWithResults([{ toolUseId: id }]),
+  ];
+  const renderChanges = (initialProps: ClaudeMessage[]) => renderHook(
+    messages => useChatComputations({
+      t, messages, mergedMessages: messages, customSessionTitle: null, streamingActive: false,
+      currentProvider: 'claude', currentSessionId, currentSessionIdRef, subagentHistories: {},
+      getMessageText: message => message.content || '', getContentBlocks,
+    }),
+    { initialProps },
+  );
+
+  beforeEach(() => localStorage.clear());
+  afterEach(() => localStorage.clear());
+
+  it('does not apply or overwrite legacy path lists just by opening the session', () => {
+    const key = `processed-files-${currentSessionId}`;
+    const legacy = JSON.stringify([filePath]);
+    localStorage.setItem(key, legacy);
+    const { result } = renderChanges(messagesFor('new'));
+    expect(result.current.filteredFileChanges).toHaveLength(1);
+    expect(localStorage.getItem(key)).toBe(legacy);
+  });
+
+  it.each(['single', 'batch'])('shows only new operations on the same path after %s undo and reload', mode => {
+    const first = messagesFor('old');
+    const { result, rerender, unmount } = renderChanges(first);
+    expect(result.current.filteredFileChanges).toHaveLength(1);
+    act(() => {
+      const { fileChangeMgmt, filteredFileChanges } = result.current;
+      if (mode === 'single') fileChangeMgmt.handleUndoFile(filePath);
+      else fileChangeMgmt.handleDiscardAll(filteredFileChanges);
+    });
+    expect(result.current.filteredFileChanges).toEqual([]);
+    const second = [...first, ...messagesFor('next')];
+    rerender(second);
+    expect(result.current.filteredFileChanges[0]?.operations.map(op => op.toolUseId)).toEqual(['next']);
+    unmount();
+    const restored = renderChanges(second);
+    expect(restored.result.current.filteredFileChanges[0]?.operations.map(op => op.toolUseId)).toEqual(['next']);
   });
 });

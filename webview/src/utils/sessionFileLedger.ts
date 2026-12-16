@@ -17,6 +17,7 @@ import { normalizeToolName } from './toolConstants';
 const WRITE_TOOL_NAMES = new Set(['write', 'write_file', 'create_file', 'write_to_file']);
 
 export interface LedgerOp {
+  toolUseId?: string;
   filePath: string;
   toolName: string;
   oldString: string;
@@ -259,6 +260,7 @@ export function buildSessionFileLedger(ops: LedgerOp[]): SessionFileLedgerEntry[
     const operations: EditOperation[] = fileOps.map((o) => {
       const perOp = diffLineStats(o.oldString, o.newString);
       return {
+        toolUseId: o.toolUseId,
         toolName: o.toolName,
         oldString: o.oldString,
         newString: o.newString,

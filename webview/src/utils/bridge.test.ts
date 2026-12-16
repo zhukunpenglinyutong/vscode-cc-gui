@@ -6,6 +6,7 @@ import {
   showEditableDiff,
   showInteractiveDiff,
   undoFileChanges,
+  undoAllFileChanges,
 } from './bridge';
 
 describe('bridge navigation helpers', () => {
@@ -60,9 +61,21 @@ describe('bridge navigation helpers', () => {
   it('keeps traversal guards for mutating file APIs', () => {
     showEditableDiff('../shared/utils.ts', [], 'M');
     showInteractiveDiff('../shared/utils.ts', 'next');
-    undoFileChanges('../shared/utils.ts', 'M', []);
+    undoFileChanges('../shared/utils.ts', 'M', [], {
+      requestId: 'r1', provider: 'claude', sessionId: 's1',
+    });
 
     expect(window.sendToJava).not.toHaveBeenCalled();
+  });
+
+  it('passes the entire batch to the host for individual validation and results', () => {
+    const files = [
+      { filePath: '../outside.ts', status: 'M', operations: [] },
+      { filePath: 'valid.ts', status: 'M', operations: [] },
+    ] satisfies Parameters<typeof undoAllFileChanges>[0];
+    const scope = { requestId: 'req', provider: 'claude', sessionId: 'session' };
+    expect(undoAllFileChanges(files, scope)).toBe(true);
+    expect(window.sendToJava).toHaveBeenCalledWith('undo_all_file_changes:' + JSON.stringify({ files, ...scope }));
   });
 
   it('allows http, https, and mailto protocols for openBrowser', () => {
