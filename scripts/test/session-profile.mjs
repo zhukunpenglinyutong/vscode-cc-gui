@@ -46,7 +46,7 @@ export function sessionProfile({ preview = false, legacy = false } = {}) {
 
   // The legacy SDK gate requires a platform package and a binary marker.
   // Only the synthetic Node wrapper above is executed.
-  const { getCodexCliIntegrity } = loadHost('src/codexCliIntegrity.ts');
+  const { getCodexCliIntegrity } = loadHost('scripts/test/legacy-codex-integrity.ts');
   const { platformPackage } = getCodexCliIntegrity(dir);
   if (!platformPackage) throw new Error('The installed Codex transport does not support this platform');
   installPackage(dir, platformPackage, '0.146.0');

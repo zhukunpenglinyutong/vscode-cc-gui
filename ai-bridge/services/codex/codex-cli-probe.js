@@ -52,9 +52,16 @@ export function probeCodexCli({ resolve = resolveLikeTheDaemon, readVersion = re
 }
 
 if (isMainEntryModule(import.meta.url)) {
-  const found = probeCodexCli();
-  if (found) {
-    process.stdout.write(`${found.path}\n${found.versionLine}\n`);
+  const plan = resolveLikeTheDaemon();
+  const found = probeCodexCli({ resolve: () => plan });
+  if (process.argv.includes('--json')) {
+    const command = plan.candidates?.find(entry => entry.command.at(-1) === found?.path)?.command;
+    process.stdout.write(JSON.stringify(found ? { command, versionLine: found.versionLine }
+      : plan.candidates?.length ? { failed: true } : null));
+  } else {
+    if (found) {
+      process.stdout.write(`${found.path}\n${found.versionLine}\n`);
+    }
+    process.exitCode = found ? 0 : 1;
   }
-  process.exitCode = found ? 0 : 1;
 }

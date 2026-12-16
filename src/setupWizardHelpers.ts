@@ -1,7 +1,6 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { homedir } from 'os';
-import { getCodexCliIntegrity } from './codexCliIntegrity.ts';
 import {
   MIN_NODE_MAJOR_VERSION,
   parseNodeMajorVersion,
@@ -13,7 +12,6 @@ export { MIN_NODE_MAJOR_VERSION, parseNodeMajorVersion };
 
 const SDK_PACKAGES: Record<string, { id: string; name: string; pkg: string }> = {
   'claude-sdk': { id: 'claude-sdk', name: 'Claude Agent SDK', pkg: '@anthropic-ai/claude-agent-sdk' },
-  'codex-sdk': { id: 'codex-sdk', name: 'Codex SDK', pkg: '@openai/codex-sdk' },
 };
 
 export interface NodeStatus {
@@ -77,13 +75,6 @@ export function getSdkStatus(sdkId: string, home = homedir()): SdkStatus {
     version = typeof pkgJson?.version === 'string' ? pkgJson.version : '';
   } catch {
     version = '';
-  }
-
-  if (sdkId === 'codex-sdk') {
-    const integrity = getCodexCliIntegrity(sdkRootDir);
-    if (!integrity.complete) {
-      return { ...meta, installed: false, version, errorMessage: integrity.reason };
-    }
   }
 
   return { ...meta, installed: true, version };

@@ -1,6 +1,7 @@
 import * as cp from 'child_process';
 import * as path from 'path';
 import * as vscode from 'vscode';
+import { probeCodex, cliErrors } from './codexCliIntegrity';
 import { NodeDetector } from './nodeDetector';
 import {
   SETUP_COMPLETED_KEY,
@@ -46,7 +47,9 @@ export class SetupWizardService {
     const node = this.detectNode();
     const sdks = snapshotSdks();
     const summary = summarizeWizardSnapshot({ node, sdks });
-    const message = `CC GUI setup wizard.\n\n${summary}`;
+    const cli = await probeCodex(this.context.extensionPath, node.path);
+    const codex = cli.status === 'ready' ? 'Codex CLI ' + cli.version : cliErrors[cli.status];
+    const message = `CC GUI setup wizard.\n${codex}\n\n${summary}`;
     const choice = await vscode.window.showInformationMessage(
       message,
       { modal: true },
@@ -94,7 +97,7 @@ export class SetupWizardService {
     const sdks = snapshotSdks();
     const missing = sdks.filter((sdk) => !sdk.installed);
     if (missing.length === 0) {
-      await vscode.window.showInformationMessage('Claude and Codex SDKs are already installed.');
+      await vscode.window.showInformationMessage('Claude Agent SDK is installed.');
       return;
     }
 
@@ -124,7 +127,7 @@ export class SetupWizardService {
 
   private async runProviderStep(): Promise<void> {
     const action = await vscode.window.showInformationMessage(
-      'Configure a Claude or Codex provider in the CC GUI side panel to start chatting.',
+      'Sign in with your preferred CLI, then select Claude or Codex in CC GUI.',
       'Open Side Panel',
       'Later',
     );
