@@ -244,11 +244,6 @@ export const pageBootstrap = `
             }
             return;
           }
-          // Removed with the permission IPC migration. No new senders use this path.
-          if (msg.type === 'js_eval' && msg.content) {
-            try { eval(msg.content); } catch { console.warn('[BRIDGE] Dialog delivery failed'); }
-            return;
-          }
           // Try direct window function first
           const fnName = Object.hasOwn(TYPE_TO_FN, msg.type) ? TYPE_TO_FN[msg.type] : undefined;
           // session_messages: buffer if handler not ready yet
@@ -284,7 +279,7 @@ export const pageBootstrap = `
             // Handler not registered yet — buffer streaming lifecycle events so they
             // are not lost during the React app mount race on first query.
             var PRE_MOUNT_BUFFERABLE = {stream_start:1,content_delta:1,thinking_delta:1,block_reset:1,stream_end:1,send_error:1,session_id:1,message_data:1,usage_update:1,usage_data:1,turn_messages:1};
-            if (PRE_MOUNT_BUFFERABLE[msg.type]) {
+            if (!ready && PRE_MOUNT_BUFFERABLE[msg.type]) {
               if (!window.__preMountStreamBuffer) window.__preMountStreamBuffer = [];
               window.__preMountStreamBuffer.push({fn: fnName, data: msg.content});
               console.log('[CCG:bridge] pre-mount buffered', msg.type, '(total:', window.__preMountStreamBuffer.length, ')');

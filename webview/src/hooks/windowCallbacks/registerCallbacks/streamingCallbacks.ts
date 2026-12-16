@@ -13,7 +13,7 @@ import { sendBridgeEvent } from '../../../utils/bridge';
 import { THROTTLE_INTERVAL } from '../../useStreamingMessages';
 import { parseSequence } from '../parseSequence';
 import { clearStallWatchdog } from '../sessionTransition';
-import { getStreamEndHandlingMode } from '../messageSync';
+import { findStreamingSlot, getStreamEndHandlingMode } from '../messageSync';
 import { applyCodexLiveMessage } from '../../../utils/codexLiveInsert';
 import { createLocalizeMessage } from '../../../utils/localizationUtils';
 import { isEmptyAssistantPlaceholder, parseSendErrorPayload } from '../../../utils/sendErrorPayload';
@@ -22,6 +22,13 @@ import {
   clampStreamStallTimeoutSeconds,
   streamStallTimeoutSecondsToMs,
 } from '../../../utils/streamStallTimeout';
+
+function toolUseIdsOf(content: unknown): string[] {
+  if (!Array.isArray(content)) return [];
+  return content.flatMap((block: unknown) =>
+    block && typeof block === 'object' && 'type' in block && block.type === 'tool_use'
+      && 'id' in block && typeof block.id === 'string' ? [block.id] : []);
+}
 
 function extractRawContent(msg: ClaudeMessage): unknown[] | null {
   if (!msg.raw) return null;
@@ -222,8 +229,15 @@ export function registerStreamingCallbacks(options: UseWindowCallbacksOptions): 
         clearStallWatchdog();
         return;
       }
+      const now = Date.now();
+      // The runtime is awaiting the user. Keep the inactivity clock separate
+      // from the host's absolute deadline, including after a replay.
+      if (options.hasPendingDialog?.(now)) {
+        window.__lastStreamActivityAt = now;
+        return;
+      }
       const timeoutMs = resolveStreamStallTimeoutMs();
-      const elapsed = Date.now() - (window.__lastStreamActivityAt ?? 0);
+      const elapsed = now - (window.__lastStreamActivityAt ?? 0);
       if (elapsed >= timeoutMs) {
         const seconds = resolveStreamStallTimeoutSeconds();
         console.warn(
@@ -245,8 +259,10 @@ export function registerStreamingCallbacks(options: UseWindowCallbacksOptions): 
     }, STREAM_STALL_CHECK_INTERVAL_MS);
   };
 
+  const liveToolIds = new Set<string>();
   window.onStreamStart = (mode?: string | boolean) => {
     if (window.__sessionTransitioning) return;
+    liveToolIds.clear();
     const isReplayStart = mode === 'replay' || mode === true;
     // New turn from the backend — allow ensureStreamingStarted again.
     window.__streamHardStopped = false;
@@ -277,21 +293,21 @@ export function registerStreamingCallbacks(options: UseWindowCallbacksOptions): 
 
     // FIX: Always reset streamingMessageIndexRef regardless of backend streaming mode
     streamingMessageIndexRef.current = -1;
-    turnIdCounterRef.current += 1;
-    streamingTurnIdRef.current = turnIdCounterRef.current;
+    const turnId = ++turnIdCounterRef.current;
+    streamingTurnIdRef.current = turnId;
     setMessages((prev) => {
       const last = prev[prev.length - 1];
       if (isReplayStart && last?.type === 'assistant') {
-        streamingMessageIndexRef.current = prev.length - 1;
+        if (streamingTurnIdRef.current === turnId) streamingMessageIndexRef.current = prev.length - 1;
         const updated = [...prev];
         updated[prev.length - 1] = {
           ...updated[prev.length - 1],
           isStreaming: true,
-          __turnId: streamingTurnIdRef.current,
+          __turnId: turnId,
         };
         return updated;
       }
-      streamingMessageIndexRef.current = prev.length;
+      if (streamingTurnIdRef.current === turnId) streamingMessageIndexRef.current = prev.length;
       return [
         ...prev,
         {
@@ -299,7 +315,7 @@ export function registerStreamingCallbacks(options: UseWindowCallbacksOptions): 
           content: '',
           isStreaming: true,
           timestamp: new Date().toISOString(),
-          __turnId: streamingTurnIdRef.current,
+          __turnId: turnId,
         },
       ];
     });
@@ -316,8 +332,10 @@ export function registerStreamingCallbacks(options: UseWindowCallbacksOptions): 
   ) => {
     const scheduleRaf = (): void => {
       if (timeoutRef.current != null) return;
+      const turnId = streamingTurnIdRef.current;
       timeoutRef.current = requestAnimationFrame(() => {
         timeoutRef.current = null;
+        if (streamingTurnIdRef.current !== turnId) return;
         const now = Date.now();
         const elapsed = now - lastUpdateRef.current;
         if (elapsed < THROTTLE_INTERVAL) {
@@ -334,6 +352,7 @@ export function registerStreamingCallbacks(options: UseWindowCallbacksOptions): 
         // user switched sessions. The rAF + THROTTLE_INTERVAL throttle already bounds
         // update frequency, so a normal-priority commit keeps text live without jank.
         setMessages((prev) => {
+          if (streamingTurnIdRef.current !== turnId) return prev;
           const newMessages = [...prev];
           let idx: number;
           if (useBackendStreamingRenderRef.current) {
@@ -396,53 +415,6 @@ export function registerStreamingCallbacks(options: UseWindowCallbacksOptions): 
     }
   };
 
-  /**
-   * Guarantee a live assistant slot exists inside a setMessages updater.
-   * onStreamStart sets streamingMessageIndexRef only inside its own updater,
-   * so a second setMessages in the same tick can still see index === -1.
-   */
-  const ensureStreamingSlot = (
-    list: ClaudeMessage[],
-  ): { list: ClaudeMessage[]; index: number } => {
-    let index = streamingMessageIndexRef.current;
-    if (
-      index >= 0
-      && index < list.length
-      && list[index]?.type === 'assistant'
-      && list[index]?.isStreaming
-    ) {
-      return { list, index };
-    }
-    // Prefer the last streaming assistant of the current turn.
-    for (let i = list.length - 1; i >= 0; i -= 1) {
-      const msg = list[i];
-      if (msg?.type !== 'assistant' || !msg.isStreaming) continue;
-      if (streamingTurnIdRef.current > 0 && msg.__turnId != null && msg.__turnId !== streamingTurnIdRef.current) {
-        continue;
-      }
-      streamingMessageIndexRef.current = i;
-      return { list, index: i };
-    }
-    // Append a fresh empty streaming slot.
-    if (streamingTurnIdRef.current <= 0) {
-      turnIdCounterRef.current += 1;
-      streamingTurnIdRef.current = turnIdCounterRef.current;
-    }
-    index = list.length;
-    const next: ClaudeMessage[] = [
-      ...list,
-      {
-        type: 'assistant',
-        content: '',
-        isStreaming: true,
-        timestamp: new Date().toISOString(),
-        __turnId: streamingTurnIdRef.current,
-      },
-    ];
-    streamingMessageIndexRef.current = index;
-    return { list: next, index };
-  };
-
   window.onContentDelta = (delta: string) => {
     if (window.__sessionTransitioning) return;
     if (window.__streamHardStopped) return;
@@ -501,6 +473,7 @@ export function registerStreamingCallbacks(options: UseWindowCallbacksOptions): 
     if (handlingMode === 'skip' && !window.__ccguiRequest) return;
     if (currentTurnId <= 0 && window.__streamEndProcessedTurnId !== undefined) return;
 
+    liveToolIds.clear();
     clearStallWatchdog();
     // Only update minAcceptedUpdateSequence for valid positive sequences.
     // The fallback path sends sequence=-1 which means "no sequence info" —
@@ -663,8 +636,8 @@ export function registerStreamingCallbacks(options: UseWindowCallbacksOptions): 
     // Flush final content and finalize the streaming message.
     setMessages((prev) => {
       let newMessages = prev;
-      const idx = endedStreamingMessageIndex;
-      if (prev.length > 0 && idx >= 0 && idx < prev.length && prev[idx]?.type === 'assistant') {
+      const idx = findStreamingSlot(prev, endedStreamingTurnId, endedStreamingMessageIndex);
+      if (idx >= 0) {
         newMessages = [...prev];
         // FIX: Keep __turnId on the message for a short period to prevent
         // incorrect merging with history messages. The __turnId will be
@@ -941,29 +914,31 @@ export function registerStreamingCallbacks(options: UseWindowCallbacksOptions): 
     // before stream_start (loading stays true while the list stays empty).
     ensureStreamingStarted();
 
-    // Snapshot text buffer and turn id BEFORE the updater. Slot index is
-    // resolved inside the updater via ensureStreamingSlot so a same-tick
-    // onStreamStart setState race cannot leave startIndex at -1.
+    // Metadata such as system/init and result has no tool cards to insert.
+    if (incoming.type !== 'assistant' && incoming.type !== 'user') return;
     const slotText = streamingContentRef.current;
-    const turnId = streamingTurnIdRef.current > 0 ? streamingTurnIdRef.current : undefined;
-
+    // React may batch the card, later deltas and stream end. Freeze the text
+    // now, once per tool boundary, without consuming text on a replayed card.
+    if (incoming.type === 'assistant') {
+      const ids = toolUseIdsOf(incoming.message?.content ?? incoming.content);
+      if (ids.some(id => !liveToolIds.has(id))) {
+        ids.forEach(id => liveToolIds.add(id));
+        streamingContentRef.current = '';
+      }
+    }
+    const turnId = streamingTurnIdRef.current;
+    const hint = streamingMessageIndexRef.current;
     window.__lastStreamActivityAt = Date.now();
 
     setMessages((prev) => {
-      const { list, index } = ensureStreamingSlot(prev);
+      const found = findStreamingSlot(prev, turnId, hint);
+      const index = found < 0 ? prev.length : found;
+      const list: ClaudeMessage[] = found >= 0 ? prev : [...prev, {
+        type: 'assistant', content: '', isStreaming: true, __turnId: turnId, timestamp: new Date().toISOString(),
+      }];
       const res = applyCodexLiveMessage(list, index, incoming, slotText, turnId);
-      if (!res.changed) {
-        // Still keep the ensured slot even if this particular message was a no-op
-        // (e.g. text-only duplicate already shown via content_delta).
-        if (list !== prev) {
-          streamingMessageIndexRef.current = index;
-          return list;
-        }
-        return prev;
-      }
-      streamingMessageIndexRef.current = res.streamingIndex;
-      if (res.openedFreshSlot) {
-        streamingContentRef.current = '';
+      if (streamingTurnIdRef.current === turnId) {
+        streamingMessageIndexRef.current = res.streamingIndex;
       }
       return res.messages;
     });
@@ -996,6 +971,7 @@ export function registerStreamingCallbacks(options: UseWindowCallbacksOptions): 
       // dedupe backstop: it only appends entries still missing from the list.
       const insertCount = lastTurnAsstIdx;
       const currentStreamingIdx = streamingMessageIndexRef.current;
+      const turnId = streamingTurnIdRef.current;
 
       // Extract visible text from a Codex content-block array
       const extractText = (content: unknown): string => {
@@ -1010,12 +986,6 @@ export function registerStreamingCallbacks(options: UseWindowCallbacksOptions): 
         const msg = (raw as Record<string, unknown>).message as Record<string, unknown> | undefined;
         return msg?.content ?? (raw as Record<string, unknown>).content;
       };
-      const toolUseIdsOf = (content: unknown): string[] =>
-        Array.isArray(content)
-          ? (content as Array<Record<string, unknown>>)
-              .filter((b) => b?.type === 'tool_use' && typeof b.id === 'string')
-              .map((b) => b.id as string)
-          : [];
       const stableStringify = (value: unknown): string => {
         if (Array.isArray(value)) {
           return `[${value.map((item) => stableStringify(item)).join(',')}]`;
@@ -1043,7 +1013,7 @@ export function registerStreamingCallbacks(options: UseWindowCallbacksOptions): 
           : [];
 
       setMessages((prev) => {
-        const streamingIdx = currentStreamingIdx;
+        const streamingIdx = findStreamingSlot(prev, turnId, currentStreamingIdx);
         if (streamingIdx < 0 || streamingIdx >= prev.length) return prev;
 
         // Build dedupe sets from what is already in the list (live inserts).
@@ -1120,11 +1090,9 @@ export function registerStreamingCallbacks(options: UseWindowCallbacksOptions): 
 
         if (toInsert.length === 0 && lastAlreadyInserted) return prev;
 
-        // The streaming slot moves right by the number of freshly inserted entries;
-        // keep the ref in sync so onStreamEnd finalizes the correct slot. This runs
-        // in a separate task from onStreamEnd, so writing here is visible in time,
-        // and it is deterministic given `prev` (safe under StrictMode).
-        streamingMessageIndexRef.current = streamingIdx + toInsert.length;
+        if (streamingTurnIdRef.current === turnId) {
+          streamingMessageIndexRef.current = streamingIdx + toInsert.length;
+        }
 
         if (toInsert.length === 0) {
           const next = [...prev];

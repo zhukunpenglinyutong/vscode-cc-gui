@@ -1,4 +1,6 @@
 import { act, renderHook } from '@testing-library/react';
+import { useState } from 'react';
+import { useThemeInit } from './useThemeInit';
 import { useWindowCallbacks } from './useWindowCallbacks.js';
 import type { UseWindowCallbacksOptions } from './useWindowCallbacks.js';
 import type { ClaudeMessage } from '../types/index.js';
@@ -138,6 +140,34 @@ describe('useWindowCallbacks integration', () => {
   });
 
 
+  it('requests each initial setting once after ready and leaves no queries on unmount', () => {
+    vi.useFakeTimers();
+    const send = vi.fn();
+    window.sendToJava = send;
+    try {
+      const opts = createOptions();
+      const page = renderHook(() => {
+        useThemeInit();
+        useWindowCallbacks(opts);
+      }, { reactStrictMode: true });
+      const queries = send.mock.calls.map(([payload]) => payload);
+      const ready = queries.indexOf('frontend_ready:');
+      expect(ready).toBeGreaterThanOrEqual(0);
+      for (const event of ['get_ide_theme:', 'get_mode:', 'get_active_provider:', 'get_streaming_enabled:',
+        'get_thinking_enabled:', 'get_dependency_status:']) {
+        expect(queries.indexOf(event)).toBeGreaterThan(ready);
+        expect(queries.filter(item => item === event)).toHaveLength(1);
+      }
+      page.unmount();
+      send.mockClear();
+      vi.advanceTimersByTime(5000);
+      expect(send).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+      delete window.sendToJava;
+    }
+  });
+
   it('announces frontend readiness once after handlers can receive immediate replay', () => {
     const opts = createOptions();
     const send = vi.fn((payload: string) => {
@@ -203,6 +233,37 @@ describe('useWindowCallbacks integration', () => {
     expect(opts.setLoading).not.toHaveBeenCalledWith(false);
     act(() => window.onStreamEnd?.(9));
     expect(opts.isStreamingRef.current).toBe(false);
+  });
+
+  it('finalizes queued updates by turn without writing to a newer live stream', () => {
+    const updates: React.SetStateAction<ClaudeMessage[]>[] = [];
+    const opts = createOptions({ setMessages: value => { updates.push(value); } });
+    renderHook(() => useWindowCallbacks(opts));
+    const raw = { type: 'assistant', message: { content: [{ type: 'text', text: 'one' }] } };
+    act(() => {
+      window.onStreamStart?.();
+      window.onContentDelta?.('one');
+      window.onMessage?.(JSON.stringify(raw));
+      window.onTurnMessages?.(JSON.stringify([raw]));
+      window.onStreamEnd?.();
+    });
+    const first = updates.splice(0);
+    act(() => {
+      window.onStreamStart?.();
+      window.onContentDelta?.('two');
+    });
+    const apply = (messages: ClaudeMessage[], change: React.SetStateAction<ClaudeMessage[]>) =>
+      typeof change === 'function' ? change(messages) : change;
+    const messages = first.reduce<ClaudeMessage[]>(apply, []);
+    expect(messages).toMatchObject([{ type: 'assistant', content: 'one', raw, isStreaming: false, __turnId: 1 }]);
+    expect(opts.streamingTurnIdRef.current).toBe(2);
+    expect(opts.streamingContentRef.current).toBe('two');
+    expect(opts.streamingMessageIndexRef.current).toBe(-1);
+    act(() => window.onStreamEnd?.());
+    expect(updates.reduce(apply, messages)).toMatchObject([
+      { content: 'one', isStreaming: false, __turnId: 1 },
+      { content: 'two', isStreaming: false, __turnId: 2 },
+    ]);
   });
 
   it('settles an accepted turn with no deltas exactly once when the host reports its end', () => {
@@ -1849,6 +1910,35 @@ describe('useWindowCallbacks integration', () => {
     const toolUseJson = (id: string) => JSON.stringify({
       type: 'assistant',
       message: { content: [{ type: 'tool_use', id, name: 'bash', input: { command: 'ls' } }] },
+    });
+
+    it.each(['claude', 'codex'])('keeps text on its own side of a replayed tool in a fast %s turn', provider => {
+      const opts = createOptions({ currentProviderRef: { current: provider }, extractRawBlocks: parseBlocks });
+      const { result } = renderHook(() => {
+        const [messages, setMessages] = useState<ClaudeMessage[]>([]);
+        useWindowCallbacks({ ...opts, setMessages });
+        return messages;
+      }, { reactStrictMode: true });
+      const tool = { type: 'assistant', message: { content: [
+        ...(provider === 'claude' ? [{ type: 'text', text: 'before' }] : []),
+        { type: 'tool_use', id: 't', name: 'Read', input: { file_path: 'example' } },
+      ] } };
+      const answer = { type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 't', content: 'ok' }] } };
+      const last = { type: 'assistant', message: { content: [{ type: 'text', text: 'after' }] } };
+      act(() => {
+        window.onStreamStart?.();
+        window.onContentDelta?.('before');
+        window.onMessage?.(JSON.stringify(tool));
+        window.onMessage?.(JSON.stringify(answer));
+        window.onContentDelta?.('af');
+        window.onMessage?.(JSON.stringify(tool));
+        window.onContentDelta?.('ter');
+        window.onTurnMessages?.(JSON.stringify([tool, answer, last]));
+        window.onStreamEnd?.();
+      });
+      expect(result.current.map(item => item.content)).toEqual(['before', '', '[tool_result]', 'after']);
+      expect(parseBlocks(result.current[1].raw)).toMatchObject([{ type: 'tool_use', id: 't' }]);
+      expect(result.current[3]).toMatchObject({ raw: last, isStreaming: false });
     });
 
     it('freezes text and opens a fresh streaming slot on a tool_use', () => {

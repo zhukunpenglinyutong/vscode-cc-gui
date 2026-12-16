@@ -16,6 +16,7 @@ interface ChatState {
   draft: string;
   attachments: Attachment[];
   queue: QueuedMessage[];
+  dialogDrafts: Record<string, unknown>;
   model: Record<string, unknown>;
   sessionId: string | null;
   title: string | null;

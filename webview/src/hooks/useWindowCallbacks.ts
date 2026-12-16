@@ -9,6 +9,7 @@ import type { PermissionRequest } from '../components/PermissionDialog';
 import type { AskUserQuestionRequest } from '../components/AskUserQuestionDialog';
 import type { PlanApprovalRequest } from '../components/PlanApprovalDialog';
 import type { RewindRequest } from '../components/RewindDialog';
+import { requestInitialSettings } from './windowCallbacks/settingsBootstrap';
 import { registerWindowCallbacks } from './windowCallbacks/registerCallbacks';
 
 // Re-export from messageSync to avoid duplicate definition
@@ -97,6 +98,7 @@ export interface UseWindowCallbacksOptions {
   syncActiveProviderModelMapping: (provider: ProviderConfig) => void;
 
   // Permission dialog handlers from useDialogManagement
+  hasPendingDialog?: (now: number) => boolean;
   openPermissionDialog: (request: PermissionRequest) => void;
   openAskUserQuestionDialog: (request: AskUserQuestionRequest) => void;
   openPlanApprovalDialog: (request: PlanApprovalRequest) => void;
@@ -167,7 +169,7 @@ export function useWindowCallbacks(options: UseWindowCallbacksOptions): void {
       }
       if (sendBridgeEvent('frontend_ready')) {
         announced.current = true;
-        sendBridgeEvent('get_linkify_capabilities');
+        requestInitialSettings();
       }
     };
     ready();

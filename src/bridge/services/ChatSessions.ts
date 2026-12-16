@@ -22,7 +22,7 @@ export interface ChatBinding {
   cancelTransition?: () => void;
   previousToken?: string;
   title?: string;
-  manualTitle?: boolean;
+  titleSource?: 'generated' | 'manual';
 }
 
 export interface BindingTarget {
@@ -74,7 +74,6 @@ export class ChatSessions {
   }
 
   get pages() { return this.bindings.values(); }
-  get size() { return this.bindings.size; }
 
   register(webview: Webview, workspace: string, cwd: string, mode: string, effort: string, template?: SessionTemplate) {
     const existing = this.get(webview);
@@ -131,11 +130,6 @@ export class ChatSessions {
     return request && this.get(request.binding.webview) === request.binding ? request : undefined;
   }
 
-  owner(id: string) {
-    const request = this.request(id);
-    return request?.chat ? request.binding.webview : undefined;
-  }
-
   ids(binding: ChatBinding, chatOnly = false) {
     const ids: string[] = [];
     for (const [id, request] of this.requests) {
@@ -180,7 +174,8 @@ export class ChatSessions {
   titleOwner(id: unknown, sessionId: unknown, title: string) {
     if (typeof id !== 'string' || !sessionId || !title) return;
     for (const binding of this.pages) {
-      if (binding.titleRequest === id && binding.sessionId === sessionId && !binding.manualTitle && binding.title !== title) {
+      if (binding.titleRequest === id && binding.sessionId === sessionId && !binding.titleSource) {
+        binding.titleSource = 'generated';
         binding.title = title;
         binding.page.setTitle?.(title);
         return binding.page.view;

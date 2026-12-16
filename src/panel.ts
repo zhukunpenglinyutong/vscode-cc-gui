@@ -83,7 +83,7 @@ export class CcGuiPanel implements vscode.WebviewViewProvider {
     this.bridge.unregisterWebview(webviewView.webview);
 
     if (this._activeWebview === webviewView.webview) {
-      this._activeWebview = this._firstSidebarWebview();
+      this._activeWebview = this._visibleSidebarWebview();
       this._activePanel = undefined;
       if (this._activeWebview) {
         this.bridge.setWebview(this._activeWebview);
@@ -91,9 +91,9 @@ export class CcGuiPanel implements vscode.WebviewViewProvider {
     }
   }
 
-  private _firstSidebarWebview(): vscode.Webview | undefined {
+  private _visibleSidebarWebview(): vscode.Webview | undefined {
     for (const view of this._sidebarViews) {
-      return view.webview;
+      if (view.visible) return view.webview;
     }
     return undefined;
   }
@@ -110,7 +110,8 @@ export class CcGuiPanel implements vscode.WebviewViewProvider {
       { ...this._webviewOptions(), retainContextWhenHidden: true }
     );
     panel.iconPath = vscode.Uri.joinPath(this.context.extensionUri, 'media', 'icon-small.svg');
-    this.bridge.registerWebview(panel.webview, template, title => { panel.title = clampTitle(title); });
+    const initialTitle = panel.title;
+    this.bridge.registerWebview(panel.webview, template, title => { panel.title = clampTitle(title || initialTitle); });
     const messageDisposables = this._bindWebview(panel.webview, panel);
     panel.webview.html = this._getHtml(panel.webview, template);
     const viewStateDisposable = panel.onDidChangeViewState((event) => {
@@ -124,7 +125,7 @@ export class CcGuiPanel implements vscode.WebviewViewProvider {
       disposeDisposable.dispose();
       this.bridge.unregisterWebview(panel.webview);
       if (this._activeWebview === panel.webview) {
-        this._activeWebview = this._firstSidebarWebview();
+        this._activeWebview = this._visibleSidebarWebview();
         this._activePanel = undefined;
         if (this._activeWebview) {
           this.bridge.setWebview(this._activeWebview);
@@ -142,6 +143,8 @@ export class CcGuiPanel implements vscode.WebviewViewProvider {
       return;
     }
 
+    const target = this.bridge.capturePage(panel.webview);
+    if (!target) return;
     const title = await vscode.window.showInputBox({
       title: 'Rename Chat Tab',
       prompt: 'Tab title',
@@ -151,7 +154,7 @@ export class CcGuiPanel implements vscode.WebviewViewProvider {
     });
     const trimmed = title?.trim();
     if (trimmed) {
-      this.bridge.renameTab(panel.webview, clampTitle(trimmed));
+      this.bridge.renameTab(target, clampTitle(trimmed));
     }
   }
 
@@ -182,8 +185,7 @@ export class CcGuiPanel implements vscode.WebviewViewProvider {
   }
 
   private _activateWebview(webview: vscode.Webview, panel?: vscode.WebviewPanel): void {
-    // Always register so multi-tab permission routing knows how many surfaces exist,
-    // even when this webview is already "active".
+    // Focusing a registered panel must not replace its live binding.
     this.bridge.registerWebview(webview);
     if (this._activeWebview === webview) {
       if (panel) {
@@ -236,7 +238,7 @@ export class CcGuiPanel implements vscode.WebviewViewProvider {
     // Replace the restrictive CSP (designed for JCEF) with one that works in VSCode webview
     html = html.replace(
       /<meta http-equiv="Content-Security-Policy"[^>]*>/,
-      `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' ${webview.cspSource}; style-src 'unsafe-inline' ${webview.cspSource}; img-src ${webview.cspSource} data: https: blob:; font-src ${webview.cspSource} data:; connect-src https: wss: http://localhost:* ws://localhost:*;">`
+      `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' ${webview.cspSource}; style-src 'unsafe-inline' ${webview.cspSource}; img-src ${webview.cspSource} data: https: blob:; font-src ${webview.cspSource} data:; connect-src https: wss: http://localhost:* ws://localhost:*;">`
     );
 
     // Seed language before app JS so i18n can follow VS Code locale on first paint

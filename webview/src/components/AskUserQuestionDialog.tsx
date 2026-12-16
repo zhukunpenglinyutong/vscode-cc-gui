@@ -1,10 +1,10 @@
 import { useEffect, useState, useRef, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import { formatCountdown } from '../utils/helpers';
-import { useDialogCountdownTimeout } from '../hooks/useDialogCountdownTimeout';
+import { useDialogSubmission, type DialogDecision } from '../hooks/useDialogSubmission';
 import { DEFAULT_PERMISSION_DIALOG_TIMEOUT_SECONDS } from '../utils/permissionDialogTimeout';
 import { isEditableEventTarget } from '../utils/isEditableEventTarget';
-import { clearDialogDraft, readDialogDraft, writeDialogDraft } from '../utils/dialogStateStorage';
+import { readDialogDraft, writeDialogDraft } from '../utils/dialogStateStorage';
 import './AskUserQuestionDialog.css';
 
 // Special marker to identify the "Other" option
@@ -36,8 +36,8 @@ export interface AskUserQuestionRequest {
 interface AskUserQuestionDialogProps {
   isOpen: boolean;
   request: AskUserQuestionRequest | null;
-  onSubmit: (requestId: string, answers: Record<string, string | string[]>) => void;
-  onCancel: (requestId: string) => void;
+  onSubmit: (requestId: string, answers: Record<string, string | string[]>) => DialogDecision;
+  onCancel: (requestId: string) => DialogDecision;
   timeoutSeconds?: number;
 }
 interface AskUserQuestionDraft {
@@ -47,26 +47,6 @@ interface AskUserQuestionDraft {
   customInputs?: Record<string, string>;
   currentQuestionIndex?: number;
   isCollapsed?: boolean;
-}
-
-function normalizeQuestion(raw: any): Question | null {
-  if (!raw || typeof raw !== 'object') return null;
-  const questionText = typeof raw.question === 'string' ? raw.question : (typeof raw.text === 'string' ? raw.text : '');
-  const header = typeof raw.header === 'string' ? raw.header : '';
-  const multiSelect = typeof raw.multiSelect === 'boolean' ? raw.multiSelect : false;
-  const rawOptions = Array.isArray(raw.options) ? raw.options : (Array.isArray(raw.choices) ? raw.choices : []);
-  const options: QuestionOption[] = rawOptions
-    .map((opt: any): QuestionOption | null => {
-      if (typeof opt === 'string') return { label: opt, description: '' };
-      if (!opt || typeof opt !== 'object') return null;
-      const label = typeof opt.label === 'string' ? opt.label : (typeof opt.value === 'string' ? opt.value : '');
-      const description = typeof opt.description === 'string' ? opt.description : '';
-      if (!label) return null;
-      return { label, description };
-    })
-    .filter(Boolean) as QuestionOption[];
-  if (!questionText) return null;
-  return { question: questionText, header, options, multiSelect };
 }
 
 const AskUserQuestionDialog = ({
@@ -84,30 +64,15 @@ const AskUserQuestionDialog = ({
   const [hydratedRequestKey, setHydratedRequestKey] = useState<string | null>(null);
 
   const customInputRef = useRef<HTMLTextAreaElement>(null);
-  const handleTimeout = useCallback(() => {
-    if (request) {
-      clearDialogDraft('askUserQuestion', request.requestId, request.dialogToken);
-      onCancel(request.requestId);
-    }
-  }, [request, onCancel]);
-
-  const { remainingSeconds, isTimeWarning, markSubmitted } = useDialogCountdownTimeout({
-    isOpen,
-    requestKey: request?.dialogToken ?? request?.requestId,
-    timeoutSeconds,
-    deadlineMs: request?.deadlineMs,
-    onTimeout: handleTimeout,
+  const { remainingSeconds, isTimeWarning, submit, waiting } = useDialogSubmission({
+    kind: 'askUserQuestion', id: request?.requestId, dialogToken: request?.dialogToken,
+    isOpen, timeoutSeconds, deadlineMs: request?.deadlineMs, onTimeout: onCancel,
   });
-  const normalizedQuestions = (Array.isArray(request?.questions) ? request!.questions : [])
-    .map(normalizeQuestion)
-    .filter(Boolean) as Question[];
+  const normalizedQuestions = request?.questions ?? [];
 
   const handleCancel = useCallback(() => {
-    if (request && markSubmitted()) {
-      clearDialogDraft('askUserQuestion', request.requestId, request.dialogToken);
-      onCancel(request.requestId);
-    }
-  }, [request, markSubmitted, onCancel]);
+    if (request) submit(() => onCancel(request.requestId));
+  }, [request, submit, onCancel]);
 
   useEffect(() => {
     if (!isOpen || !request) {
@@ -115,13 +80,9 @@ const AskUserQuestionDialog = ({
       return;
     }
 
-    const questions = (Array.isArray(request.questions) ? request.questions : [])
-      .map(normalizeQuestion)
-      .filter(Boolean) as Question[];
-
     const initialAnswers: Record<string, Set<string>> = {};
     const initialCustomInputs: Record<string, string> = {};
-    questions.forEach((q) => {
+    request.questions.forEach((q) => {
       initialAnswers[q.question] = new Set<string>();
       initialCustomInputs[q.question] = '';
     });
@@ -310,7 +271,6 @@ const AskUserQuestionDialog = ({
   };
 
   const handleSubmitFinal = () => {
-    if (!markSubmitted()) return;
 
     const formattedAnswers: Record<string, string | string[]> = {};
     normalizedQuestions.forEach((q) => {
@@ -330,8 +290,7 @@ const AskUserQuestionDialog = ({
       }
     });
 
-    onSubmit(request.requestId, formattedAnswers);
-    clearDialogDraft('askUserQuestion', request.requestId, request.dialogToken);
+    submit(() => onSubmit(request.requestId, formattedAnswers));
   };
 
   // Check if we can proceed:
@@ -342,8 +301,8 @@ const AskUserQuestionDialog = ({
   const canProceed = hasRegularSelection || hasValidCustomInput;
 
   return (
-    <div className={`permission-dialog-overlay ${isCollapsed ? 'collapsed-mode' : ''}`}>
-      <div className={`ask-user-question-dialog ${isCollapsed ? 'collapsed' : 'expanded'} ${isTimeWarning ? 'time-warning' : ''}`}>
+    <div aria-busy={waiting} className={`permission-dialog-overlay ${isCollapsed ? 'collapsed-mode' : ''}`}>
+      <div inert={waiting} className={`ask-user-question-dialog ${isCollapsed ? 'collapsed' : 'expanded'} ${isTimeWarning ? 'time-warning' : ''}`}>
         {/* Header area - with collapse/expand button */}
         <div className="ask-user-question-dialog-header">
           <h3 className="ask-user-question-dialog-title">

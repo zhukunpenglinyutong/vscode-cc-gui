@@ -1,11 +1,35 @@
 import type { Webview } from 'vscode';
 import type { BridgeMessage } from '../types';
+import { parseBridgeEvent } from '../../panelHelpers';
 import { isRecord } from './fileUndoPlan';
 
 const streamEvents = new Set(['stream_start', 'content_delta', 'thinking_delta', 'block_reset',
   'message_data', 'turn_messages', 'stream_end', 'usage_data', 'usage_update', 'send_error', 'session_id']);
 const commandName = /^[a-zA-Z][a-zA-Z0-9_]{0,79}$/;
 const requestKey = /^[1-9][0-9]{0,14}$/;
+
+// Receipts survive a reload, but a stale reply proxy must never authorize a
+// write. A direct Webview without a channel keeps its original object identity.
+const evidenceOwners = new WeakMap<Webview, object | null>();
+
+export function evidenceOwner(view: Webview): object | null {
+  const owner = evidenceOwners.get(view);
+  return owner === undefined ? view : owner;
+}
+
+export class BindingEvidence<T> {
+  private readonly values = new WeakMap<object, T>();
+
+  get(view: Webview) {
+    const owner = evidenceOwner(view);
+    return owner ? this.values.get(owner) : undefined;
+  }
+
+  set(view: Webview, value: T) {
+    const owner = evidenceOwner(view);
+    if (owner) this.values.set(owner, value);
+  }
+}
 
 /** A JS realm has a shorter lifetime than its Webview. Bind async replies to both. */
 export class PageChannel {
@@ -19,11 +43,13 @@ export class PageChannel {
   private sdkReady = false;
   private sdkDelivered = false;
   private target: Webview;
+  private owner = {};
   private turnId?: string;
   private readonly replay: Record<string, unknown>[] = [];
 
   constructor(readonly raw: Webview) {
     this.target = raw;
+    evidenceOwners.set(raw, this.owner);
   }
 
   get view() { return this.target; }
@@ -60,7 +86,18 @@ export class PageChannel {
   }
 
   resetBinding() {
-    if (!this.epoch) return;
+    this.owner = {};
+    this.waiting.length = 0;
+    this.replacePage();
+  }
+
+  private replacePage() {
+    if (this.closed) return;
+    if (!this.epoch) {
+      evidenceOwners.set(this.target, this.owner);
+      return;
+    }
+    evidenceOwners.set(this.target, null);
     const revision = ++this.revision;
     this.target = new Proxy(this.raw, {
       get: (target, property) => {
@@ -73,6 +110,7 @@ export class PageChannel {
         return Reflect.get(target, property, target);
       },
     });
+    evidenceOwners.set(this.target, this.owner);
     this.raw.postMessage({ type: 'binding_changed', epoch: this.epoch, revision });
   }
 
@@ -82,7 +120,7 @@ export class PageChannel {
     this.ready = false;
     this.sdkDelivered = false;
     this.lastRequest = 0;
-    this.resetBinding();
+    this.replacePage();
     return true;
   }
 
@@ -104,21 +142,23 @@ export class PageChannel {
 
   close() {
     this.closed = true;
+    this.owner = {};
+    evidenceOwners.set(this.target, null);
     this.replay.length = 0;
     this.waiting.length = 0;
     this.lastRequest = 0;
   }
 
   decode(data: Record<string, unknown>): BridgeMessage | undefined {
-    if (!this.accepts(data.epoch) || data.type !== 'bridge' || typeof data.payload !== 'string') return;
-    const { requestId, payload } = data;
+    if (!this.accepts(data.epoch) || typeof data.type !== 'string') return;
+    const { requestId } = data;
     if (requestId !== undefined) {
       if (typeof requestId !== 'string' || !requestKey.test(requestId) || Number(requestId) <= this.lastRequest) return;
       this.lastRequest = Number(requestId);
     }
-    const split = payload.indexOf(':');
-    const event = split < 0 ? payload : payload.slice(0, split);
-    const content = split < 0 ? '' : payload.slice(split + 1);
+    const parsed = parseBridgeEvent({ type: data.type, payload: data.payload });
+    if (!parsed) return;
+    const { event, payload: content } = parsed;
     const webview = this.view;
     let settled = false;
     const reply = (success: boolean, code = success ? 'accepted' : 'rejected') => {

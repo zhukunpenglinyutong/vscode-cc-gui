@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { requestContext } from './utils/request-context.js';
 
 import {
   DEFAULT_PERMISSION_DIALOG_TIMEOUT_SECONDS,
@@ -19,15 +20,15 @@ import {
   setActiveTurnRuntime,
 } from './services/claude/runtime-registry.js';
 
-test('resolveBridgeRequestId prefers explicit id then active-turn runtime stamp', () => {
+test('resolveBridgeRequestId prefers explicit id then the originating asynchronous context', () => {
   clearActiveTurnRuntime();
   assert.equal(resolveBridgeRequestId('explicit-1'), 'explicit-1');
   assert.equal(resolveBridgeRequestId('  '), undefined);
 
-  setActiveTurnRuntime({ activeBridgeRequestId: 'runtime-turn-9' });
-  assert.equal(resolveBridgeRequestId(undefined), 'runtime-turn-9');
-  assert.equal(resolveBridgeRequestId('explicit-wins'), 'explicit-wins');
-  clearActiveTurnRuntime();
+  requestContext.run({ id: 'runtime-turn-9' }, () => {
+    assert.equal(resolveBridgeRequestId(undefined), 'runtime-turn-9');
+    assert.equal(resolveBridgeRequestId('explicit-wins'), 'explicit-wins');
+  });
   assert.equal(resolveBridgeRequestId(undefined), undefined);
 });
 
@@ -117,4 +118,13 @@ test('parsePermissionAllowResponse rejects malformed and empty payloads', () => 
   assert.equal(parsePermissionAllowResponse('not json'), false);
   assert.equal(parsePermissionAllowResponse('{"allow":tru'), false);
   assert.equal(parsePermissionAllowResponse('null'), false);
+});
+
+test('unbound permission callbacks never inherit another runtime’s active turn', () => {
+  setActiveTurnRuntime({ activeBridgeRequestId: 'other' });
+  try {
+    assert.equal(resolveBridgeRequestId(), undefined);
+  } finally {
+    clearActiveTurnRuntime();
+  }
 });

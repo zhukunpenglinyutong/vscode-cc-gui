@@ -8,115 +8,16 @@
 
 import { sendBridgeEvent } from '../../utils/bridge';
 
-const MAX_RETRIES = 30;
-
-/**
- * Fire the three settings queries to the backend.  Retries up to MAX_RETRIES
- * times (at 100 ms intervals) if window.sendToJava is not yet available.
- */
-export const startInitialSettingsRequest = (): void => {
-  if (typeof window === 'undefined') {
-    return;
-  }
-
-  let settingsRetryCount = 0;
-  const requestInitialSettings = () => {
-    if (typeof window === 'undefined') {
-      return;
-    }
-    if (window.sendToJava) {
-      window.sendToJava('get_streaming_enabled:');
-      window.sendToJava('get_send_shortcut:');
-      window.sendToJava('get_auto_open_file_enabled:');
-      window.sendToJava('get_permission_dialog_timeout:');
-      window.sendToJava('get_stream_stall_timeout:');
-      // Sync UI language with VS Code locale / user override (also injected at HTML load)
-      window.sendToJava('get_user_language:');
-    } else {
-      settingsRetryCount++;
-      if (settingsRetryCount < MAX_RETRIES) {
-        setTimeout(requestInitialSettings, 100);
-      }
-    }
-  };
-  setTimeout(requestInitialSettings, 200);
-};
-
-/**
- * Request the active provider configuration.  Retries until sendToJava is
- * available.
- */
-export const startActiveProviderRequest = (): void => {
-  if (typeof window === 'undefined') {
-    return;
-  }
-
-  let retryCount = 0;
-  const requestActiveProvider = () => {
-    if (typeof window === 'undefined') {
-      return;
-    }
-    if (window.sendToJava) {
-      sendBridgeEvent('get_active_provider');
-    } else {
-      retryCount++;
-      if (retryCount < MAX_RETRIES) {
-        setTimeout(requestActiveProvider, 100);
-      }
-    }
-  };
-  setTimeout(requestActiveProvider, 200);
-};
-
-/**
- * Request the current permission mode from the backend.
- */
-export const startModeRequest = (): void => {
-  if (typeof window === 'undefined') {
-    return;
-  }
-
-  let modeRetryCount = 0;
-  const requestMode = () => {
-    if (typeof window === 'undefined') {
-      return;
-    }
-    if (window.sendToJava) {
-      sendBridgeEvent('get_mode');
-    } else {
-      modeRetryCount++;
-      if (modeRetryCount < MAX_RETRIES) {
-        setTimeout(requestMode, 100);
-      }
-    }
-  };
-  setTimeout(requestMode, 200);
-};
-
-/**
- * Request the thinking-enabled setting from the backend.
- */
-export const startThinkingEnabledRequest = (): void => {
-  if (typeof window === 'undefined') {
-    return;
-  }
-
-  let thinkingRetryCount = 0;
-  const requestThinkingEnabled = () => {
-    if (typeof window === 'undefined') {
-      return;
-    }
-    if (window.sendToJava) {
-      sendBridgeEvent('get_thinking_enabled');
-    } else {
-      thinkingRetryCount++;
-      if (thinkingRetryCount < MAX_RETRIES) {
-        setTimeout(requestThinkingEnabled, 100);
-      }
-    }
-  };
-  setTimeout(requestThinkingEnabled, 200);
-};
+// The ready handshake already waits for the transport and installs every
+// callback. The settings queries belong to that same document, exactly once.
+export function requestInitialSettings() {
+  for (const event of [
+    'get_linkify_capabilities', 'get_ide_theme', 'get_streaming_enabled',
+    'get_send_shortcut', 'get_auto_open_file_enabled', 'get_permission_dialog_timeout',
+    'get_stream_stall_timeout', 'get_user_language', 'get_active_provider',
+    'get_mode', 'get_thinking_enabled', 'get_dependency_status',
+  ]) sendBridgeEvent(event);
+}
 
 /**
  * Drain any pending window.__pending* values captured by main.tsx before
@@ -169,9 +70,9 @@ export const drainPendingSettings = (): void => {
 
 /**
  * Drain any dependency-status payload that arrived before the callback was
- * registered, then trigger a fresh fetch.
+ * registered.
  */
-export const drainAndRequestDependencyStatus = (): void => {
+export const drainPendingDependencyStatus = (): void => {
   if (typeof window === 'undefined') {
     return;
   }
@@ -182,9 +83,5 @@ export const drainAndRequestDependencyStatus = (): void => {
     const pending = w.__pendingDependencyStatus as string;
     delete w.__pendingDependencyStatus;
     window.updateDependencyStatus?.(pending);
-  }
-
-  if (window.sendToJava) {
-    window.sendToJava('get_dependency_status:');
   }
 };

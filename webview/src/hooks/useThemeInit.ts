@@ -89,12 +89,6 @@ export function useThemeInit() {
     const savedChatBarColor = localStorage.getItem(CHAT_BAR_COLOR_STORAGE_KEY) || '';
     applyChatBarThemeColor(savedChatBarColor);
 
-    // Apply the user's explicit theme choice (light/dark) first
-    const savedTheme = localStorage.getItem('theme');
-
-    // Check if there's an initial theme injected by Java
-    const injectedTheme = window.__INITIAL_IDE_THEME__;
-
     // Correct the initial guess as soon as the host's CSS is available.
     const detectedOnMount = detectIdeThemeFromDom();
     if (detectedOnMount) {
@@ -117,32 +111,10 @@ export function useThemeInit() {
       });
     }
 
-    // Request IDE theme (with retry mechanism)
-    let retryCount = 0;
-    const MAX_RETRIES = 20; // Max 20 retries (2 seconds)
-
-    const requestIdeTheme = () => {
-      if (window.sendToJava) {
-        window.sendToJava('get_ide_theme:');
-      } else {
-        retryCount++;
-        if (retryCount < MAX_RETRIES) {
-          setTimeout(requestIdeTheme, 100);
-        } else {
-          // If in Follow IDE mode and unable to get IDE theme, use injected theme or dark as fallback
-          if (savedTheme === null || savedTheme === 'system') {
-            const fallback = injectedTheme || 'dark';
-            setIdeTheme(fallback as 'light' | 'dark');
-          }
-        }
-      }
-    };
-
-    // Delay 100ms before requesting, giving the bridge time to initialize
-    setTimeout(requestIdeTheme, 100);
-
     return () => {
       themeObserver?.disconnect();
+      delete window.onIdeThemeReceived;
+      delete window.onIdeThemeChanged;
     };
   }, []);
 

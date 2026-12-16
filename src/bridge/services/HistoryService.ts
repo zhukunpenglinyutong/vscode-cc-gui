@@ -17,6 +17,7 @@ import {
 import { imageBlockFromLocalPath, restoreClaudeImageReferencesInContent } from './claudeImageRestore';
 import { filterDeadBranchEntries, isClaudeNoResponsePlaceholder } from './claudeConversationChain';
 import { CodexHistoryCache } from './codexHistoryCache';
+import { BindingEvidence, evidenceOwner } from './PageChannel';
 import { HistoryAnnotations, parseAnnotation, type AnnotationAction } from './historyAnnotations';
 import { codexImageTagRegex, imagePathFromCodexImageTagMatch, stripCodexInlineImageTags as stripCodexInlineImageTagsText } from './codexImageTags';
 import { isRecord } from './codemossJsonStore';
@@ -54,7 +55,7 @@ export class HistoryService {
   private readonly callWebviewJson: CallWebviewJson;
   private readonly getWorkspacePath: () => string;
   private readonly deletion = new HistoryDeletion();
-  private readonly chats = new WeakMap<vscode.Webview, { id: string; provider: string; workspace: string }>();
+  private readonly chats = new BindingEvidence<{ id: string; provider: string; workspace: string }>();
   private codexSubagentLoader: CodexSubagentHistoryLoader | null = null;
   private readonly inFlightCodexSubagentRequests = new Set<string>();
   private readonly inFlightCodexStatusSessions = new Set<string>();
@@ -73,7 +74,7 @@ export class HistoryService {
   }
 
   recordSessionId(sessionId: string, webview: vscode.Webview, provider: string | undefined): void {
-    if (!isValidSessionId(sessionId)) return;
+    if (!isValidSessionId(sessionId) || !evidenceOwner(webview)) return;
     if (provider && isRuntimeProvider(provider)) {
       this.chats.set(webview, { id: sessionId, provider, workspace: this.getWorkspacePath() });
     }
@@ -964,6 +965,7 @@ export class HistoryService {
   private async changeAnnotation(action: AnnotationAction, content: string, webview: vscode.Webview) {
     const type = action + '_result';
     try {
+      if (!evidenceOwner(webview)) throw new Error('Stale chat');
       const input = parseAnnotation(content);
       const workspace = this.getWorkspacePath();
       const chat = this.chats.get(webview);

@@ -786,6 +786,24 @@ export const preserveLatestMessagesOnShrink = (
 // ---------------------------------------------------------------------------
 
 /**
+ * A complete turn may arrive before React runs its first updater. The slot
+ * index is only a hint: tool inserts can move it before the final flush.
+ */
+export function findStreamingSlot(messages: ClaudeMessage[], turnId: number, hint: number): number {
+  const hinted = messages[hint];
+  if (hinted?.type === 'assistant' && hinted.isStreaming && hinted.__turnId === turnId) return hint;
+  if (turnId > 0) {
+    for (let i = messages.length - 1; i >= 0; i--) {
+      const message = messages[i];
+      if (message.type === 'assistant' && message.isStreaming && message.__turnId === turnId) return i;
+    }
+  }
+  // Older backend snapshots can lack a local turn marker. Never search for
+  // an unrelated unmarked assistant outside the explicit live slot.
+  return hinted?.type === 'assistant' && hinted.__turnId == null && hinted.isStreaming ? hint : -1;
+}
+
+/**
  * Ensure a streaming assistant message is not lost when updateMessages replaces
  * the entire message list.  Returns the (possibly amended) result list and the
  * index of the streaming assistant inside it.

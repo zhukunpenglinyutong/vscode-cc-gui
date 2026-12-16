@@ -12,8 +12,9 @@ export function applyPageStatus(binding: ChatBinding, event: string, content: st
   }
   if (!binding.sessionId) return false;
   if (event === 'sync_completion_title') {
-    if (binding.manualTitle || typeof data.title !== 'string' || !data.title.trim()) return false;
+    if (typeof data.title !== 'string' || !data.title.trim()) return false;
     const title = data.title.trim();
+    if (binding.titleSource) return binding.title === title;
     if (binding.title !== title) {
       binding.title = title;
       binding.page.setTitle?.(title);

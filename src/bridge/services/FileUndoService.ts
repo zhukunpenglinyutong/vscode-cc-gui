@@ -1,4 +1,5 @@
 import * as vscode from 'vscode';
+import { evidenceOwner } from './PageChannel';
 import { isRecord, isUndoOperation, UndoConflict } from './fileUndoPlan';
 import { captureUndoTarget, replaceText } from './fileUndoTarget';
 import { FileUndoEvidence } from './fileUndoEvidence';
@@ -40,7 +41,8 @@ export class FileUndoService {
   constructor(private readonly getCwd: (webview: vscode.Webview) => string) {}
 
   observe(source: Parameters<FileUndoEvidence['observe']>[0] & { webview: vscode.Webview }, message: unknown) {
-    this.evidence.observe(source, message, this.getCwd(source.webview));
+    const owner = evidenceOwner(source.webview);
+    if (owner) this.evidence.observe({ ...source, webview: owner }, message, this.getCwd(source.webview));
   }
 
   async undo(scope: UndoScope, file: unknown): Promise<FileResult> {
@@ -53,13 +55,21 @@ export class FileUndoService {
       if (status === 'A' && vscode.env?.remoteName) {
         throw new UndoConflict('Cannot verify trash support in a remote workspace. Review the file manually.');
       }
+      const owner = evidenceOwner(scope.webview);
+      const stale = () => new UndoConflict('Session changed. Review the diff in the current chat.');
+      if (!owner) throw stale();
+      const receipt = { ...scope, webview: owner };
       const snapshot = await captureUndoTarget(filePath, () => this.getCwd(scope.webview));
-      const { target, content, verify } = snapshot;
+      const { target, content } = snapshot;
+      const verify = () => {
+        if (evidenceOwner(scope.webview) !== owner) throw stale();
+        snapshot.verify();
+      };
       if (this.busy.has(target)) throw new UndoConflict('Undo in progress.');
       if (!Array.isArray(operations) || !operations.every(isUndoOperation)) {
         throw new UndoConflict('Missing tool data. Review the diff.');
       }
-      const restored = this.evidence.plan(scope, snapshot, operations, status === 'A');
+      const restored = this.evidence.plan(receipt, snapshot, operations, status === 'A');
       this.busy.add(target);
       try {
         if (status === 'A') {
@@ -76,7 +86,7 @@ export class FileUndoService {
         } else {
           await replaceText(target, restored, verify);
         }
-        this.evidence.forget(scope, target);
+        this.evidence.forget(receipt, target);
         return { filePath, status: 'success', success: true };
       } finally {
         this.busy.delete(target);

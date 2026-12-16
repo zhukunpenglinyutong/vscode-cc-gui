@@ -2,10 +2,8 @@ import { loadHost } from './load-host.mjs';
 
 export function bridgeFixture(cwd, window = {}) {
   const vscode = { window };
-  const { ChatSessions } = loadHost('src/bridge/services/ChatSessions.ts');
-  const { BridgeServer } = loadHost('src/bridge.ts', vscode);
-  const { HistoryService } = loadHost('src/bridge/services/HistoryService.ts', vscode);
-  const { SlashCommandService } = loadHost('src/bridge/services/SlashCommandService.ts', vscode);
+  const { ChatSessions, BridgeServer, HistoryService, SlashCommandService } =
+    loadHost('scripts/test/bridge-modules.ts', vscode);
   const messages = [], writes = [], logs = [];
   const webview = { postMessage: message => messages.push(message) };
   const log = { appendLine: line => logs.push(line) };
@@ -25,6 +23,7 @@ export function bridgeFixture(cwd, window = {}) {
         return true;
       },
     },
+    _permissionIpc: { start() {}, replayPendingDialogs() {}, releaseRequest() {}, releaseWebview() {} },
     _fileUndo: { observe() {} },
     _runtimeContext: { enrichSendParams() {} }, _settingsStore: { getAutoOpenFileEnabled: () => false },
     _historyService: new HistoryService({ globalState }, log, () => {}, () => cwd),
@@ -37,4 +36,26 @@ export function bridgeFixture(cwd, window = {}) {
   bridge._webview = webview;
   bridge._slashCommands = new SlashCommandService(() => cwd, () => bridge.getActiveProvider(), log);
   return { bridge, webview, messages, writes, state, logs };
+}
+
+export function mockVscode(cwd) {
+  const subscribe = () => ({ dispose() {} });
+  return {
+    workspace: {
+      workspaceFolders: [{ uri: { scheme: 'file', fsPath: cwd } }], textDocuments: [],
+      getConfiguration: () => ({ get() {} }), onDidChangeConfiguration: subscribe,
+      registerTextDocumentContentProvider: subscribe, onDidCloseTextDocument: subscribe,
+      onDidChangeWorkspaceFolders: subscribe,
+    },
+    tasks: { taskExecutions: [], onDidStartTask: subscribe, onDidEndTask: subscribe },
+    debug: { onDidStartDebugSession: subscribe, onDidTerminateDebugSession: subscribe },
+    commands: { executeCommand() {} }, StatusBarAlignment: { Left: 1 },
+    window: {
+      terminals: [], createOutputChannel: () => ({ append() {}, appendLine() {}, dispose() {} }),
+      createStatusBarItem: () => ({ show() {}, hide() {} }), onDidOpenTerminal: subscribe,
+      onDidCloseTerminal: subscribe, onDidStartTerminalShellExecution: subscribe,
+      onDidEndTerminalShellExecution: subscribe, onDidChangeTextEditorSelection: subscribe,
+      onDidChangeActiveTextEditor: subscribe,
+    },
+  };
 }

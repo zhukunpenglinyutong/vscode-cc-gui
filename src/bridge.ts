@@ -38,7 +38,7 @@ import { CustomModelPricingHandler } from './bridge/handlers/CustomModelPricingH
 import { RuntimeContextService } from './bridge/services/RuntimeContextService';
 import { HistoryService } from './bridge/services/HistoryService';
 import { ChatSessions, inputKey, isSend, type ChatBinding, type BindingTarget } from './bridge/services/ChatSessions';
-import { UsageStatisticsService } from './bridge/services/UsageStatisticsService';
+import { UsageStatisticsService, mergeMeasurement, type TurnMeasurement } from './bridge/services/UsageStatisticsService';
 import { ClaudePlanUsageService } from './bridge/services/ClaudePlanUsageService';
 import { FileUndoService } from './bridge/services/FileUndoService';
 import { sendErrorText } from './bridge/services/sendError';
@@ -178,14 +178,15 @@ export class BridgeServer {
     );
     this._permissionIpc = new PermissionIpcService(
       this._log,
-      () => this._webview,
+      id => {
+        const request = this._sessions.request(id);
+        if (!request?.chat || request.phase !== 'running') return;
+        const { webview, panelId, generation } = request.binding;
+        return { webview, bindingId: panelId + '-' + generation };
+      },
       this.context.globalState,
-      // Multi-window: route permission dialogs to the webview that owns the daemon turn.
-      (bridgeRequestId) => this._sessions.owner(bridgeRequestId),
-      // Used to refuse "active webview" fallback when multiple tabs are open.
-      () => this._sessions.size,
-      // Dialog deadlines must match the webview's countdown setting.
       () => this._settingsStore.getPermissionDialogTimeoutSeconds(),
+      raw => this._sessions.get(raw)?.page.view,
     );
     this._settingsStore = new SettingsStore(context);
     this._providerStore = new ProviderStore(context);
@@ -225,10 +226,15 @@ export class BridgeServer {
     return isRecord(event) && event.type === 'focus' && this._sessions.get(webview)?.page.accepts(event.epoch);
   }
 
+  /** Capture the current document before the native title prompt yields. */
+  capturePage(webview: vscode.Webview) {
+    return this._sessions.get(webview)?.page.view;
+  }
+
   renameTab(webview: vscode.Webview, title: string) {
     const binding = this._sessions.get(webview);
     if (!binding) return;
-    binding.manualTitle = true;
+    binding.titleSource = 'manual';
     binding.title = title;
     binding.page.setTitle?.(title);
   }
@@ -424,7 +430,12 @@ export class BridgeServer {
 
     const dispatcher = new MessageDispatcher();
     dispatcher.register(new WindowEventHandler(bridgeContext));
-    dispatcher.register(new PermissionHandler(this._permissionIpc));
+    dispatcher.register(new PermissionHandler(this._permissionIpc, (webview, mode) => {
+      const binding = this._sessions.get(webview);
+      if (!binding) return;
+      this._pushPermissionModeLive(mode, binding);
+      webview.postMessage({ type: 'mode_received', content: mode });
+    }));
     dispatcher.register(new SessionHandler(bridgeContext));
     dispatcher.register(new HistoryHandler(bridgeContext));
     dispatcher.register(new DiffHandler(this._diffService));
@@ -482,12 +493,14 @@ export class BridgeServer {
     binding.cancelTransition?.();
     this._daemons.release(binding);
     for (const id of this._sessions.ids(binding)) this._finishRequest(id);
+    this._permissionIpc.releaseWebview(binding.webview);
     binding.page.endTurn(true);
   }
 
   private _switch(binding: ChatBinding, provider: RuntimeProviderId, target: BindingTarget = {}) {
     this._release(binding);
     const next = this._sessions.replace(binding, provider, target);
+    if (binding.title) next.page.setTitle?.('');
     if (next.workspace !== binding.workspace || next.cwd !== binding.cwd) {
       next.page.command({ type: 'workspace_changed' });
     }
@@ -592,6 +605,9 @@ export class BridgeServer {
     const binding = this._sessions.get(webview);
     if (!binding) return;
     binding.page.restore();
+    if (binding.titleSource === 'generated' && binding.title) {
+      callWindowArgs(webview, 'updateSessionTitle', [binding.sessionId, binding.title]);
+    }
     this._permissionIpc.replayPendingDialogs(binding.webview);
     this._refreshSlashCommands(webview);
     webview.postMessage({ type: 'mode_received', content: this._sessions.get(webview)?.mode });
@@ -786,7 +802,7 @@ export class BridgeServer {
     }
   }
 
-  private _lastUsage = new Map<string, any>(); // id → last usage data
+  private readonly _lastUsage = new Map<string, TurnMeasurement>();
   private _reqId = 0;
   private _streamStarted = new Set<string>();
   private _contentStarted = new Set<string>();
@@ -895,6 +911,7 @@ export class BridgeServer {
   private _finishRequest(id: string): void {
     const request = this._sessions.request(id);
     if (request?.chat) request.binding.page.endTurn();
+    this._permissionIpc.releaseRequest(id);
     this._sessions.finish(id);
     if (request && !this._sessions.ids(request.binding).length) this._daemons.idle(request.binding);
     this._reqIdToUserInputAsTyped.delete(id);
@@ -998,6 +1015,7 @@ export class BridgeServer {
     request.resolve?.(false);
     request.resolve = undefined;
     request.phase = 'stopping';
+    this._permissionIpc.releaseRequest(ids[0]);
     binding.titleRequest = undefined;
     this._suppressTaskCompletionNotification.add(ids[0]);
     request.timer = setTimeout(() => {
@@ -1085,7 +1103,7 @@ export class BridgeServer {
 
     // Remove proxy environment variables to prevent 502 Bad Gateway errors
     // Node.js HTTP client auto-reads these vars, but the proxy may not handle all requests correctly
-    const bridgeEnv = { ...process.env };
+    const bridgeEnv: NodeJS.ProcessEnv = { ...process.env, ...this._permissionIpc.daemonEnvironment() };
     // Sparse-PATH hardening (upstream 94c3292b EnvironmentConfigurator, mirrors
     // ai-bridge/utils/cli-path.js commonCliBinDirs): the daemon's children —
     // MCP servers, `#!/usr/bin/env node` CLI shims — inherit this env, so give
@@ -1131,6 +1149,18 @@ export class BridgeServer {
 
   }
 
+  private _recordMeasurement(id: string, measurement: TurnMeasurement | undefined, notify: boolean) {
+    const request = this._sessions.request(id);
+    if (!request?.chat || !measurement) return;
+    const { provider, workspace, panelId, page } = request.binding;
+    const model = request.model || 'unknown';
+    this._lastUsage.set(id, measurement);
+    this._usageStatistics.recordUsage({
+      provider, workspace, turnId: panelId + id, sessionId: request.sessionId, model, ...measurement,
+    });
+    if (notify) this._usageStatistics.postUsageUpdate(page.view, measurement.inputTokens, { provider, model });
+  }
+
   private _handleDaemonLine(msg: DaemonPacket) {
     // Daemon lifecycle / side-channel events (no request id)
     if (msg.type === 'daemon') {
@@ -1162,7 +1192,7 @@ export class BridgeServer {
 
     const request = this._sessions.request(msg.id);
     if (!request) return;
-    const { provider, workspace, page } = request.binding;
+    const { provider, page } = request.binding;
     const webview = page.view;
     if (msg.type === 'accepted') {
       if (request.phase !== 'pending') return;
@@ -1302,6 +1332,7 @@ export class BridgeServer {
           this._interrupt(request.binding, msg.id);
           return;
         }
+        this._recordMeasurement(msg.id, this._lastUsage.get(msg.id), false);
         this._flushUserInputDisplayForRequest(msg.id, sessionId);
         webview.postMessage({ type: 'session_id', content: sessionId });
         this._historyService.recordSessionId(sessionId, webview, provider);
@@ -1376,57 +1407,13 @@ export class BridgeServer {
               }
             }
           }
-          if (parsed.type === 'assistant' && parsed.message?.model) {
-            request.model = parsed.message.model;
+          if (parsed.type === 'assistant') {
+            if (typeof parsed.message?.model === 'string' && parsed.message.model) request.model = parsed.message.model;
+            this._recordMeasurement(msg.id, mergeMeasurement(this._lastUsage.get(msg.id), parsed.message?.usage), false);
           }
-          // Also record usage from assistant messages directly (model + usage available together)
-          if (parsed.type === 'assistant' && parsed.message?.usage) {
-            const u = parsed.message.usage;
-            const inputTokens = u.input_tokens ?? 0;
-            const outputTokens = u.output_tokens ?? 0;
-            const cacheRead = u.cache_read_input_tokens ?? 0;
-            const cacheWrite = u.cache_creation_input_tokens ?? 0;
-            const model = parsed.message.model ?? (request.model || 'unknown');
-            const sessionId = request.sessionId;
-            this._usageStatistics.recordUsage({
-              provider, workspace, turnId: request.binding.panelId + msg.id,
-              sessionId,
-              model,
-              inputTokens,
-              outputTokens,
-              cacheRead,
-              cacheWrite,
-            });
-          }
-          // Parse result message for token usage and final content
           if (parsed.type === 'result') {
-            const usage = parsed.usage ?? {};
-            const inputTokens = usage.input_tokens ?? 0;
-            const outputTokens = usage.output_tokens ?? 0;
-            const cacheRead = usage.cache_read_input_tokens ?? 0;
-            const cacheWrite = usage.cache_creation_input_tokens ?? 0;
-            const model = (request.model || 'unknown');
-            const sessionId = request.sessionId || parsed.session_id || '';
-            this._usageStatistics.recordUsage({
-              provider, workspace, turnId: request.binding.panelId + msg.id,
-              sessionId,
-              model,
-              inputTokens,
-              outputTokens,
-              cacheRead,
-              cacheWrite,
-              costOverride: parsed.total_cost_usd,
-            });
-            this._lastUsage.set(msg.id, {
-              inputTokens,
-              outputTokens,
-              cacheRead,
-              cacheWrite,
-              cost: parsed.total_cost_usd,
-              model,
-              sessionId,
-            });
-
+            const usage = mergeMeasurement(this._lastUsage.get(msg.id), parsed.usage, parsed.total_cost_usd);
+            this._recordMeasurement(msg.id, usage, true);
             if (parsed.result && typeof parsed.result === 'string') {
               if (parsed.result.trim()) {
                 this._latestAssistantPreview.set(msg.id, parsed.result.trim());
@@ -1438,7 +1425,6 @@ export class BridgeServer {
                 webview.postMessage({ type: 'content_delta', content: parsed.result });
               }
             }
-            this._usageStatistics.postUsageUpdate(webview, inputTokens, { provider, model });
           }
           // Structural assistant/user messages (tool_use / tool_result) must open
           // the stream even when no CONTENT_DELTA has arrived yet — otherwise the
@@ -1483,29 +1469,10 @@ export class BridgeServer {
         this._postSendError(webview, payload, msg.id);
       } else if (line.startsWith('[USAGE] ')) {
         const payload = line.slice('[USAGE] '.length);
+        const usage = mergeMeasurement(this._lastUsage.get(msg.id), this._safeJson<unknown>(payload, null));
+        if (!usage) return;
         webview.postMessage({ type: 'usage_data', content: payload });
-        // Record usage for statistics (SDK path doesn't emit [MESSAGE] result with cost)
-        try {
-          const usage = JSON.parse(payload);
-          const inputTokens: number = usage.input_tokens ?? 0;
-          const outputTokens: number = usage.output_tokens ?? 0;
-          const cacheRead: number = usage.cache_read_input_tokens ?? 0;
-          const cacheWrite: number = usage.cache_creation_input_tokens ?? 0;
-          const model = (request.model || 'unknown');
-          const sessionId = request.sessionId;
-
-          const { cost } = this._usageStatistics.recordUsage({
-            provider, workspace, turnId: request.binding.panelId + msg.id,
-            sessionId,
-            model,
-            inputTokens,
-            outputTokens,
-            cacheRead,
-            cacheWrite,
-          });
-          this._lastUsage.set(msg.id, { inputTokens, outputTokens, cacheRead, cacheWrite, cost, model, sessionId });
-          this._usageStatistics.postUsageUpdate(webview, inputTokens, { provider, model });
-        } catch { /* ignore */ }
+        this._recordMeasurement(msg.id, usage, true);
       } else if (!line.startsWith('[')) {
         // Daemon request-result envelopes (no protocol tag) must never become chat text.
         // Codex/Claude print e.g. {"success":true,"threadId":"...","result":"3","transport":"app-server"}
@@ -1877,8 +1844,9 @@ export class BridgeServer {
   dispose() {
     this._configListener?.dispose();
     this._runtimeContext.dispose();
-    this._permissionIpc.dispose();
+    for (const binding of this._sessions.pages) this.unregisterWebview(binding.webview);
     this._daemons.dispose();
+    this._permissionIpc.dispose();
     // Output channel is also on context.subscriptions; avoid double-dispose races.
   }
 

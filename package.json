@@ -273,7 +273,9 @@
     "test:bridge": "node --experimental-sqlite --test \"ai-bridge/**/*.test.js\" \"ai-bridge/**/*.test.mjs\"",
     "check": "node scripts/check.mjs",
     "package:repair": "npm run check && node scripts/package-repair.mjs && node scripts/inspect-vsix.mjs ccgui-repair.vsix",
-    "try:repair": "node scripts/try-repair.mjs"
+    "try:repair": "node scripts/try-repair.mjs",
+    "package:sessions": "npm run check && node scripts/package-repair.mjs --sessions && node scripts/inspect-vsix.mjs ccgui-phase-b.vsix",
+    "try:sessions": "node scripts/try-repair.mjs --sessions"
   },
   "devDependencies": {
     "@types/node": "^20.0.0",

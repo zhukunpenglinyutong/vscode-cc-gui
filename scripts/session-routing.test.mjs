@@ -120,3 +120,47 @@ test('a conflicting native id cannot take over a second active writer or alter i
   line(a, '[SESSION_ID] wrong');
   assert.equal(bridge._sessions.get(p.webview).sessionId, 'busy');
 });
+
+test('text-only result retains measured usage and explicit cost even with later partial counters', async () => {
+  const { p, bridge, line, writes, state } = surfaces();
+  await p.send('send_message', { text: 'one' });
+  const { id } = writes.at(-1);
+  line(id, '[SESSION_ID] one');
+  line(id, '[USAGE] {"input_tokens":21,"output_tokens":8}');
+  line(id, '[MESSAGE] {"type":"result","result":"reply"}');
+  const row = () => state.get('ccg.usageStats').sessions[0];
+  assert.equal(row().usage.inputTokens, 21);
+  line(id, '[MESSAGE] {"type":"result","total_cost_usd":1.5}');
+  line(id, '[USAGE] {"output_tokens":0}');
+  line(id, '[USAGE] {"input_tokens":-1}');
+  bridge._handleDaemonLine({ id, done: true, success: true });
+  assert.equal(row().usage.inputTokens, 21);
+  assert.equal(row().usage.outputTokens, 0);
+  assert.equal(row().cost, 1.5);
+});
+
+test('assistant counters survive a terminal message without usage, including the final card', async () => {
+  const { p, bridge, line, writes, state } = surfaces();
+  await p.send('send_message', { text: 'one' });
+  const { id } = writes.at(-1);
+  line(id, '[SESSION_ID] one');
+  line(id, '[MESSAGE] {"type":"assistant","message":{"usage":{"input_tokens":7},"content":[{"type":"text","text":"ok"}]}}');
+  line(id, '[MESSAGE] {"type":"result","result":"ok"}');
+  bridge._handleDaemonLine({ id, done: true, success: true });
+  assert.equal(state.get('ccg.usageStats').sessions[0].usage.inputTokens, 7);
+  const packet = p.messages.find(m => m.type === 'turn_messages');
+  assert.equal(JSON.parse(packet.content)[0].turnUsage.input_tokens, 7);
+});
+
+test('a native ID delivered after usage attributes the existing turn without charging it again', async () => {
+  const { p, bridge, line, writes, state } = surfaces();
+  await p.send('send_message', { text: 'one' });
+  const { id } = writes.at(-1);
+  line(id, '[USAGE] {"input_tokens":4}');
+  line(id, '[SESSION_ID] late');
+  bridge._handleDaemonLine({ id, done: true, success: true });
+  const { sessions, dailyMap } = state.get('ccg.usageStats');
+  assert.equal(sessions.length, 1);
+  assert.equal(sessions[0].sessionId, 'late');
+  assert.equal(Object.values(dailyMap)[0].inputTokens, 4);
+});

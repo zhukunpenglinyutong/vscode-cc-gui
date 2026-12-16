@@ -5,7 +5,8 @@ import type { AskUserQuestionRequest } from '../components/AskUserQuestionDialog
 import type { PlanApprovalRequest } from '../components/PlanApprovalDialog';
 import type { RewindRequest } from '../components/RewindDialog';
 import type { ContextUsageData } from '../components/ContextUsageDialog';
-import { sendBridgeEvent } from '../utils/bridge';
+import { requestChatEvent, sendBridgeEvent } from '../utils/bridge';
+import type { DialogDecision } from './useDialogSubmission';
 import { clearDialogDraft, type DialogDraftKind } from '../utils/dialogStateStorage';
 
 const CLOSED_DIALOG_TOKEN_LIMIT = 256;
@@ -33,6 +34,7 @@ function applyForceClose<T extends ForceCloseableRequest>(
   getId: (item: T) => string,
   closeActive: () => void,
 ): void {
+  if (window.__ccguiRequest && (!targetId || !dialogToken)) return;
   rememberClosedDialog(closedTokens, dialogToken);
   if (targetId !== null && dialogToken) clearDialogDraft(kind, targetId, dialogToken);
   const matches = (item: T) => targetId === null
@@ -57,30 +59,31 @@ interface UseDialogManagementOptions {
 }
 
 interface UseDialogManagementReturn {
+  hasPendingDialog: (now: number) => boolean;
   // Permission dialog
   permissionDialogOpen: boolean;
   currentPermissionRequest: PermissionRequest | null;
   openPermissionDialog: (request: PermissionRequest) => void;
   forceClosePermissionDialog: (channelId?: string | null, dialogToken?: string) => void;
-  handlePermissionApprove: (channelId: string) => void;
-  handlePermissionApproveAlways: (channelId: string) => void;
-  handlePermissionSkip: (channelId: string) => void;
+  handlePermissionApprove: (channelId: string) => DialogDecision;
+  handlePermissionApproveAlways: (channelId: string) => DialogDecision;
+  handlePermissionSkip: (channelId: string) => DialogDecision;
 
   // AskUserQuestion dialog
   askUserQuestionDialogOpen: boolean;
   currentAskUserQuestionRequest: AskUserQuestionRequest | null;
   openAskUserQuestionDialog: (request: AskUserQuestionRequest) => void;
   forceCloseAskUserQuestionDialog: (requestId?: string | null, dialogToken?: string) => void;
-  handleAskUserQuestionSubmit: (requestId: string, answers: Record<string, string | string[]>) => void;
-  handleAskUserQuestionCancel: (requestId: string) => void;
+  handleAskUserQuestionSubmit: (requestId: string, answers: Record<string, string | string[]>) => DialogDecision;
+  handleAskUserQuestionCancel: (requestId: string) => DialogDecision;
 
   // PlanApproval dialog
   planApprovalDialogOpen: boolean;
   currentPlanApprovalRequest: PlanApprovalRequest | null;
   openPlanApprovalDialog: (request: PlanApprovalRequest) => void;
   forceClosePlanApprovalDialog: (requestId?: string | null, dialogToken?: string) => void;
-  handlePlanApprovalApprove: (requestId: string, targetMode: string) => void;
-  handlePlanApprovalReject: (requestId: string) => void;
+  handlePlanApprovalApprove: (requestId: string, targetMode: string) => DialogDecision;
+  handlePlanApprovalReject: (requestId: string) => DialogDecision;
 
   // Rewind dialog
   rewindDialogOpen: boolean;
@@ -127,6 +130,18 @@ export function useDialogManagement({ t }: UseDialogManagementOptions): UseDialo
   const currentPlanApprovalRequestRef = useRef<PlanApprovalRequest | null>(null);
   const pendingPlanApprovalRequestsRef = useRef<PlanApprovalRequest[]>([]);
   const closedPlanApprovalTokensRef = useRef(new Set<string>());
+
+  // Window callbacks are registered once, so consult the current requests
+  // even when another modal temporarily covers the pending dialog.
+  const hasPendingDialog = useCallback((now: number) => [
+    currentPermissionRequestRef.current,
+    currentAskUserQuestionRequestRef.current,
+    currentPlanApprovalRequestRef.current,
+    ...pendingPermissionRequestsRef.current,
+    ...pendingAskUserQuestionRequestsRef.current,
+    ...pendingPlanApprovalRequestsRef.current,
+  ].some(request => typeof request?.deadlineMs === 'number'
+    && Number.isFinite(request.deadlineMs) && request.deadlineMs > now), []);
 
   // Rewind dialog state
   const [rewindDialogOpen, setRewindDialogOpen] = useState(false);
@@ -294,132 +309,62 @@ export function useDialogManagement({ t }: UseDialogManagementOptions): UseDialo
     );
   }, []);
 
-  // Close the currently visible permission dialog only when the decision belongs
-  // to that request. A late timeout/decision for request A must not dismiss
-  // request B that is already on screen (multi-dialog queue cross-talk).
-  const closePermissionDialogIfCurrent = useCallback((channelId: string, dialogToken?: string) => {
-    pendingPermissionRequestsRef.current = pendingPermissionRequestsRef.current.filter(
-      (item) => item.channelId !== channelId || (dialogToken !== undefined && item.dialogToken !== dialogToken)
-    );
-    if (currentPermissionRequestRef.current?.channelId !== channelId) {
+  const pendingDecisions = useRef(new WeakSet<object>());
+  const sendDecision = useCallback((
+    request: { dialogToken?: string; deadlineMs?: number }, event: string, payload: object, closeLegacy: () => void,
+  ): DialogDecision => {
+    if (!window.__ccguiRequest) {
+      sendBridgeEvent(event, JSON.stringify(payload));
+      closeLegacy();
       return;
     }
-    currentPermissionRequestRef.current = null;
-    setPermissionDialogOpen(false);
-    setCurrentPermissionRequest(null);
+    const pending = pendingDecisions.current;
+    if (!request.dialogToken || !request.deadlineMs || request.deadlineMs <= Date.now() || pending.has(request)) return;
+    pending.add(request);
+    return requestChatEvent(event, payload).then(accepted => {
+      // The host closes successful decisions by exact token. Refusal allows only manual retry.
+      if (!accepted) pending.delete(request);
+      return accepted;
+    });
   }, []);
 
-  const closeAskUserQuestionDialogIfCurrent = useCallback((requestId: string, dialogToken?: string) => {
-    pendingAskUserQuestionRequestsRef.current = pendingAskUserQuestionRequestsRef.current.filter(
-      (item) => item.requestId !== requestId || (dialogToken !== undefined && item.dialogToken !== dialogToken)
-    );
-    if (currentAskUserQuestionRequestRef.current?.requestId !== requestId) {
-      return;
-    }
-    currentAskUserQuestionRequestRef.current = null;
-    setAskUserQuestionDialogOpen(false);
-    setCurrentAskUserQuestionRequest(null);
-  }, []);
+  // Capture the dialog that produced each callback. A stale timer or click must
+  // never borrow a newer token, even when the channel reuses a request ID.
+  const decidePermission = useCallback((channelId: string, allow: boolean, remember: boolean) => {
+    if (!currentPermissionRequest || currentPermissionRequest.channelId !== channelId
+      || currentPermissionRequestRef.current !== currentPermissionRequest) return;
+    const { dialogToken } = currentPermissionRequest;
+    return sendDecision(currentPermissionRequest, 'permission_decision', {
+      channelId, dialogToken, allow, remember, rejectMessage: allow ? null : t('permission.userDenied'),
+    }, () => forceClosePermissionDialog(channelId, dialogToken));
+  }, [currentPermissionRequest, forceClosePermissionDialog, sendDecision, t]);
 
-  const closePlanApprovalDialogIfCurrent = useCallback((requestId: string, dialogToken?: string) => {
-    pendingPlanApprovalRequestsRef.current = pendingPlanApprovalRequestsRef.current.filter(
-      (item) => item.requestId !== requestId || (dialogToken !== undefined && item.dialogToken !== dialogToken)
-    );
-    if (currentPlanApprovalRequestRef.current?.requestId !== requestId) {
-      return;
-    }
-    currentPlanApprovalRequestRef.current = null;
-    setPlanApprovalDialogOpen(false);
-    setCurrentPlanApprovalRequest(null);
-  }, []);
+  const handlePermissionApprove = useCallback((id: string) => decidePermission(id, true, false), [decidePermission]);
+  const handlePermissionApproveAlways = useCallback((id: string) => decidePermission(id, true, true), [decidePermission]);
+  const handlePermissionSkip = useCallback((id: string) => decidePermission(id, false, false), [decidePermission]);
 
-  // Permission handlers
-  const handlePermissionApprove = useCallback((channelId: string) => {
-    const payload = JSON.stringify({
-      channelId,
-      dialogToken: currentPermissionRequestRef.current?.dialogToken,
-      allow: true,
-      remember: false,
-      rejectMessage: null,
-    });
-    rememberClosedDialog(closedPermissionTokensRef.current, currentPermissionRequestRef.current?.dialogToken);
-    sendBridgeEvent('permission_decision', payload);
-    closePermissionDialogIfCurrent(channelId, currentPermissionRequestRef.current?.dialogToken);
-  }, [closePermissionDialogIfCurrent]);
-
-  const handlePermissionApproveAlways = useCallback((channelId: string) => {
-    const payload = JSON.stringify({
-      channelId,
-      dialogToken: currentPermissionRequestRef.current?.dialogToken,
-      allow: true,
-      remember: true,
-      rejectMessage: null,
-    });
-    rememberClosedDialog(closedPermissionTokensRef.current, currentPermissionRequestRef.current?.dialogToken);
-    sendBridgeEvent('permission_decision', payload);
-    closePermissionDialogIfCurrent(channelId, currentPermissionRequestRef.current?.dialogToken);
-  }, [closePermissionDialogIfCurrent]);
-
-  const handlePermissionSkip = useCallback((channelId: string) => {
-    const payload = JSON.stringify({
-      channelId,
-      dialogToken: currentPermissionRequestRef.current?.dialogToken,
-      allow: false,
-      remember: false,
-      rejectMessage: t('permission.userDenied'),
-    });
-    rememberClosedDialog(closedPermissionTokensRef.current, currentPermissionRequestRef.current?.dialogToken);
-    sendBridgeEvent('permission_decision', payload);
-    closePermissionDialogIfCurrent(channelId, currentPermissionRequestRef.current?.dialogToken);
-  }, [t, closePermissionDialogIfCurrent]);
-
-  // AskUserQuestion handlers
   const handleAskUserQuestionSubmit = useCallback((requestId: string, answers: Record<string, string | string[]>) => {
-    const payload = JSON.stringify({
-      requestId,
-      dialogToken: currentAskUserQuestionRequestRef.current?.dialogToken,
-      answers,
-    });
-    rememberClosedDialog(closedAskUserQuestionTokensRef.current, currentAskUserQuestionRequestRef.current?.dialogToken);
-    sendBridgeEvent('ask_user_question_response', payload);
-    closeAskUserQuestionDialogIfCurrent(requestId, currentAskUserQuestionRequestRef.current?.dialogToken);
-  }, [closeAskUserQuestionDialogIfCurrent]);
+    if (!currentAskUserQuestionRequest || currentAskUserQuestionRequest.requestId !== requestId
+      || currentAskUserQuestionRequestRef.current !== currentAskUserQuestionRequest) return;
+    const { dialogToken } = currentAskUserQuestionRequest;
+    return sendDecision(currentAskUserQuestionRequest, 'ask_user_question_response',
+      { requestId, dialogToken, answers }, () => forceCloseAskUserQuestionDialog(requestId, dialogToken));
+  }, [currentAskUserQuestionRequest, forceCloseAskUserQuestionDialog, sendDecision]);
 
-  const handleAskUserQuestionCancel = useCallback((requestId: string) => {
-    const payload = JSON.stringify({
-      requestId,
-      dialogToken: currentAskUserQuestionRequestRef.current?.dialogToken,
-      answers: {},
-    });
-    rememberClosedDialog(closedAskUserQuestionTokensRef.current, currentAskUserQuestionRequestRef.current?.dialogToken);
-    sendBridgeEvent('ask_user_question_response', payload);
-    closeAskUserQuestionDialogIfCurrent(requestId, currentAskUserQuestionRequestRef.current?.dialogToken);
-  }, [closeAskUserQuestionDialogIfCurrent]);
+  const handleAskUserQuestionCancel = useCallback((id: string) => {
+    return handleAskUserQuestionSubmit(id, {});
+  }, [handleAskUserQuestionSubmit]);
 
-  // PlanApproval handlers
-  const handlePlanApprovalApprove = useCallback((requestId: string, targetMode: string) => {
-    const payload = JSON.stringify({
-      requestId,
-      dialogToken: currentPlanApprovalRequestRef.current?.dialogToken,
-      approved: true,
-      targetMode,
-    });
-    rememberClosedDialog(closedPlanApprovalTokensRef.current, currentPlanApprovalRequestRef.current?.dialogToken);
-    sendBridgeEvent('plan_approval_response', payload);
-    closePlanApprovalDialogIfCurrent(requestId, currentPlanApprovalRequestRef.current?.dialogToken);
-  }, [closePlanApprovalDialogIfCurrent]);
+  const decidePlan = useCallback((requestId: string, approved: boolean, targetMode: string) => {
+    if (!currentPlanApprovalRequest || currentPlanApprovalRequest.requestId !== requestId
+      || currentPlanApprovalRequestRef.current !== currentPlanApprovalRequest) return;
+    const { dialogToken } = currentPlanApprovalRequest;
+    return sendDecision(currentPlanApprovalRequest, 'plan_approval_response',
+      { requestId, dialogToken, approved, targetMode }, () => forceClosePlanApprovalDialog(requestId, dialogToken));
+  }, [currentPlanApprovalRequest, forceClosePlanApprovalDialog, sendDecision]);
 
-  const handlePlanApprovalReject = useCallback((requestId: string) => {
-    const payload = JSON.stringify({
-      requestId,
-      dialogToken: currentPlanApprovalRequestRef.current?.dialogToken,
-      approved: false,
-      targetMode: 'default',
-    });
-    rememberClosedDialog(closedPlanApprovalTokensRef.current, currentPlanApprovalRequestRef.current?.dialogToken);
-    sendBridgeEvent('plan_approval_response', payload);
-    closePlanApprovalDialogIfCurrent(requestId, currentPlanApprovalRequestRef.current?.dialogToken);
-  }, [closePlanApprovalDialogIfCurrent]);
+  const handlePlanApprovalApprove = useCallback((id: string, mode: string) => decidePlan(id, true, mode), [decidePlan]);
+  const handlePlanApprovalReject = useCallback((id: string) => decidePlan(id, false, 'default'), [decidePlan]);
 
   // Context usage dialog handlers
   const isCurrentContextUsageRequest = useCallback((requestId?: string | null) => {
@@ -457,6 +402,7 @@ export function useDialogManagement({ t }: UseDialogManagementOptions): UseDialo
   }, [isCurrentContextUsageRequest]);
 
   return {
+    hasPendingDialog,
     // Permission dialog
     permissionDialogOpen,
     currentPermissionRequest,

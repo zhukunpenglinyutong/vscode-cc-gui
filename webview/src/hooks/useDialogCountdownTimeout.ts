@@ -15,6 +15,7 @@ interface UseDialogCountdownTimeoutReturn {
   isTimeWarning: boolean;
   isTimedOut: boolean;
   markSubmitted: () => boolean;
+  releaseSubmission: () => void;
 }
 
 export function useDialogCountdownTimeout({
@@ -76,7 +77,9 @@ export function useDialogCountdownTimeout({
     // Channels may reuse IDs; a new deadline must also start an independent timer lifecycle.
   }, [isOpen, requestKey, deadlineMs, triggerTimeout]);
 
+  const releaseSubmission = useCallback(() => { submittedRef.current = false; }, []);
   return {
+    releaseSubmission,
     remainingSeconds,
     isTimeWarning: remainingSeconds <= WARNING_THRESHOLD_SECONDS && remainingSeconds > 0,
     isTimedOut: remainingSeconds <= 0,

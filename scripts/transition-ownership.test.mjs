@@ -50,7 +50,6 @@ async function fixture(t, channels) {
     bridge.context.extensionPath = home;
     bridge._historyService = new HistoryService(bridge.context, { appendLine() {} }, () => {}, () => project);
   }
-  bridge._permissionIpc = { start() {}, replayPendingDialogs() {} };
   bridge._dispatcher = bridge._createDispatcher();
   const post = data => bridge.handleWebviewMessage({ epoch: 1, revision: 1, ...data }, webview);
   await post({ type: 'page_open' });

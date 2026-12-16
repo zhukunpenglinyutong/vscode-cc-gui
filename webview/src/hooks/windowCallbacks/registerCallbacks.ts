@@ -32,11 +32,6 @@ import {
   resetDollarCommandsState,
 } from '../../components/ChatInputBox/providers';
 import { buildResetTransientUiState } from './sessionTransition';
-import {
-  startActiveProviderRequest,
-  startModeRequest,
-  startThinkingEnabledRequest,
-} from './settingsBootstrap';
 import { registerMessageCallbacks } from './registerCallbacks/messageCallbacks';
 import { registerStreamingCallbacks } from './registerCallbacks/streamingCallbacks';
 import { registerSessionAndSdkCallbacks } from './registerCallbacks/sessionCallbacks';
@@ -224,12 +219,4 @@ export function registerWindowCallbacks(
   resetFileReferenceState();
   setupSlashCommandsCallback();
   setupDollarCommandsCallback();
-
-  // =========================================================================
-  // Request Initial States
-  // =========================================================================
-
-  startActiveProviderRequest();
-  startModeRequest();
-  startThinkingEnabledRequest();
 }

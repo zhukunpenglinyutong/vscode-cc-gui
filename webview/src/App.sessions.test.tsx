@@ -261,3 +261,99 @@ it('keeps a structural message delivered between the error and terminal event on
     { type: 'user' }, { type: 'assistant', raw: turn }, { type: 'error', content: 'turn failed' },
   ]);
 });
+
+it.each(['same frame', 'next frame'])('commits fast Claude output before the first paint (%s as send acceptance)', async phase => {
+  const request = mountChat(false, false, null);
+  request.mockReset().mockResolvedValue(true);
+  const input = target('.input-editable');
+  input.focus();
+  input.innerText = 'quick';
+  fireEvent.input(input);
+  const submit = () => { document.dispatchEvent(new Event('ideaSend')); };
+  const text = 'Claude 离线回复 test';
+  const deliver = () => {
+    window.onStreamStart?.();
+    window.onMessage?.(JSON.stringify({ type: 'system', subtype: 'init', session_id: 's', model: 'fable' }));
+    window.setSessionId?.('s');
+    window.onContentDelta?.(text);
+    // Raw usage_data has no consumer in the VS Code UI. The host separately
+    // calculates and delivers the display metrics via onUsageUpdate.
+    if ('onUsage' in window && typeof window.onUsage === 'function') {
+      window.onUsage(JSON.stringify({ input_tokens: 21, output_tokens: 8 }));
+    }
+    window.onMessage?.(JSON.stringify({ type: 'result', subtype: 'success', session_id: 's', is_error: false, result: text }));
+    window.onStreamEnd?.();
+  };
+  if (phase === 'same frame') {
+    await act(async () => {
+      submit();
+      // Settle the bridge_result and its acceptance continuation in this React batch.
+      await request.mock.results[0].value;
+      await Promise.resolve();
+      deliver();
+    });
+  } else {
+    await act(async () => { submit(); });
+    act(deliver);
+  }
+  expect(readPageState()).toMatchObject({
+    sessionId: 's', loading: false, messages: [
+      { type: 'user', content: 'quick' },
+      { type: 'assistant', content: text, isStreaming: false },
+    ],
+  });
+  expect(screen.getByText(text)).toBeTruthy();
+});
+
+const approvals = [
+  { show: 'showPermissionDialog', close: 'forceClosePermissionDialog' },
+  { show: 'showAskUserQuestionDialog', close: 'forceCloseAskUserQuestionDialog' },
+  { show: 'showPlanApprovalDialog', close: 'forceClosePlanApprovalDialog' },
+] as const;
+
+it.each(approvals)('pauses the stream watchdog during $show and resumes it after the exact close', ({ show, close }) => {
+  vi.useFakeTimers();
+  try {
+    mountChat(false, false);
+    const payload = {
+      channelId: 'C', requestId: 'C', toolName: 'test', inputs: {}, plan: 'test',
+      questions: [{ question: 'Pick one', options: ['Red', 'Blue'] }],
+      dialogToken: 'active', deadlineMs: Date.now() + 300_000,
+    };
+    act(() => {
+      window.showLoading?.(true);
+      window.onStreamStart?.();
+      window[show]?.(JSON.stringify(payload));
+      window[close]?.('C', 'other');
+    });
+    act(() => { vi.advanceTimersByTime(200_000); });
+    expect(window.sendToJava).not.toHaveBeenCalledWith('interrupt_session:');
+    expect(readPageState().loading).toBe(true);
+    act(() => window[close]?.('C', 'active'));
+    act(() => { vi.advanceTimersByTime(179_000); });
+    expect(window.sendToJava).not.toHaveBeenCalledWith('interrupt_session:');
+    act(() => { vi.advanceTimersByTime(1_000); });
+    expect(window.sendToJava).toHaveBeenCalledWith('interrupt_session:');
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('does not allow a lost approval close to suspend the watchdog beyond the absolute deadline', () => {
+  vi.useFakeTimers();
+  try {
+    mountChat(false, false);
+    act(() => {
+      window.onStreamStart?.();
+      window.showPermissionDialog?.(JSON.stringify({
+        channelId: 'C', toolName: 'test', inputs: {}, dialogToken: 'active', deadlineMs: Date.now() + 300_000,
+      }));
+    });
+    act(() => { vi.advanceTimersByTime(300_000); });
+    expect(window.sendToJava).not.toHaveBeenCalledWith('interrupt_session:');
+    act(() => { vi.advanceTimersByTime(180_000); });
+    expect(window.sendToJava).toHaveBeenCalledWith('interrupt_session:');
+  } finally {
+    vi.useRealTimers();
+  }
+});

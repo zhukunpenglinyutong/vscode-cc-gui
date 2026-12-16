@@ -5,7 +5,6 @@ import { bridgeFixture } from './test/bridge-fixture.mjs';
 function start() {
   const fixture = bridgeFixture(process.cwd());
   const { bridge, webview, messages } = fixture;
-  bridge._permissionIpc = { start() {}, replayPendingDialogs() {} };
   bridge._dispatcher = bridge._createDispatcher();
   let epoch = 0, seq = 0;
   const send = (event, data = {}) => bridge.handleWebviewMessage({

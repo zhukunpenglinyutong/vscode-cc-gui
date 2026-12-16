@@ -1,12 +1,12 @@
 import { useEffect, useState, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import { formatCountdown } from '../utils/helpers';
-import { useDialogCountdownTimeout } from '../hooks/useDialogCountdownTimeout';
+import { useDialogSubmission, type DialogDecision } from '../hooks/useDialogSubmission';
 import { DEFAULT_PERMISSION_DIALOG_TIMEOUT_SECONDS } from '../utils/permissionDialogTimeout';
 import MarkdownBlock from './MarkdownBlock';
 import { useDialogResize } from '../hooks/useDialogResize';
 import { isEditableEventTarget } from '../utils/isEditableEventTarget';
-import { clearDialogDraft, readDialogDraft, writeDialogDraft } from '../utils/dialogStateStorage';
+import { readDialogDraft, writeDialogDraft } from '../utils/dialogStateStorage';
 import './PlanApprovalDialog.css';
 
 export interface AllowedPrompt {
@@ -27,8 +27,8 @@ export interface PlanApprovalRequest {
 interface PlanApprovalDialogProps {
   isOpen: boolean;
   request: PlanApprovalRequest | null;
-  onApprove: (requestId: string, targetMode: string) => void;
-  onReject: (requestId: string) => void;
+  onApprove: (requestId: string, targetMode: string) => DialogDecision;
+  onReject: (requestId: string) => DialogDecision;
   timeoutSeconds?: number;
 }
 interface PlanApprovalDraft {
@@ -59,32 +59,18 @@ const PlanApprovalDialog = ({
   const [hydratedRequestKey, setHydratedRequestKey] = useState<string | null>(null);
   const { dialogRef, dialogHeight, setDialogHeight, handleResizeStart } = useDialogResize({ minHeight: 200 });
 
-  const handleTimeout = useCallback(() => {
-    if (request) {
-      clearDialogDraft('planApproval', request.requestId, request.dialogToken);
-      onReject(request.requestId);
-    }
-  }, [request, onReject]);
-
-  const { remainingSeconds, isTimeWarning, markSubmitted } = useDialogCountdownTimeout({
-    isOpen,
-    requestKey: request?.dialogToken ?? request?.requestId,
-    timeoutSeconds,
-    deadlineMs: request?.deadlineMs,
-    onTimeout: handleTimeout,
+  const { remainingSeconds, isTimeWarning, submit, waiting } = useDialogSubmission({
+    kind: 'planApproval', id: request?.requestId, dialogToken: request?.dialogToken,
+    isOpen, timeoutSeconds, deadlineMs: request?.deadlineMs, onTimeout: onReject,
   });
 
   const handleApprove = useCallback(() => {
-    if (!request || !markSubmitted()) return;
-    clearDialogDraft('planApproval', request.requestId, request.dialogToken);
-    onApprove(request.requestId, selectedMode);
-  }, [request, selectedMode, markSubmitted, onApprove]);
+    if (request) submit(() => onApprove(request.requestId, selectedMode));
+  }, [request, selectedMode, submit, onApprove]);
 
   const handleReject = useCallback(() => {
-    if (!request || !markSubmitted()) return;
-    clearDialogDraft('planApproval', request.requestId, request.dialogToken);
-    onReject(request.requestId);
-  }, [request, markSubmitted, onReject]);
+    if (request) submit(() => onReject(request.requestId));
+  }, [request, submit, onReject]);
 
   useEffect(() => {
     if (!isOpen || !request) {
@@ -94,7 +80,7 @@ const PlanApprovalDialog = ({
     const draft = readDialogDraft<PlanApprovalDraft>('planApproval', request.requestId, request.deadlineMs, request.dialogToken);
     const restoredMode = draft?.selectedMode;
     const selectedModeIsValid = EXECUTION_MODES.some((mode) => mode.id === restoredMode);
-    setSelectedMode(selectedModeIsValid ? restoredMode! : 'default');
+    setSelectedMode(selectedModeIsValid && typeof restoredMode === 'string' ? restoredMode : 'default');
     setIsCollapsed(draft?.isCollapsed === true);
     setDialogHeight(null);
     setHydratedRequestKey(request.dialogToken ?? request.requestId);
@@ -144,8 +130,8 @@ const PlanApprovalDialog = ({
   // Render collapsed mode
   if (isCollapsed) {
     return (
-      <div className="permission-dialog-overlay collapsed-mode">
-        <div className="plan-approval-dialog-collapsed">
+      <div aria-busy={waiting} className="permission-dialog-overlay collapsed-mode">
+        <div inert={waiting} className="plan-approval-dialog-collapsed">
           <div className="collapsed-header">
             <span className="collapsed-title">
               {t('planApproval.title', '计划已准备就绪')}
@@ -168,8 +154,9 @@ const PlanApprovalDialog = ({
   }
 
   return (
-    <div className={`permission-dialog-overlay ${isTimeWarning ? 'warning-mode' : ''}`}>
+    <div aria-busy={waiting} className={`permission-dialog-overlay ${isTimeWarning ? 'warning-mode' : ''}`}>
       <div
+        inert={waiting}
         ref={dialogRef}
         className="plan-approval-dialog"
         style={dialogHeight ? { height: dialogHeight, maxHeight: '90vh' } : undefined}

@@ -1,0 +1,45 @@
+// Synthetic SDK boundary for the disposable session profile. Never executes a tool.
+import { randomUUID } from 'node:crypto';
+
+async function decide(options, message) {
+  const question = /ask/i.test(message);
+  const decision = question
+    ? await options.canUseTool('AskUserQuestion', { questions: [{
+      header: '离线问答', question: '请选择颜色', multiSelect: false,
+      options: [{ label: '蓝', description: '海洋' }, { label: '绿', description: '森林' }],
+    }] })
+    : await options.canUseTool('Bash', { command: 'echo CCGUI-offline', description: '仅模拟审批，不执行命令' });
+  if (decision.behavior !== 'allow') return '已拒绝';
+  return question ? '已回答' : '已允许';
+}
+
+export function query({ prompt, options }) {
+  const session = options.resume || randomUUID();
+  let release;
+  const closed = new Promise(resolve => { release = resolve; });
+  async function* read() {
+    for await (const user of prompt) {
+      const message = user.message.content.map(block => block.text || '').join(' ');
+      yield { type: 'system', subtype: 'init', session_id: session, model: options.model };
+      const decision = /approve/i.test(message) ? await decide(options, message) : '';
+      const hold = /hold/i.test(message);
+      const text = ['Claude', hold ? '等待停止' : '离线回复', decision, session.slice(0, 8)].filter(Boolean).join(' ');
+      yield { type: 'assistant', session_id: session, message: {
+        role: 'assistant', model: options.model, content: [{ type: 'text', text }],
+        usage: { input_tokens: 21, output_tokens: 8 },
+      } };
+      if (hold) {
+        await closed;
+        return;
+      }
+      yield { type: 'result', subtype: 'success', session_id: session, is_error: false, result: text };
+    }
+  }
+  const stream = read();
+  return Object.assign(stream, {
+    close: release,
+    async setModel(model) { options.model = model; },
+    async setPermissionMode() {},
+    async setMaxThinkingTokens() {},
+  });
+}

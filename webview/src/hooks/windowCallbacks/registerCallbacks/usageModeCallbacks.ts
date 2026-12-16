@@ -10,7 +10,7 @@
 import type { UseWindowCallbacksOptions } from '../../useWindowCallbacks';
 import type { PermissionMode } from '../../../components/ChatInputBox/types';
 import { isValidPermissionMode, normalizeClaudeModelId } from '../../../components/ChatInputBox/types';
-import { drainPendingSettings, startInitialSettingsRequest } from '../settingsBootstrap';
+import { drainPendingSettings } from '../settingsBootstrap';
 import { clampPermissionDialogTimeoutSeconds } from '../../../utils/permissionDialogTimeout';
 import { normalizeCliPermissionMode } from '../../providers/cliProviders';
 import { clampStreamStallTimeoutSeconds } from '../../../utils/streamStallTimeout';
@@ -210,6 +210,4 @@ export function registerUsageModeCallbacks(options: UseWindowCallbacksOptions): 
 
   // Drain any pending settings that arrived before callback registration
   drainPendingSettings();
-  // Kick off initial settings requests
-  startInitialSettingsRequest();
 }

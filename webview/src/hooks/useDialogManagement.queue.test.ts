@@ -109,3 +109,41 @@ describe('useDialogManagement - multi-dialog queue isolation', () => {
     expect(result.current.askUserQuestionDialogOpen).toBe(true);
   });
 });
+
+it('an old callback cannot answer another dialog using a recycled request ID or a newer token', () => {
+  sendBridgeEvent.mockClear();
+  const { result } = renderHook(() => useDialogManagement({ t }));
+  const open = (dialogToken: string) => {
+    const payload = { requestId: 'same', channelId: 'same', toolName: 'Read', inputs: {}, questions: [], dialogToken };
+    result.current.openPermissionDialog(payload);
+    result.current.openAskUserQuestionDialog(payload);
+    result.current.openPlanApprovalDialog(payload);
+  };
+  act(() => open('old'));
+  const previous = result.current;
+  act(() => {
+    result.current.forceClosePermissionDialog('same', 'old');
+    result.current.forceCloseAskUserQuestionDialog('same', 'old');
+    result.current.forceClosePlanApprovalDialog('same', 'old');
+    open('new');
+  });
+  act(() => {
+    previous.handlePermissionApproveAlways('same');
+    previous.handleAskUserQuestionSubmit('same', { 'old': 'blue' });
+    previous.handlePlanApprovalApprove('same', 'bypassPermissions');
+  });
+  expect(sendBridgeEvent).not.toHaveBeenCalled();
+  expect(result.current.currentPermissionRequest?.dialogToken).toBe('new');
+  expect(result.current.currentAskUserQuestionRequest?.dialogToken).toBe('new');
+  expect(result.current.currentPlanApprovalRequest?.dialogToken).toBe('new');
+});
+
+it('continues waiting for an unexpired queued approval while the first close is in flight', () => {
+  const { result } = renderHook(() => useDialogManagement({ t }));
+  act(() => {
+    result.current.openPermissionDialog({ channelId: 'a', toolName: 'Read', inputs: {}, deadlineMs: 100 });
+    result.current.openPermissionDialog({ channelId: 'b', toolName: 'Read', inputs: {}, deadlineMs: 200 });
+  });
+  expect(result.current.hasPendingDialog(101)).toBe(true);
+  expect(result.current.hasPendingDialog(200)).toBe(false);
+});

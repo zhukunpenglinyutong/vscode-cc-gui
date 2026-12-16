@@ -67,6 +67,26 @@ function costValue(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value) && value >= 0;
 }
 
+export type TurnMeasurement = Pick<UsageRecordInput,
+  'inputTokens' | 'outputTokens' | 'cacheRead' | 'cacheWrite' | 'costOverride'>;
+
+// Providers send partial snapshots interleaved with text-only results. Omitted
+// fields retain the last measurement for this request, explicit zero replaces it.
+export function mergeMeasurement(previous: TurnMeasurement | undefined, usage: unknown, cost?: unknown): TurnMeasurement | undefined {
+  if (usage !== undefined && !isRecord(usage)) return;
+  if (cost !== undefined && !costValue(cost)) return;
+  const { input_tokens, output_tokens, cache_read_input_tokens, cache_creation_input_tokens } = usage ?? {};
+  if (cost === undefined && input_tokens === undefined && output_tokens === undefined
+    && cache_read_input_tokens === undefined && cache_creation_input_tokens === undefined) return;
+  const inputTokens = input_tokens === undefined ? previous?.inputTokens ?? 0 : input_tokens;
+  const outputTokens = output_tokens === undefined ? previous?.outputTokens ?? 0 : output_tokens;
+  const cacheRead = cache_read_input_tokens === undefined ? previous?.cacheRead ?? 0 : cache_read_input_tokens;
+  const cacheWrite = cache_creation_input_tokens === undefined ? previous?.cacheWrite ?? 0 : cache_creation_input_tokens;
+  if (!counter(inputTokens) || !counter(outputTokens) || !counter(inputTokens + outputTokens)
+    || !counter(cacheRead) || !counter(cacheWrite)) return;
+  return { inputTokens, outputTokens, cacheRead, cacheWrite, costOverride: cost ?? previous?.costOverride };
+}
+
 function validTimestamp(value: unknown): value is number {
   return counter(value) && Number.isFinite(new Date(value).getTime());
 }

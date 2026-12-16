@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { formatCountdown } from '../utils/helpers';
-import { useDialogCountdownTimeout } from '../hooks/useDialogCountdownTimeout';
+import { useDialogSubmission, type DialogDecision } from '../hooks/useDialogSubmission';
 import { DEFAULT_PERMISSION_DIALOG_TIMEOUT_SECONDS } from '../utils/permissionDialogTimeout';
 import MarkdownBlock from './MarkdownBlock';
 import { useDialogResize } from '../hooks/useDialogResize';
 import { isEditableEventTarget } from '../utils/isEditableEventTarget';
-import { clearDialogDraft, readDialogDraft, writeDialogDraft } from '../utils/dialogStateStorage';
+import { readDialogDraft, writeDialogDraft } from '../utils/dialogStateStorage';
 
 export interface PermissionRequest {
   channelId: string;
@@ -22,9 +22,9 @@ export interface PermissionRequest {
 interface PermissionDialogProps {
   isOpen: boolean;
   request: PermissionRequest | null;
-  onApprove: (channelId: string) => void;
-  onSkip: (channelId: string) => void;
-  onApproveAlways: (channelId: string) => void;
+  onApprove: (channelId: string) => DialogDecision;
+  onSkip: (channelId: string) => DialogDecision;
+  onApproveAlways: (channelId: string) => DialogDecision;
   timeoutSeconds?: number;
 }
 interface PermissionDialogDraft {
@@ -89,38 +89,22 @@ const PermissionDialog = ({
   const { t } = useTranslation();
   const { dialogRef, dialogHeight, setDialogHeight, handleResizeStart } = useDialogResize({ minHeight: 150 });
 
-  const handleTimeout = useCallback(() => {
-    if (request) {
-      clearDialogDraft('permission', request.channelId, request.dialogToken);
-      onSkip(request.channelId);
-    }
-  }, [request, onSkip]);
-
-  const { remainingSeconds, isTimeWarning, markSubmitted } = useDialogCountdownTimeout({
-    isOpen,
-    requestKey: request?.dialogToken ?? request?.channelId,
-    timeoutSeconds,
-    deadlineMs: request?.deadlineMs,
-    onTimeout: handleTimeout,
+  const { remainingSeconds, isTimeWarning, submit, waiting } = useDialogSubmission({
+    kind: 'permission', id: request?.channelId, dialogToken: request?.dialogToken,
+    isOpen, timeoutSeconds, deadlineMs: request?.deadlineMs, onTimeout: onSkip,
   });
 
   const handleApprove = useCallback(() => {
-    if (!request || !markSubmitted()) return;
-    clearDialogDraft('permission', request.channelId, request.dialogToken);
-    onApprove(request.channelId);
-  }, [request, markSubmitted, onApprove]);
+    if (request) submit(() => onApprove(request.channelId));
+  }, [request, submit, onApprove]);
 
   const handleApproveAlways = useCallback(() => {
-    if (!request || !markSubmitted()) return;
-    clearDialogDraft('permission', request.channelId, request.dialogToken);
-    onApproveAlways(request.channelId);
-  }, [request, markSubmitted, onApproveAlways]);
+    if (request) submit(() => onApproveAlways(request.channelId));
+  }, [request, submit, onApproveAlways]);
 
   const handleSkip = useCallback(() => {
-    if (!request || !markSubmitted()) return;
-    clearDialogDraft('permission', request.channelId, request.dialogToken);
-    onSkip(request.channelId);
-  }, [request, markSubmitted, onSkip]);
+    if (request) submit(() => onSkip(request.channelId));
+  }, [request, submit, onSkip]);
 
   useEffect(() => {
     if (!isOpen || !request) {
@@ -154,7 +138,7 @@ const PermissionDialog = ({
   }, [hydratedRequestKey, isOpen, request?.channelId, request?.dialogToken, request?.deadlineMs, selectedIndex, showCommand]);
 
   useEffect(() => {
-    if (!isOpen || !request) {
+    if (!isOpen || !request || waiting) {
       return;
     }
 
@@ -188,7 +172,7 @@ const PermissionDialog = ({
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, request, handleApprove, handleApproveAlways, handleSkip]);
+  }, [isOpen, request, waiting, handleApprove, handleApproveAlways, handleSkip]);
 
   if (!isOpen || !request) {
     return null;
@@ -243,8 +227,9 @@ const PermissionDialog = ({
   );
 
   return (
-    <div className="permission-dialog-overlay">
+    <div aria-busy={waiting} className="permission-dialog-overlay">
       <div
+        inert={waiting}
         ref={dialogRef}
         className="permission-dialog-v3"
         style={dialogHeight ? { height: dialogHeight, maxHeight: '90vh', overflow: 'hidden', display: 'flex', flexDirection: 'column' as const } : undefined}

@@ -32,7 +32,7 @@ import {
 } from './hooks/useMessageSender';
 import { applyDiffTheme, getStoredDiffTheme } from './utils/diffTheme';
 import { detectIdeThemeFromDom } from './utils/detectIdeTheme';
-import type { Attachment, ChatInputBoxHandle, PermissionMode } from './components/ChatInputBox/types';
+import type { Attachment, ChatInputBoxHandle } from './components/ChatInputBox/types';
 import { ToastContainer } from './components/Toast';
 import { ChatHeader } from './components/ChatHeader';
 import { ChatScreen } from './components/ChatScreen';
@@ -54,7 +54,7 @@ const App = () => {
   // Display state (permissionDialogOpen / askUserQuestionDialogOpen / etc.) is
   // consumed directly inside <AppDialogs> via useDialogs().
   const {
-    openPermissionDialog,
+    hasPendingDialog, openPermissionDialog,
     forceClosePermissionDialog,
     forceCloseAskUserQuestionDialog,
     forceClosePlanApprovalDialog,
@@ -369,7 +369,7 @@ const App = () => {
     findLastAssistantIndex, extractRawBlocks,
     getOrCreateStreamingAssistantIndex, patchAssistantForStreaming,
     syncActiveProviderModelMapping,
-    openPermissionDialog, openAskUserQuestionDialog, openPlanApprovalDialog,
+    hasPendingDialog, openPermissionDialog, openAskUserQuestionDialog, openPlanApprovalDialog,
     openContextUsageDialog, updateContextUsageData,
     closeContextUsageDialog,
     customSessionTitleRef, currentSessionIdRef, updateHistoryTitle, applyHistoryTitleLocal,
@@ -642,7 +642,6 @@ const App = () => {
         onRewindCancel={handleRewindCancel}
         currentProvider={currentProvider}
         permissionDialogTimeoutSeconds={permissionDialogTimeoutSeconds}
-        onPlanApprovalModeChange={(mode) => handleModeSelect(mode as PermissionMode)}
       />
     </>
   );

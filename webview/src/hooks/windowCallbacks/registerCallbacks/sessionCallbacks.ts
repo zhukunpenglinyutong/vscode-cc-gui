@@ -13,7 +13,7 @@ import {
   invalidatePendingMessageSnapshots,
   releaseSessionTransition,
 } from '../sessionTransition';
-import { drainAndRequestDependencyStatus } from '../settingsBootstrap';
+import { drainPendingDependencyStatus } from '../settingsBootstrap';
 import { sendBridgeEvent } from '../../../utils/bridge';
 
 // Matches session-titles-service.cjs#updateTitle, which rejects longer titles.
@@ -122,7 +122,7 @@ export function registerSessionAndSdkCallbacks(
   (window as unknown as Record<string, unknown>)._appUpdateDependencyStatus =
     window.updateDependencyStatus;
 
-  drainAndRequestDependencyStatus();
+  drainPendingDependencyStatus();
 
   // =========================================================================
   // Rewind Result Callback

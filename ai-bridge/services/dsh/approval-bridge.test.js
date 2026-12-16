@@ -1,4 +1,5 @@
-import test from 'node:test';
+import test, { after } from 'node:test';
+import { requestContext } from '../../utils/request-context.js';
 import assert from 'node:assert/strict';
 import { mkdtempSync, readdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -13,11 +14,13 @@ import { join } from 'node:path';
  * load, so the env is set before the dynamic imports below.
  */
 
+const dir = mkdtempSync(join(tmpdir(), 'dsh-perm-test-'));
+process.env.CLAUDE_PERMISSION_DIR = dir;
+process.env.CLAUDE_SESSION_ID = 'jest-session';
+after(() => rmSync(dir, { recursive: true, force: true }));
+
 test('bridgeDshApproval answers allowed-once when the dialog approves', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'dsh-perm-test-'));
-  process.env.CLAUDE_PERMISSION_DIR = dir;
-  process.env.CLAUDE_SESSION_ID = 'jest-session';
-  try {
+  await requestContext.run({ id: 'dsh-turn' }, async () => {
     const { bridgeDshApproval } = await import('./events.js');
 
     const respondCalls = [];
@@ -44,6 +47,7 @@ test('bridgeDshApproval answers allowed-once when the dialog approves', async ()
       }
       const request = JSON.parse(readFileSync(join(dir, requestFile), 'utf8'));
       assert.equal(request.toolName, 'bash');
+      assert.equal(request.bridgeRequestId, 'dsh-turn');
       const requestId = requestFile
         .replace('request-jest-session-', '')
         .replace('.json', '');
@@ -64,16 +68,11 @@ test('bridgeDshApproval answers allowed-once when the dialog approves', async ()
       approvalId: 'approval-1',
       outcome: 'allowed-once',
     });
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
+  });
 });
 
 test('bridgeDshApproval answers rejected when the dialog denies', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'dsh-perm-test-'));
-  process.env.CLAUDE_PERMISSION_DIR = dir;
-  process.env.CLAUDE_SESSION_ID = 'jest-session';
-  try {
+  await requestContext.run({ id: 'dsh-turn' }, async () => {
     const { bridgeDshApproval } = await import('./events.js');
 
     const respondCalls = [];
@@ -105,7 +104,5 @@ test('bridgeDshApproval answers rejected when the dialog denies', async () => {
 
     assert.equal(ok, true);
     assert.equal(respondCalls[0].value.outcome, 'rejected');
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
+  });
 });

@@ -15,6 +15,7 @@ import { useDialogs } from '../contexts/DialogContext';
 import { useUIState } from '../contexts/UIStateContext';
 import ContextUsageDialog from './ContextUsageDialog';
 import { DEFAULT_PERMISSION_DIALOG_TIMEOUT_SECONDS } from '../utils/permissionDialogTimeout';
+import type { DialogDraftKind } from '../utils/dialogStateStorage';
 import { setSkipNewSessionConfirm } from '../utils/skipNewSessionConfirm';
 
 /**
@@ -63,8 +64,6 @@ export interface AppDialogsProps {
   currentProvider: string;
   /** Permission dialog timeout in seconds (from backend config). */
   permissionDialogTimeoutSeconds?: number;
-  /** Apply the execution mode chosen while approving a Claude plan. */
-  onPlanApprovalModeChange?: (mode: string) => void;
 }
 
 /**
@@ -87,7 +86,6 @@ export const AppDialogs = ({
   onRewindCancel,
   currentProvider,
   permissionDialogTimeoutSeconds = DEFAULT_PERMISSION_DIALOG_TIMEOUT_SECONDS,
-  onPlanApprovalModeChange,
 }: AppDialogsProps) => {
   const { t } = useTranslation();
   const {
@@ -104,6 +102,19 @@ export const AppDialogs = ({
     showChangelogDialog, closeChangelogDialog,
     addModelDialogOpen, setAddModelDialogOpen,
   } = useUIState();
+
+  // These dialogs each listen on window. Keep the visible one until it closes,
+  // leaving the other requests and their absolute deadlines in the hook.
+  const pending: DialogDraftKind[] = [];
+  if (permissionDialogOpen) pending.push('permission');
+  if (askUserQuestionDialogOpen) pending.push('askUserQuestion');
+  if (planApprovalDialogOpen) pending.push('planApproval');
+  const [active, setActive] = useState<DialogDraftKind>();
+  const next = active && pending.includes(active) ? active : pending[0];
+  useEffect(() => setActive(next), [next]);
+  const covered = showNewSessionConfirm || showInterruptConfirm || rewindSelectDialogOpen
+    || rewindDialogOpen || showChangelogDialog || addModelDialogOpen || contextUsageDialogOpen;
+  const visible = covered ? undefined : next;
 
   // "Don't ask again" checkbox state for the new-session confirm dialog.
   // Resets to unchecked every time the dialog re-opens so the user re-affirms
@@ -158,7 +169,7 @@ export const AppDialogs = ({
       />
       <PermissionDialog
         key={currentPermissionRequest?.channelId ?? 'permission-idle'}
-        isOpen={permissionDialogOpen}
+        isOpen={visible === 'permission'}
         request={currentPermissionRequest}
         onApprove={handlePermissionApprove}
         onSkip={handlePermissionSkip}
@@ -167,7 +178,7 @@ export const AppDialogs = ({
       />
       <AskUserQuestionDialog
         key={currentAskUserQuestionRequest?.requestId ?? 'ask-idle'}
-        isOpen={askUserQuestionDialogOpen}
+        isOpen={visible === 'askUserQuestion'}
         request={currentAskUserQuestionRequest}
         onSubmit={handleAskUserQuestionSubmit}
         onCancel={handleAskUserQuestionCancel}
@@ -175,12 +186,9 @@ export const AppDialogs = ({
       />
       <PlanApprovalDialog
         key={currentPlanApprovalRequest?.requestId ?? 'plan-idle'}
-        isOpen={planApprovalDialogOpen}
+        isOpen={visible === 'planApproval'}
         request={currentPlanApprovalRequest}
-        onApprove={(requestId, targetMode) => {
-          handlePlanApprovalApprove(requestId, targetMode);
-          onPlanApprovalModeChange?.(targetMode);
-        }}
+        onApprove={handlePlanApprovalApprove}
         onReject={handlePlanApprovalReject}
         timeoutSeconds={permissionDialogTimeoutSeconds}
       />
