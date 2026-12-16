@@ -7,12 +7,15 @@ import { repairProfile } from './test/repair-profile.mjs';
 import { loadHost } from './test/load-host.mjs';
 
 test('isolated VS Code profile contains two independent projects and disposable settings', () => {
-  const { root, env, history } = repairProfile();
+  const { root, env, history, codeArgs } = repairProfile();
   try {
     for (const target of [env.HOME, env.USERPROFILE, env.CODEX_HOME, env.CLAUDE_CONFIG_DIR,
       env.TMPDIR, ...history, join(root, 'P'), join(root, 'Q'), join(root, 'extensions'), join(root, 'data')]) {
       assert.ok(realpathSync(target).startsWith(root + sep));
     }
+    assert.ok(codeArgs.includes('--use-inmemory-secretstorage'));
+    assert.ok(codeArgs.includes(join(root, 'data')));
+    assert.ok(codeArgs.includes(join(root, 'extensions')));
     assert.equal(env.CLAUDE_CONFIG_DIR, join(env.HOME, '.claude'));
     assert.equal(env.CODEX_HOME, join(env.HOME, '.codex'));
     assert.equal(env.OPENAI_API_KEY, undefined);

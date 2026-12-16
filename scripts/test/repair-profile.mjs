@@ -54,5 +54,11 @@ export function repairProfile() {
   for (const name of ['one', 'two', 'three']) {
     writeFileSync(join(p, name + '.js'), "const owner = 'user';\nconst value = 1;\n");
   }
-  return { root, env, history };
+  // A temporary HOME on macOS does not have a login keychain. This setting
+  // applies only to the disposable VS Code window and its installation.
+  const codeArgs = [
+    '--user-data-dir', join(root, 'data'), '--extensions-dir', join(root, 'extensions'),
+    '--use-inmemory-secretstorage',
+  ];
+  return { root, env, history, codeArgs };
 }

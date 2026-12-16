@@ -8,7 +8,7 @@ const code = '/Applications/Visual Studio Code.app/Contents/Resources/app/bin/co
 const vsix = resolve('ccgui-repair.vsix');
 accessSync(code);
 accessSync(vsix);
-const { root, env, history } = repairProfile();
+const { root, env, history, codeArgs } = repairProfile();
 console.log('CCGUI test profile', root);
 console.log('Test sessions (P target, Q target, P reference)', ...history);
 const cwd = join(root, 'P');
@@ -16,8 +16,7 @@ const options = { cwd, env, stdio: 'inherit' };
 execFileSync('git', ['init', '-q'], options);
 execFileSync('git', ['add', 'one.js', 'two.js', 'three.js'], options);
 execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '-qm', 'Fixture'], options);
-const profile = ['--user-data-dir', join(root, 'data'), '--extensions-dir', join(root, 'extensions')];
-execFileSync(code, [...profile, '--install-extension', vsix], options);
+execFileSync(code, [...codeArgs, '--install-extension', vsix], options);
 if (!process.argv.includes('--install-only')) {
-  execFileSync(code, [...profile, '--new-window', '--skip-welcome', '--skip-release-notes', cwd], options);
+  execFileSync(code, [...codeArgs, '--new-window', '--skip-welcome', '--skip-release-notes', cwd], options);
 }
