@@ -435,12 +435,19 @@ export function useCliModels(currentProvider: string, scope: 'global' | 'session
   // cached catalog no longer reflects what the CLI would serve. Drop the cache
   // and refetch when the chat is currently on codex.
   useEffect(() => {
-    return subscribeCodexIdentity(() => {
+    return subscribeCodexIdentity(offline => {
       if (!window.__ccguiPageState && scope === 'session' && codexBindingRef.current?.supplierId !== '__codex_cli_login__') return;
       nativeRequestRef.current = null;
       updateCodexReasoningCapabilities([], true);
       clearCodexCatalogCache();
+      if (offline && pendingLoadRef.current?.provider === 'codex') {
+        clearPendingLoad();
+        setLoadingProvider(null);
+      }
       setModelsByProvider((prev) => {
+        // An empty catalog prevents the normal mount effect immediately
+        // starting a new daemon after an explicit release.
+        if (offline) return { ...prev, codex: [] };
         if (!('codex' in prev)) return prev;
         const next = { ...prev };
         delete next.codex;
@@ -458,11 +465,11 @@ export function useCliModels(currentProvider: string, scope: 'global' | 'session
         delete next.codex;
         return next;
       });
-      if (currentProvider === 'codex') {
+      if (!offline && currentProvider === 'codex') {
         beginLoad('codex');
       }
     });
-  }, [currentProvider, beginLoad, scope]);
+  }, [currentProvider, beginLoad, clearPendingLoad, scope]);
 
   const refreshCliModels = useCallback((providerId: string, { quiet = false }: { quiet?: boolean } = {}) => {
     if (!supportsDynamicModels(providerId)) return;

@@ -11,6 +11,8 @@ if (process.argv.includes('--version')) {
   console.log('codex-cli ' + (process.env.CCGUI_OFFLINE_PREVIEW === 'legacy' ? '0.146.0' : '0.163.0'));
   process.exit(0);
 }
+// Exercise the older CLI's text fallback without waiting for schema input.
+if (process.argv.includes('generate-json-schema')) process.exit(1);
 const cwd = realpathSync(process.cwd());
 if (cwd !== join(home,'../P') || !process.argv.includes('app-server')) process.exit(1);
 const history = require('./native-history.cjs')(home, cwd);
@@ -68,6 +70,11 @@ createInterface({input:process.stdin}).on('line', line => {
     if (method === 'turn/start') {
       const { collaborationMode, approvalsReviewer, approvalPolicy, sandboxPolicy } = params;
       notify('thread/settings/updated', { threadSettings: { collaborationMode, approvalsReviewer, approvalPolicy, sandboxPolicy } });
+    }
+    if (text.endsWith('verify-context')) {
+      const ok = text.includes('Referenced file: "one.js"') && text.includes('const value = 1;')
+        && text.includes('two.js#L1') && text.split('SELECTION_MARKER').length === 2 && !text.includes('FOREIGN_CONTEXT');
+      return complete(ok ? 'context verified' : 'invalid context');
     }
     if (modes.start(method, params, text, threadId, turnId)) return;
     if (questions.start(text,threadId,turnId)) return;

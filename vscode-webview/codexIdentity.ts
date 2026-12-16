@@ -2,8 +2,8 @@ import { subscribeActiveCodexProvider } from '../webview/src/utils/runtimeProvid
 import { isRecord } from './pageState';
 
 /** A VS page may stay mounted across CLI logins and session replacements. */
-export function subscribeCodexIdentity(refresh: () => void) {
-  const unsubscribe = subscribeActiveCodexProvider(refresh);
+export function subscribeCodexIdentity(refresh: (offline?: boolean) => void) {
+  const unsubscribe = subscribeActiveCodexProvider(() => refresh());
   if (!window.__ccguiPageState) return unsubscribe;
   let active = true;
   const onBinding = () => {
@@ -12,7 +12,9 @@ export function subscribeCodexIdentity(refresh: () => void) {
   };
   const onRuntime = (event: Event) => {
     const data: unknown = event instanceof CustomEvent ? event.detail : undefined;
-    if (isRecord(data) && isRecord(data.payload) && data.payload.method === 'account/updated') refresh();
+    if (!isRecord(data)) return;
+    if (data.kind === 'runtimeReset') refresh(true);
+    else if (data.kind === 'runtimeReconnected' || isRecord(data.payload) && data.payload.method === 'account/updated') refresh();
   };
   window.addEventListener('ccgui-binding', onBinding);
   window.addEventListener('codex-runtime-event', onRuntime);

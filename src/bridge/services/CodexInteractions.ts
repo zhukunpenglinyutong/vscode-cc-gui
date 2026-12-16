@@ -44,7 +44,10 @@ function offered(entry: Entry, result: Data) {
     return isRecord(result.permissions) && (Object.keys(result.permissions).length === 0 ||
       isDeepStrictEqual(result.permissions, params.permissions));
   }
-  if (method === 'mcpServer/elicitation/request') return result._meta == null || isDeepStrictEqual(result._meta, params._meta);
+  if (method === 'mcpServer/elicitation/request') {
+    const request = isRecord(params.request) ? params.request : params;
+    return result._meta == null || isDeepStrictEqual(result._meta, request._meta);
+  }
   const decision = result.decision;
   if (decision === 'cancel' || decision === 'decline') return true;
   if (method === 'item/fileChange/requestApproval' && !canReviewFileChange(params)) return false;
@@ -63,13 +66,15 @@ function offered(entry: Entry, result: Data) {
 export class CodexInteractions {
   private readonly entries = new Map<string, Entry>();
   private sequence = 0;
+  private readonly verified = new Set<string>();
+  private readonly childTurns = new Map<string, string>();
 
   constructor(private readonly binding: ChatBinding, private readonly call: CodexCall,
     private readonly timeout: number) {}
 
   private deliver(entry: Entry) {
     const view = this.binding.page.view;
-    if (entry.delivered === view) return;
+    if (entry.delivered === view && entry.acknowledged) return;
     entry.delivered = view;
     entry.deliverySequence = ++this.sequence;
     entry.acknowledged = false;
@@ -104,11 +109,12 @@ export class CodexInteractions {
 
   observe(event: Data) {
     if (!isRecord(event.payload)) return;
-    const { rpcId, method, params } = event.payload;
+    const { method, params } = event.payload;
+    const rpcId = event.kind === 'interactionResolved' ? event.payload.requestId ?? event.payload.rpcId : event.payload.rpcId;
     if (typeof rpcId !== 'string' && !(typeof rpcId === 'number' && Number.isSafeInteger(rpcId))) return;
     const existing = [...this.entries.values()].find(e => !e.closed && e.rpcId === rpcId);
     if (event.kind === 'interactionResolved') {
-      if (existing && existing.event.threadId === event.threadId && existing.event.turnId === event.turnId) this.close(existing);
+      if (existing && existing.event.threadId === event.threadId && (!event.turnId || existing.event.turnId === event.turnId)) this.close(existing);
       return;
     }
     if (existing || !isRecord(params) || typeof method !== 'string' || !methods.has(method)
@@ -119,6 +125,34 @@ export class CodexInteractions {
     this.entries.set(entry.interactionKey,entry);
     entry.timer = setTimeout(() => this.expire(entry),this.timeout);
     this.deliver(entry);
+  }
+
+  // A child turn may be announced before the server has read its ancestry.
+  // Only a verified chain terminating at this root can deliver its requests.
+  child(event: Data, thread: string) {
+    const { kind, turnId, rootThreadId, payload } = event;
+    if (!isRecord(payload) || !thread || this.childTurns.size >= 256 && !this.childTurns.has(thread)) return;
+    if (kind === 'turnStarted' && typeof turnId === 'string' && turnId) {
+      this.childTurns.set(thread, turnId);
+      return;
+    }
+    if (rootThreadId !== this.binding.sessionId) return;
+    if (kind === 'threadRelationVerified') {
+      const parent = payload.parentThreadId;
+      if (this.verified.size < 256 && typeof parent === 'string'
+        && (parent === rootThreadId || this.verified.has(parent))) this.verified.add(thread);
+      return;
+    }
+    if (!this.verified.has(thread)) return;
+    if (kind === 'interactionResolved') return this.observe(event);
+    if (!turnId || turnId !== this.childTurns.get(thread)) return;
+    if (kind === 'interactionRequested') this.observe(event);
+    else if (kind === 'orphanTurnTerminal') {
+      this.childTurns.delete(thread);
+      for (const entry of this.entries.values()) {
+        if (entry.event.threadId === thread && entry.event.turnId === turnId) this.close(entry);
+      }
+    } else this.invalidatePreview(event);
   }
 
   supports(event: string) { return commands.has(event); }
@@ -194,6 +228,8 @@ export class CodexInteractions {
   }
 
   finish(completed: boolean) {
+    this.verified.clear();
+    this.childTurns.clear();
     for (const entry of this.entries.values()) {
       if (entry.method !== asyncQuestion || !completed) this.close(entry);
     }

@@ -96,12 +96,15 @@ export function useCodexSubscriptionQuota(pollMs?: number) {
 
   useEffect(() => {
     let cancel = requestCodexSubscriptionQuota(setQuota);
+    let suspended = false;
     const poll = () => {
+      if (suspended) return;
       cancel?.();
       cancel = requestCodexSubscriptionQuota(setQuota);
     };
     let active = true;
-    const unsubscribe = window.__ccguiPageState && subscribeCodexIdentity(() => {
+    const unsubscribe = window.__ccguiPageState && subscribeCodexIdentity(offline => {
+      suspended = !!offline;
       cancel?.();
       setQuota(undefined);
       // The bar and menu share a request. Drop both subscriptions before polling again.

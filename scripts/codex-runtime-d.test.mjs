@@ -89,3 +89,47 @@ test('lost native process keeps an unacknowledged prompt available without repla
   await waitFor('retry',()=>!p.active().length);
   assert.equal(children.length,2);
 });
+
+test('Codex native input includes workspace references and selection once, omitting foreign data', async t => {
+  const { bridge, vscode, root } = activatePreview(t, process.env.CCGUI_PACKAGED);
+  const { join } = await import('node:path');
+  const { writeFileSync } = await import('node:fs');
+  vscode.workspace.isTrusted = true;
+  const p = await codexPage(bridge);
+  const outside = join(root, 'Q', 'foreign.js');
+  writeFileSync(outside, 'FOREIGN_CONTEXT');
+  const fileTags = [{ absolutePath: join(root, 'P', 'one.js'), displayPath: 'one.js' },
+    { absolutePath: outside, displayPath: 'foreign.js' }];
+  await bridge._settingsStore.setAutoOpenFileEnabled('true');
+  vscode.window.activeTextEditor = {
+    document: { uri: { scheme: 'file', fsPath: join(root, 'P', 'two.js') }, getText: () => 'SELECTION_MARKER' },
+    selection: { isEmpty: false, start: { line: 0 }, end: { line: 0 } },
+  };
+  assert.ok(await p.send('send_message', { text: 'verify-context', fileTags,
+    additionalContext: { ide_context: { value: 'FOREIGN_CONTEXT' } } }));
+  await waitFor('native context check', () => p.active().length === 0);
+  const rows = JSON.parse(p.messages.findLast(m => m.name === 'updateMessages').args[0]);
+  assert.ok(rows.some(row => row.content === 'context verified'));
+  assert.equal(rows[0].content, 'verify-context');
+  assert.doesNotMatch(JSON.stringify(p.messages), /FOREIGN_CONTEXT|SELECTION_MARKER/);
+});
+
+test('native settings and terminal diagnostics never forward private config and raw errors', async t => {
+  const { bridge, vscode } = activatePreview(t, process.env.CCGUI_PACKAGED);
+  vscode.workspace.isTrusted = true;
+  const p = await codexPage(bridge);
+  assert.ok(await p.send('send_message', { text: 'hold' }));
+  const binding = p.binding();
+  const state = bridge._codex.runtimes.get(binding);
+  await waitFor('active turn', () => state.active.turnId);
+  for (const kind of ['thread/settings/updated', 'operationDone']) {
+    bridge._codex.packet(binding, { event: 'codex_event', details: {
+      provider: 'codex', channelId: binding.panelId, sessionEpoch: state.epoch, runtimeGeneration: state.generation,
+      clientOperationId: state.active.operationId, threadId: binding.sessionId, turnId: state.active.turnId, kind,
+      payload: { collaborationMode: { mode: 'plan', settings: { developer_instructions: 'private-marker' } },
+        outcome: 'failed', error: 'private-marker' },
+    } });
+  }
+  assert.doesNotMatch(JSON.stringify(p.messages), /private-marker/);
+  assert.ok(await p.send('codex_abort_turn'));
+});

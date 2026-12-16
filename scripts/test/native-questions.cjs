@@ -11,6 +11,16 @@ module.exports = function questions(send, notify, complete) {
         if (/late/.test(text)) complete('请稍后回答');
         return true;
       }
+      if (text === 'mcp-form') {
+        pending = { id: randomUUID(), form: true };
+        send({ id: pending.id, method: 'mcpServer/elicitation/request', params: {
+          threadId, turnId, itemId, serverName: 'fixture', request: {
+            mode: 'form', message: 'Name', requestedSchema: { type: 'object', properties: { name: { type: 'string' } } },
+            _meta: { fixture: 1 },
+          },
+        } });
+        return true;
+      }
       if (!/ask|approve/.test(text)) return false;
       const ask = /ask/.test(text);
       pending = { id:randomUUID(), ask };
@@ -27,8 +37,9 @@ module.exports = function questions(send, notify, complete) {
         return true;
       }
       if (!pending || pending.id !== frame.id) return false;
-      const {ask} = pending;
+      const {ask, form} = pending;
       pending = null;
+      if (form) return complete(frame.result?._meta?.fixture === 1 ? 'MCP answered' : 'Missing metadata');
       complete(frame.error ? '问题已关闭' : ask ? '同步已回答' :
         String(frame.result?.decision).startsWith('accept') ? '已允许' : '已拒绝');
       return true;

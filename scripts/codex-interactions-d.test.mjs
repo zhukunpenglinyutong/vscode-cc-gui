@@ -40,3 +40,103 @@ for (const [text, legacy] of [['approve',false],['ask',true],['async',false],['a
     assert.equal(delivered(q).length,0);
   });
 }
+
+test('an approval that arrives while the replacement page boots is replayed until resolved', async t => {
+  const { bridge, vscode } = activatePreview(t, process.env.CCGUI_PACKAGED);
+  vscode.workspace.isTrusted = true;
+  const p = openPage(bridge, { provider: 'codex' });
+  await p.reload();
+  assert.ok(await p.send('send_message', { text: 'hold' }));
+  const binding = p.binding();
+  const runtime = bridge._codex;
+  const state = runtime.runtimes.get(binding);
+  await waitFor('native turn id', () => state.active.turnId);
+  const packet = (kind, payload) => runtime.packet(binding, { event: 'codex_event', details: {
+    provider: 'codex', channelId: binding.panelId, sessionEpoch: state.epoch, runtimeGeneration: state.generation,
+    threadId: binding.sessionId, turnId: state.active.turnId, kind, payload,
+  } });
+  await bridge.handleWebviewMessage({ type: 'page_open', epoch: 2 }, binding.webview);
+  packet('interactionRequested', { method: 'item/commandExecution/requestApproval', rpcId: 7,
+    params: { threadId: binding.sessionId, turnId: state.active.turnId, command: 'echo test' } });
+  assert.equal(delivered(p).length, 0);
+  assert.ok(await p.send('frontend_ready', {}, 2));
+  const ready = () => p.send('codex_runtime_frontend_ready', { pageGeneration: 1 }, 2);
+  assert.ok(await ready());
+  assert.equal(delivered(p).length, 1);
+  const { interactionKey, dialogToken, deliverySequence } = delivered(p)[0];
+  assert.ok(await p.send('codex_interaction_delivery_ack', { interactionKey, dialogToken, deliverySequence, phase: 'show' }, 2));
+  assert.ok(await ready());
+  assert.equal(delivered(p).length, 1);
+  packet('interactionResolved', { requestId: 7 });
+  const close = p.messages.filter(m => m.name === 'onCodexRuntimeEvent').map(m => JSON.parse(m.args[0]))
+    .find(e => e.interactionKey === interactionKey && e.resolved);
+  assert.ok(close);
+  assert.equal(await p.send('codex_interaction_response', { interactionKey, dialogToken, deliverySequence,
+    result: { decision: 'accept' } }, 2), false);
+  assert.ok(await p.send('codex_abort_turn', {}, 2));
+});
+
+test('child approval requires verified ancestry and cannot take over the root turn', async t => {
+  const { bridge, vscode } = activatePreview(t, process.env.CCGUI_PACKAGED);
+  vscode.workspace.isTrusted = true;
+  const p = openPage(bridge, { provider: 'codex' });
+  await p.reload();
+  assert.ok(await p.send('send_message', { text: 'hold' }));
+  const binding = p.binding();
+  const state = bridge._codex.runtimes.get(binding);
+  const root = binding.sessionId;
+  const packet = (kind, turnId, payload, rootThreadId = root) => bridge._codex.packet(binding, {
+    event: 'codex_event', details: { provider: 'codex', channelId: binding.panelId, sessionEpoch: state.epoch,
+      runtimeGeneration: state.generation, threadId: 'child', rootThreadId, turnId, kind, payload },
+  });
+  const ask = turnId => packet('interactionRequested', turnId, { rpcId: turnId,
+    method: 'item/commandExecution/requestApproval', params: { turnId, threadId: 'child', command: 'echo test' } });
+  packet('turnStarted', 'child-turn', {}, 'child');
+  packet('threadRelationVerified', null, { parentThreadId: 'unrelated' });
+  ask('child-turn');
+  packet('threadRelationVerified', null, { parentThreadId: root });
+  ask('wrong-turn');
+  assert.equal(delivered(p).length, 0);
+  ask('child-turn');
+  assert.equal(delivered(p).length, 1);
+  assert.equal(delivered(p)[0].threadId, 'child');
+  packet('orphanTurnTerminal', 'child-turn', {});
+  assert.equal(p.active().length, 1);
+  assert.equal(binding.sessionId, root);
+  assert.ok(await p.send('codex_abort_turn'));
+});
+
+test('MCP form replies preserve only the nested metadata supplied by this server', async t => {
+  const { bridge, vscode } = activatePreview(t, process.env.CCGUI_PACKAGED);
+  vscode.workspace.isTrusted = true;
+  const p = openPage(bridge, { provider: 'codex' });
+  await p.reload();
+  assert.ok(await p.send('send_message', { text: 'mcp-form' }));
+  await waitFor('native form', () => delivered(p).length);
+  const { interactionKey, dialogToken, deliverySequence } = delivered(p)[0];
+  const answer = fixture => p.send('codex_interaction_response', { interactionKey, dialogToken, deliverySequence,
+    result: { action: 'decline', _meta: { fixture } } });
+  assert.equal(await answer(2), false);
+  assert.equal(await answer(1), true);
+  await waitFor('form completion', () => !p.active().length);
+  assert.match(JSON.stringify(p.messages), /MCP answered/);
+});
+
+test('a late async reply returns exactly one follow-up for the same thread', async t => {
+  const { bridge, vscode } = activatePreview(t, process.env.CCGUI_PACKAGED);
+  vscode.workspace.isTrusted = true;
+  const p = openPage(bridge, { provider: 'codex' });
+  await p.reload();
+  assert.ok(await p.send('send_message', { text: 'async late' }));
+  await waitFor('question after turn', () => !p.active().length && delivered(p).length);
+  const { interactionKey, dialogToken, deliverySequence } = delivered(p)[0];
+  const answer = () => p.send('codex_interaction_response', { interactionKey, dialogToken, deliverySequence,
+    result: { answers: { 'question-1': { answers: ['蓝'] } } } });
+  assert.ok(await answer());
+  assert.equal(await answer(), false);
+  const replies = p.messages.filter(m => m.name === 'onCodexInteractionResponse')
+    .map(m => JSON.parse(m.args[0])).filter(r => r.followUp);
+  assert.equal(replies.length, 1);
+  assert.equal(replies[0].followUp.threadId, p.binding().sessionId);
+  assert.match(replies[0].followUp.text, /蓝/);
+});

@@ -11,7 +11,7 @@ import { chatRequest, requestObject } from './chatRequest';
 import { claudeAttachments, trustedClaudeDirectory } from './ClaudeRuntime';
 import { CodexInteractions } from './CodexInteractions';
 import { CodexTranscript } from './CodexTranscript';
-import { CodexModes } from './CodexModes';
+import { CodexModes, effectiveSettings } from './CodexModes';
 import type { FileUndoService } from './FileUndoService';
 import type { DiffService } from './DiffService';
 import { CodexCatalog } from './CodexCatalog';
@@ -53,11 +53,41 @@ function warn(binding: ChatBinding, message: string) {
 
 const failure = 'Codex did not confirm completion. Check the thread before sending again.';
 
+// The UI already receives item snapshots from the transcript. Forward only
+// fields consumed by native controls, never settings bodies or CLI diagnostics.
+function controlPayload(kind: string, payload: Data) {
+  switch (kind) {
+    case 'operationQueued':
+    case 'runtimeReset':
+    case 'turnStarted':
+      return {};
+    case 'operationDone':
+      return { outcome: ['completed', 'cancelled', 'interrupted'].find(v => v === payload.outcome) ?? 'failed' };
+    case 'runtimeStateChanged':
+      return { state: ['starting', 'initializing', 'ready', 'draining', 'stopped', 'failed'].find(v => v === payload.state) };
+    case 'thread/settings/updated': {
+      const { collaborationMode, sandbox, approvalPolicy, approvalsReviewer } = effectiveSettings(payload);
+      return { collaborationMode: { mode: collaborationMode }, sandboxPolicy: sandbox, approvalPolicy, approvalsReviewer };
+    }
+    case 'planUpdated': {
+      const { item, authoritative } = payload;
+      if (!isRecord(item) || typeof item.text !== 'string' || typeof item.id !== 'string') return;
+      return { item: { id: item.id, text: item.text }, authoritative: authoritative === true };
+    }
+    case 'threadNameUpdated':
+      if (typeof payload.threadName === 'string') return { threadName: payload.threadName };
+      return;
+    case 'nativeNotification':
+      if (payload.method === 'account/updated' || payload.method === 'skills/changed') return { method: payload.method };
+  }
+}
+
 /** One daemon per binding. The process fence lives in DaemonPool. A fresh
  * session epoch also fences delayed events from a retired native service. */
 export class CodexRuntime {
   private readonly runtimes = new Map<ChatBinding, Runtime>();
   private readonly transcripts = new WeakMap<ChatBinding, CodexTranscript>();
+  private readonly disconnected = new WeakSet<ChatBinding>();
   private readonly writers = new Map<string, ChatBinding>();
   private readonly modes: CodexModes;
   private readonly catalog: CodexCatalog;
@@ -146,6 +176,7 @@ export class CodexRuntime {
     state.connecting = true;
     try {
       await this.call(binding, 'codex.preconnect');
+      this.connected(binding);
       return true;
     } catch {
       if (this.runtimes.get(binding) === state) this.dispose(binding);
@@ -243,6 +274,7 @@ export class CodexRuntime {
       return warn(binding, 'Check the Codex access settings before sending.');
     }
     const input = { text:params.text, message:params.text, attachments:params.attachments, model,
+      fileTags: params.fileTags, contextBarFile: params.contextBarFile,
       clientMessageId: params.clientMessageId, reasoningEffort: effort || undefined, skills,
       serviceTier: params.codexFastMode === 'fast' ? 'fast' : '', ...options };
     return new Promise<boolean>(resolve => {
@@ -284,7 +316,21 @@ export class CodexRuntime {
   }
 
   private prepare(params: Data, op: Operation) {
-    this.enrich(params);
+    // The native API takes a single IDE block. Keep private selection text
+    // out of transcript rows and never forward unverified page-supplied paths.
+    const context: Data = { fileTags: params.fileTags, contextBarFile: params.contextBarFile, text: params.text };
+    delete params.fileTags;
+    delete params.contextBarFile;
+    this.enrich(context);
+    if (isRecord(context.openedFiles)) {
+      const { active, selection, vscodeContext } = context.openedFiles;
+      const value = [
+        typeof active === 'string' && 'Active file: ' + active,
+        isRecord(selection) && typeof selection.selectedText === 'string' && selection.selectedText,
+        typeof vscodeContext === 'string' && vscodeContext,
+      ].filter(Boolean).join('\n\n');
+      if (value) params.additionalContext = { ide_context: { kind: 'application', value } };
+    }
     if (params.attachments === undefined) return;
     const files = claudeAttachments(params.attachments);
     if (!files || files.some(item => item.vscodeContent)) throw new Error('unsupported_attachment');
@@ -319,11 +365,18 @@ export class CodexRuntime {
     this.pool.idle(binding);
   }
 
+  private connected(binding: ChatBinding) {
+    if (this.disconnected.delete(binding)) {
+      callWindowFunction(binding.page.view, 'onCodexRuntimeEvent', { kind: 'runtimeReconnected', payload: {} });
+    }
+  }
+
   private accept(binding: ChatBinding, op: Operation) {
     const request = this.sessions.request(op.id);
     if (request?.phase !== 'pending') return;
     clearTimeout(op.timeout);
     request.phase = 'running';
+    this.connected(binding);
     this.transcript(binding).start(op.id, op.prompt);
     op.accepted?.(true);
     op.accepted = undefined;
@@ -364,7 +417,11 @@ export class CodexRuntime {
         || !this.sessions.claim(request, threadId) || !this.reserve(binding)) return this.dispose(binding);
       callWindowArgs(binding.page.view, 'setSessionId', [threadId]);
     }
-    if ((rootThreadId && rootThreadId !== binding.sessionId) || (threadId && threadId !== binding.sessionId)) return;
+    if (typeof threadId === 'string' && threadId && threadId !== binding.sessionId) {
+      if (op && binding.sessionId && this.sessions.request(op.id)?.phase === 'running') state.dialogs.child(event, threadId);
+      return;
+    }
+    if (rootThreadId && rootThreadId !== binding.sessionId) return;
     if (kind === 'turnStarted' && op && clientOperationId && typeof turnId === 'string' && !op.turnId) op.turnId = turnId;
     if (kind === 'interactionResolved') return state.dialogs.observe(event);
     if (turnId && turnId !== op?.turnId) return;
@@ -376,13 +433,13 @@ export class CodexRuntime {
       return;
     }
     if ((kind === 'turnStarted' || kind === 'operationAcked') && op && clientOperationId && threadId) this.accept(binding, op);
-    if (kind === 'nativeNotification' && (payload.method === 'account/updated' || payload.method === 'skills/changed')) {
-      if (payload.method === 'account/updated') this.catalog.invalidate(binding);
-      return callWindowFunction(binding.page.view, 'onCodexRuntimeEvent', { ...event, payload: { method: payload.method } });
-    }
-    if (kind === 'nativeWarning') return;
     if (kind === 'operationDone' && !op) return;
-    callWindowFunction(binding.page.view, 'onCodexRuntimeEvent', event);
+    if (kind === 'nativeNotification' && payload.method === 'account/updated') this.catalog.invalidate(binding);
+    const projection = controlPayload(kind, payload);
+    if (projection) callWindowFunction(binding.page.view, 'onCodexRuntimeEvent', {
+      kind, provider: 'codex', channelId, sessionEpoch, threadId, rootThreadId, clientOperationId,
+      turnId, itemId: event.itemId, runtimeGeneration: generation, payload: projection,
+    });
   }
 
   dispose(binding: ChatBinding) {
@@ -394,6 +451,7 @@ export class CodexRuntime {
     this.finish(binding, state, false);
     state.dialogs.dispose();
     if (this.sessions.get(binding.webview) === binding) {
+      this.disconnected.add(binding);
       // A lost daemon cannot send operationDone to clear the page's FIFO.
       const reset = { kind: 'runtimeReset', provider: 'codex', threadId: binding.sessionId, payload: {} };
       this.modes.observe(binding, reset);

@@ -108,7 +108,13 @@ it('shows native MCP status and waits for the matching write receipt before relo
 
 it('keeps the selected native skill path through $ completion beside an unreadable skill', async () => {
   const editor = document.createElement('div');
+  document.body.appendChild(editor);
   editor.innerText = '$fi';
+  const caret = document.createRange();
+  caret.selectNodeContents(editor);
+  caret.collapse(false);
+  window.getSelection()?.removeAllRanges();
+  window.getSelection()?.addRange(caret);
   setupSlashCommandsCallback();
   window.updateSlashCommands?.(JSON.stringify([{ name: '/compact' }]));
   const { result } = renderHook(() => useChatInputCompletionsCoordinator({
@@ -118,14 +124,26 @@ it('keeps the selected native skill path through $ completion beside an unreadab
   }));
   const skill = { name: 'fixture-review', path: '/P/.agents/skills/fixture-review/SKILL.md' };
   receive('codex_native_list_skills', [{ skills: [skill], errors: [{ message: 'damaged' }] }]);
-  const query = { trigger: '$', query: 'fi', start: 0, end: 3 };
-  act(() => {
-    result.current.dollarCommandCompletion.open({ top: 0, left: 0, width: 120, height: 60 }, query);
-    result.current.dollarCommandCompletion.updateQuery(query);
-  });
+  act(() => result.current.debouncedDetectCompletion());
   await waitFor(() => expect(result.current.dollarCommandCompletion.items[0]?.label).toBe('$fixture-review'));
   act(() => result.current.dollarCommandCompletion.selectActive());
   expect(editor.innerText.trim()).toBe('$fixture-review');
   expect(selectedCodexSkillInputs(editor.innerText)).toEqual([skill]);
   expect(selectedCodexSkillInputs('plain message')).toEqual([]);
+  editor.remove();
+});
+
+it('withdraws Ultra on release and waits for a new connection before refreshing', async () => {
+  renderHook(() => useCliModels('codex', 'session'));
+  const event = 'codex_native_list_models';
+  receive(event, [{ model: 'earlier', supportedReasoningEfforts: ['ultra'] }]);
+  const first = payload(event);
+  const emit = (kind: string) => act(async () => {
+    window.dispatchEvent(new CustomEvent('codex-runtime-event', { detail: { kind, payload: {} } }));
+  });
+  await emit('runtimeReset');
+  expect(codexModelReasoningEfforts('earlier')).toBeUndefined();
+  expect(payload(event)).toBe(first);
+  await emit('runtimeReconnected');
+  expect(payload(event) === first).toBe(false);
 });

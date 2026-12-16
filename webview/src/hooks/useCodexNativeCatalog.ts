@@ -178,7 +178,14 @@ export function useCodexNativeCatalog(
     window.addEventListener('codex-native-data', onData);
     window.addEventListener('codex-runtime-event', onRuntime);
     window.addEventListener('codex-working-directory-changed', onWorkingDirectoryChanged);
-    const unsubscribeProvider = subscribeCodexIdentity(refresh);
+    const unsubscribeProvider = subscribeCodexIdentity(offline => {
+      if (!offline) return refresh();
+      clearPending();
+      setLoading(false);
+      setSkills([]);
+      setModels([]);
+      setMcpServers([]);
+    });
     refresh();
     return () => {
       live = false;

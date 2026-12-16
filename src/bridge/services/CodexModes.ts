@@ -50,7 +50,7 @@ function readSettings(event: string, content: string, data: Record<string, unkno
 }
 
 // Native settings can contain instructions and private paths. Keep the compact controls only.
-function effectiveSettings(raw: Record<string, unknown>) {
+export function effectiveSettings(raw: Record<string, unknown>) {
   const mode = isRecord(raw.collaborationMode) ? raw.collaborationMode.mode : raw.collaborationMode;
   const sandbox = isRecord(raw.sandboxPolicy) ? raw.sandboxPolicy.type : raw.sandboxPolicy;
   const { approvalsReviewer, approvalPolicy } = raw;
