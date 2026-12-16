@@ -777,7 +777,7 @@ waitForBridge(() => {
   debugLog('[Main] Bridge ready, setting up slash commands');
   setupSlashCommandsCallback();
   setupDollarCommandsCallback();
-  startBridgeHeartbeat();
+  if (!window.__ccguiPageState) startBridgeHeartbeat();
 
   // Java replays the session on frontend_ready, so wait for the chat callbacks to mount. A tree
   // that failed to render must still report readiness, as it did before the draft restore.

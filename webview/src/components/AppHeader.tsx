@@ -44,7 +44,7 @@ export const AppHeader = ({ sessionTitle, onNewSession, onUpdateHistoryTitle, on
   // active id and no manual title (a manual title wins over the AI title, so
   // a regeneration would never show its result); the spinner reflects the
   // shared per-session regeneration state.
-  const handleRegenerateTitle = canRegenerateTitle && currentSessionId && !hasManualTitle
+  const handleRegenerateTitle = !window.__ccguiPageState && canRegenerateTitle && currentSessionId && !hasManualTitle
     ? () => onRegenerateTitle(currentSessionId)
     : undefined;
 
@@ -61,11 +61,11 @@ export const AppHeader = ({ sessionTitle, onNewSession, onUpdateHistoryTitle, on
         setSettingsProviderSubTab(undefined);
         setCurrentView('settings');
       }}
-      titleEditable
+      titleEditable={!window.__ccguiPageState || !!currentSessionId}
       onRegenerateTitle={handleRegenerateTitle}
       isRegeneratingTitle={currentSessionId != null && regeneratingTitleSessionIds.has(currentSessionId)}
       onTitleChange={(newTitle) => {
-        setCustomSessionTitle(newTitle);
+        if (!window.__ccguiPageState) setCustomSessionTitle(newTitle);
         if (currentSessionId) {
           onUpdateHistoryTitle(currentSessionId, newTitle);
         }

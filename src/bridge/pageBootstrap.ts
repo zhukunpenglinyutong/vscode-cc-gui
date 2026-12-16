@@ -32,6 +32,7 @@ export const callbackNames = [
   'onExportSessionData',
   'onFilePathResolved',
   'onIdeThemeReceived',
+  'onIdeThemeChanged',
   'onRewindResult',
   'onSdkLoaded',
   'onSelectedAgentChanged',
@@ -94,6 +95,7 @@ export const pageBootstrap = `
         const state = vscode.getState() || {};
         const epoch = Number.isSafeInteger(state.ccguiEpoch) ? state.ccguiEpoch + 1 : 1;
         vscode.setState({ ...state, ccguiEpoch: epoch });
+        window.__ccguiBinding = state.ccguiPanel === window.__CCGUI_DRAFT_CACHE_KEY__ ? state.ccguiBinding || 1 : 1;
         const pending = new Map();
         const queue = [];
         let sequence = 0;
@@ -217,13 +219,21 @@ export const pageBootstrap = `
             event.stopImmediatePropagation?.();
             return;
           }
+          if (msg.type === 'binding_changed' && Number.isSafeInteger(msg.generation)) {
+            const changed = window.__ccguiBinding !== msg.generation;
+            window.__ccguiBinding = msg.generation;
+            vscode.setState({ ...vscode.getState(), ccguiPanel: window.__CCGUI_DRAFT_CACHE_KEY__, ccguiBinding: msg.generation });
+            if (changed) window.dispatchEvent(new CustomEvent('ccgui-binding', { detail: msg.generation }));
+          }
           if (msg.type === 'turn_changed') {
             turnId = msg.turnId;
+            window.dispatchEvent(new CustomEvent('ccgui-turn', { detail: { turnId } }));
             return;
           }
           if (msg.type === 'binding_changed') {
             turnId = undefined;
             revision = msg.revision;
+            if (ready) window.dispatchEvent(new CustomEvent('ccgui-turn', { detail: { turnId } }));
             return;
           }
           if (msg.type === 'workspace_changed') {

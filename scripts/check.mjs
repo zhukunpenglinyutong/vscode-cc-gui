@@ -25,11 +25,12 @@ try {
     if (process.env[key]) env[key] = process.env[key];
   }
   for (const args of [
-    ['--prefix', 'webview', 'run', 'prebuild'],
+    ['run', 'prepare:webview'],
     ['run', 'typecheck'],
     ['run', 'test:ext'],
     ['run', 'test:bridge'],
     ['--prefix', 'webview', 'test'],
+    ['run', 'test:preview-ui'],
     ['run', 'build'],
   ]) {
     const result = spawnSync(process.execPath, [process.env.npm_execpath, ...args], { env, stdio: 'inherit' });

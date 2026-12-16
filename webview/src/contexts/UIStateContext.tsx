@@ -67,7 +67,13 @@ const UIStateContext = createContext<UIStateContextValue | null>(null);
  * Stage 3 of TASK-P1-01.
  */
 export function UIStateProvider({ children }: { children: ReactNode }) {
-  const [currentView, setCurrentView] = useState<ViewMode>('chat');
+  const [currentView, navigate] = useState<ViewMode>('chat');
+  const setCurrentView = useCallback<React.Dispatch<React.SetStateAction<ViewMode>>>(value => {
+    navigate(previous => {
+      const target = typeof value === 'function' ? value(previous) : value;
+      return window.__ccguiPageState && target === 'settings' ? previous : target;
+    });
+  }, []);
   const [settingsInitialTab, setSettingsInitialTab] = useState<SettingsTab | undefined>(undefined);
   const [settingsProviderSubTab, setSettingsProviderSubTab] = useState<ProviderManageTab | undefined>(undefined);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);

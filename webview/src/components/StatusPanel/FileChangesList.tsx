@@ -93,7 +93,7 @@ const FileChangeRow = memo(({ fileChange, isUndoing, onOpen, onShowDiff, onUndo,
       )}
 
       {/* Actions */}
-      <div className="file-change-actions">
+      {!window.__ccguiPageState && <div className="file-change-actions">
         <button
           className="file-change-action-btn diff-btn"
           onClick={handleShowDiff}
@@ -114,7 +114,7 @@ const FileChangeRow = memo(({ fileChange, isUndoing, onOpen, onShowDiff, onUndo,
             <span className="codicon codicon-discard" />
           )}
         </button>
-      </div>
+      </div>}
     </div>
   );
 });
@@ -145,7 +145,7 @@ const FileChangesList = memo(({
   return (
     <div className="file-changes-container">
       {/* Batch action buttons */}
-      <div className="file-changes-actions-bar">
+      {!window.__ccguiPageState && <div className="file-changes-actions-bar">
         <button
           className="file-changes-action-btn discard-all-btn"
           onClick={onDiscardAllClick}
@@ -168,7 +168,7 @@ const FileChangesList = memo(({
           <span className="codicon codicon-check-all" />
           <span>{t('statusPanel.keepAll')}</span>
         </button>
-      </div>
+      </div>}
 
       {/* File list */}
       <div className="file-changes-list">

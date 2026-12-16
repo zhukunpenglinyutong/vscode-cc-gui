@@ -37,14 +37,14 @@ export function HistoryItemActions({
         <Menu.Portal>
           <Menu.Positioner align="end" sideOffset={4} className="history-menu-position">
             <Menu.Popup className="history-menu" aria-label={label}>
-              <Menu.Item onClick={() => onFavorite(sessionId)}>
+              {!window.__ccguiPageState && <Menu.Item onClick={() => onFavorite(sessionId)}>
                 <span className={`codicon ${isFavorited ? 'codicon-star-full' : 'codicon-star-empty'}`} />
                 {t(isFavorited ? 'history.unfavoriteSession' : 'history.favoriteSession')}
-              </Menu.Item>
+              </Menu.Item>}
               <Menu.Item onClick={() => onEditStart(sessionId, title)}>
                 <span className="codicon codicon-edit" />{t('history.editTitle')}
               </Menu.Item>
-              {session.provider === 'claude' && !session.hasCustomTitle && (
+              {!window.__ccguiPageState && session.provider === 'claude' && !session.hasCustomTitle && (
                 <Menu.Item disabled={isRegeneratingTitle} onClick={() => onRegenerate(sessionId)}>
                   <span className={`codicon ${isRegeneratingTitle ? 'codicon-loading codicon-modifier-spin' : 'codicon-refresh'}`} />
                   {t('history.regenerateTitle')}
@@ -57,6 +57,7 @@ export function HistoryItemActions({
                 <span aria-live="polite">{t(isCopied ? 'history.sessionIdCopied' : isCopyFailed ? 'history.copyFailed' : 'history.copyId')}</span>
                 <code>{sessionId.slice(0, 8)}</code>
               </Menu.Item>
+              {!window.__ccguiPageState && <>
               {convertible && (
                 <Menu.Item onClick={() => onConvertToCliSession(sessionId)} aria-label={t('history.convertToCliSession')}>
                   <span className="codicon codicon-arrow-swap" />{t('history.convertButton')}
@@ -70,6 +71,7 @@ export function HistoryItemActions({
                 title={session.running ? t('history.sessionInUse') : undefined} onClick={() => onDelete(sessionId)}>
                 <span className="codicon codicon-trash" />{t('history.deleteSession')}
               </Menu.Item>
+              </>}
             </Menu.Popup>
           </Menu.Positioner>
         </Menu.Portal>

@@ -10,6 +10,7 @@ jobs:
       - uses: actions/checkout@v4.2.2
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: actions/setup-node@v4.4.0
         with:
           node-version: '24.22.0'
@@ -17,9 +18,10 @@ jobs:
       - run: npm ci
       - run: npm --prefix ai-bridge ci
       - run: npm --prefix webview ci
-      - run: npm run package:repair
+      - run: npm run check:baseline
+      - run: npm run package:preview
       - uses: actions/upload-artifact@v4.6.2
         with:
-          name: ccgui-repair
-          path: ccgui-repair.vsix
+          name: ccgui-phase-c-preview
+          path: ccgui-phase-c-preview.vsix
           if-no-files-found: error

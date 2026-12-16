@@ -2,7 +2,7 @@
 // inside a fresh disposable HOME. No patching of the installed VSIX.
 import { copyFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { getCodexCliIntegrity } from '../../ai-bridge/utils/codex-cli-integrity.js';
+import { loadHost } from './load-host.mjs';
 import { repairProfile } from './repair-profile.mjs';
 
 function installPackage(dir, name, version) {
@@ -37,6 +37,7 @@ export function sessionProfile() {
 
   // The legacy SDK gate requires a platform package and a binary marker.
   // Only the synthetic Node wrapper above is executed.
+  const { getCodexCliIntegrity } = loadHost('src/codexCliIntegrity.ts');
   const { platformPackage } = getCodexCliIntegrity(dir);
   if (!platformPackage) throw new Error('The installed Codex transport does not support this platform');
   installPackage(dir, platformPackage, '0.146.0');

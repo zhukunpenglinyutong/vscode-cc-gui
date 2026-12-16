@@ -100,3 +100,5 @@ settings.local.json
 .vite/
 .npm-cache
 .workflow
+# Upstream expects this file to be generated before type checking.
+/webview/src/version/version.ts

@@ -68,7 +68,7 @@ export function useSessionSuppliers(provider: string, busy: boolean): SessionSup
   const pendingRef = useRef(false);
   const refreshAfterPending = useRef(false);
   const previousBusy = useRef(busy);
-  const supported = provider === 'claude' || provider === 'codex';
+  const supported = !window.__ccguiPageState && (provider === 'claude' || provider === 'codex');
 
   const finishRequest = useCallback((success: boolean) => {
     window.clearTimeout(responseTimer.current);

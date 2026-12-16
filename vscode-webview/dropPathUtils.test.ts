@@ -9,21 +9,12 @@ import {
   uriToLocalPath,
 } from './dropPathUtils.js';
 
-function mockDataTransfer(data: Record<string, string>, files: Array<File & { path?: string }> = []): DataTransfer {
+function mockDataTransfer(data: Record<string, string>, files: Array<File & { path?: string }> = []) {
   return {
     types: Object.keys(data),
     getData: (type: string) => data[type] ?? '',
-    files: {
-      item: (i: number) => files[i] ?? null,
-      ...files,
-      // Spread of an array is typed with `length`, but it is non-enumerable at
-      // runtime, so set it explicitly after the spread.
-      length: files.length,
-      [Symbol.iterator]: function* () {
-        yield* files;
-      },
-    } as unknown as FileList,
-  } as unknown as DataTransfer;
+    files,
+  };
 }
 
 describe('uriToLocalPath', () => {
@@ -87,14 +78,14 @@ describe('collectDropPathPayload / extractPathsFromDataTransfer', () => {
   });
 
   it('reads File.path when available', () => {
-    const file = new File(['x'], 'note.txt', { type: 'text/plain' }) as File & { path?: string };
+    const file: File & { path?: string } = new File(['x'], 'note.txt', { type: 'text/plain' });
     file.path = '/abs/note.txt';
     const dt = mockDataTransfer({}, [file]);
     expect(extractPathsFromDataTransfer(dt)).toEqual(['/abs/note.txt']);
   });
 
   it('puts bare File.name into names (needs host resolve), not absolutePaths', () => {
-    const file = new File(['x'], 'python3.txt', { type: 'text/plain' }) as File & { path?: string };
+    const file: File & { path?: string } = new File(['x'], 'python3.txt', { type: 'text/plain' });
     const dt = mockDataTransfer({}, [file]);
     const payload = collectDropPathPayload(dt);
     expect(payload.names).toEqual(['python3.txt']);
@@ -104,7 +95,7 @@ describe('collectDropPathPayload / extractPathsFromDataTransfer', () => {
   });
 
   it('deduplicates absolute paths from multiple sources', () => {
-    const file = new File(['x'], 'a.ts') as File & { path?: string };
+    const file: File & { path?: string } = new File(['x'], 'a.ts');
     file.path = '/Users/me/a.ts';
     const dt = mockDataTransfer(
       {

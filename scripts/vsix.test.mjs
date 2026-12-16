@@ -6,6 +6,9 @@ const runtime = [
   'package.json', 'dist/extension.js', 'webview/dist/index.html',
   'webview/dist/assets/index.js', 'webview/dist/assets/style.css',
   'ai-bridge/daemon.js', 'ai-bridge/package.json', 'ai-bridge/channel-manager.js',
+  'LICENSE-jetbrains.txt',
+  'ai-bridge/node_modules/smol-toml/dist/index.js', 'ai-bridge/node_modules/smol-toml/package.json',
+  'ai-bridge/node_modules/yaml/dist/index.js', 'ai-bridge/node_modules/yaml/package.json',
   'ai-bridge/node_modules/sql.js/package.json', 'ai-bridge/node_modules/sql.js/dist/sql-wasm.js',
   'ai-bridge/node_modules/sql.js/dist/sql-wasm.wasm',
 ].map(file => 'extension/' + file);

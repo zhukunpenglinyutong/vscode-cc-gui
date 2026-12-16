@@ -35,6 +35,7 @@ export class BindingEvidence<T> {
 export class PageChannel {
   setTitle?: (title: string) => void;
   private epoch = 0;
+  private generation = 1;
   private ready = false;
   private lastRequest = 0;
   private readonly waiting: unknown[] = [];
@@ -86,6 +87,7 @@ export class PageChannel {
   }
 
   resetBinding() {
+    this.generation++;
     this.owner = {};
     this.waiting.length = 0;
     this.replacePage();
@@ -111,7 +113,7 @@ export class PageChannel {
       },
     });
     evidenceOwners.set(this.target, this.owner);
-    this.raw.postMessage({ type: 'binding_changed', epoch: this.epoch, revision });
+    this.raw.postMessage({ type: 'binding_changed', epoch: this.epoch, revision, generation: this.generation });
   }
 
   open(epoch: unknown) {

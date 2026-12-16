@@ -119,12 +119,10 @@ export function useSubmitHandler({
       addToast?.(
         t('chat.sdkNotInstalled', {
           provider: currentProvider === 'codex' ? 'Codex' : 'Claude Code',
-        }) +
-          ' ' +
-          t('chat.goInstallSdk'),
+        }) + (window.__ccguiPageState ? '' : ' ' + t('chat.goInstallSdk')),
         'warning'
       );
-      onInstallSdk?.();
+      if (!window.__ccguiPageState) onInstallSdk?.();
       return;
     }
 

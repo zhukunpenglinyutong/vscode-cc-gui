@@ -45,7 +45,7 @@ export const WelcomeScreen = memo(function WelcomeScreen({
   return (
     <div style={ROOT_STYLE}>
       <div style={LOGO_WRAPPER_STYLE}>
-        <BlinkingLogo provider={currentProvider} onProviderChange={onProviderChange} />
+        <BlinkingLogo provider={currentProvider} onProviderChange={window.__ccguiPageState ? undefined : onProviderChange} />
         <span
           className="version-tag"
           role="button"

@@ -80,3 +80,13 @@ docs/**
 **/secrets/**
 **/.codex/**
 **/.claude/**
+
+# VS integration sources and bridge dependencies used only during development
+vscode-webview/**
+ai-bridge/node_modules/.bin/**
+ai-bridge/node_modules/yaml/browser/**
+ai-bridge/node_modules/yaml/bin.mjs
+ai-bridge/node_modules/yaml/dist/cli.mjs
+ai-bridge/node_modules/*/*.md
+ai-bridge/**/*.spec.*
+ai-bridge/**/*.test.*

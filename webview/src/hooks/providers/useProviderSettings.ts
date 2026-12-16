@@ -35,6 +35,7 @@ export function useProviderSettings({ addToast, t }: UseProviderSettingsOptions)
 
   // Load previously-selected agent on mount, retrying until JCEF bridge is ready.
   useEffect(() => {
+    if (window.__ccguiPageState) return;
     let retryCount = 0;
     const MAX_RETRIES = 10;
     let timeoutId: number | undefined;

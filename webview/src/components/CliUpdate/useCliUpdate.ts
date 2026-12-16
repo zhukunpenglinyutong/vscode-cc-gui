@@ -124,7 +124,7 @@ export function useCliUpdate(id: CliToolId | undefined, automatic: boolean, paus
   }, [id, reset]);
 
   useEffect(() => {
-    if (!id || !automatic || checking || paused) return;
+    if (window.__ccguiPageState || !id || !automatic || checking || paused) return;
     const refresh = () => {
       if (document.hidden || cancel.current) return;
       // Recheck locally on focus if the user may have followed the update instructions.

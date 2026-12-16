@@ -90,7 +90,7 @@ test('installed panel bootstrap preserves raw arguments, queues initialization a
   const panel = new CcGuiPanel({ extensionPath: process.cwd() }, bridge);
   webview.asWebviewUri = () => 'vscode://test';
   const html = panel._getHtml(webview);
-  const script = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].find(m => m[1].includes('acquireVsCodeApi'))?.[1];
+  const script = [...html.matchAll(/<script nonce="[^"]+">([\s\S]*?)<\/script>/g)].find(m => m[1].includes('acquireVsCodeApi'))?.[1];
   const sent = [], calls = [], listeners = {};
   let state, timeout;
   const window = { addEventListener: (event, listener) => { listeners[event] = listener; },

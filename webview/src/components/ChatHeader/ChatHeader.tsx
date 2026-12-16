@@ -161,14 +161,14 @@ export function ChatHeader({
             >
               <span className="codicon codicon-history" />
             </button>
-            <button
+            {!window.__ccguiPageState && <button
               className="icon-button"
               onClick={onSettings}
               data-tooltip={t('common.settings')}
               aria-label={t('common.settings')}
             >
               <span className="codicon codicon-settings-gear" />
-            </button>
+            </button>}
           </>
         )}
       </div>

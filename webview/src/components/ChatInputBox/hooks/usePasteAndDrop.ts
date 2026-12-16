@@ -1,3 +1,4 @@
+import { insertDroppedReferences } from '../../../../../vscode-webview/dropReferences';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { Attachment } from '../types.js';
 import { generateId } from '../utils/generateId.js';
@@ -460,6 +461,11 @@ export function usePasteAndDrop({
       // If there are image files, don't process text
       if (hasImageFile) {
         return;
+      }
+
+      if (window.__ccguiPageState) {
+        const scope = pasteScopeRef.current;
+        if (insertDroppedReferences(e.dataTransfer, () => mountedRef.current && pasteScopeRef.current === scope)) return;
       }
 
       // No image files, process text (file path or other text)

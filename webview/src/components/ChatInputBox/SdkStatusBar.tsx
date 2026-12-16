@@ -52,7 +52,7 @@ export const SdkStatusBar = ({
           <span className="codicon codicon-refresh" />
           <span>{t('chat.retrySdkStatus')}</span>
         </button>
-      ) : !sdkStatusLoading && (
+      ) : !sdkStatusLoading && !window.__ccguiPageState && (
         <button
           className="sdk-install-btn"
           onClick={(e) => {

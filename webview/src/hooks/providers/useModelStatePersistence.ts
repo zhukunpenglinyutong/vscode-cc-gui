@@ -231,7 +231,7 @@ export function useModelStatePersistence(options: UseModelStatePersistenceOption
     let syncTimer: number | undefined;
     let syncCancelled = false;
     try {
-      const saved = localStorage.getItem(STORAGE_KEY);
+      const saved = window.__ccguiPageState ? null : localStorage.getItem(STORAGE_KEY);
       // Per-tab restore (issue #1353): when the Java backend has loaded a saved
       // session for this specific tab, it injects __INITIAL_TAB_PROVIDER__ /
       // __INITIAL_TAB_MODEL__ into the HTML before React boots. Those values
@@ -588,7 +588,7 @@ export function useModelStatePersistence(options: UseModelStatePersistenceOption
         // The retry loop used to outlive the component: a pending timer fired
         // after teardown/unmount and touched `window` on a disposed page
         // (vitest reports it as an unhandled "window is not defined" error).
-        if (syncCancelled) {
+        if (syncCancelled || window.__ccguiPageState) {
           return;
         }
         if (window.sendToJava) {
@@ -670,6 +670,7 @@ export function useModelStatePersistence(options: UseModelStatePersistenceOption
     let retryCount = 0;
 
     const persistWhenPageContextIsReady = () => {
+      if (window.__ccguiPageState) return;
       const pageContextPending = window.__CCGUI_PAGE_CONTEXT_READY__ !== true;
       const recoveryStatePending = window.__CCGUI_RECOVERY_RELOAD__ === true
         && window.__CCGUI_RECOVERY_STATE_APPLIED__ !== true;

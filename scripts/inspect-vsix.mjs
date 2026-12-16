@@ -5,28 +5,59 @@ import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { posix } from 'node:path';
+import { createRequire } from 'node:module';
 import { checkEntries } from './vsix.mjs';
 
 const archive = resolve(process.argv[2]);
 const entries = execFileSync('unzip', ['-Z1', archive], { encoding: 'utf8' }).trim().split(/\r?\n/);
 checkEntries(entries);
 
-function smokeTest(root) {
+async function inspectWebview(cwd) {
+  const { init, parse } = createRequire(new URL('../webview/package.json', import.meta.url))('es-module-lexer');
+  await init;
+  const base = 'extension/webview/dist/';
+  const files = new Set(entries.filter(file => file.startsWith(base)).map(file => file.slice(base.length)));
+  let worker = false;
+  for (const file of files) {
+    if (!/\.(?:js|css|html)$/.test(file)) continue;
+    const text = readFileSync(join(cwd, 'webview/dist', file), 'utf8');
+    if (/cc-gui-webview\.local|cc-gui-font\.local|github\.com\/zhukunpenglinyutong\/jetbrains-cc-gui/.test(text)) {
+      throw new Error('Unexpected JetBrains origin in ' + file);
+    }
+    if (file === 'index.html' && !/<script type="module"[^>]+src="\.\/assets\/index\.js"/.test(text)) {
+      throw new Error('Expected a local ESM entry');
+    }
+    if (file.endsWith('.js') && text.includes('new Worker(') && text.includes('new Blob(') && text.includes('createObjectURL')) worker = true;
+    const references = file.endsWith('.js') ? parse(text)[0].map(item => item.n).filter(Boolean)
+      : [...text.matchAll(/(?:url\(["']?|(?:href|src)=")([^"')?#]+)/g)].map(match => match[1]);
+    for (const name of references) {
+      if (name.startsWith('data:')) continue;
+      const ref = posix.join(posix.dirname(file), name);
+      if (!files.has(ref)) throw new Error('Unresolved resource ' + ref + ' from ' + file);
+    }
+  }
+  if (!worker || ![...files].some(f => f.endsWith('.png')) || ![...files].some(f => f.endsWith('.ttf'))) {
+    throw new Error('Missing inline worker, local image or font');
+  }
+}
+
+async function smokeTest(root) {
   const home = join(root, 'home');
   mkdirSync(home);
   const cwd = join(root, 'extension');
   const env = {
-    PATH: process.env.PATH, HOME: home, USERPROFILE: home, TMPDIR: root,
+    PATH: process.env.PATH, __AI_BRIDGE_ENV_PROBED: '1', HOME: home, USERPROFILE: home, TMPDIR: root,
     CODEX_HOME: join(home, '.codex'), CLAUDE_CONFIG_DIR: join(home, '.claude'),
   };
   const options = { cwd, env, timeout: 20000, encoding: 'utf8' };
-  const html = readFileSync(join(cwd, 'webview/dist/index.html'), 'utf8');
-  for (const [, asset] of html.matchAll(/(?:src|href)="\.\/(assets\/[^"]+)"/g)) {
-    if (!entries.includes('extension/webview/dist/' + asset)) throw new Error('Missing asset ' + asset);
-  }
+  await inspectWebview(cwd);
   execFileSync(process.execPath, ['--check', 'dist/extension.js'], options);
   execFileSync(process.execPath, ['-e', `
-    const init = require('./ai-bridge/node_modules/sql.js');
+    const load = require('node:module').createRequire(process.cwd() + '/ai-bridge/package.json');
+    if (load('smol-toml').parse('a=1').a !== 1 || load('yaml').parse('a: 1').a !== 1)
+      throw new Error('Bridge parser probe failed');
+    const init = load('sql.js');
     init().then(SQL => {
       const db = new SQL.Database();
       if (db.exec('SELECT 1')[0].values[0][0] !== 1) throw new Error('WASM probe failed');
@@ -46,7 +77,7 @@ function smokeTest(root) {
 const root = realpathSync(mkdtempSync(join(tmpdir(), 'ccgui-vsix-')));
 try {
   execFileSync('unzip', ['-q', archive, '-d', root]);
-  smokeTest(root);
+  await smokeTest(root);
   console.log('Verified', entries.length, 'entries, sql.js WASM and bridge heartbeat');
   console.log(createHash('sha256').update(readFileSync(archive)).digest('hex'), archive);
 } finally {

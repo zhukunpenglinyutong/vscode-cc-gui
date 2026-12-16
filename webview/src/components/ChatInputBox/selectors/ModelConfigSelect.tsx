@@ -131,7 +131,8 @@ export const ModelConfigSelect = ({
   const togglesCtx = useModelConfigToggles();
   const effectiveGeminiSandbox = geminiSandbox ?? togglesCtx.geminiSandbox ?? false;
   const effectiveOnGeminiSandboxChange = onGeminiSandboxChange ?? togglesCtx.onGeminiSandboxChange;
-  const showUltracode = currentProvider === 'claude' && !!onClaudeUltracodeChange;
+  const showUltracode = currentProvider === 'claude' && !!onClaudeUltracodeChange
+    && (!window.__ccguiPageState || window.__ccguiUltracodeSupported === true || claudeUltracode);
   const showGeminiSandbox = currentProvider === 'gemini' && !!effectiveOnGeminiSandboxChange;
   const {
     show1MContext,

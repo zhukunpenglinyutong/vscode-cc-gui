@@ -6,6 +6,10 @@
  * must be resolved on the extension host (Mac/Windows path differences).
  */
 
+interface DropData extends Pick<DataTransfer, 'types' | 'getData'> {
+  files: ArrayLike<File>;
+}
+
 export type DropPathPayload = {
   /** Raw URI strings (file://, vscode-*, etc.) */
   uris: string[];
@@ -51,8 +55,7 @@ export function uriToLocalPath(uri: string): string {
       return pathname;
     } catch {
       const stripped = raw.replace(/^file:\/\//i, '');
-      if (/^\/[A-Za-z]:\//.test(stripped)) return decodeURIComponent(stripped.slice(1));
-      return decodeURIComponent(stripped);
+      return stripped.includes('%') ? '' : stripped;
     }
   }
 
@@ -70,7 +73,7 @@ function pushUnique(list: string[], value: string): void {
  * Prefer uris / absolute paths; bare names go through workspace lookup on the host.
  */
 export function collectDropPathPayload(
-  dataTransfer: DataTransfer | null | undefined
+  dataTransfer: DropData | null | undefined
 ): DropPathPayload {
   const uris: string[] = [];
   const names: string[] = [];
@@ -149,8 +152,8 @@ export function collectDropPathPayload(
   // File objects: path (Electron) or bare name fallback
   if (dataTransfer.files && dataTransfer.files.length > 0) {
     for (let i = 0; i < dataTransfer.files.length; i++) {
-      const file = dataTransfer.files[i] as File & { path?: string };
-      if (typeof file.path === 'string' && file.path.trim()) {
+      const file = dataTransfer.files[i];
+      if ('path' in file && typeof file.path === 'string' && file.path.trim()) {
         pushUnique(absolutePaths, file.path.trim());
       } else if (file.name && !file.type.startsWith('image/')) {
         // Webview often only has the basename — host must resolve.
@@ -174,7 +177,7 @@ export function collectDropPathPayload(
  * Collect local file paths available purely on the client (no host round-trip).
  * Returns only absolute paths; bare names are excluded (they need host resolve).
  */
-export function extractPathsFromDataTransfer(dataTransfer: DataTransfer | null | undefined): string[] {
+export function extractPathsFromDataTransfer(dataTransfer: DropData | null | undefined): string[] {
   const payload = collectDropPathPayload(dataTransfer);
   const paths: string[] = [];
   for (const p of payload.absolutePaths) {
@@ -191,7 +194,7 @@ export function extractPathsFromDataTransfer(dataTransfer: DataTransfer | null |
 }
 
 /** Whether the drag payload looks like external files / explorer resources. */
-export function isExternalFileDrag(dataTransfer: DataTransfer | null | undefined): boolean {
+export function isExternalFileDrag(dataTransfer: DropData | null | undefined): boolean {
   if (!dataTransfer) return false;
   const types = Array.from(dataTransfer.types ?? []);
   return (
