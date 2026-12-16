@@ -11,6 +11,9 @@ import { chatRequest, requestObject } from './chatRequest';
 import { claudeAttachments, trustedClaudeDirectory } from './ClaudeRuntime';
 import { CodexInteractions } from './CodexInteractions';
 import { CodexTranscript } from './CodexTranscript';
+import { CodexModes } from './CodexModes';
+import type { FileUndoService } from './FileUndoService';
+import type { DiffService } from './DiffService';
 import type { DaemonPacket, DaemonPool } from './DaemonPool';
 import { isRecord } from './fileUndoPlan';
 import { isValidSessionId } from './historyEntrypoint';
@@ -55,11 +58,14 @@ export class CodexRuntime {
   private readonly runtimes = new Map<ChatBinding, Runtime>();
   private readonly transcripts = new WeakMap<ChatBinding, CodexTranscript>();
   private readonly writers = new Map<string, ChatBinding>();
+  private readonly modes: CodexModes;
 
   constructor(private readonly sessions: ChatSessions, private readonly pool: DaemonPool,
     private readonly extension: string, private readonly node: () => string | undefined,
     private readonly sequence: () => number, private readonly enrich: (data: Data) => void,
-    private readonly dialogTimeout: () => number) {}
+    private readonly dialogTimeout: () => number, undo: FileUndoService, diff: DiffService) {
+    this.modes = new CodexModes(this.call, this.run.bind(this), undo, diff);
+  }
 
   transcript(binding: ChatBinding) {
     let transcript = this.transcripts.get(binding);
@@ -189,6 +195,7 @@ export class CodexRuntime {
       provider: binding.provider, model: binding.model, permissionMode: binding.mode,
       reasoningEffort: binding.effort, codexFastMode: binding.codexFastMode ?? 'normal',
     });
+    this.modes.restore(binding);
   }
 
   restore(binding: ChatBinding) {
@@ -198,6 +205,7 @@ export class CodexRuntime {
 
   handle(message: BridgeMessage, binding: ChatBinding) {
     const { event, content, turnId } = message;
+    if (this.modes.supports(event)) return this.modes.handle(message, binding);
     if (!trustedClaudeDirectory(binding.workspace, binding.cwd, vscode.workspace.isTrusted)) return;
     const dialogs = this.state(binding).dialogs;
     if (dialogs.supports(event)) return dialogs.handle(message);
@@ -220,7 +228,12 @@ export class CodexRuntime {
     if (typeof model !== 'string' || /[\s\x00-\x1F]/.test(model)) return false;
     const effort = params.reasoningEffort ?? binding.effort;
     if (typeof effort !== 'string' || !['','low','medium','high','xhigh','max'].includes(effort)) return false;
-    const options = { permissionMode: 'default', sandboxSelection: 'read-only', approvalPreset: 'request' };
+    await this.modes.ready(binding);
+    const options = this.modes.params(binding);
+    if (this.sessions.get(message.webview) !== binding) return false;
+    if (!options || (params.permissionMode && params.permissionMode !== options.permissionMode)) {
+      return warn(binding, 'Check the Codex access settings before sending.');
+    }
     const input = { text:params.text, message:params.text, attachments:params.attachments, model,
       clientMessageId: params.clientMessageId, reasoningEffort: effort || undefined,
       serviceTier: params.codexFastMode === 'fast' ? 'fast' : '', ...options };
@@ -347,6 +360,8 @@ export class CodexRuntime {
     if (kind === 'turnStarted' && op && clientOperationId && typeof turnId === 'string' && !op.turnId) op.turnId = turnId;
     if (kind === 'interactionResolved') return state.dialogs.observe(event);
     if (turnId && turnId !== op?.turnId) return;
+    this.modes.observe(binding, event);
+    state.dialogs.invalidatePreview(event);
     if (kind === 'runtimeReset') state.dialogs.finish(false);
     if (kind === 'interactionRequested') {
       if (op && turnId && threadId && this.sessions.request(op.id)?.phase === 'running') state.dialogs.observe(event);
@@ -365,6 +380,7 @@ export class CodexRuntime {
     for (const complete of state.pending.values()) complete();
     this.finish(binding, state, false);
     state.dialogs.dispose();
+    this.modes.observe(binding, { kind: 'runtimeReset' });
     this.transcripts.get(binding)?.dispose();
     if (this.writers.get(binding.sessionId) === binding) this.writers.delete(binding.sessionId);
     this.pool.release(binding);

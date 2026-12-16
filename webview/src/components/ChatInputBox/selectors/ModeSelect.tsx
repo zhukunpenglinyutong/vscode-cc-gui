@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { accessSnapshot, changeAccess, subscribeAccess } from '../../../../../vscode-webview/codexAccess';
 import { useTranslation } from 'react-i18next';
 import { AVAILABLE_MODES, type ModeInfo, type ModelInfo, type PermissionMode } from '../types';
 import { useOmpRoles } from '../../../hooks/providers/useCliModels';
@@ -65,6 +66,14 @@ export const ModeSelect = ({
 }: ModeSelectProps) => {
   const { t, i18n } = useTranslation();
   const [isOpen, setIsOpen] = useState(false);
+  const nativeAccess = provider === 'codex' && !!window.__ccguiPageState;
+  const access = useSyncExternalStore(subscribeAccess, accessSnapshot);
+  useEffect(() => {
+    if (!nativeAccess) return;
+    const open = () => setIsOpen(true);
+    window.addEventListener('ccgui-approvals', open);
+    return () => window.removeEventListener('ccgui-approvals', open);
+  }, [nativeAccess]);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const dropdownRef = useRef<HTMLDivElement>(null);
   // Dynamic omp model roles (subscribed unconditionally per hook rules; only
@@ -240,6 +249,32 @@ export const ModeSelect = ({
               )}
             </div>
           ))}
+          {nativeAccess && <div style={{ padding: '6px 12px', display: 'grid', gap: 5 }}>
+            {[
+              { title: t('codexModes.plan.label'), value: access.selection.collaborationMode,
+                event: 'set_codex_collaboration_mode', choices: ['default', 'plan'] },
+              { title: t('modelConfig.approvals'), value: access.selection.approvalPreset,
+                event: 'set_codex_approval_preset', choices: ['request', 'auto', 'sandboxed-auto', 'full-access'] },
+              { title: t('settings.permissionsPanel.codexSandboxTitle'), value: access.selection.sandboxSelection,
+                event: 'set_codex_sandbox_selection', choices: ['read-only', 'workspace-write', 'danger-full-access'] },
+            ].map(row => <label key={row.event} style={{ display: 'flex', justifyContent: 'space-between', gap: 6 }}>
+              {row.title}
+              <select disabled={access.pending} value={row.value} onChange={event => {
+                const selection = event.target.value;
+                const payload = row.event === 'set_codex_sandbox_selection'
+                  ? JSON.stringify({ selection, source: 'user' }) : selection;
+                void changeAccess(row.event + ':' + payload,
+                  () => window.addToast?.(t('toast.codexSettingsUpdateFailed'), 'error'));
+              }}>
+                {row.choices.map(choice => <option key={choice}>{choice}</option>)}
+              </select>
+            </label>)}
+            <span className="mode-description" role="status" style={{ whiteSpace: 'normal' }}>
+              {access.blocked ? t('settings.permissionsPanel.conflict')
+                : access.effective ? t('settings.permissionsPanel.effective', { mode: access.effective })
+                : t('settings.permissionsPanel.effectiveUnknown')}
+            </span>
+          </div>}
         </div>
       )}
     </div>

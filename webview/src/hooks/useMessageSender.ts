@@ -1,4 +1,4 @@
-import { savePageState } from '../../../vscode-webview/pageState';
+import { isRecord, savePageState } from '../../../vscode-webview/pageState';
 import { useCallback, useEffect, useRef, useMemo, useSyncExternalStore, type RefObject } from 'react';
 import type { MessageDispatchResult, QueuedMessage } from './useMessageQueue';
 import { getSessionTransitionPending } from '../utils/sessionTransitionState';
@@ -217,13 +217,38 @@ export function useMessageSender({
         || (currentProvider === 'codex' && !parsed.hasArguments))) {
       if (handleModeSelect) {
         handleModeSelect('plan');
-        addToast(t('chat.planModeEnabled', { defaultValue: 'Plan mode enabled' }), 'info');
+        if (currentProvider !== 'codex' || !window.__ccguiPageState) {
+          addToast(t('chat.planModeEnabled', { defaultValue: 'Plan mode enabled' }), 'info');
+        }
       }
       return true;
     }
 
     return false;
   }, [setCurrentView, handleModeSelect, currentProvider, addToast, t]);
+
+  const reviewRequest = useRef<string | null>(null);
+  useEffect(() => {
+    if (currentProvider !== 'codex' || !window.__ccguiPageState) return;
+    const reset = () => { reviewRequest.current = null; };
+    const finishReview = (event: Event) => {
+      if (!(event instanceof CustomEvent) || !reviewRequest.current) return;
+      let result: unknown = event.detail;
+      if (typeof result === 'string') {
+        try { result = JSON.parse(result); } catch { return; }
+      }
+      if (!isRecord(result) || result.requestType !== 'codex_review' || result.requestId !== reviewRequest.current) return;
+      reset();
+      if (result.outcome === 'cancelled') addToast(t('chat.requestInterrupted'), 'info');
+      else if (!result.success) addToast(t('chat.codexReviewFailed'), 'error');
+    };
+    window.addEventListener('codex-interaction-response', finishReview);
+    window.addEventListener('ccgui-binding', reset);
+    return () => {
+      window.removeEventListener('codex-interaction-response', finishReview);
+      window.removeEventListener('ccgui-binding', reset);
+    };
+  }, [currentProvider, sessionId, t, addToast]);
 
   const checkCodexControlCommand = useCallback((text: string): MessageDispatchResult | null => {
     if (currentProvider !== 'codex') return null;
@@ -241,10 +266,13 @@ export function useMessageSender({
         addToast(t('chat.codexReviewUsage', { defaultValue: 'Use /review without arguments' }), 'info');
         return 'handled';
       }
-      if (sendBridgeEvent('codex_review', JSON.stringify({}))) {
-        addToast(t('chat.codexReviewStarted', { defaultValue: 'Codex is reviewing the workspace' }), 'info');
+      reviewRequest.current = window.__ccguiPageState ? crypto.randomUUID() : null;
+      if (sendBridgeEvent('codex_review', JSON.stringify(reviewRequest.current
+        ? { requestId: reviewRequest.current, threadId: sessionId } : {}))) {
+        if (!window.__ccguiPageState) addToast(t('chat.codexReviewStarted', { defaultValue: 'Codex is reviewing the workspace' }), 'info');
         return 'started';
       } else {
+        reviewRequest.current = null;
         addToast(t('chat.bridgeUnavailable', { defaultValue: 'Bridge is not available right now' }), 'error');
         return 'refused';
       }
@@ -265,12 +293,15 @@ export function useMessageSender({
         addToast(t('chat.codexApprovalsUsage', { defaultValue: 'Use /approvals without arguments' }), 'info');
         return 'handled';
       }
-      setSettingsInitialTab('permissions');
-      setCurrentView('settings');
+      if (window.__ccguiPageState) window.dispatchEvent(new Event('ccgui-approvals'));
+      else {
+        setSettingsInitialTab('permissions');
+        setCurrentView('settings');
+      }
       return 'handled';
     }
     return null;
-  }, [currentProvider, addToast, t, setSettingsInitialTab, setCurrentView, startCodexCompaction]);
+  }, [currentProvider, addToast, t, setSettingsInitialTab, setCurrentView, startCodexCompaction, sessionId]);
 
   /**
    * Check for context usage command (/context)

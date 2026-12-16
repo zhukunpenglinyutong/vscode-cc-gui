@@ -36,6 +36,7 @@ export function sessionProfile({ preview = false, legacy = false } = {}) {
     writeFileSync(join(claude, 'manifest.json'), JSON.stringify({ version: legacy ? '2.1.182' : '2.1.311' }));
     env.CODEX_BIN = join(env.HOME, 'codex');
     copyFileSync(new URL('./native-codex.cjs', import.meta.url), env.CODEX_BIN);
+    copyFileSync(new URL('./native-modes.cjs', import.meta.url), join(env.HOME, 'native-modes.cjs'));
     copyFileSync(new URL('./native-questions.cjs', import.meta.url), join(env.HOME, 'native-questions.cjs'));
     chmodSync(env.CODEX_BIN, 0o700);
     return profile;

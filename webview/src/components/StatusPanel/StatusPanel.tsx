@@ -171,6 +171,7 @@ const StatusPanel = ({ todos, fileChanges, subagents, subagentHistories, current
         return (
           <FileChangesList
             fileChanges={fileChanges}
+            allowReview={!window.__ccguiPageState || currentProvider === 'codex'}
             undoingFiles={undoingFiles}
             isDiscardingAll={isDiscardingAll}
             onShowDiff={openDiff}

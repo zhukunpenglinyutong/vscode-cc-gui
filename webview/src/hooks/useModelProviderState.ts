@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { accessSnapshot, changeAccess, subscribeAccess } from '../../../vscode-webview/codexAccess';
 import type { TFunction } from 'i18next';
 import { sendBridgeEvent } from '../utils/bridge';
 import {
@@ -81,6 +82,11 @@ export function useModelProviderState({ addToast, t }: UseModelProviderStateOpti
     permissionMode: PermissionMode;
   }) => {
     const requestId = crypto.randomUUID();
+    if (window.__ccguiPageState) {
+      void changeAccess('codex_update_settings:' + JSON.stringify({ requestId, settings }),
+        () => addToast(t('toast.codexSettingsUpdateFailed'), 'error'));
+      return;
+    }
     pendingCodexSettingsRequest.current = requestId;
     setCodexSettingsPending(true);
     if (sendBridgeEvent('codex_update_settings', JSON.stringify({ requestId, settings })) === false) {
@@ -149,6 +155,18 @@ export function useModelProviderState({ addToast, t }: UseModelProviderStateOpti
     codexFastMode, setCodexFastMode,
   } = codex;
 
+  const access = useSyncExternalStore(subscribeAccess, accessSnapshot);
+  useEffect(() => {
+    if (!window.__ccguiPageState || currentProvider !== 'codex') return;
+    const { selection } = access;
+    setCodexCollaborationMode(selection.collaborationMode);
+    setCodexApprovalPreset(selection.approvalPreset);
+    setCodexSandboxSelection(selection.sandboxSelection);
+    setCodexSandboxSource(selection.sandboxSource);
+    setCodexPermissionMode(selection.permissionMode);
+    setPermissionMode(selection.permissionMode);
+  }, [currentProvider, access, setCodexPermissionMode]);
+
   // Native settings acknowledgements only become effective after the app
   // server emits thread/settings/updated. Keep that boundary visible to the
   // UI so a mid-turn selection is presented as “next turn” until confirmed.
@@ -199,6 +217,10 @@ export function useModelProviderState({ addToast, t }: UseModelProviderStateOpti
       }
       if (!detail || typeof detail !== 'object' || Array.isArray(detail)) return;
       const response = detail as Record<string, unknown>;
+      if (response.requestType === 'codex_preview_changed') {
+        addToast(t('permission.codexPreviewChanged'), 'warning');
+        return;
+      }
       if (response.requestType !== 'codex_update_settings' || typeof response.error !== 'string'
         || !pendingCodexSettingsRequest.current || response.requestId !== pendingCodexSettingsRequest.current) return;
       const requested = response.requestedSettings;
@@ -236,7 +258,7 @@ export function useModelProviderState({ addToast, t }: UseModelProviderStateOpti
   // the app-server still runs workspace-write and denies writes outside the
   // project. An explicit 'user'/'native'/'migrated' choice is never overridden.
   useEffect(() => {
-    if (currentProvider !== 'codex' || codexSandboxSource !== 'default') {
+    if (window.__ccguiPageState || currentProvider !== 'codex' || codexSandboxSource !== 'default') {
       return;
     }
     const derived = deriveCodexAccessScopeFromMode(codexPermissionMode);
@@ -396,20 +418,14 @@ export function useModelProviderState({ addToast, t }: UseModelProviderStateOpti
     if (currentProvider === 'codex') {
       // Codex exposes plan as a native collaboration mode while approval
       // policy remains an independent setting carried by the next turn.
-      setPermissionMode(normalizedMode);
-      setCodexPermissionMode(normalizedMode);
       const collaborationMode: CodexCollaborationMode = normalizedMode === 'plan' ? 'plan' : 'default';
-      setCodexCollaborationMode(collaborationMode);
       const approvalPreset: CodexApprovalPreset = normalizedMode === 'plan'
           || (normalizedMode === 'default' && codexCollaborationMode === 'plan') ? codexApprovalPreset : normalizedMode === 'auto'
         ? 'auto'
         : normalizedMode === 'bypassPermissions' ? 'full-access' : 'request';
-      setCodexApprovalPreset(approvalPreset);
       let sandboxSelection = codexSandboxSelection;
       let sandboxSource = codexSandboxSource;
       if (normalizedMode === 'bypassPermissions') {
-        setCodexSandboxSelection('danger-full-access');
-        setCodexSandboxSource('user');
         sandboxSelection = 'danger-full-access';
         sandboxSource = 'user';
       } else if (codexSandboxSelection === 'danger-full-access' && codexSandboxSource !== 'native') {
@@ -419,10 +435,16 @@ export function useModelProviderState({ addToast, t }: UseModelProviderStateOpti
         // shows a safer mode. Restore the workspace default; a user who truly
         // wants full access can re-select it in Settings afterwards. A 'native'
         // selection comes from the user's own Codex config and stays untouched.
-        setCodexSandboxSelection('workspace-write');
-        setCodexSandboxSource('user');
         sandboxSelection = 'workspace-write';
         sandboxSource = 'user';
+      }
+      if (!window.__ccguiPageState) {
+        setPermissionMode(normalizedMode);
+        setCodexPermissionMode(normalizedMode);
+        setCodexCollaborationMode(collaborationMode);
+        setCodexApprovalPreset(approvalPreset);
+        setCodexSandboxSelection(sandboxSelection);
+        setCodexSandboxSource(sandboxSource);
       }
       submitCodexSettings({
         collaborationMode,
@@ -431,7 +453,7 @@ export function useModelProviderState({ addToast, t }: UseModelProviderStateOpti
         sandboxSource,
         permissionMode: normalizedMode,
       });
-      sendBridgeEvent('set_mode', normalizedMode);
+      if (!window.__ccguiPageState) sendBridgeEvent('set_mode', normalizedMode);
       return;
     }
     if (isCliOnlyProvider(currentProvider)) {
@@ -672,7 +694,7 @@ export function useModelProviderState({ addToast, t }: UseModelProviderStateOpti
     codexSandboxSource, setCodexSandboxSource,
     codexEffectiveSettings,
     codexEffectiveSandbox: effectiveCodexSandboxFromSettings(codexEffectiveSettings),
-    codexSettingsPending,
+    codexSettingsPending: window.__ccguiPageState ? access.pending : codexSettingsPending,
     selectedModel,
     currentSdkInstalled,
     claudeSdkMeetsMinimum,

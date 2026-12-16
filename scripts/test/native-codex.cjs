@@ -23,12 +23,17 @@ function complete(text, status = 'completed') {
   }
   notify('turn/completed', {turn:{id:turnId,status}});
 }
+const modes = require('./native-modes.cjs')(cwd, send, notify, complete);
 const questions = require('./native-questions.cjs')(send,notify,complete);
 createInterface({input:process.stdin}).on('line', line => {
-  const { id, method, params = {} } = JSON.parse(line);
-  if (id === undefined) return;
+  const frame = JSON.parse(line);
+  const { id, method, params = {} } = frame;
+  if (id === undefined || modes.reply(frame)) return;
   if (questions.reply(JSON.parse(line))) return;
   const result = result => send({id,result});
+  if (method === 'thread/turns/list' && modes.plan() && params.threadId === threadId) {
+    return result({ data: [modes.plan()], nextCursor: null });
+  }
   if (method === 'initialize') return result({userAgent:'codex-cli/0.163.0'});
   if (method === 'config/read') return result({config:{model:'gpt-5.4'}});
   if (method === 'thread/start' || method === 'thread/resume') {
@@ -44,15 +49,21 @@ createInterface({input:process.stdin}).on('line', line => {
     return notify('thread/settings/updated',{...params,settings:params.settings || params});
   }
   if (method === 'turn/interrupt') {
+    modes.cancel();
     result({});
     return complete('', 'interrupted');
   }
-  if (method === 'turn/start') {
-    const text = params.input.find(entry => entry.type === 'text')?.text || '';
+  if (['turn/start', 'review/start', 'thread/compact/start'].includes(method)) {
+    const text = params.input?.find(entry => entry.type === 'text')?.text || '';
     turnId = randomUUID();
     const turn = {id:turnId,status:'inProgress'};
     result({turn});
     notify('turn/started',{turn});
+    if (method === 'turn/start') {
+      const { collaborationMode, approvalsReviewer, approvalPolicy, sandboxPolicy } = params;
+      notify('thread/settings/updated', { threadSettings: { collaborationMode, approvalsReviewer, approvalPolicy, sandboxPolicy } });
+    }
+    if (modes.start(method, params, text, threadId, turnId)) return;
     if (questions.start(text,threadId,turnId)) return;
     if (/crash/.test(text)) process.exit(1);
     if (/hold/.test(text)) return notify('item/agentMessage/delta',{itemId:randomUUID(),delta:'等待停止'});

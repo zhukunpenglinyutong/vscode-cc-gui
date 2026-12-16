@@ -320,6 +320,7 @@
     "codexCompactUsage": "Use /compact without arguments",
     "codexCompactStarted": "Codex is compacting the conversation",
     "codexReviewUsage": "Use /review without arguments",
+    "codexReviewFailed": "Review failed. Check the current thread and access settings before retrying.",
     "codexReviewStarted": "Codex is reviewing the workspace",
     "codexDiffUsage": "Use /diff without arguments",
     "codexApprovalsUsage": "Use /approvals without arguments",
@@ -1098,6 +1099,7 @@
       "desired": "Desired: {{mode}}",
       "effective": "Effective: {{mode}}",
       "conflict": "Native policy rejected the requested access range.",
+      "effectiveUnknown": "Waiting for native confirmation",
       "codexSandboxTitle": "Codex Sandbox Mode",
       "codexSandboxDesc": "Control system access boundaries when Codex executes commands. Defaults to the safer workspace-write (read/write within the workspace only). Switch to danger-full-access for system-level commands such as adb or docker.",
       "workspaceWriteTitle": "workspace-write",
@@ -1937,6 +1939,7 @@
     "requestedPermissions": "Requested native permissions",
     "allowWithRule": "Allow with this command rule",
     "allowWithNetworkRule": "Allow with this network rule",
+    "codexPreviewChanged": "File changes were revised. Codex declined the old approval. Review the new diff before continuing.",
     "codexDeliveryRetry": "Codex did not receive your choice ({{error}}). Please choose again.",
     "codexDeliveryFailed": "Codex did not receive your choice ({{error}}). If the conversation does not continue, click Stop and send your message again.",
     "codexDeliveryUnconfirmed": "Codex has not confirmed your choice yet ({{error}}). It may still take effect, so do not answer again; if the conversation does not continue, click Stop and send your message again."

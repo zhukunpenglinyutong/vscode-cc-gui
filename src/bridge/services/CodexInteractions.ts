@@ -3,6 +3,7 @@ import { isDeepStrictEqual } from 'util';
 import { callWindowFunction } from '../handlers/helpers';
 import type { BridgeMessage } from '../types';
 import type { ChatBinding } from './ChatSessions';
+import { canReviewFileChange } from './CodexEdits';
 import type { CodexCall } from './CodexRuntime';
 import { requestObject } from './chatRequest';
 import { isRecord } from './fileUndoPlan';
@@ -46,6 +47,7 @@ function offered(entry: Entry, result: Data) {
   if (method === 'mcpServer/elicitation/request') return result._meta == null || isDeepStrictEqual(result._meta, params._meta);
   const decision = result.decision;
   if (decision === 'cancel' || decision === 'decline') return true;
+  if (method === 'item/fileChange/requestApproval' && !canReviewFileChange(params)) return false;
   const advertised = params.availableDecisions ?? params.available_decisions;
   if (Array.isArray(advertised)) return advertised.some(choice => isDeepStrictEqual(choice, decision));
   if (!isRecord(decision)) return decision === 'accept' || decision === 'acceptForSession';
@@ -120,6 +122,24 @@ export class CodexInteractions {
   }
 
   supports(event: string) { return commands.has(event); }
+
+  invalidatePreview(event: Data) {
+    if (!isRecord(event.payload)) return;
+    const { kind, threadId, turnId, payload } = event;
+    if (kind !== 'item/fileChange/patchUpdated' && kind !== 'fileChangeUpdated') return;
+    const itemId = kind === 'fileChangeUpdated' ? event.itemId : payload.itemId;
+    const current = kind === 'fileChangeUpdated' ? payload.item : payload;
+    for (const entry of this.entries.values()) {
+      if (entry.closed || entry.answering || entry.method !== 'item/fileChange/requestApproval'
+        || entry.event.threadId !== threadId || entry.event.turnId !== turnId || entry.event.itemId !== itemId
+        || canReviewFileChange(entry.params, current)) continue;
+      // Withdraw ownership synchronously. A queued click, including one from
+      // the realm before a reload, cannot approve the replacement patch.
+      this.close(entry);
+      this.report(entry, { requestType: 'codex_preview_changed' });
+      void this.answer(entry, false, { decision: 'decline' });
+    }
+  }
 
   async handle({event, content, webview}: BridgeMessage) {
     const data = requestObject(content);

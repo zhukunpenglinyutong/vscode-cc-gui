@@ -25,6 +25,7 @@ export const callbackNames = [
   'onClipboardRead',
   'onCodeFontConfigReceived',
   'onCodexRuntimeEvent',
+  'onCodexWorkspaceDiff',
   'onCodexInteractionResponse',
   'onContextUsageError',
   'onConversionResult',

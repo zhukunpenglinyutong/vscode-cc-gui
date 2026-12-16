@@ -8,6 +8,7 @@ import FileIcon from './FileIcon';
 
 interface FileChangesListProps {
   fileChanges: FileChangeSummary[];
+  allowReview?: boolean;
   undoingFiles: Set<string>;
   isDiscardingAll: boolean;
   onShowDiff: (fileChange: FileChangeSummary) => void;
@@ -18,6 +19,7 @@ interface FileChangesListProps {
 
 interface FileChangeRowProps {
   fileChange: FileChangeSummary;
+  allowReview: boolean;
   isUndoing: boolean;
   onOpen: (fileChange: FileChangeSummary) => void;
   onShowDiff: (fileChange: FileChangeSummary) => void;
@@ -25,7 +27,7 @@ interface FileChangeRowProps {
   t: TFunction;
 }
 
-const FileChangeRow = memo(({ fileChange, isUndoing, onOpen, onShowDiff, onUndo, t }: FileChangeRowProps) => {
+const FileChangeRow = memo(({ fileChange, allowReview, isUndoing, onOpen, onShowDiff, onUndo, t }: FileChangeRowProps) => {
   const status = String(fileChange.status || 'M');
   const statusClass = status === 'A' ? 'added' : 'modified';
 
@@ -93,7 +95,7 @@ const FileChangeRow = memo(({ fileChange, isUndoing, onOpen, onShowDiff, onUndo,
       )}
 
       {/* Actions */}
-      {!window.__ccguiPageState && <div className="file-change-actions">
+      {allowReview && <div className="file-change-actions">
         <button
           className="file-change-action-btn diff-btn"
           onClick={handleShowDiff}
@@ -123,6 +125,7 @@ FileChangeRow.displayName = 'FileChangeRow';
 
 const FileChangesList = memo(({
   fileChanges,
+  allowReview = !window.__ccguiPageState,
   undoingFiles,
   isDiscardingAll,
   onShowDiff,
@@ -145,7 +148,7 @@ const FileChangesList = memo(({
   return (
     <div className="file-changes-container">
       {/* Batch action buttons */}
-      {!window.__ccguiPageState && <div className="file-changes-actions-bar">
+      {allowReview && <div className="file-changes-actions-bar">
         <button
           className="file-changes-action-btn discard-all-btn"
           onClick={onDiscardAllClick}
@@ -176,6 +179,7 @@ const FileChangesList = memo(({
           <FileChangeRow
             key={fileChange.filePath}
             fileChange={fileChange}
+            allowReview={allowReview}
             isUndoing={isDiscardingAll || undoingFiles.has(fileChange.filePath)}
             onOpen={handleOpenFile}
             onShowDiff={onShowDiff}
