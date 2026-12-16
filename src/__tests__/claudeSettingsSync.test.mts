@@ -249,11 +249,15 @@ it('preserves hand-edited preferences during a managed switch, even when the nex
     env: { ...MINIMAX.settingsConfig.env, ...manual },
     temperature: 0.2,
   }, next, MINIMAX);
-  assert.deepEqual(result, { action: 'write', nextSettings: {
-    codemossProviderId: next.id,
-    env: { ...DEEPSEEK.settingsConfig.env, ...manual },
-    temperature: 0.2,
-  } });
+  assert.deepEqual(result, {
+    action: 'write',
+    nextSettings: {
+      codemossProviderId: next.id,
+      env: { ...DEEPSEEK.settingsConfig.env, ...manual },
+      temperature: 0.2,
+    },
+    preserved: ['env.ANTHROPIC_DEFAULT_SONNET_MODEL', 'env.API_TIMEOUT_MS', 'env.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC', 'temperature'],
+  });
 });
 
 it('does not claim user model settings without a matching ownership marker', () => {

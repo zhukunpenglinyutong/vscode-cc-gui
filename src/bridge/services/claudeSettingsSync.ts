@@ -40,7 +40,7 @@ type Settings = Record<string, unknown>;
 
 export type ClaudeSettingsSyncDecision =
   | { action: 'skip'; reason: string }
-  | { action: 'write'; nextSettings: Settings };
+  | { action: 'write'; nextSettings: Settings; preserved?: string[] };
 
 function environment(settings: Settings): Settings {
   if (settings.env === undefined) return {};
@@ -48,15 +48,18 @@ function environment(settings: Settings): Settings {
   return settings.env;
 }
 
-function removePrevious(settings: Settings, env: Settings, previous?: Settings | null): boolean {
+function removePrevious(
+  settings: Settings, env: Settings, local: readonly string[], previous?: Settings | null,
+): boolean {
   if (!previous || !previous.id || previous.id !== settings.codemossProviderId || !isRecord(previous.settingsConfig)) {
     return false;
   }
   for (const [key, written] of Object.entries(environment(previous.settingsConfig))) {
+    if (!ROUTING_ENV.includes(key) && local.includes('env.' + key)) continue;
     if (allowedEnv.has(key) && env[key] === written) delete env[key];
   }
   for (const key of CLAUDE_PROVIDER_MANAGED_FIELDS) {
-    if (settings[key] === previous.settingsConfig[key]) delete settings[key];
+    if (!local.includes(key) && settings[key] === previous.settingsConfig[key]) delete settings[key];
   }
   delete settings.codemossProviderId;
   return true;
@@ -65,10 +68,11 @@ function removePrevious(settings: Settings, env: Settings, previous?: Settings |
 /** Detach only values still attributed to the previous provider. Never copy hooks or arbitrary env. */
 export function planClaudeSettingsSync(
   currentSettings: Settings | null | undefined, active: Settings | null, previous?: Settings | null,
+  local: readonly string[] = [],
 ): ClaudeSettingsSyncDecision {
   const settings = { ...currentSettings };
   const env = { ...environment(settings) };
-  const detached = removePrevious(settings, env, previous);
+  const detached = removePrevious(settings, env, local, previous);
   if (!active || active.id === '__local_settings_json__' || active.id === '__cli_login__' || active.id === '__disabled__') {
     if (active?.id === '__cli_login__' && (env.ANTHROPIC_BASE_URL || env.ANTHROPIC_API_URL)) {
       throw new ConfigError('Write conflict in Claude endpoint. Check settings.json before using CLI login.');
@@ -89,15 +93,17 @@ export function planClaudeSettingsSync(
   if (externalAuth) {
     throw new ConfigError('Write conflict in settings.json. Check local Claude credentials and endpoints before switching providers.');
   }
+  const preserved: string[] = [];
   for (const [key, value] of Object.entries(incoming)) {
     if (!allowedEnv.has(key) || key === 'CCGUI_CLI_LOGIN_AUTHORIZED') continue;
     if (typeof value !== 'string') throw new ConfigError('Claude environment values must be strings.');
-    if (!value.trim() || key in env) continue;
-    env[key] = value;
+    if (key in env) preserved.push('env.' + key);
+    else if (value.trim()) env[key] = value;
   }
   for (const key of CLAUDE_PROVIDER_MANAGED_FIELDS) {
-    if (config[key] == null || key in settings) continue;
-    settings[key] = config[key];
+    if (!(key in config)) continue;
+    if (key in settings) preserved.push(key);
+    else if (config[key] != null) settings[key] = config[key];
   }
-  return { action: 'write', nextSettings: { ...settings, env, codemossProviderId: active.id } };
+  return { action: 'write', nextSettings: { ...settings, env, codemossProviderId: active.id }, preserved };
 }

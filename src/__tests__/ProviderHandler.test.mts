@@ -56,7 +56,9 @@ afterEach(() => {
   fs.rmSync(home, { recursive: true, force: true });
 });
 
-async function send(id = 'demo', event = 'switch_codex_provider', overrides: Partial<typeof fs> = {}) {
+async function send(
+  id = 'demo', event = 'switch_codex_provider', overrides: Partial<typeof fs> = {}, updates?: Record<string, unknown>,
+) {
   const { ProviderHandler } = loadHost('src/bridge/handlers/ProviderHandler.ts', {}, { fs: { ...fs, ...overrides } });
   const logs: string[] = [];
   const messages: { type: string; content: string; current: string }[] = [];
@@ -65,7 +67,7 @@ async function send(id = 'demo', event = 'switch_codex_provider', overrides: Par
     log: { appendLine: (line: string) => logs.push(line) },
   });
   await handler.handle({
-    event, content: JSON.stringify({ id, requestId: 'r1', orderedIds: ['demo'] }),
+    event, content: JSON.stringify({ id, requestId: 'r1', orderedIds: ['demo'], updates }),
     webview: { postMessage: (message: { type: string; content: string }) => messages.push({ ...message, current: activeId() }) },
   });
   assert.doesNotMatch(JSON.stringify(logs), /simulated-key/);
@@ -351,4 +353,43 @@ it('refuses to detach managed files after a manual key replacement', async () =>
   assert.equal(activeId(), 'demo');
   assert.equal(fs.readFileSync(auth, 'utf8'), manual);
   assert.deepEqual(fs.readFileSync(config), original);
+});
+
+describe('manual preferences are not owned by a matching preset', () => {
+  it('preserves identical Codex models across selection, reselection and CLI login', async () => {
+    const manual = 'model = "same" # handwritten\n';
+    fs.writeFileSync(config, manual);
+    seed(undefined, 'model = "same"\nmodel_reasoning_effort = "high"\n' + providerToml);
+    assert.ok((await send()).reply.success);
+    assert.deepEqual(JSON.parse(fs.readFileSync(shared, 'utf8')).codex.ccguiLocalPreferences, { id: 'demo', fields: ['model'] });
+    assert.ok((await send()).reply.success);
+    const update = { configToml: 'model = "different"\n' + providerToml };
+    assert.ok((await send('demo', 'update_codex_provider', {}, update)).reply.success);
+    assert.ok(fs.readFileSync(config, 'utf8').includes(manual));
+    assert.ok((await send('__codex_cli_login__')).reply.success);
+    assert.equal(JSON.parse(fs.readFileSync(shared, 'utf8')).codex.ccguiLocalPreferences, undefined);
+    const final = fs.readFileSync(config, 'utf8');
+    assert.ok(final.includes(manual));
+    assert.doesNotMatch(final, /model_reasoning_effort|demo/);
+  });
+
+  it('preserves matching Claude preferences when changing providers and returning to CLI', async () => {
+    const manual = { alwaysThinkingEnabled: true, env: { API_TIMEOUT_MS: '90000' } };
+    fs.writeFileSync(claude, JSON.stringify(manual));
+    const state = JSON.parse(fs.readFileSync(shared, 'utf8'));
+    for (const id of ['first', 'second']) {
+      const settingsConfig = { ...manual, topP: 0.2, env: { ...manual.env, ANTHROPIC_AUTH_TOKEN: 'simulated-key' } };
+      state.claude.providers[id] = { id, settingsConfig };
+    }
+    fs.writeFileSync(shared, JSON.stringify(state));
+    for (const id of ['first', 'second']) {
+      assert.ok((await send(id, 'switch_provider')).reply.success);
+      assert.deepEqual(JSON.parse(fs.readFileSync(shared, 'utf8')).claude.ccguiLocalPreferences, {
+        id, fields: ['env.API_TIMEOUT_MS', 'alwaysThinkingEnabled'],
+      });
+    }
+    assert.ok((await send('__cli_login__', 'switch_provider')).reply.success);
+    assert.equal(JSON.parse(fs.readFileSync(shared, 'utf8')).claude.ccguiLocalPreferences, undefined);
+    assert.deepEqual(JSON.parse(fs.readFileSync(claude, 'utf8')), manual);
+  });
 });

@@ -19,6 +19,11 @@ function readSection(value: unknown): ProviderSection {
     || (section.localConfigAuthorized !== undefined && typeof section.localConfigAuthorized !== 'boolean')) {
     throw new ConfigError('Invalid provider section in config.json.');
   }
+  const local = section.ccguiLocalPreferences;
+  if (local !== undefined && (!isRecord(local) || !validProviderId(local.id)
+    || !Array.isArray(local.fields) || !local.fields.every(key => typeof key === 'string'))) {
+    throw new ConfigError('Invalid local provider preferences in config.json.');
+  }
   const entries = section.providers === undefined ? {} : section.providers;
   if (!isRecord(entries)) throw new ConfigError('Invalid providers in config.json.');
   const providers: Record<string, Provider> = {};
@@ -39,7 +44,12 @@ function providerList(section: ProviderSection) {
   return orderedIds(section).map(id => ({ ...section.providers[id], id, isActive: id === section.current }));
 }
 
-function planClaudeFiles(section: ProviderSection, active: Provider | null, previous: Provider | null): ConfigChange[] {
+function localPreferences(section: ProviderSection, previous: Provider | null): string[] {
+  const local = section.ccguiLocalPreferences;
+  return local && local.id === previous?.id ? local.fields : [];
+}
+
+function planClaudeFiles(section: ProviderSection, active: Provider | null, previous: Provider | null) {
   const { current, providers } = section;
   const dir = process.env.CLAUDE_CONFIG_DIR?.trim() || path.join(os.homedir(), '.claude');
   if (!path.isAbsolute(dir)) throw new ConfigError('CLAUDE_CONFIG_DIR must be absolute.');
@@ -51,12 +61,13 @@ function planClaudeFiles(section: ProviderSection, active: Provider | null, prev
   const owner = !active && validProviderId(marker) && marker !== previous?.id && providers[marker]
     ? { ...providers[marker], id: marker }
     : previous;
-  const decision = planClaudeSettingsSync(settings, target, owner);
+  const decision = planClaudeSettingsSync(settings, target, owner, localPreferences(section, owner));
   if (decision.action === 'skip') {
     if (active) throw new ConfigError('Empty Claude provider settings. Check the provider credentials and endpoint.');
-    return [{ before, content: before.content }];
+    return { changes: [{ before, content: before.content }], preserved: [] };
   }
-  return [{ before, content: JSON.stringify(decision.nextSettings, null, 2) }];
+  const content = JSON.stringify(decision.nextSettings, null, 2);
+  return { changes: [{ before, content }], preserved: decision.preserved ?? [] };
 }
 
 export class ProviderStore {
@@ -125,9 +136,14 @@ export class ProviderStore {
     const changes: ConfigChange[] = [];
     if (change.action === 'switch' || oldId !== section.current || !isDeepStrictEqual(active, previous)) {
       const planned = kind === 'codex'
-        ? this.codexSettings.plan(active, previous)
+        ? this.codexSettings.plan(active, previous, localPreferences(section, previous))
         : planClaudeFiles(section, active, previous);
-      changes.push(...planned);
+      changes.push(...planned.changes);
+      if (active && planned.preserved.length) {
+        section.ccguiLocalPreferences = { id: section.current, fields: planned.preserved };
+      } else {
+        delete section.ccguiLocalPreferences;
+      }
     }
     changes.push({ before, content: JSON.stringify(config, null, 2) });
     commitConfig(changes);

@@ -55,16 +55,19 @@ export class CodexSettingsStore {
     return dir;
   }
 
-  plan(provider: Provider | null, previous: Provider | null): ConfigChange[] {
+  plan(provider: Provider | null, previous: Provider | null, local: readonly string[] = []) {
     const config = readSnapshot(path.join(this.codexDir, 'config.toml'));
     const auth = readSnapshot(path.join(this.codexDir, 'auth.json'));
     const credentials = authFields(provider?.authJson);
-    const nextToml = mergeCodexToml(config.content ?? '', providerToml(provider), providerToml(previous), !!Object.keys(credentials).length);
+    const next = mergeCodexToml(
+      config.content ?? '', providerToml(provider), providerToml(previous), !!Object.keys(credentials).length, local,
+    );
     const nextAuth = mergeAuth(auth.content, credentials, previous, !!provider);
-    return [
-      { before: config, content: nextToml || (config.content === undefined ? undefined : '') },
+    const changes: ConfigChange[] = [
+      { before: config, content: next.content || (config.content === undefined ? undefined : '') },
       { before: auth, content: nextAuth },
     ];
+    return { changes, preserved: next.preserved };
   }
 
   validate(provider: Provider): void {
@@ -74,7 +77,7 @@ export class CodexSettingsStore {
 
   applyProvider(provider: Provider | null): void {
     if (!provider || provider.id === '__codex_cli_login__') return;
-    commitConfig(this.plan(provider, null));
+    commitConfig(this.plan(provider, null).changes);
   }
 
   getCurrentConfig() {

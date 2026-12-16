@@ -1,7 +1,8 @@
 import { getStaticTOMLValue, parseTOML, type AST } from 'toml-eslint-parser';
 import { ConfigError } from './configTransaction.ts';
 
-const rootKeys = new Set(['model', 'model_provider', 'model_reasoning_effort', 'disable_response_storage', 'openai_base_url']);
+const preferenceKeys = ['model', 'model_reasoning_effort', 'disable_response_storage'];
+const rootKeys = new Set([...preferenceKeys, 'model_provider', 'openai_base_url']);
 const routeKeys = new Set([
   'name', 'base_url', 'env_key', 'wire_api', 'requires_openai_auth', 'experimental_bearer_token',
   'supports_websockets', 'request_max_retries', 'stream_max_retries', 'stream_idle_timeout_ms',
@@ -82,8 +83,9 @@ function ensureOwnedRoute(current: Document, previous: Document, next: Document)
 function mergeFields(
   current: Document, present: Fields, next: Document, desired: Fields,
   previous: Document, owned: Fields, edits: Edit[],
-): string[] {
+) {
   const additions: string[] = [];
+  const preserved: string[] = [];
   for (const key of new Set([...desired.keys(), ...owned.keys()])) {
     const existing = present.get(key);
     const incoming = desired.get(key);
@@ -94,12 +96,15 @@ function mergeFields(
     }
     const unchanged = old && raw(previous, old) === raw(current, existing);
     // Remaining unowned fields are preferences set by the user.
-    if (!unchanged) continue;
+    if (!unchanged) {
+      if (incoming) preserved.push(key);
+      continue;
+    }
     edits.push(incoming
       ? { range: existing.value.range, replacement: raw(next, incoming) }
       : { range: existing.range, replacement: '' });
   }
-  return additions;
+  return { additions, preserved };
 }
 
 function removePreviousRoute(current: Document, previous: Document, next: Document, edits: Edit[]): void {
@@ -121,7 +126,7 @@ function mergeRoute(current: Document, previous: Document, next: Document, edits
   const table = current.routes.get(next.id);
   const existing = managedFields(table?.body ?? [], routeKeys);
   const owned = previous.id === next.id ? previous.fields : new Map();
-  const additions = mergeFields(current, existing, next, next.fields, previous, owned, edits);
+  const { additions } = mergeFields(current, existing, next, next.fields, previous, owned, edits);
   if (!table) {
     additions.unshift('[' + next.source.slice(...next.table.key.range) + ']');
   }
@@ -159,7 +164,9 @@ function validateProvider(next: Document, hasCredentials: boolean): void {
 }
 
 /** Patch only managed source ranges, preserving unrelated comments, spacing and tables byte-for-byte. */
-export function mergeCodexToml(source: string, provider: string, previousProvider: string, hasCredentials: boolean): string {
+export function mergeCodexToml(
+  source: string, provider: string, previousProvider: string, hasCredentials: boolean, local: readonly string[] = [],
+) {
   const current = parse(source);
   const next = parse(provider);
   const previous = parse(previousProvider);
@@ -167,15 +174,19 @@ export function mergeCodexToml(source: string, provider: string, previousProvide
   if (provider || previousProvider) ensureOwnedRoute(current, previous, next);
   const newline = source.includes('\r\n') ? '\r\n' : '\n';
   const edits: Edit[] = [];
-  const root = mergeFields(current, current.root, next, next.root, previous, previous.root, edits);
+  const owned = new Map(previous.root);
+  for (const key of preferenceKeys) {
+    if (local.includes(key)) owned.delete(key);
+  }
+  const { additions, preserved } = mergeFields(current, current.root, next, next.root, previous, owned, edits);
   removePreviousRoute(current, previous, next, edits);
   mergeRoute(current, previous, next, edits, newline);
   let result = source;
   for (const { range: [start, end], replacement } of edits.sort((a, b) => b.range[0] - a.range[0])) {
     result = result.slice(0, start) + replacement + result.slice(end);
   }
-  if (root.length) result = root.join(newline) + newline + result;
+  if (additions.length) result = additions.join(newline) + newline + result;
   const merged = parse(result);
   if (previous.id && !next.id && merged.id === previous.id) throw new ConfigError('Write conflict in Codex routing.');
-  return result;
+  return { content: result, preserved };
 }

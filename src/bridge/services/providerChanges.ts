@@ -13,6 +13,8 @@ export interface ProviderSection {
   providers: Record<string, Provider>;
   providerOrder?: string[];
   localConfigAuthorized?: boolean;
+  /** These fields were already present on disk and skipped during activation. */
+  ccguiLocalPreferences?: { id: string; fields: string[] };
 }
 export type ProviderChange =
   | { action: 'switch' | 'delete'; id: string }
