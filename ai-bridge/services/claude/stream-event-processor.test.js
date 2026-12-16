@@ -379,6 +379,7 @@ test('processStreamEvent: cumulative text deltas only emit the novel suffix', ()
       },
       state
     );
+    processStreamEvent({ type: 'stream_event', event: { type: 'content_block_stop', index: 0 } }, state);
   });
 
   const deltaLines = tagLines(captured, '[CONTENT_DELTA]');
@@ -426,6 +427,7 @@ test('processStreamEvent: cumulative thinking deltas are tracked per block index
       },
       state
     );
+    processStreamEvent({ type: 'stream_event', event: { type: 'content_block_stop', index: 2 } }, state);
   });
 
   const deltaLines = tagLines(captured, '[THINKING_DELTA]');
@@ -958,10 +960,10 @@ test('REGRESSION (eb1786): message_start reset preserves cross-turn usage accumu
 // =========================================================================
 // BLOCK_RESET SIGNAL TESTS.
 //
-// message_start now emits a [BLOCK_RESET] signal to notify frontend that
-// streaming content refs should be cleared. This prevents cross-turn
-// content merging when a new assistant message starts within an ongoing
-// stream (e.g., after a tool_use loop iteration).
+// message_start now emits a [BLOCK_RESET] signal so the frontend can record
+// the new block's offset while retaining cumulative streaming buffers. This
+// prevents cross-turn content from being assigned to the wrong block while
+// preserving the prefix needed for reconciliation.
 // =========================================================================
 
 test('BLOCK_RESET: message_start emits [BLOCK_RESET] signal before subsequent deltas', () => {
@@ -1270,4 +1272,246 @@ test('BLOCK_RESET: later content_block_start separates streamed thinking blocks'
       JSON.parse(line.replace(/^\[THINKING_DELTA\]\s+/, '').trim())),
     ['first', 'second'],
   );
+});
+
+test('snapshot blocks preserve Java replay across structural snapshots and reset on delta-only snapshots', () => {
+  const state = makeTurnState(true);
+  const assistant = (id, thinking, tool) => ({
+    type: 'assistant',
+    message: {
+      id,
+      content: [{ type: 'thinking', thinking }, ...(tool ? [{ type: 'tool_use', id: tool }] : [])],
+    },
+  });
+
+  const captured = captureStdout(() => {
+    processMessageContent(assistant('first', 'First segment'), state);
+    processMessageContent(assistant('second', 'Second segment', 'tool-1'), state, true);
+    processMessageContent(assistant('third', 'Third segment'), state);
+  });
+
+  assert.deepEqual(captured.filter((line) => /^\[(THINKING_DELTA|BLOCK_RESET)\]/.test(line)).map((line) => line.trim()), [
+    '[THINKING_DELTA] "First segment"',
+    '[THINKING_DELTA] "Second segment"',
+    '[BLOCK_RESET]',
+    '[THINKING_DELTA] "Third segment"',
+  ]);
+});
+
+function runThinkingThenTextTurn({ streamText }) {
+  const state = makeTurnState(true);
+  const ev = (event) => processStreamEvent({ type: 'stream_event', event }, state);
+  const snapshot = (uuid, block) => processMessageContent(
+    { type: 'assistant', uuid, message: { id: 'msg_1', content: [block] } },
+    state,
+  );
+  const captured = captureStdout(() => {
+    state.hasStreamEvents = true;
+    ev({ type: 'message_start', message: { id: 'msg_1' } });
+    ev({ type: 'content_block_start', index: 0, content_block: { type: 'thinking', thinking: '' } });
+    ev({ type: 'content_block_delta', index: 0, delta: { type: 'thinking_delta', thinking: '想一想' } });
+    snapshot('u1', { type: 'thinking', thinking: '想一想' });
+    ev({ type: 'content_block_start', index: 1, content_block: { type: 'text', text: '' } });
+    if (streamText) {
+      ev({ type: 'content_block_delta', index: 1, delta: { type: 'text_delta', text: '结论' } });
+    }
+    snapshot('u2', { type: 'text', text: '结论' });
+  });
+  const payloads = (tag) => tagLines(captured, tag)
+    .map((line) => JSON.parse(line.slice(tag.length).trim()))
+    .join('');
+  return { text: payloads('[CONTENT_DELTA]'), thinking: payloads('[THINKING_DELTA]') };
+}
+
+test('thinking + text streamed normally: Claude Code per-block snapshots do not repeat the text', () => {
+  assert.deepEqual(runThinkingThenTextTurn({ streamText: true }), { text: '结论', thinking: '想一想' });
+});
+
+test('REGRESSION: relay streams thinking_delta but never text_delta, text comes from the snapshot', () => {
+  assert.deepEqual(runThinkingThenTextTurn({ streamText: false }), { text: '结论', thinking: '想一想' });
+});
+
+test('REGRESSION: incremental-mode text delta starting with accumulated prefix does not truncate or switch to snapshot mode', () => {
+  const state = makeTurnState(true);
+  const fragments = ['-', ' ', '- item', ' rest of answer'];
+
+  const captured = captureStdout(() => {
+    for (const text of fragments) {
+      processStreamEvent(
+        {
+          type: 'stream_event',
+          event: {
+            type: 'content_block_delta',
+            index: 0,
+            delta: { type: 'text_delta', text },
+          },
+        },
+        state,
+      );
+    }
+    state.hasStreamEvents = true;
+    // Final assistant snapshot carrying the same full text must still be absorbed.
+    processMessageContent(
+      { type: 'assistant', message: { content: [{ type: 'text', text: '- - item rest of answer' }] } },
+      state,
+    );
+  });
+
+  const emitted = tagLines(captured, '[CONTENT_DELTA]')
+    .map((line) => JSON.parse(line.replace(/^\[CONTENT_DELTA\]\s+/, '').trim()))
+    .join('');
+
+  assert.equal(emitted, '- - item rest of answer');
+  assert.equal(state.lastAssistantContent, '- - item rest of answer');
+  assert.equal(state.blockStreamModeByKey.get('text:0'), 'incremental');
+});
+
+test('REGRESSION: incremental-mode text delta equal to accumulated content is emitted instead of dropped', () => {
+  const state = makeTurnState(true);
+
+  const captured = captureStdout(() => {
+    for (const text of ['a', 'b', 'ab', 'c']) {
+      processStreamEvent(
+        {
+          type: 'stream_event',
+          event: {
+            type: 'content_block_delta',
+            index: 0,
+            delta: { type: 'text_delta', text },
+          },
+        },
+        state,
+      );
+    }
+  });
+
+  const emitted = tagLines(captured, '[CONTENT_DELTA]')
+    .map((line) => JSON.parse(line.replace(/^\[CONTENT_DELTA\]\s+/, '').trim()))
+    .join('');
+
+  assert.equal(emitted, 'ababc');
+  assert.equal(state.lastAssistantContent, 'ababc');
+});
+
+test('REGRESSION: incremental-mode thinking delta starting with accumulated prefix keeps streaming intact', () => {
+  const state = makeTurnState(true);
+
+  const captured = captureStdout(() => {
+    for (const thinking of ['#', ' ', '# Plan', '\nStep 1']) {
+      processStreamEvent(
+        {
+          type: 'stream_event',
+          event: {
+            type: 'content_block_delta',
+            index: 0,
+            delta: { type: 'thinking_delta', thinking },
+          },
+        },
+        state,
+      );
+    }
+  });
+
+  const emitted = tagLines(captured, '[THINKING_DELTA]')
+    .map((line) => JSON.parse(line.replace(/^\[THINKING_DELTA\]\s+/, '').trim()))
+    .join('');
+
+  assert.equal(emitted, '# # Plan\nStep 1');
+  assert.equal(state.lastThinkingContent, '# # Plan\nStep 1');
+  assert.equal(state.blockStreamModeByKey.get('thinking:0'), 'incremental');
+});
+
+function streamBlock(kind, chunks, { snapshot, boundary = 'content_block_stop' } = {}) {
+  const state = makeTurnState();
+  const tag = kind === 'text' ? '[CONTENT_DELTA]' : '[THINKING_DELTA]';
+  const send = event => processStreamEvent({ type: 'stream_event', event }, state);
+  const output = captureStdout(() => {
+    for (const chunk of chunks) {
+      send({ type: 'content_block_delta', index: 0, delta: { type: kind + '_delta', [kind]: chunk } });
+    }
+    if (snapshot) {
+      const content = [{ type: kind, [kind]: snapshot }];
+      processMessageContent({ type: 'assistant', message: { id: 'msg1', content } }, state);
+    }
+    send({ type: boundary, index: 0 });
+  });
+  return tagLines(output, tag).map(line => JSON.parse(line.slice(tag.length))).join('');
+}
+
+for (const kind of ['text', 'thinking']) {
+  test(`${kind}: two growing live snapshots after incremental chunks switch to suffixes`, () => {
+    const chunks = ['你', '好', '你好呀', '你好呀！', '你好呀！再见'];
+    assert.equal(streamBlock(kind, chunks.slice(0, 4)), '你好呀！');
+    assert.equal(streamBlock(kind, chunks), '你好呀！再见');
+    // The SDK can concatenate all wire payloads into the final assistant message.
+    assert.equal(streamBlock(kind, chunks, { snapshot: chunks.join('') }), '你好呀！再见');
+  });
+
+  test(`${kind}: SDK replay of cumulative chunks cannot masquerade as a longer answer`, () => {
+    for (const chunks of [['哈', '哈哈', '哈哈哈'], ['a', 'b', 'aba', 'abab']]) {
+      assert.equal(streamBlock(kind, chunks, { snapshot: chunks.join('') }), chunks.at(-1));
+      assert.equal(streamBlock(kind, chunks, { snapshot: chunks.at(-1) + '!' }), chunks.at(-1) + '!');
+    }
+  });
+
+  test(`${kind}: a matching second chunk followed by new words is incremental`, () => {
+    assert.equal(streamBlock(kind, ['哈', '哈哈', '！'], { snapshot: '哈哈哈！' }), '哈哈哈！');
+    assert.equal(streamBlock(kind, ['go', 'go home', ' now']), 'gogo home now');
+    assert.equal(streamBlock(kind, ['哈', '哈哈', '哈哈！']), '哈哈！');
+  });
+
+  test(`${kind}: a single ambiguous last chunk respects the prior mode and flushes once`, () => {
+    assert.equal(streamBlock(kind, ['你', '好', '你好呀']), '你好你好呀');
+    assert.equal(streamBlock(kind, ['你', '好', '你好呀'], { snapshot: '你好你好呀！' }), '你好你好呀！');
+    assert.equal(streamBlock(kind, ['你', '你好'], { boundary: 'message_stop' }), '你好');
+  });
+}
+
+test('a held delta is emitted before the next block reset and cannot set the new block mode', () => {
+  const state = makeTurnState();
+  const send = event => processStreamEvent({ type: 'stream_event', event }, state);
+  const output = captureStdout(() => {
+    const delta = text => send({ type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text } });
+    for (const text of ['a', 'b', 'abc']) delta(text);
+    send({ type: 'content_block_start', index: 0, content_block: { type: 'text' } });
+    for (const text of ['a', 'ab', 'abc']) delta(text);
+    send({ type: 'content_block_stop', index: 0 });
+  });
+  assert.deepEqual(output.map(line => line.trim()), [
+    '[CONTENT_DELTA] "a"', '[CONTENT_DELTA] "b"', '[CONTENT_DELTA] "abc"',
+    '[BLOCK_RESET]', '[CONTENT_DELTA] "a"', '[CONTENT_DELTA] "b"', '[CONTENT_DELTA] "c"',
+  ]);
+});
+
+test('an interim assistant tail-fill does not change how live fragments are interpreted', () => {
+  const state = makeTurnState();
+  const output = captureStdout(() => {
+    const send = text => processStreamEvent({
+      type: 'stream_event', event: { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text } },
+    }, state);
+    send('你');
+    send('好');
+    processMessageContent({ type: 'assistant', message: { content: '你好呀' } }, state);
+    send('！');
+  });
+  assert.deepEqual(output.map(line => line.trim()), [
+    '[CONTENT_DELTA] "你"', '[CONTENT_DELTA] "好"', '[CONTENT_DELTA] "呀"', '[CONTENT_DELTA] "！"',
+  ]);
+});
+
+test('other block indexes and channels cannot confirm a pending format change', () => {
+  for (const [kind, index] of [['text', 1], ['thinking', 0]]) {
+    const state = makeTurnState();
+    const output = captureStdout(() => {
+      const send = (type, index, value) => processStreamEvent({
+        type: 'stream_event', event: {
+          type: 'content_block_delta', index, delta: { type: type + '_delta', [type]: value },
+        },
+      }, state);
+      for (const text of ['a', 'b', 'abc']) send('text', 0, text);
+      send(kind, index, 'abcd');
+    });
+    assert.equal(output.map(line => JSON.parse(line.slice(line.indexOf(']') + 1))).join(''), 'ababcabcd');
+    assert.equal(state.blockStreamModeByKey.get('text:0'), 'incremental');
+  }
 });

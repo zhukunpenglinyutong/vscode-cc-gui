@@ -4,7 +4,6 @@
  */
 import { sendMessage as piSendMessage } from '../services/pi/message-service.js';
 import { listModels as piListModels } from '../services/pi/models-service.js';
-import { applyOpenedFilesToCliMessage } from '../services/cli-opened-files.js';
 
 /**
  * Execute a PI command.
@@ -22,17 +21,18 @@ export async function handlePiCommand(command, args, stdinData) {
           cwd,
           model,
           reasoningEffort,
-          openedFiles,
+          attachments,
         } = stdinData;
         await piSendMessage(
-          applyOpenedFilesToCliMessage(message, openedFiles || null),
+          message,
           sessionId || '',
           cwd || '',
           model || '',
-          reasoningEffort || ''
+          reasoningEffort || '',
+          attachments || []
         );
       } else {
-        await piSendMessage(args[0], args[1], args[2], args[3], args[4]);
+        await piSendMessage(args[0], args[1], args[2], args[3], args[4], []);
       }
       break;
     }

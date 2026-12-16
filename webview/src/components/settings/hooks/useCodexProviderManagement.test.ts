@@ -21,7 +21,7 @@ describe('useCodexProviderManagement', () => {
     });
 
     expect(window.sendToJava).toHaveBeenCalledWith(
-      expect.stringMatching(/^revoke_codex_local_config_authorization:\{"fallbackProviderId":"provider-1","requestId":"[^"]+"\}$/)
+      'revoke_codex_local_config_authorization:{"fallbackProviderId":"provider-1"}'
     );
     expect(result.current.codexLoading).toBe(true);
   });

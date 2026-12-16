@@ -1,54 +1,83 @@
 import { act, renderHook } from '@testing-library/react';
-import type React from 'react';
-import { describe, expect, it, vi } from 'vitest';
-import { sendToJava } from '../../../utils/bridge';
-import type { CacheKeys, ServerToolsState } from '../types';
-import type { McpServer } from '../../../types/mcp';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { CacheKeys, McpServer, ServerToolsState } from '../types';
+import { readToolsCache, writeToolsCache } from '../utils';
 import { useServerManagement } from './useServerManagement';
 
+const sendToJavaMock = vi.hoisted(() => vi.fn());
+
 vi.mock('../../../utils/bridge', () => ({
-  sendToJava: vi.fn(),
+  sendToJava: (...args: unknown[]) => sendToJavaMock(...args),
 }));
 
-const sendToJavaMock = vi.mocked(sendToJava);
-
 const cacheKeys: CacheKeys = {
-  SERVERS: 'test.servers',
-  STATUS: 'test.status',
-  TOOLS: 'test.tools',
-  LAST_SERVER_ID: 'test.lastServerId',
+  SERVERS: 'test.mcp.servers',
+  STATUS: 'test.mcp.status',
+  TOOLS: 'test.mcp.tools',
+  LAST_SERVER_ID: 'test.mcp.last-server',
 };
 
 const server: McpServer = {
-  id: 'memory',
-  name: 'memory',
-  server: { command: 'npx' },
-  enabled: true,
-} as McpServer;
+  id: 'server-a',
+  name: 'Primary Server',
+  server: { command: 'node' },
+};
 
-function renderManagementHook(isCodexMode: boolean, overrides: Record<string, unknown> = {}) {
-  const onToast = vi.fn();
-  const loadServers = vi.fn();
-  const loadServerStatus = vi.fn();
-  const hook = renderHook(() => useServerManagement({
-    isCodexMode,
-    messagePrefix: isCodexMode ? 'codex_' : '',
-    cacheKeys,
-    setServerTools: vi.fn() as unknown as React.Dispatch<React.SetStateAction<ServerToolsState>>,
-    loadServers,
-    loadServerStatus,
-    loadServerTools: vi.fn(),
-    onLog: vi.fn(),
-    onToast,
-    t: (key) => key,
-    ...overrides,
-  }));
-  return { hook, onToast, loadServers, loadServerStatus };
-}
+beforeEach(() => {
+  localStorage.clear();
+  sendToJavaMock.mockClear();
+});
 
-describe('useServerManagement toggle acknowledgement', () => {
+afterEach(() => {
+  vi.clearAllMocks();
+});
+
+describe('useServerManagement tool cache invalidation', () => {
+  it('clears persisted tools whenever a server is toggled', () => {
+    const setServerTools = vi.fn() as unknown as React.Dispatch<React.SetStateAction<ServerToolsState>>;
+    const hook = renderHook(() => useServerManagement({
+      isCodexMode: false,
+      messagePrefix: '',
+      cacheKeys,
+      setServerTools,
+      loadServers: vi.fn(),
+      loadServerStatus: vi.fn(),
+      loadServerTools: vi.fn(),
+      onLog: vi.fn(),
+      onToast: vi.fn(),
+      t: (key) => key,
+    }));
+
+    writeToolsCache(server.id, [{ name: 'stale-tool' }], cacheKeys);
+
+    act(() => {
+      hook.result.current.handleToggleServer(server, false);
+    });
+
+    expect(readToolsCache(server.id, cacheKeys)).toBeNull();
+    expect(setServerTools).toHaveBeenCalledTimes(1);
+    expect(sendToJavaMock).toHaveBeenCalledWith('toggle_mcp_server', expect.objectContaining({
+      id: server.id,
+      enabled: false,
+    }));
+  });
+
   it('waits for the backend result before reporting a Codex toggle success', () => {
-    const { hook, onToast, loadServers, loadServerStatus } = renderManagementHook(true);
+    const onToast = vi.fn();
+    const loadServers = vi.fn();
+    const loadServerStatus = vi.fn();
+    const hook = renderHook(() => useServerManagement({
+      isCodexMode: true,
+      messagePrefix: 'codex_',
+      cacheKeys,
+      setServerTools: vi.fn() as unknown as React.Dispatch<React.SetStateAction<ServerToolsState>>,
+      loadServers,
+      loadServerStatus,
+      loadServerTools: vi.fn(),
+      onLog: vi.fn(),
+      onToast,
+      t: (key) => key,
+    }));
 
     act(() => {
       hook.result.current.handleToggleServer(server, false);
@@ -63,19 +92,27 @@ describe('useServerManagement toggle acknowledgement', () => {
     expect(loadServerStatus).not.toHaveBeenCalled();
   });
 
-  it('keeps the optimistic toast + reload for Claude toggles', () => {
-    const { hook, onToast, loadServers, loadServerStatus } = renderManagementHook(false);
+  it('waits for the refreshed catalog before loading expanded tools', () => {
+    const loadServerTools = vi.fn();
+    const loadServers = vi.fn();
+    const hook = renderHook(() => useServerManagement({
+      isCodexMode: true,
+      messagePrefix: 'codex_',
+      cacheKeys,
+      setServerTools: vi.fn() as unknown as React.Dispatch<React.SetStateAction<ServerToolsState>>,
+      loadServers,
+      loadServerStatus: vi.fn(),
+      loadServerTools,
+      onLog: vi.fn(),
+      onToast: vi.fn(),
+      t: (key) => key,
+    }));
 
     act(() => {
-      hook.result.current.handleToggleServer(server, false);
+      hook.result.current.handleRefresh();
     });
 
-    expect(sendToJavaMock).toHaveBeenCalledWith('toggle_mcp_server', expect.objectContaining({
-      id: server.id,
-      enabled: false,
-    }));
-    expect(onToast).toHaveBeenCalledWith(expect.stringContaining(server.id), 'success');
-    expect(loadServers).toHaveBeenCalled();
-    expect(loadServerStatus).toHaveBeenCalled();
+    expect(loadServers).toHaveBeenCalledWith(true);
+    expect(loadServerTools).not.toHaveBeenCalled();
   });
 });

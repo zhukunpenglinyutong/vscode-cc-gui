@@ -1,5 +1,6 @@
-import { AVAILABLE_MODELS, modelSupports1MContext } from './types';
+import { AVAILABLE_MODELS, CODEX_MODELS, GROK_MODELS, modelSupports1MContext } from './types';
 import type { ModelInfo } from './types';
+import { resolveClaudeModelMappingLabel } from '../../utils/claudeModelMapping';
 
 type Translate = (key: string, options?: { defaultValue?: string } & Record<string, unknown>) => string;
 
@@ -19,22 +20,21 @@ export const MODEL_LABEL_KEYS: Record<string, string> = {
   'claude-sonnet-4-6': 'models.claude.sonnet46.label',
   'claude-fable-5-2': 'models.claude.fable52.label',
   'claude-fable-5-1': 'models.claude.fable51.label',
-  'claude-fable-5': 'models.claude.fable5.label',
-  'grok-4.5': 'models.grok.grok45.label',
-  grok: 'models.grok.grok45.label',
   'claude-opus-4-6': 'models.claude.opus46_1m.label',
   'claude-opus-4-6[1m]': 'models.claude.opus46_1m.label',
   'claude-haiku-4-5': 'models.claude.haiku45.label',
-  'gpt-6.1-sol': 'models.codex.gpt61sol.label',
-  'gpt-6.1-terra': 'models.codex.gpt61terra.label',
   'gpt-6-astra': 'models.codex.gpt6astra.label',
+  'gpt-6.1-sol': 'models.codex.gpt61sol.label',
   'gpt-6-sol': 'models.codex.gpt6sol.label',
-  'gpt-6-luna': 'models.codex.gpt6luna.label',
   'gpt-5.6-sol': 'models.codex.gpt56sol.label',
   'gpt-5.6-terra': 'models.codex.gpt56terra.label',
+  'gpt-6-luna': 'models.codex.gpt6luna.label',
   'gpt-5.6-luna': 'models.codex.gpt56luna.label',
   'gpt-5.5': 'models.codex.gpt55.label',
   'gpt-5.4': 'models.codex.gpt54.label',
+  'grok-4.6': 'models.grok.grok46.label',
+  'grok-4.5': 'models.grok.grok46.label',
+  grok: 'models.grok.grok46.label',
 };
 
 export const MODEL_DESCRIPTION_KEYS: Record<string, string> = {
@@ -45,22 +45,21 @@ export const MODEL_DESCRIPTION_KEYS: Record<string, string> = {
   'claude-sonnet-4-6': 'models.claude.sonnet46.description',
   'claude-fable-5-2': 'models.claude.fable52.description',
   'claude-fable-5-1': 'models.claude.fable51.description',
-  'claude-fable-5': 'models.claude.fable5.description',
   'claude-opus-4-6': 'models.claude.opus46_1m.description',
   'claude-opus-4-6[1m]': 'models.claude.opus46_1m.description',
   'claude-haiku-4-5': 'models.claude.haiku45.description',
-  'gpt-6.1-sol': 'models.codex.gpt61sol.description',
-  'gpt-6.1-terra': 'models.codex.gpt61terra.description',
   'gpt-6-astra': 'models.codex.gpt6astra.description',
+  'gpt-6.1-sol': 'models.codex.gpt61sol.description',
   'gpt-6-sol': 'models.codex.gpt6sol.description',
-  'gpt-6-luna': 'models.codex.gpt6luna.description',
   'gpt-5.6-sol': 'models.codex.gpt56sol.description',
   'gpt-5.6-terra': 'models.codex.gpt56terra.description',
+  'gpt-6-luna': 'models.codex.gpt6luna.description',
   'gpt-5.6-luna': 'models.codex.gpt56luna.description',
   'gpt-5.5': 'models.codex.gpt55.description',
   'gpt-5.4': 'models.codex.gpt54.description',
-  'grok-4.5': 'models.grok.grok45.description',
-  grok: 'models.grok.grok45.description',
+  'grok-4.6': 'models.grok.grok46.description',
+  'grok-4.5': 'models.grok.grok46.description',
+  grok: 'models.grok.grok46.description',
 };
 
 /**
@@ -100,16 +99,17 @@ export const resolveMappedModelName = (
 };
 
 /**
- * Resolve the model name used for icon matching.
- * For mapped Claude slots (sonnet/opus/haiku), returns the mapped vendor model id
- * (e.g. deepseek-v4-pro) so both the closed trigger and dropdown rows show the
- * actual model vendor icon instead of always defaulting to Claude.
+ * Resolve the display model name for icon matching.
+ * For mapped Claude models, returns the mapped name; otherwise the original ID.
  */
 export const resolveModelIdForIcon = (
   modelId: string,
   modelMapping: Record<string, string | undefined>,
   mappingKeyMap: Record<string, string> = MODEL_ID_TO_MAPPING_KEY,
 ): string => {
+  // Match the upstream model, never the gateway's provider key or transport prefix.
+  const route = /^ccs-claude-.+?--(.+)$/i.exec(modelId);
+  if (route) return route[1].replace(/\[1m\]$/i, '');
   const mappingKey = mappingKeyMap[modelId];
   if (!mappingKey) {
     return modelId;
@@ -153,11 +153,6 @@ export function resolveModelDisplayLabel(
     longContextEnabled = true,
   } = options;
 
-  // The Anthropic slot maps above (MODEL_ID_TO_MAPPING_KEY, DEFAULT_MODEL_MAP,
-  // MODEL_LABEL_KEYS) are keyed by claude-* ids. Third-party catalogs (agy, CLI
-  // providers) expose models whose ids collide with those slots (e.g.
-  // claude-sonnet-4-6). For any non-claude provider, render the catalog label
-  // verbatim — never let the Claude model mapping override catalog labels.
   if (currentProvider !== 'claude') {
     return append1MContextSuffix(
       model.label ?? '',
@@ -171,7 +166,7 @@ export function resolveModelDisplayLabel(
 
   const mappingKey = MODEL_ID_TO_MAPPING_KEY[model.id];
   if (mappingKey) {
-    const mappedName = resolveMappedModelName(mappingKey, modelMapping);
+    const mappedName = resolveClaudeModelMappingLabel(mappingKey, modelMapping);
     if (mappedName) {
       return append1MContextSuffix(
         mappedName,
@@ -220,9 +215,15 @@ export function resolveModelDisplayLabel(
   );
 }
 
+const BUILT_IN_DESCRIPTIONS = new Map(
+  [...AVAILABLE_MODELS, ...CODEX_MODELS, ...GROK_MODELS].map((model) => [model.id, model.description]),
+);
+
 export function resolveModelDescription(model: ModelInfo, t: Translate): string | undefined {
   const descriptionKey = MODEL_DESCRIPTION_KEYS[model.id];
-  if (descriptionKey) {
+  // Only our own built-in copy is localized; text a CLI catalog sent (Codex model/list) stays current.
+  const fromCatalog = Boolean(model.description) && model.description !== BUILT_IN_DESCRIPTIONS.get(model.id);
+  if (descriptionKey && !fromCatalog) {
     return t(descriptionKey);
   }
   return model.description;

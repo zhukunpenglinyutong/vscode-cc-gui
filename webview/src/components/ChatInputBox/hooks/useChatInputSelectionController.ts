@@ -1,7 +1,7 @@
 import { useCallback } from 'react';
-import type { ForwardedRef, MutableRefObject, RefObject } from 'react';
+import type { ForwardedRef, RefObject } from 'react';
 import { cutSelection } from '../../../hooks/useContextMenu.js';
-import type { ChatInputBoxHandle, FileTagInfo } from '../types.js';
+import type { Attachment, ChatInputBoxHandle, FileTagInfo } from '../types.js';
 import { useChatInputImperativeHandle } from './useChatInputImperativeHandle.js';
 
 interface InlineCompletionController {
@@ -19,12 +19,21 @@ interface UseChatInputSelectionControllerOptions {
   editableRef: RefObject<HTMLDivElement | null>;
   getTextContent: () => string;
   invalidateCache: () => void;
-  isExternalUpdateRef: MutableRefObject<boolean>;
+  cancelPendingInput: () => void;
+  invalidateImagePastes?: () => void;
   setHasContent: (hasContent: boolean) => void;
   adjustHeight: () => void;
   clearInput: () => void;
   hasContent: boolean;
   extractFileTags: () => FileTagInfo[];
+  getAttachments: () => Attachment[];
+  setAttachments: (attachments: Attachment[]) => boolean;
+  /** Whether attachments are owned by this input; defaults to true when absent */
+  canApplyAttachments?: () => boolean;
+  /** Whether a pasted image is still landing in the draft; defaults to false when absent */
+  hasPendingImagePastes?: () => boolean;
+  /** Renders the rich references (@file chips, quote chips) in the input. */
+  renderTags?: () => void;
   inlineCompletion: InlineCompletionController;
   handleInput: () => void;
   ctxMenu: ContextMenuSelectionState;
@@ -37,12 +46,18 @@ export function useChatInputSelectionController({
   editableRef,
   getTextContent,
   invalidateCache,
-  isExternalUpdateRef,
+  cancelPendingInput,
+  invalidateImagePastes,
   setHasContent,
   adjustHeight,
   clearInput,
   hasContent,
   extractFileTags,
+  getAttachments,
+  setAttachments,
+  canApplyAttachments,
+  hasPendingImagePastes,
+  renderTags,
   inlineCompletion,
   handleInput,
   ctxMenu,
@@ -50,6 +65,13 @@ export function useChatInputSelectionController({
   onAutoOpenFileEnabledChange,
 }: UseChatInputSelectionControllerOptions) {
   const focusInput = useCallback(() => {
+    // Don't steal focus while the user holds a selection elsewhere (e.g.
+    // selecting a queued-message item to copy): moving focus to the editable
+    // region collapses the active selection and discards it. isCollapsed is
+    // O(1) and covers every selection shape (text, image, element), so prefer
+    // it over serializing the selection to a string on every focus call.
+    const selection = typeof window !== 'undefined' ? window.getSelection() : null;
+    if (selection && !selection.isCollapsed) return;
     editableRef.current?.focus();
   }, [editableRef]);
 
@@ -90,13 +112,19 @@ export function useChatInputSelectionController({
     editableRef,
     getTextContent,
     invalidateCache,
-    isExternalUpdateRef,
+    cancelPendingInput,
+    invalidateImagePastes,
     setHasContent,
     adjustHeight,
     focusInput,
     clearInput,
     hasContent,
     extractFileTags,
+    getAttachments,
+    setAttachments,
+    canApplyAttachments,
+    hasPendingImagePastes,
+    renderTags,
   });
 
   return {

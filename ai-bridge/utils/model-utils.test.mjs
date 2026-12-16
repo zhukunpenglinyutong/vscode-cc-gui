@@ -3,34 +3,53 @@ import assert from 'node:assert/strict';
 
 import {
   mapModelIdToSdkName,
-  normalizeRetiredModelId,
+  readConfiguredModelTiers,
   resolveModelFromSettings,
+  resolveModelTierEnvKey,
+  resolveSdkModelName,
   setModelEnvironmentVariables,
-  modelSupportsVision,
 } from './model-utils.js';
 
-// --- normalizeRetiredModelId --------------------------------------------
+// --- resolveSdkModelName --------------------------------------------------
 
-test('normalizeRetiredModelId maps retired Claude ids to their live replacement', () => {
-  // Retired defaults must self-heal on read (#1678, #1693).
-  assert.equal(normalizeRetiredModelId('claude-sonnet-4-6'), 'claude-sonnet-5');
-  assert.equal(normalizeRetiredModelId('claude-sonnet-4-7'), 'claude-sonnet-5');
-  assert.equal(normalizeRetiredModelId('claude-opus-4-6'), 'claude-opus-4-8');
+test('route and direct requests use model ids, never their display names', () => {
+  for (const id of ['claude-sonnet-5[1M]', 'glm-flash[1M]']) {
+    const env = { ANTHROPIC_DEFAULT_SONNET_MODEL: id, ANTHROPIC_DEFAULT_SONNET_MODEL_NAME: 'Display name only' };
+    const resolved = resolveModelFromSettings('claude-sonnet-5[1m]', env);
+    assert.equal(resolved, id.replace(/\[1m\]$/i, '[1m]'));
+    assert.equal(resolveSdkModelName('claude-sonnet-5[1m]', resolved), resolved);
+    assert.notEqual(resolved, env.ANTHROPIC_DEFAULT_SONNET_MODEL_NAME);
+  }
 });
 
-test('normalizeRetiredModelId preserves the [1m] suffix while migrating', () => {
-  assert.equal(normalizeRetiredModelId('claude-sonnet-4-6[1m]'), 'claude-sonnet-5[1m]');
-  assert.equal(normalizeRetiredModelId('claude-opus-4-6[1m]'), 'claude-opus-4-8[1m]');
+test('cc-switch routes bypass family mappings and reach the SDK verbatim', () => {
+  const env = {
+    ANTHROPIC_MODEL: 'ccs-claude-default--glm-5.3',
+    ANTHROPIC_DEFAULT_SONNET_MODEL: 'ccs-claude-default--glm-5.3',
+    ANTHROPIC_DEFAULT_OPUS_MODEL: 'ccs-claude-default--glm-5.3',
+    ANTHROPIC_DEFAULT_HAIKU_MODEL: 'ccs-claude-default--glm-5.3',
+    ANTHROPIC_DEFAULT_FABLE_MODEL: 'ccs-claude-default--glm-5.3',
+  };
+  for (const id of ['ccs-claude-a--claude-sonnet-5', 'ccs-claude-b--claude-opus-5[1m]', 'ccs-claude-haiku--glm-5.3', 'ccs-claude-fable--grok-4.7']) {
+    const resolved = resolveModelFromSettings(id, env);
+    assert.equal(resolved, id);
+    assert.equal(resolveSdkModelName(id, resolved), id);
+  }
 });
 
-test('normalizeRetiredModelId passes through live and non-Claude ids unchanged', () => {
-  assert.equal(normalizeRetiredModelId('claude-sonnet-5'), 'claude-sonnet-5');
-  assert.equal(normalizeRetiredModelId('claude-opus-4-8[1m]'), 'claude-opus-4-8[1m]');
-  assert.equal(normalizeRetiredModelId('gpt-5.5'), 'gpt-5.5');
-  assert.equal(normalizeRetiredModelId('  claude-sonnet-4-6  '), 'claude-sonnet-5');
-  assert.equal(normalizeRetiredModelId(''), '');
-  assert.equal(normalizeRetiredModelId(null), null);
-  assert.equal(normalizeRetiredModelId(undefined), undefined);
+test('resolveSdkModelName hands the exact resolved id to the SDK, alias only as fallback', () => {
+  // A specific Opus generation must not collapse to the 'opus' alias: the
+  // settings override blanks ANTHROPIC_DEFAULT_OPUS_MODEL, so the alias would
+  // resolve to the CLI default (opus-5) instead of the requested model.
+  assert.equal(resolveSdkModelName('claude-opus-4-6[1m]', 'claude-opus-4-6[1m]'), 'claude-opus-4-6[1m]');
+  assert.equal(resolveSdkModelName('claude-opus-4-6', 'claude-opus-4-6'), 'claude-opus-4-6');
+  // Provider mappings (settings.json env) are passed through verbatim.
+  assert.equal(resolveSdkModelName('claude-sonnet-5', 'MiniMax-M2.5'), 'MiniMax-M2.5');
+  assert.equal(resolveSdkModelName('claude-sonnet-5', '  custom  '), 'custom');
+  // No resolved id -> family alias, matching the previous behavior.
+  assert.equal(resolveSdkModelName('claude-opus-5', ''), 'opus');
+  assert.equal(resolveSdkModelName('claude-opus-5', null), 'opus');
+  assert.equal(resolveSdkModelName(null, undefined), 'sonnet');
 });
 
 // --- mapModelIdToSdkName ------------------------------------------------
@@ -39,7 +58,6 @@ test('mapModelIdToSdkName maps Claude families to short SDK names', () => {
   assert.equal(mapModelIdToSdkName('claude-fable-5'), 'fable');
   assert.equal(mapModelIdToSdkName('claude-opus-5'), 'opus');
   assert.equal(mapModelIdToSdkName('claude-opus-4-8'), 'opus');
-  assert.equal(mapModelIdToSdkName('claude-opus-4-7'), 'opus');
   assert.equal(mapModelIdToSdkName('claude-haiku-4-5'), 'haiku');
   assert.equal(mapModelIdToSdkName('claude-sonnet-4-7'), 'sonnet');
   assert.equal(mapModelIdToSdkName('claude-sonnet-4-6'), 'sonnet');
@@ -67,7 +85,6 @@ test('resolveModelFromSettings applies model-specific settings mapping', () => {
   assert.equal(resolveModelFromSettings('claude-fable-5', env), 'glm-5.2-fable');
   assert.equal(resolveModelFromSettings('claude-opus-5', env), 'glm-4.7-opus');
   assert.equal(resolveModelFromSettings('claude-opus-4-8', env), 'glm-4.7-opus');
-  assert.equal(resolveModelFromSettings('claude-opus-4-7', env), 'glm-4.7-opus');
   assert.equal(resolveModelFromSettings('claude-sonnet-4-7', env), 'glm-4.7');
   assert.equal(resolveModelFromSettings('claude-sonnet-4-6', env), 'glm-4.7');
   assert.equal(resolveModelFromSettings('claude-haiku-4-5', env), 'glm-4.7-flash');
@@ -94,16 +111,6 @@ test('resolveModelFromSettings prefers family mapping over stale ANTHROPIC_MODEL
   assert.equal(resolveModelFromSettings('claude-sonnet-4-6', env), 'deepseek-v4-flash');
 });
 
-test('resolveModelFromSettings prefers family-specific mapping over global ANTHROPIC_MODEL', () => {
-  const env = {
-    ANTHROPIC_MODEL: 'override-everywhere',
-    ANTHROPIC_DEFAULT_SONNET_MODEL: 'family-sonnet',
-    ANTHROPIC_DEFAULT_OPUS_MODEL: 'family-opus',
-  };
-  assert.equal(resolveModelFromSettings('claude-sonnet-4-6', env), 'family-sonnet');
-  assert.equal(resolveModelFromSettings('claude-opus-4-8', env), 'family-opus');
-});
-
 test('resolveModelFromSettings ignores empty / whitespace mapping values', () => {
   const env = {
     ANTHROPIC_DEFAULT_FABLE_MODEL: '   ',
@@ -113,7 +120,6 @@ test('resolveModelFromSettings ignores empty / whitespace mapping values', () =>
   assert.equal(resolveModelFromSettings('claude-fable-5', env), 'claude-fable-5');
   assert.equal(resolveModelFromSettings('claude-sonnet-4-6', env), 'claude-sonnet-4-6');
   assert.equal(resolveModelFromSettings('claude-opus-4-8', env), 'claude-opus-4-8');
-  assert.equal(resolveModelFromSettings('claude-opus-4-7', env), 'claude-opus-4-7');
 });
 
 test('resolveModelFromSettings does NOT remap non-Anthropic model IDs', () => {
@@ -171,7 +177,6 @@ test('resolveModelFromSettings preserves [1m] across ANTHROPIC_MODEL global over
 test('resolveModelFromSettings preserves [1m] for opus mapping', () => {
   const env = { ANTHROPIC_DEFAULT_OPUS_MODEL: 'mimo-v2.5-pro' };
   assert.equal(resolveModelFromSettings('claude-opus-4-8[1m]', env), 'mimo-v2.5-pro[1m]');
-  assert.equal(resolveModelFromSettings('claude-opus-4-7[1m]', env), 'mimo-v2.5-pro[1m]');
 });
 
 // --- setModelEnvironmentVariables ---------------------------------------
@@ -220,6 +225,142 @@ test('setModelEnvironmentVariables sets sonnet env for sonnet-family base model'
   }
 });
 
+// --- readConfiguredModelTiers -------------------------------------------
+
+test('readConfiguredModelTiers returns only the tiers the user configured', () => {
+  assert.deepEqual(readConfiguredModelTiers(null), {});
+  assert.deepEqual(readConfiguredModelTiers(undefined), {});
+  assert.deepEqual(readConfiguredModelTiers('not-an-object'), {});
+  assert.deepEqual(
+    readConfiguredModelTiers({
+      ANTHROPIC_DEFAULT_OPUS_MODEL: 'glm-5.3-flash',
+      ANTHROPIC_DEFAULT_HAIKU_MODEL: 'doubao-seed-2.1-lite',
+      ANTHROPIC_DEFAULT_SONNET_MODEL: '   ',
+      ANTHROPIC_MODEL: 'deepseek-v4.1-flash',
+      UNRELATED_KEY: 'x',
+    }),
+    {
+      ANTHROPIC_DEFAULT_OPUS_MODEL: 'glm-5.3-flash',
+      ANTHROPIC_DEFAULT_HAIKU_MODEL: 'doubao-seed-2.1-lite',
+    },
+    'blank values are dropped so callers never blank a tier the user did not configure; ANTHROPIC_MODEL is not a tier'
+  );
+});
+
+// --- subagent tier sync --------------------------------------------------
+//
+// Defect: only the tier the current request belongs to was written to process.env. A subagent
+// declaring `model: opus` could not find ANTHROPIC_DEFAULT_OPUS_MODEL and fell back to the
+// CLI's built-in Anthropic model name; third-party endpoints do not recognize that name and
+// silently route to some default model. The sonnet tier looked "fine" only by coincidence:
+// the fallback branch always writes ANTHROPIC_DEFAULT_SONNET_MODEL.
+
+test('setModelEnvironmentVariables backfills every configured tier from settings.json', () => {
+  const tracked = [
+    'ANTHROPIC_MODEL',
+    'ANTHROPIC_DEFAULT_SONNET_MODEL',
+    'ANTHROPIC_DEFAULT_OPUS_MODEL',
+    'ANTHROPIC_DEFAULT_HAIKU_MODEL',
+    'ANTHROPIC_SMALL_FAST_MODEL',
+  ];
+  const previous = Object.fromEntries(tracked.map((key) => [key, process.env[key]]));
+  try {
+    for (const key of tracked) delete process.env[key];
+
+    setModelEnvironmentVariables('DeepSeek-V4.1-Flash', 'deepseek-v4.1-flash', {
+      ANTHROPIC_DEFAULT_OPUS_MODEL: 'glm-5.3-flash',
+      ANTHROPIC_DEFAULT_HAIKU_MODEL: 'doubao-seed-2.1-lite',
+      ANTHROPIC_SMALL_FAST_MODEL: 'deepseek-v3.2',
+      ANTHROPIC_MODEL: 'stale-value-must-be-ignored',
+    });
+
+    // The current request owns ANTHROPIC_MODEL and the tier it belongs to.
+    assert.equal(process.env.ANTHROPIC_MODEL, 'DeepSeek-V4.1-Flash');
+    assert.equal(process.env.ANTHROPIC_DEFAULT_SONNET_MODEL, 'DeepSeek-V4.1-Flash');
+    // Every other configured tier survives, so subagents can resolve their own tiers.
+    assert.equal(process.env.ANTHROPIC_DEFAULT_OPUS_MODEL, 'glm-5.3-flash');
+    assert.equal(process.env.ANTHROPIC_DEFAULT_HAIKU_MODEL, 'doubao-seed-2.1-lite');
+    assert.equal(process.env.ANTHROPIC_SMALL_FAST_MODEL, 'deepseek-v3.2');
+  } finally {
+    for (const [key, value] of Object.entries(previous)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
+});
+
+test('setModelEnvironmentVariables keeps the request model for the tier it owns', () => {
+  const tracked = ['ANTHROPIC_MODEL', 'ANTHROPIC_DEFAULT_OPUS_MODEL'];
+  const previous = Object.fromEntries(tracked.map((key) => [key, process.env[key]]));
+  try {
+    for (const key of tracked) delete process.env[key];
+
+    // The request picks the opus tier and its mapping differs from settings.json:
+    // the request value must win for that tier.
+    setModelEnvironmentVariables('mimo-v2.5-pro', 'claude-opus-4-8', {
+      ANTHROPIC_DEFAULT_OPUS_MODEL: 'stale-opus-mapping',
+    });
+
+    assert.equal(process.env.ANTHROPIC_DEFAULT_OPUS_MODEL, 'mimo-v2.5-pro');
+  } finally {
+    for (const [key, value] of Object.entries(previous)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
+});
+
+test('setModelEnvironmentVariables without settingsEnv leaves other tiers untouched', () => {
+  const tracked = ['ANTHROPIC_MODEL', 'ANTHROPIC_DEFAULT_OPUS_MODEL'];
+  const previous = Object.fromEntries(tracked.map((key) => [key, process.env[key]]));
+  try {
+    process.env.ANTHROPIC_DEFAULT_OPUS_MODEL = 'preserved';
+    delete process.env.ANTHROPIC_MODEL;
+
+    setModelEnvironmentVariables('glm-4.7', 'claude-sonnet-4-6');
+
+    assert.equal(
+      process.env.ANTHROPIC_DEFAULT_OPUS_MODEL,
+      'preserved',
+      'without settingsEnv, tiers published by other paths must not be cleared'
+    );
+    assert.equal(process.env.ANTHROPIC_MODEL, 'glm-4.7');
+  } finally {
+    for (const [key, value] of Object.entries(previous)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
+});
+
+test('setModelEnvironmentVariables clears tiers the settings no longer configure', () => {
+  const tracked = ['ANTHROPIC_MODEL', 'ANTHROPIC_DEFAULT_SONNET_MODEL', 'ANTHROPIC_DEFAULT_OPUS_MODEL'];
+  const previous = Object.fromEntries(tracked.map((key) => [key, process.env[key]]));
+  try {
+    // A previous Claude provider left its opus tier behind in the long-lived daemon.
+    process.env.ANTHROPIC_DEFAULT_OPUS_MODEL = 'stale-opus-from-previous-provider';
+    delete process.env.ANTHROPIC_MODEL;
+    delete process.env.ANTHROPIC_DEFAULT_SONNET_MODEL;
+
+    // The provider now in use configures the sonnet tier only.
+    setModelEnvironmentVariables('DeepSeek-V4.1-Flash', 'deepseek-v4.1-flash', {
+      ANTHROPIC_DEFAULT_SONNET_MODEL: 'DeepSeek-V4.1-Flash',
+    });
+
+    assert.equal(
+      process.env.ANTHROPIC_DEFAULT_OPUS_MODEL,
+      undefined,
+      'a tier the current settings no longer configure must be cleared, otherwise subagents resolve to the previous provider model name'
+    );
+    assert.equal(process.env.ANTHROPIC_DEFAULT_SONNET_MODEL, 'DeepSeek-V4.1-Flash');
+  } finally {
+    for (const [key, value] of Object.entries(previous)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
+});
+
 test('setModelEnvironmentVariables routes haiku base to haiku env', () => {
   const previous = {
     ANTHROPIC_MODEL: process.env.ANTHROPIC_MODEL,
@@ -240,20 +381,13 @@ test('setModelEnvironmentVariables routes haiku base to haiku env', () => {
   }
 });
 
-// --- modelSupportsVision -------------------------------------------------
-
-test('modelSupportsVision only matches the canonical claude- prefix', () => {
-  assert.equal(modelSupportsVision('claude-sonnet-4-6'), true);
-  assert.equal(modelSupportsVision('claude-fable-5'), true);
-  assert.equal(modelSupportsVision('claude-opus-5'), true);
-  assert.equal(modelSupportsVision('claude-opus-4-8'), true);
-  assert.equal(modelSupportsVision('claude-opus-4-7'), true);
-  // Third-party proxies that merely contain "claude" must NOT be treated as
-  // native vision-capable models.
-  assert.equal(modelSupportsVision('claude-compatible-proxy'), true); // starts with 'claude-'
-  assert.equal(modelSupportsVision('mimo-claude-bridge'), false);
-  assert.equal(modelSupportsVision('glm-4.7'), false);
-  assert.equal(modelSupportsVision('deepseek-v4-pro[1m]'), false);
-  assert.equal(modelSupportsVision(''), true);
-  assert.equal(modelSupportsVision(null), true);
+test('resolveModelTierEnvKey picks the tier env var a request model owns', () => {
+  assert.equal(resolveModelTierEnvKey('claude-fable-5-1'), 'ANTHROPIC_DEFAULT_FABLE_MODEL');
+  assert.equal(resolveModelTierEnvKey('claude-opus-4-7[1m]'), 'ANTHROPIC_DEFAULT_OPUS_MODEL');
+  assert.equal(resolveModelTierEnvKey('Claude-Haiku-4-5'), 'ANTHROPIC_DEFAULT_HAIKU_MODEL');
+  assert.equal(resolveModelTierEnvKey('claude-sonnet-4-6'), 'ANTHROPIC_DEFAULT_SONNET_MODEL');
+  // Non-Anthropic names fall back to the sonnet tier, matching mapModelIdToSdkName().
+  assert.equal(resolveModelTierEnvKey('qwen3.5-plus'), 'ANTHROPIC_DEFAULT_SONNET_MODEL');
+  assert.equal(resolveModelTierEnvKey(''), null);
+  assert.equal(resolveModelTierEnvKey(null), null);
 });

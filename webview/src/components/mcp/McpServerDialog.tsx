@@ -20,9 +20,6 @@ export function McpServerDialog({ server, existingIds = [], currentProvider = 'c
   const [saving, setSaving] = useState(false);
   const [jsonContent, setJsonContent] = useState('');
   const [parseError, setParseError] = useState('');
-  // Claude-only config scope. Codex is global-only, so the selector is hidden
-  // and the value is ignored by the backend for Codex.
-  const [scope, setScope] = useState<'user' | 'local'>(server?.scope ?? 'user');
   const editorRef = useRef<HTMLTextAreaElement>(null);
 
   // Placeholder examples based on provider
@@ -152,7 +149,6 @@ export function McpServerDialog({ server, existingIds = [], currentProvider = 'c
               gemini: false,
             },
             enabled: true,
-            scope,
           };
           servers.push(newServer);
         }
@@ -178,7 +174,6 @@ export function McpServerDialog({ server, existingIds = [], currentProvider = 'c
             gemini: false,
           },
           enabled: true,
-          scope,
         };
         servers.push(newServer);
       }
@@ -253,23 +248,6 @@ export function McpServerDialog({ server, existingIds = [], currentProvider = 'c
           <p className="dialog-desc">
             {t('mcp.serverDialog.description')}
           </p>
-
-          {!isCodexMode && (
-            <div className="mcp-scope-row">
-              <label className="mcp-scope-label">{t('mcp.serverDialog.scope.label')}</label>
-              <select
-                className="mcp-scope-select"
-                value={scope}
-                onChange={(e) => setScope(e.target.value as 'user' | 'local')}
-              >
-                <option value="user">{t('mcp.serverDialog.scope.user')}</option>
-                <option value="local">{t('mcp.serverDialog.scope.local')}</option>
-              </select>
-              <span className="mcp-scope-hint">
-                {scope === 'user' ? t('mcp.serverDialog.scope.userHint') : t('mcp.serverDialog.scope.localHint')}
-              </span>
-            </div>
-          )}
 
           <div className="json-editor">
             <div className="line-numbers">

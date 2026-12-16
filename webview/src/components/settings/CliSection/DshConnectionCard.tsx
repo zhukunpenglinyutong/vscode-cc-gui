@@ -1,6 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { openBrowser } from '../../../utils/bridge';
+import { CliCardDetails } from './CliCardMeta';
+import DshCardHeader from './DshCardHeader';
+import DshMoreMenu from './DshMoreMenu';
+import DshStatusBadge from './DshStatusBadge';
+import type { DshStateKey, DshStatusPayload } from './dshTypes';
+import { useCliMetaOverflow } from './useCliMetaOverflow';
 import styles from './style.module.less';
 
 /**
@@ -15,29 +20,6 @@ import styles from './style.module.less';
  * DSH (DeepSeek Harness) runs as one persistent local `dsh web` host; the
  * plugin adopts an already-running host and never kills adopted processes.
  */
-
-interface DshStatusPayload {
-  success?: boolean;
-  installed?: boolean;
-  version?: string | null;
-  bin?: string;
-  origin?: string;
-  hostRunning?: boolean;
-  ownership?: 'spawned' | 'adopted' | null;
-  error?: string;
-  describe?: {
-    version?: string;
-    provider?: string;
-    model?: string;
-    attachedSessions?: number;
-  };
-  settings?: {
-    bin?: string;
-    host?: string;
-    port?: number;
-    autoStart?: boolean;
-  };
-}
 
 const DSH_STATUS_TIMEOUT_MS = 30_000;
 
@@ -58,7 +40,12 @@ const parsePayload = (dataOrStr: string | DshStatusPayload): DshStatusPayload | 
   }
 };
 
-const DshConnectionCard = () => {
+interface DshConnectionCardProps {
+  /** Nested under the DeepSeek Harness group — role row, not a second product. */
+  nested?: boolean;
+}
+
+const DshConnectionCard = ({ nested = false }: DshConnectionCardProps) => {
   const { t } = useTranslation();
   const [status, setStatus] = useState<DshStatusPayload | null>(null);
   const [busy, setBusy] = useState(false);
@@ -117,7 +104,7 @@ const DshConnectionCard = () => {
   const origin = status?.origin || '';
   const ownership = status?.ownership;
 
-  let stateKey: 'checking' | 'notInstalled' | 'notRunning' | 'connected';
+  let stateKey: DshStateKey;
   if (busy && !status) {
     stateKey = 'checking';
   } else if (status && installed === false) {
@@ -130,46 +117,35 @@ const DshConnectionCard = () => {
     stateKey = 'checking';
   }
 
-  const stateBadgeClass =
-    stateKey === 'connected' ? styles.ok : stateKey === 'checking' ? '' : styles.missing;
+  const canStart = (stateKey === 'notRunning' || stateKey === 'notInstalled') && installed !== false;
+  const canOpenWebUi = stateKey === 'connected' && Boolean(origin);
+  const canStop = stateKey === 'connected' && ownership === 'spawned';
+  const hint = t('settings.cli.dsh.hint');
+  const rowHint = nested ? t('settings.cli.dsh.rowHint') : hint;
+  const connectedModel = [status?.describe?.provider, status?.describe?.model].filter(Boolean).join('/');
+  const connectedDetails = stateKey === 'connected' && origin ? [origin, connectedModel].filter(Boolean).join(' · ') : '';
+  const meta = connectedDetails || status?.error || rowHint;
+  const detailText = connectedDetails || status?.error || hint;
+  const disclosure = useCliMetaOverflow(meta, detailText !== meta);
 
   return (
-    <div className={`${styles.cliCard} ${styles.dshCard}`}>
-      <div className={styles.cliMain}>
-        <div className={styles.cliIcon}>
-          <span className="codicon codicon-server-process" aria-hidden="true" />
-        </div>
-        <span className={styles.cliName}>{t('settings.cli.dsh.cardTitle')}</span>
-        {status?.version && <span className={styles.versionBadge}>v{status.version}</span>}
-        <span className={styles.cliMeta} title={status?.error || origin}>
-          {stateKey === 'connected' && origin
-            ? `${origin} · ${status?.describe?.provider ?? ''}/${status?.describe?.model ?? ''}`
-            : status?.error || t('settings.cli.dsh.hint')}
-        </span>
-      </div>
+    <div
+      className={styles.hostRow}
+      data-testid="dsh-host-card"
+    >
+      <div className={styles.cliRow}>
+        <DshCardHeader
+          nested={nested}
+          status={status}
+          meta={meta}
+          fullTooltip={detailText}
+          disclosure={disclosure}
+        />
 
-      <div className={styles.cliActions}>
-        <span className={`${styles.statusBadge} ${stateBadgeClass}`}>
-          {busy && <span className="codicon codicon-loading codicon-modifier-spin" aria-hidden="true" />}
-          {t(`settings.cli.dsh.state.${stateKey}`)}
-          {stateKey === 'connected' && ownership === 'adopted' && (
-            <span title={t('settings.cli.dsh.adoptedHint')}> · {t('settings.cli.dsh.adopted')}</span>
-          )}
-        </span>
+        <div className={styles.cliActions}>
+          <DshStatusBadge busy={busy} stateKey={stateKey} ownership={ownership} />
 
-        <div className={styles.actionButtons}>
-          {stateKey === 'connected' && origin && (
-            <button
-              type="button"
-              className={styles.iconBtn}
-              onClick={() => openBrowser(origin)}
-              title={t('settings.cli.dsh.openWebUi')}
-              aria-label={t('settings.cli.dsh.openWebUi')}
-            >
-              <span className="codicon codicon-globe" />
-            </button>
-          )}
-          {(stateKey === 'notRunning' || stateKey === 'notInstalled') && installed !== false && (
+          {canStart ? (
             <button
               type="button"
               className={styles.primaryBtn}
@@ -179,34 +155,20 @@ const DshConnectionCard = () => {
               <span className="codicon codicon-play" aria-hidden="true" />
               {t('settings.cli.dsh.startHost')}
             </button>
-          )}
-          {stateKey === 'connected' && ownership === 'spawned' && (
-            <button
-              type="button"
-              className={styles.ghostBtn}
-              disabled={busy}
-              onClick={() => request('stop_dsh_host')}
-              title={t('settings.cli.dsh.stopHost')}
-            >
-              <span className="codicon codicon-debug-stop" aria-hidden="true" />
-              {t('settings.cli.dsh.stopHostShort')}
-            </button>
-          )}
-        </div>
+          ) : null}
 
-        <label
-          className={styles.dshAutoStart}
-          title={status ? undefined : t('settings.cli.dsh.state.checking')}
-        >
-          <input
-            type="checkbox"
-            checked={status?.settings?.autoStart !== false}
-            disabled={!status}
-            onChange={(e) => toggleAutoStart(e.target.checked)}
+          <DshMoreMenu
+            busy={busy}
+            status={status}
+            origin={origin}
+            canOpenWebUi={canOpenWebUi}
+            canStop={canStop}
+            onStopHost={() => request('stop_dsh_host')}
+            onToggleAutoStart={toggleAutoStart}
           />
-          <span>{t('settings.cli.dsh.autoStart')}</span>
-        </label>
+        </div>
       </div>
+      <CliCardDetails id={disclosure.detailsId} expanded={disclosure.expanded} description={detailText} />
     </div>
   );
 };

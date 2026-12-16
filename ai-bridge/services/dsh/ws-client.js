@@ -74,7 +74,6 @@ export class DshWebSocket extends EventEmitter {
   #handshakeDone = false;
   #handshakeBuffer = Buffer.alloc(0);
   #closed = false;
-  #deadlineTimer = null;
 
   /**
    * @param {string} url ws:// or wss:// URL
@@ -119,14 +118,6 @@ export class DshWebSocket extends EventEmitter {
       this.#fail(new Error('dsh mux WebSocket timed out'));
     });
 
-    // Absolute connect deadline: socket.setTimeout is an inactivity timeout
-    // that resets on every received byte, so a slow-drip peer could stall the
-    // handshake forever. This timer never resets and is cleared only when the
-    // handshake completes (or the socket fails/closes).
-    this.#deadlineTimer = setTimeout(() => {
-      this.#fail(new Error('dsh mux WebSocket timed out'));
-    }, timeoutMs);
-
     this.#socket.on('data', (chunk) => this.#onData(chunk, key));
     this.#socket.on('error', (error) => this.#fail(error));
     this.#socket.on('close', () => {
@@ -151,7 +142,6 @@ export class DshWebSocket extends EventEmitter {
       return;
     }
     this.#closed = true;
-    this.#clearDeadline();
     try {
       if (this.#socket && this.#handshakeDone) {
         this.#socket.write(encodeFrame(OPCODES.CLOSE, Buffer.alloc(0)));
@@ -167,19 +157,11 @@ export class DshWebSocket extends EventEmitter {
     return !this.#closed && this.#handshakeDone;
   }
 
-  #clearDeadline() {
-    if (this.#deadlineTimer) {
-      clearTimeout(this.#deadlineTimer);
-      this.#deadlineTimer = null;
-    }
-  }
-
   #fail(error) {
     if (this.#closed) {
       return;
     }
     this.#closed = true;
-    this.#clearDeadline();
     this.emit('error', error);
     try {
       this.#socket?.destroy();
@@ -209,7 +191,6 @@ export class DshWebSocket extends EventEmitter {
         }
         this.#handshakeDone = true;
         this.#socket.setTimeout(0);
-        this.#clearDeadline();
         this.emit('open');
         if (rest.length > 0) {
           this.#buffer = Buffer.concat([this.#buffer, rest]);

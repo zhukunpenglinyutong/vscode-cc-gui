@@ -279,6 +279,7 @@ function isVisibleWhitespace(char: string): boolean {
   return isWhitespace(char) && !INVISIBLE_CHAR_REGEX.test(char);
 }
 
+
 /**
  * Detect @ file reference trigger
  * Note: Skip rendered file tags to avoid false triggers after file tags

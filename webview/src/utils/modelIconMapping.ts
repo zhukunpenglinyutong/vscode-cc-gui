@@ -110,6 +110,8 @@ const PROVIDER_TO_VENDOR: Record<string, ModelVendor> = {
   'kimi-coding': 'kimi',
   zhipu: 'zhipu',
   minimax: 'minimax',
+  // Runtime CLI provider id (ProviderSelect, BlinkingLogo, CliSection)
+  zcode: 'zcode',
   xiaomi: 'xiaomi',
   'xiaomi-plan': 'xiaomi',
   bailian: 'bailian',
@@ -121,12 +123,9 @@ const PROVIDER_TO_VENDOR: Record<string, ModelVendor> = {
   'opencode-go': 'opencode',
   // Runtime CLI provider id (ProviderSelect, BlinkingLogo, CliSection)
   pi: 'pi',
-  // Runtime CLI provider id (ProviderSelect, BlinkingLogo, CliSection)
   omp: 'omp',
   // DeepSeek Harness — brand follows DeepSeek.
   dsh: 'deepseek',
-  // Runtime CLI provider id (ProviderSelect, BlinkingLogo, CliSection)
-  zcode: 'zcode',
   openrouter: 'openrouter',
 };
 

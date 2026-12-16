@@ -1,5 +1,6 @@
 import { useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { ImagePreviewOverlay } from '../ImagePreviewOverlay';
 import type { Attachment, AttachmentListProps } from './types';
 import { isImageAttachment } from './types';
 
@@ -75,6 +76,15 @@ export const AttachmentList = ({
             className="attachment-item"
             onClick={() => handleClick(attachment)}
             title={attachment.fileName}
+            role="button"
+            tabIndex={0}
+            aria-label={attachment.fileName}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                handleClick(attachment);
+              }
+            }}
           >
             {isImageAttachment(attachment) ? (
               <img
@@ -104,26 +114,13 @@ export const AttachmentList = ({
 
       {/* Image preview dialog */}
       {previewImage && (
-        <div
-          className="image-preview-overlay"
-          onClick={closePreview}
-          onKeyDown={(e) => e.key === 'Escape' && closePreview()}
-          tabIndex={0}
-        >
-          <img
-            className="image-preview-content"
-            src={`data:${previewImage.mediaType};base64,${previewImage.data}`}
-            alt={previewImage.fileName}
-            onClick={(e) => e.stopPropagation()}
-          />
-          <button
-            className="image-preview-close"
-            onClick={closePreview}
-            title={t('chat.closePreview')}
-          >
-            ×
-          </button>
-        </div>
+        <ImagePreviewOverlay
+          src={`data:${previewImage.mediaType};base64,${previewImage.data}`}
+          alt={previewImage.fileName}
+          dialogTitle={t('chat.imagePreview')}
+          closeTitle={t('chat.closePreview')}
+          onClose={closePreview}
+        />
       )}
     </>
   );

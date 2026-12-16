@@ -1,13 +1,7 @@
 /**
  * Codex utility functions.
- * Logging, environment config, SDK initialization, reconnect helpers, and error handling.
+ * Logging, environment config, permission compatibility, and reconnect helpers.
  */
-
-import { loadCodexSdk, isCodexSdkAvailable } from '../../utils/sdk-loader.js';
-import { CodexPermissionMapper } from '../../utils/permission-mapper.js';
-
-// SDK cache
-let codexSdk = null;
 
 // ========== Debug Logging Configuration ==========
 // Log levels: 0 = off, 1 = errors only, 2 = warnings, 3 = info, 4 = debug, 5 = verbose
@@ -21,7 +15,7 @@ export const DEBUG_LEVEL = process.env.CODEX_DEBUG_LEVEL ? parseInt(process.env.
  */
 export function debugLog(level, tag, ...args) {
   if (DEBUG_LEVEL >= level) {
-    console.log(`[${tag}]`, ...args);
+    console.error(`[${tag}]`, ...args);
   }
 }
 
@@ -29,7 +23,10 @@ export function debugLog(level, tag, ...args) {
 export const logWarn = (tag, ...args) => debugLog(2, tag, ...args);
 export const logInfo = (tag, ...args) => debugLog(3, tag, ...args);
 export const logDebug = (tag, ...args) => debugLog(4, tag, ...args);
-export const CODEX_NATIVE_AUTO_REVIEW_MIN_VERSION = '0.146.0';
+// First CLI whose bundled catalog covers the plugin's built-in models. Older CLIs
+// still run but warn about fallback model metadata on every turn, and 0.123.x or
+// earlier also reject approvalsReviewer="auto_review" outright.
+export const CODEX_CLI_RECOMMENDED_MIN_VERSION = '0.160.0';
 export const VALID_SANDBOX_MODES = new Set(['read-only', 'workspace-write', 'danger-full-access']);
 export const VALID_APPROVAL_POLICIES = new Set(['never', 'on-request', 'on-failure']);
 // Note: 'untrusted' was removed in Codex CLI v0.149.0 - its semantics were merged
@@ -40,11 +37,26 @@ export const CODEX_CLI_ENV_BLOCKLIST = new Set([
   'CODEX_SANDBOX_MODE',
   'CODEX_SANDBOX',
   'CODEX_SANDBOX_NETWORK_DISABLED',
-  'CODEX_CI',
+  'CODEX_CI'
+]);
+export const CODEX_PROXY_ENV_OPT_IN = 'CC_GUI_CODEX_INHERIT_PROXY';
+// Codex connects directly (including through OS-level TUN routing) unless a
+// user explicitly opts into inheriting Rider's HTTP/SOCKS proxy environment.
+export const PROXY_ENV_KEYS = new Set([
   'HTTP_PROXY',
   'HTTPS_PROXY',
-  'NO_PROXY'
+  'ALL_PROXY',
+  'NPM_CONFIG_PROXY',
+  'NPM_CONFIG_HTTPS_PROXY'
 ]);
+
+function shouldInheritProxyEnvironment(baseEnv) {
+  const optInEntry = Object.entries(baseEnv).find(
+    ([key]) => key.toUpperCase() === CODEX_PROXY_ENV_OPT_IN
+  );
+  const value = optInEntry?.[1];
+  return typeof value === 'string' && /^(1|true|yes|on)$/i.test(value.trim());
+}
 
 /**
  * Reads sandbox mode override from environment variables.
@@ -60,25 +72,6 @@ export function resolveSandboxModeOverride() {
     return '';
   }
   return value;
-}
-
-/**
- * Normalizes an explicit sandbox mode from the UI/request payload.
- * Returns an empty string when no valid override should be applied.
- */
-export function normalizeRequestedSandboxMode(value) {
-  if (typeof value !== 'string') {
-    return '';
-  }
-  const trimmed = value.trim();
-  if (!trimmed) {
-    return '';
-  }
-  if (!VALID_SANDBOX_MODES.has(trimmed)) {
-    logWarn('PERM_DEBUG', `Ignore invalid requested Codex sandbox mode: ${trimmed}`);
-    return '';
-  }
-  return trimmed;
 }
 
 /**
@@ -109,12 +102,19 @@ export function buildCodexCliEnvironment(baseEnv) {
     return { cliEnv, removedKeys };
   }
 
+  const inheritProxyEnvironment = shouldInheritProxyEnvironment(baseEnv);
+
   for (const [key, rawValue] of Object.entries(baseEnv)) {
     if (typeof rawValue !== 'string' || rawValue.length === 0) {
       continue;
     }
     const normalizedKey = key.toUpperCase();
     if (CODEX_CLI_ENV_BLOCKLIST.has(normalizedKey)) {
+      removedKeys.push(key);
+      continue;
+    }
+    if (normalizedKey === CODEX_PROXY_ENV_OPT_IN ||
+        (!inheritProxyEnvironment && PROXY_ENV_KEYS.has(normalizedKey))) {
       removedKeys.push(key);
       continue;
     }
@@ -125,22 +125,9 @@ export function buildCodexCliEnvironment(baseEnv) {
 }
 
 /**
- * Run Codex work without inheriting proxy pollution into the CLI child.
- *
- * Concurrent multi-window turns must not mutate process.env for the whole
- * turn duration (that would re-serialize everything). Isolation is done by
- * `buildCodexCliEnvironment()`, which strips proxy keys from the child env
- * map passed to spawn. This helper remains as a no-op wrapper for call-sites.
- */
-export async function withCodexProxyEnvSuppressed(fn) {
-  return fn();
-}
-
-/**
- * Sets an explicit approval reviewer in Codex CLI configuration.
- * The TypeScript SDK serializes `config` entries as `--config key=value`, while
- * approval policy and sandbox mode remain thread options. Non-auto modes explicitly
- * select the `user` reviewer so resumed threads cannot inherit `auto_review`.
+ * Adds an explicit native approval reviewer to a settings object.
+ * The persistent app-server service sends this value through thread/turn
+ * settings; it is retained here for legacy probe compatibility.
  *
  * @param {object} codexOptions
  * @param {object} permissionConfig
@@ -156,13 +143,28 @@ export function applyCodexApprovalsReviewerConfig(codexOptions, permissionConfig
 }
 
 /**
- * Check whether an installed Codex SDK can honor approvals_reviewer.
+ * Read the CLI version from the app-server's initialize user agent, e.g.
+ * `codemoss_intellij/0.164.0 (Mac OS 27.0.1; arm64) unknown (codemoss_intellij; 0.6.4)`.
+ * Local builds report 0.0.0, which says nothing about their age.
+ *
+ * @param {unknown} userAgent
+ * @returns {string|null} the x.y.z version, or null when it is not proven
+ */
+export function parseCodexCliVersion(userAgent) {
+  const version = typeof userAgent === 'string' ? userAgent.trim().match(/^[^/\s]+\/(\d+\.\d+\.\d+)/)?.[1] : null;
+  return version && version !== '0.0.0' ? version : null;
+}
+
+/**
+ * Check whether a proven CLI version is below the recommended minimum.
+ * An unknown version is never reported as outdated.
+ *
  * @param {string|null|undefined} version
  * @returns {boolean}
  */
-export function isCodexNativeAutoReviewSupported(version) {
+export function isCodexCliOutdated(version) {
   const actual = typeof version === 'string' ? version.trim().match(/^(?:v)?(\d+)\.(\d+)\.(\d+)/) : null;
-  const required = CODEX_NATIVE_AUTO_REVIEW_MIN_VERSION.match(/^(\d+)\.(\d+)\.(\d+)/);
+  const required = CODEX_CLI_RECOMMENDED_MIN_VERSION.match(/^(\d+)\.(\d+)\.(\d+)/);
   if (!actual || !required) {
     return false;
   }
@@ -171,10 +173,10 @@ export function isCodexNativeAutoReviewSupported(version) {
     const actualPart = Number(actual[index]);
     const requiredPart = Number(required[index]);
     if (actualPart !== requiredPart) {
-      return actualPart > requiredPart;
+      return actualPart < requiredPart;
     }
   }
-  return true;
+  return false;
 }
 
 export function normalizeCodexPermissionMode(mode) {
@@ -193,27 +195,6 @@ export function normalizeCodexPermissionMode(mode) {
     return 'acceptEdits';
   }
   return trimmed;
-}
-
-/**
- * Normalize the UI `streaming` flag for Codex.
- * - Explicit false-like values → false (final MESSAGE only, no CONTENT_DELTA)
- * - Explicit true-like values → true
- * - null/undefined/empty → true (preserve historical progressive path)
- */
-export function normalizeCodexStreamingFlag(value) {
-  if (value === false || value === 0) return false;
-  if (value === true || value === 1) return true;
-  if (typeof value === 'string') {
-    const trimmed = value.trim().toLowerCase();
-    if (trimmed === 'false' || trimmed === '0' || trimmed === 'off' || trimmed === 'no') {
-      return false;
-    }
-    if (trimmed === 'true' || trimmed === '1' || trimmed === 'on' || trimmed === 'yes') {
-      return true;
-    }
-  }
-  return true;
 }
 
 export function isAutoEditPermissionMode(mode) {
@@ -236,22 +217,6 @@ export const emitStatusMessage = (emitMessage, message) => {
   emitMessage({ type: 'status', message: status });
 };
 
-/**
- * Ensure Codex SDK is loaded.
- */
-export async function ensureCodexSdk() {
-  if (!codexSdk) {
-    if (!isCodexSdkAvailable()) {
-      const error = new Error('Codex SDK not installed. Please install via Settings > Dependencies.');
-      error.code = 'SDK_NOT_INSTALLED';
-      error.provider = 'codex';
-      throw error;
-    }
-    codexSdk = await loadCodexSdk();
-  }
-  return codexSdk;
-}
-
 export const MAX_TOOL_RESULT_CHARS = 20000;
 export const RAW_EVENT_LOG_MAX_CHARS = 12000;
 
@@ -263,130 +228,3 @@ export const AGENTS_FILE_NAMES = ['AGENTS.override.md', 'AGENTS.md', 'CLAUDE.md'
 export const SESSION_PATCH_SCAN_MAX_LINES = 2000;
 export const SESSION_PATCH_SCAN_MAX_FILES = 5000;
 export const SESSION_CONTEXT_SCAN_MAX_LINES = 1200;
-
-/**
- * Build error response with helpful diagnostics
- *
- * @param {Error} error - The error object
- * @returns {object} Structured error payload
- */
-/**
- * Detect whether a Codex error is caused by invalid ~/.codex/config.toml.
- * These fail before any network call, so they must not be framed as network issues.
- *
- * @param {string} rawError
- * @returns {boolean}
- */
-export function isCodexConfigError(rawError) {
-  const text = String(rawError || '');
-  return (
-    text.includes('config.toml') ||
-    text.includes('duplicate key') ||
-    text.includes('reserved built-in provider') ||
-    text.includes('Invalid configuration') ||
-    text.includes('failed to load configuration') ||
-    text.includes('Error loading config')
-  );
-}
-
-/**
- * Build a user-facing tip for known config.toml problems.
- *
- * @param {string} rawError
- * @returns {string}
- */
-export function buildCodexConfigErrorTip(rawError) {
-  const text = String(rawError || '');
-  if (text.includes('duplicate key')) {
-    return [
-      'Cause: a key is defined more than once in ~/.codex/config.toml (for example model_provider).',
-      'Fix: open the file and keep only one definition of each top-level key, then retry.',
-    ].join('\n');
-  }
-  if (text.includes('reserved built-in provider')) {
-    return [
-      'Cause: custom model_providers cannot use built-in IDs such as "openai".',
-      'Fix: rename your provider, for example:',
-      '  model_provider = "openai-custom"',
-      '  [model_providers.openai-custom]',
-      'Both names must match. Do not use [model_providers.openai].',
-    ].join('\n');
-  }
-  return [
-    'Cause: Codex failed to load ~/.codex/config.toml.',
-    'Fix: open the file, correct the syntax/keys reported above, then retry.',
-    'Tip: custom Base URL providers must use a non-reserved provider id (not "openai").',
-  ].join('\n');
-}
-
-export function buildErrorPayload(error) {
-  const rawError = error?.message || String(error);
-  const errorName = error?.name || 'Error';
-
-  // Detect common error types
-  const isAuthError = rawError.includes('API key') ||
-                      rawError.includes('authentication') ||
-                      rawError.includes('unauthorized') ||
-                      rawError.includes('401') ||
-                      rawError.includes('Missing environment variable') ||
-                      rawError.includes('CODEX_API_KEY');
-
-  const isNetworkError = rawError.includes('ECONNREFUSED') ||
-                         rawError.includes('ETIMEDOUT') ||
-                         rawError.includes('network') ||
-                         rawError.includes('fetch failed');
-
-  const isConfigError = isCodexConfigError(rawError);
-
-  let userMessage;
-
-  if (isConfigError) {
-    userMessage = [
-      'Codex configuration error:',
-      `- Error message: ${rawError}`,
-      '',
-      buildCodexConfigErrorTip(rawError),
-    ].join('\n');
-  } else if (isAuthError) {
-    userMessage = [
-      'Codex authentication error:',
-      `- Error message: ${rawError}`,
-      '',
-      'Please check the following:',
-      '1. Is the Codex API Key in plugin settings correct',
-      '2. Does the API Key have sufficient permissions',
-      '3. If using a custom Base URL, please confirm the address is correct',
-      '',
-      'Tip: Codex requires a valid OpenAI API Key'
-    ].join('\n');
-  } else if (isNetworkError) {
-    userMessage = [
-      'Codex network error:',
-      `- Error message: ${rawError}`,
-      '',
-      'Please check:',
-      '1. Is the network connection working',
-      '2. If using a proxy, please confirm proxy configuration',
-      '3. Is the firewall blocking the connection'
-    ].join('\n');
-  } else {
-    userMessage = [
-      'Codex error:',
-      `- Error message: ${rawError}`,
-      '',
-      'Please check network connection and Codex configuration'
-    ].join('\n');
-  }
-
-  return {
-    success: false,
-    error: userMessage,
-    details: {
-      rawError,
-      errorName,
-      isAuthError,
-      isNetworkError,
-      isConfigError,
-    }
-  };
-}

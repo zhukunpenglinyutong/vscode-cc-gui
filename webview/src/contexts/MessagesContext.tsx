@@ -1,5 +1,4 @@
-import { createContext, useContext, useMemo, useState, useEffect, useRef, type ReactNode } from 'react';
-import { readPageState, readTranscript, savePageState } from './pageState';
+import { createContext, useContext, useMemo, useState, type ReactNode } from 'react';
 import type { ClaudeMessage, SubagentHistoryResponse } from '../types';
 
 export const DEFAULT_STATUS = 'ready';
@@ -27,31 +26,19 @@ const MessagesContext = createContext<MessagesContextValue | null>(null);
  * Provides messages flow state (messages, subagent histories, loading, streaming).
  * Stage 1 of TASK-P1-01 (App.tsx God Component decomposition).
  *
+ * task_events live in SubagentContext's TaskEventProvider, NOT here, so that
+ * task_event updates do not invalidate this context's value and re-render
+ * every consumer of it.
+ *
  * Currently only App.tsx consumes this context. As subsequent stages migrate
  * downstream hooks (useWindowCallbacks, useMessageSender, useSessionManagement)
  * to read setters via useMessages() directly, prop drilling will collapse.
  */
 export function MessagesProvider({ children }: { children: ReactNode }) {
-  const [messages, setMessages] = useState(readTranscript);
+  const [messages, setMessages] = useState<ClaudeMessage[]>([]);
   const [subagentHistories, setSubagentHistories] = useState<Record<string, SubagentHistoryResponse>>({});
   const [status, setStatus] = useState<string>(DEFAULT_STATUS);
-  const [loading, setLoading] = useState(() => readPageState().loading === true);
-  // The host replays the in-progress answer. Save accepted prompts and settled
-  // replies, avoiding a full transcript serialization for every text delta.
-  const savedPrompt = useRef<ClaudeMessage | null | undefined>(undefined);
-  useEffect(() => {
-    if (!loading) {
-      savedPrompt.current = undefined;
-      savePageState({ messages, loading });
-      return;
-    }
-    const prompt = messages.at(-1)?.isStreaming ? messages.at(-2) : messages.at(-1);
-    // Structural records and errors may land before stream_end. Those are
-    // replayed by the host, so only a newly accepted prompt advances the cache.
-    if (savedPrompt.current !== undefined && (!prompt?.isOptimistic || savedPrompt.current === prompt)) return;
-    savedPrompt.current = prompt ?? null;
-    savePageState({ messages: messages.at(-1)?.isStreaming ? messages.slice(0, -1) : messages, loading });
-  }, [messages, loading]);
+  const [loading, setLoading] = useState<boolean>(false);
   const [loadingStartTime, setLoadingStartTime] = useState<number | null>(null);
   const [isThinking, setIsThinking] = useState<boolean>(false);
   const [streamingActive, setStreamingActive] = useState<boolean>(false);

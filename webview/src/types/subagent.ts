@@ -39,18 +39,25 @@ export interface TaskEvent {
 export type TaskEventMap = Record<string, TaskEvent>;
 
 export interface SubagentHistoryResponse {
+  /** Bounded history keeps the initial task and newest records, with an explicit gap. */
+  truncated?: boolean;
+  omittedRecords?: number;
   success: boolean;
   /** True only when the sidechain transcript ends with an assistant end_turn. */
   completed?: boolean;
   toolUseId?: string;
+  /** Followup call that owns this read, so a previous task cannot supply its report. */
+  nativeTaskId?: string;
+  /** Proven prior terminal turn; null clears it after the next native turn is observed. */
+  nativeTaskPreviousTurnId?: string | null;
+  latestTurnId?: string;
+  latestTurnStatus?: string;
   agentId?: string;
-  /** Codex agent path (task_name) used to locate the sidechain rollout file. */
   agentPath?: string;
   sessionId?: string;
-  /** Provider the response belongs to; late responses from other sessions are dropped. */
   provider?: string;
-  /** Lifecycle status snapshot reported by the backend, when available. */
   status?: SubagentStatus;
+  resultText?: string;
   error?: string;
   messages?: unknown[];
 }
@@ -60,10 +67,16 @@ export interface SubagentStatusSnapshot {
   success: boolean;
   completed?: boolean;
   toolUseId?: string;
+  nativeTaskId?: string;
+  nativeTaskPreviousTurnId?: string | null;
+  latestTurnId?: string;
+  latestTurnStatus?: string;
   agentId?: string;
   agentPath?: string;
   status?: SubagentStatus;
+  resultText?: string;
   error?: string;
+  messages?: unknown[];
 }
 
 /** Batched response for restoring Codex subagent lifecycle state. */
@@ -80,6 +93,12 @@ export interface SubagentStatusesResponse {
 export interface SubagentInfo {
   /** Unique identifier (tool_use block id) */
   id: string;
+  /** Original launch tool id when one native call opens several child threads. */
+  toolUseId?: string;
+  /** Accepted native followup call whose child state is currently being read. */
+  nativeTaskId?: string;
+  /** Prior terminal native turn excluded while an idle followup is still queued. */
+  nativeTaskPreviousTurnId?: string;
   /** Subagent type (e.g., 'Explore', 'Plan', 'Bash') */
   type: string;
   /** Short description of the task */
@@ -98,7 +117,7 @@ export interface SubagentInfo {
   messageIndex: number;
   /** Stable runtime agent id returned by Claude Code, used to locate sidechain logs */
   agentId?: string;
-  /** Codex agent path (task_name), used to locate the sidechain rollout file */
+  /** Codex agent path derived from spawn_agent task_name. */
   agentPath?: string;
   /** Total runtime in milliseconds */
   totalDurationMs?: number;

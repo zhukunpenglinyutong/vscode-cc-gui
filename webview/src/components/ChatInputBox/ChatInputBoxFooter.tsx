@@ -1,5 +1,5 @@
 import type { TFunction } from 'i18next';
-import type { CodexFastMode, DropdownItemData, DropdownPosition, PermissionMode, ReasoningEffort, SelectedAgent } from './types.js';
+import type { CodexFastMode, DropdownItemData, DropdownPosition, OmpApprovalMode, PermissionMode, ReasoningEffort, SelectedAgent } from './types.js';
 import type { TooltipState } from './hooks/useTooltip.js';
 import { ButtonArea } from './ButtonArea.js';
 import { CompletionDropdown } from './Dropdown/index.js';
@@ -20,13 +20,18 @@ export function ChatInputBoxFooter({
   disabled,
   hasInputContent,
   isLoading,
+  backgroundStopLabel,
   isEnhancing,
   selectedModel,
   permissionMode,
-  codexNativeAutoReviewAvailable = true,
   currentProvider,
+  codexNativeAutoReviewAvailable = true,
   reasoningEffort,
+  claudeUltracode,
+  onClaudeUltracodeChange,
   codexFastMode,
+  dshPreset,
+  ompApprovalMode,
   onSubmit,
   onStop,
   onModeSelect,
@@ -34,8 +39,8 @@ export function ChatInputBoxFooter({
   onProviderSelect,
   onReasoningChange,
   onCodexFastModeChange,
-  dshPreset,
   onDshPresetChange,
+  onOmpApprovalModeChange,
   onEnhancePrompt,
   alwaysThinkingEnabled,
   onToggleThinking,
@@ -45,10 +50,11 @@ export function ChatInputBoxFooter({
   onAgentSelect,
   onOpenAgentSettings,
   onAddModel,
-  onOpenCliSettings,
   onClearAgent,
+  onOpenCliSettings,
   longContextEnabled = true,
   onLongContextChange,
+  addToast,
   fileCompletion,
   commandCompletion,
   agentCompletion,
@@ -61,13 +67,18 @@ export function ChatInputBoxFooter({
   disabled: boolean;
   hasInputContent: boolean;
   isLoading: boolean;
+  backgroundStopLabel?: string;
   isEnhancing: boolean;
   selectedModel: string;
   permissionMode: PermissionMode;
-  codexNativeAutoReviewAvailable?: boolean;
   currentProvider: string;
+  codexNativeAutoReviewAvailable?: boolean;
   reasoningEffort: ReasoningEffort;
+  claudeUltracode?: boolean;
+  onClaudeUltracodeChange?: (enabled: boolean) => void;
   codexFastMode?: CodexFastMode;
+  dshPreset?: string;
+  ompApprovalMode?: OmpApprovalMode;
   onSubmit: () => void;
   onStop?: () => void;
   onModeSelect?: (mode: PermissionMode) => void;
@@ -75,8 +86,8 @@ export function ChatInputBoxFooter({
   onProviderSelect?: (providerId: string) => void;
   onReasoningChange?: (effort: ReasoningEffort) => void;
   onCodexFastModeChange?: (mode: CodexFastMode) => void;
-  dshPreset?: string;
   onDshPresetChange?: (preset: string) => void;
+  onOmpApprovalModeChange?: (mode: OmpApprovalMode) => void;
   onEnhancePrompt: () => void;
   alwaysThinkingEnabled?: boolean;
   onToggleThinking?: (enabled: boolean) => void;
@@ -86,10 +97,11 @@ export function ChatInputBoxFooter({
   onAgentSelect?: (agent: SelectedAgent) => void;
   onOpenAgentSettings?: () => void;
   onAddModel?: () => void;
-  onOpenCliSettings?: () => void;
   onClearAgent: () => void;
+  onOpenCliSettings?: () => void;
   longContextEnabled?: boolean;
   onLongContextChange?: (enabled: boolean) => void;
+  addToast?: (message: string, type: 'info' | 'success' | 'warning' | 'error') => void;
   fileCompletion: CompletionController;
   commandCompletion: CompletionController;
   agentCompletion: CompletionController;
@@ -101,9 +113,15 @@ export function ChatInputBoxFooter({
     isLoading: boolean;
     originalPrompt: string;
     enhancedPrompt: string;
+    usageInfo?: {
+      provider: string | null;
+      model: string | null;
+      resolutionSource: 'manual' | 'auto' | 'unavailable' | null;
+    } | null;
     onUseEnhanced: () => void;
     onKeepOriginal: () => void;
     onClose: () => void;
+    onOpenSettings?: () => void;
   };
   t: TFunction;
 }) {
@@ -114,13 +132,18 @@ export function ChatInputBoxFooter({
         disabled={disabled || isLoading}
         hasInputContent={hasInputContent}
         isLoading={isLoading}
+        backgroundStopLabel={backgroundStopLabel}
         isEnhancing={isEnhancing}
         selectedModel={selectedModel}
         permissionMode={permissionMode}
-        codexNativeAutoReviewAvailable={codexNativeAutoReviewAvailable}
         currentProvider={currentProvider}
+        codexNativeAutoReviewAvailable={codexNativeAutoReviewAvailable}
         reasoningEffort={reasoningEffort}
+        claudeUltracode={claudeUltracode}
+        onClaudeUltracodeChange={onClaudeUltracodeChange}
         codexFastMode={codexFastMode}
+        dshPreset={dshPreset}
+        ompApprovalMode={ompApprovalMode}
         onSubmit={onSubmit}
         onStop={onStop}
         onModeSelect={onModeSelect}
@@ -128,8 +151,8 @@ export function ChatInputBoxFooter({
         onProviderSelect={onProviderSelect}
         onReasoningChange={onReasoningChange}
         onCodexFastModeChange={onCodexFastModeChange}
-        dshPreset={dshPreset}
         onDshPresetChange={onDshPresetChange}
+        onOmpApprovalModeChange={onOmpApprovalModeChange}
         onEnhancePrompt={onEnhancePrompt}
         alwaysThinkingEnabled={alwaysThinkingEnabled}
         onToggleThinking={onToggleThinking}
@@ -139,10 +162,11 @@ export function ChatInputBoxFooter({
         onAgentSelect={(agent) => onAgentSelect?.(agent)}
         onOpenAgentSettings={onOpenAgentSettings}
         onAddModel={onAddModel}
-        onOpenCliSettings={onOpenCliSettings}
         onClearAgent={onClearAgent}
+        onOpenCliSettings={onOpenCliSettings}
         longContextEnabled={longContextEnabled}
         onLongContextChange={onLongContextChange}
+        addToast={addToast}
       />
 
       {/* @ file reference dropdown menu */}
@@ -200,7 +224,7 @@ export function ChatInputBoxFooter({
         onMouseEnter={promptCompletion.handleMouseEnter}
       />
 
-      {/* $ command dropdown menu */}
+      {/* Codex command and skill dropdown menu, available from both / and $ */}
       {dollarCommandCompletion && (
         <CompletionDropdown
           isVisible={dollarCommandCompletion.isOpen}
@@ -242,9 +266,11 @@ export function ChatInputBoxFooter({
         isLoading={promptEnhancer.isLoading}
         originalPrompt={promptEnhancer.originalPrompt}
         enhancedPrompt={promptEnhancer.enhancedPrompt}
+        usageInfo={promptEnhancer.usageInfo}
         onUseEnhanced={promptEnhancer.onUseEnhanced}
         onKeepOriginal={promptEnhancer.onKeepOriginal}
         onClose={promptEnhancer.onClose}
+        onOpenSettings={promptEnhancer.onOpenSettings}
       />
     </>
   );

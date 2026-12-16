@@ -1,12 +1,16 @@
 // hooks/useSettingsThemeSync.ts
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useSyncExternalStore } from 'react';
 import { applyDiffTheme, getStoredDiffTheme, type DiffThemeMode } from '../../../utils/diffTheme';
-import { detectIdeThemeFromDom } from '../../../utils/detectIdeTheme';
 import {
   applyChatBarThemeColor,
   CHAT_BAR_COLOR_STORAGE_KEY,
   isValidHexColor,
 } from '../../../utils/chatBarTheme';
+import {
+  getFontSizeLevel,
+  saveFontSizeLevel,
+  subscribeFontSizeLevel,
+} from '../../../utils/fontSizePreference';
 
 // Extend window type for IDE theme injection
 declare global {
@@ -42,13 +46,9 @@ export function useSettingsThemeSync(): UseSettingsThemeSyncReturn {
     return 'system'; // Default: follow IDE
   });
 
-  // IDE theme state - prefer the host's injected CSS (reliable), then the
-  // Java-injected hint. Used to handle dynamic theme changes.
+  // IDE theme state (prefer Java-injected initial theme, used to handle dynamic changes)
   const [ideTheme, setIdeTheme] = useState<'light' | 'dark' | null>(() => {
-    const detected = detectIdeThemeFromDom();
-    if (detected) {
-      return detected;
-    }
+    // Check if Java has injected the initial theme
     const injectedTheme = window.__INITIAL_IDE_THEME__;
     if (injectedTheme === 'light' || injectedTheme === 'dark') {
       return injectedTheme;
@@ -56,12 +56,8 @@ export function useSettingsThemeSync(): UseSettingsThemeSyncReturn {
     return null;
   });
 
-  // Font size level state (1-6, default is 2, i.e. 90%)
-  const [fontSizeLevel, setFontSizeLevel] = useState<number>(() => {
-    const savedLevel = localStorage.getItem('fontSizeLevel');
-    const level = savedLevel ? parseInt(savedLevel, 10) : 2;
-    return level >= 1 && level <= 6 ? level : 2;
-  });
+  // Java recovery and explicit selections share one snapshot across Settings mounts.
+  const fontSizeLevel = useSyncExternalStore(subscribeFontSizeLevel, getFontSizeLevel);
 
   // Chat background color configuration
   const [chatBgColor, setChatBgColor] = useState<string>(() => {
@@ -81,13 +77,10 @@ export function useSettingsThemeSync(): UseSettingsThemeSyncReturn {
     return '';
   });
 
-  // Shared chat header / status bar color
+  // Shared chat header and status bar color configuration
   const [chatBarColor, setChatBarColor] = useState<string>(() => {
     const saved = localStorage.getItem(CHAT_BAR_COLOR_STORAGE_KEY);
-    if (saved && isValidHexColor(saved)) {
-      return saved;
-    }
-    return '';
+    return saved && isValidHexColor(saved) ? saved : '';
   });
 
   // Diff theme configuration
@@ -97,12 +90,11 @@ export function useSettingsThemeSync(): UseSettingsThemeSyncReturn {
   useEffect(() => {
     const applyTheme = (preference: 'light' | 'dark' | 'system') => {
       if (preference === 'system') {
-        // If following IDE, trust the host's injected CSS over stale state.
-        const resolved = detectIdeThemeFromDom() ?? ideTheme;
-        if (resolved === null) {
-          return; // Wait for the IDE theme to become available
+        // If following IDE, need to wait for IDE theme to load
+        if (ideTheme === null) {
+          return; // Wait for ideTheme to load
         }
-        document.documentElement.setAttribute('data-theme', resolved);
+        document.documentElement.setAttribute('data-theme', ideTheme);
       } else {
         // Explicit light/dark selection, apply immediately
         document.documentElement.setAttribute('data-theme', preference);
@@ -113,26 +105,6 @@ export function useSettingsThemeSync(): UseSettingsThemeSyncReturn {
     // Save to localStorage
     localStorage.setItem('theme', themePreference);
   }, [themePreference, ideTheme]);
-
-  // Font size scaling handler
-  useEffect(() => {
-    // Map level to scale ratio
-    const fontSizeMap: Record<number, number> = {
-      1: 0.8,   // 80%
-      2: 0.9,   // 90% (default)
-      3: 1.0,   // 100%
-      4: 1.1,   // 110%
-      5: 1.2,   // 120%
-      6: 1.4,   // 140%
-    };
-    const scale = fontSizeMap[fontSizeLevel] || 1.0;
-
-    // Apply to root element
-    document.documentElement.style.setProperty('--font-scale', scale.toString());
-
-    // Save to localStorage
-    localStorage.setItem('fontSizeLevel', fontSizeLevel.toString());
-  }, [fontSizeLevel]);
 
   // Chat background color handler
   useEffect(() => {
@@ -156,10 +128,10 @@ export function useSettingsThemeSync(): UseSettingsThemeSyncReturn {
     }
   }, [userMsgColor]);
 
-  // Chat bar (header / status) color handler
+  // Shared chat header and status bar color handler
   useEffect(() => {
     applyChatBarThemeColor(chatBarColor);
-    if (chatBarColor && isValidHexColor(chatBarColor)) {
+    if (isValidHexColor(chatBarColor)) {
       localStorage.setItem(CHAT_BAR_COLOR_STORAGE_KEY, chatBarColor);
     } else {
       localStorage.removeItem(CHAT_BAR_COLOR_STORAGE_KEY);
@@ -177,7 +149,7 @@ export function useSettingsThemeSync(): UseSettingsThemeSyncReturn {
     ideTheme,
     setIdeTheme,
     fontSizeLevel,
-    setFontSizeLevel,
+    setFontSizeLevel: saveFontSizeLevel,
     chatBgColor,
     setChatBgColor,
     userMsgColor,

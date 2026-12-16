@@ -1,6 +1,16 @@
+import { updateClaudeModelCapabilities } from '../utils/claudeModelCapabilities';
 import { act, renderHook } from '@testing-library/react';
-import { useMessageSender } from './useMessageSender';
+import { useLayoutEffect, useState } from 'react';
+import { isLocalContextCommand, useMessageSender } from './useMessageSender';
 import type { UseMessageSenderOptions } from './useMessageSender';
+import { writeClaudeModelMapping } from '../utils/claudeModelMapping';
+import { updateCodexReasoningCapabilities } from '../utils/codexReasoningCapabilities';
+import { useMessageQueue } from './useMessageQueue';
+import {
+  makeQuoteToken,
+  pruneQuoteRegistry,
+  registerQuote,
+} from '../components/ChatInputBox/utils/quoteRegistry';
 
 describe('useMessageSender - /context command', () => {
   const t = ((key: string, opts?: any) => opts?.defaultValue ?? key) as any;
@@ -14,10 +24,8 @@ describe('useMessageSender - /context command', () => {
     reasoningEffort: 'high',
     codexFastMode: 'normal',
     codexNativeAutoReviewAvailable: true,
-    streamingEnabledSetting: true,
     selectedAgent: null,
-    currentSessionId: null,
-    sdkStatusLoaded: true,
+    sdkStatusLoading: false,
     currentSdkInstalled: true,
     chatInputRef: { current: null },
     messagesContainerRef: { current: null },
@@ -35,6 +43,7 @@ describe('useMessageSender - /context command', () => {
     longContextEnabled: false,
     openContextUsageDialog: vi.fn(),
     closeContextUsageDialog: vi.fn().mockReturnValue(true),
+    startCodexCompaction: vi.fn(),
     ...overrides,
   });
 
@@ -47,46 +56,203 @@ describe('useMessageSender - /context command', () => {
   };
 
   beforeEach(() => {
+    updateClaudeModelCapabilities([]);
+    updateCodexReasoningCapabilities([], true);
+    localStorage.clear();
     window.sendToJava = vi.fn();
   });
 
-  afterEach(() => { delete window.__ccguiRequest; });
-
-  it('does not record rejected prompts and only a manual retry can accept them', async () => {
-    const post = vi.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(true);
-    window.__ccguiRequest = post;
-    const opts = createOptions();
-    const { result, rerender } = renderHook(() => useMessageSender(opts));
-    const file = { id: 'one', fileName: 'one.png', mediaType: 'image/png', data: 'YQ==' };
-    expect(await result.current.executeMessage('retry', [file])).toBe(false);
-    expect(opts.setMessages).not.toHaveBeenCalled();
-    expect(opts.setLoading).toHaveBeenLastCalledWith(false);
-    rerender();
-    expect(post).toHaveBeenCalledTimes(1);
-    expect(window.sendToJava).not.toHaveBeenCalled();
-    expect(await result.current.executeMessage('retry', [file])).toBe(true);
-    expect(post).toHaveBeenCalledTimes(2);
-    expect(post.mock.calls[0]).toEqual(post.mock.calls[1]);
-    expect(opts.setMessages).toHaveBeenCalledTimes(1);
+  it.each(['/compact', '/compact Keep unresolved issues.\nPreserve the API decisions.', '/init', '/review 123',
+    '/mcp', '/goal Fix the regression', '/simplify', '/team:review src/main', '/my-skill task'])
+  ('forwards Claude native command %s unchanged in both send paths', command => {
+    for (const attachments of [undefined, [{ id: 'notes', fileName: 'notes.txt', mediaType: 'text/plain', data: 'bm90ZXM=' }]]) {
+      window.sendToJava = vi.fn();
+      const options = createOptions();
+      const { result, unmount } = renderHook(() => useMessageSender(options));
+      act(() => expect(result.current.handleSubmit(command, attachments)).toBe('started'));
+      expect(getBridgePayload(attachments ? 'send_message_with_attachments' : 'send_message').text).toBe(command);
+      expect((window.sendToJava as any).mock.calls.filter(([event]: [string]) => event.startsWith('send_message'))).toHaveLength(1);
+      expect(options.startCodexCompaction).not.toHaveBeenCalled();
+      expect(options.handleModeSelect).not.toHaveBeenCalled();
+      expect(options.openContextUsageDialog).not.toHaveBeenCalled();
+      unmount();
+    }
   });
 
-  it('can stop before acceptance, ignores late success and never retries without attachments', async () => {
-    let accept: (result: boolean) => void = () => {};
-    const post = vi.fn(() => new Promise<boolean>(resolve => { accept = resolve; }));
-    window.__ccguiRequest = post;
-    const opts = createOptions();
+  it.each([false, true])('captures explicit Claude Ultracode=%s without changing effort in both send paths', claudeUltracode => {
+    for (const attachments of [undefined, [{ id: 'a', fileName: 'a.txt', mediaType: 'text/plain', data: 'aGk=' }]]) {
+      window.sendToJava = vi.fn();
+      const { result, unmount } = renderHook(() => useMessageSender(createOptions({ claudeUltracode, reasoningEffort: 'low' })));
+      act(() => result.current.handleSubmit('hello', attachments));
+      expect(getBridgePayload(attachments ? 'send_message_with_attachments' : 'send_message'))
+        .toMatchObject({ claudeUltracode, reasoningEffort: 'low' });
+      unmount();
+    }
+  });
+
+  it('sends native Ultra only to Codex even before the provider-change guard runs', () => {
+    updateCodexReasoningCapabilities([{ id: 'gpt-6-astra', supportedReasoningEfforts: ['high', 'ultra'] }]);
+    const { result, rerender } = renderHook(({ currentProvider }) => useMessageSender(createOptions({
+      currentProvider, selectedModel: currentProvider === 'codex' ? 'gpt-6-astra' : 'claude-opus-5', reasoningEffort: 'ultra',
+    })), { initialProps: { currentProvider: 'codex' } });
+    act(() => result.current.handleSubmit('hello'));
+    expect(getBridgePayload('send_message').reasoningEffort).toBe('ultra');
+    expect(getBridgePayload('send_message')).not.toHaveProperty('claudeUltracode');
+    window.sendToJava = vi.fn();
+    rerender({ currentProvider: 'claude' });
+    act(() => result.current.handleSubmit('hello'));
+    expect(getBridgePayload('send_message').reasoningEffort).toBe('high');
+  });
+
+  it.each([false, true])('uses settled native capabilities before the picker has reconciled Ultra (attachments: %s)', withAttachments => {
+    const { result } = renderHook(() => useMessageSender(createOptions({
+      currentProvider: 'codex', selectedModel: 'custom-model', reasoningEffort: 'ultra',
+    })));
+    act(() => {
+      updateCodexReasoningCapabilities([]);
+      // Deliberately use the old render's callback before any effect can run.
+      result.current.handleSubmit('keep this submission', withAttachments
+        ? [{ id: 'a', fileName: 'a.txt', mediaType: 'text/plain', data: 'aGk=' }] : undefined);
+    });
+    expect(getBridgePayload(withAttachments ? 'send_message_with_attachments' : 'send_message').reasoningEffort).toBe('high');
+  });
+
+  it('defers an unconfirmed Ultra send without starting a turn', () => {
+    const options = createOptions({ currentProvider: 'codex', selectedModel: 'native-model', reasoningEffort: 'ultra' });
+    const { result } = renderHook(() => useMessageSender(options));
+    act(() => result.current.handleSubmit('keep this submission'));
+    expect(window.sendToJava).not.toHaveBeenCalled();
+    expect(options.setMessages).not.toHaveBeenCalled();
+    expect(options.setLoading).not.toHaveBeenCalled();
+    expect(options.addToast).toHaveBeenCalledWith(expect.stringContaining('Checking Ultra availability'), 'info');
+    expect(result.current.reasoningCapabilitiesUnconfirmed).toBe(true);
+  });
+
+  it('retains queued attachments while Ultra is unconfirmed, then sends after native confirmation', () => {
+    const attachments = [{ id: 'a', fileName: 'a.txt', mediaType: 'text/plain', data: 'aGk=' }];
+    const { result } = renderHook(() => {
+      const sender = useMessageSender(createOptions({ currentProvider: 'codex', selectedModel: 'native-model', reasoningEffort: 'ultra' }));
+      return useMessageQueue({ isLoading: sender.reasoningCapabilitiesUnconfirmed, onExecute: sender.handleSubmit });
+    });
+    act(() => result.current.enqueue('queued submission', attachments));
+    expect(result.current.queue).toHaveLength(1);
+    expect(window.sendToJava).not.toHaveBeenCalled();
+    act(() => updateCodexReasoningCapabilities([{ id: 'native-model', supportedReasoningEfforts: ['high', 'ultra'] }]));
+    expect(result.current.queue).toHaveLength(0);
+    expect(getBridgePayload('send_message_with_attachments')).toMatchObject({
+      text: 'queued submission', reasoningEffort: 'ultra',
+      attachments: [{ fileName: 'a.txt', mediaType: 'text/plain', data: 'aGk=' }],
+    });
+  });
+
+  it('retains queued work when capabilities invalidate after render but before the drain effect', () => {
+    updateCodexReasoningCapabilities([{ id: 'native-model', supportedReasoningEfforts: ['high', 'ultra'] }]);
+    const attachments = [{ id: 'race-file', fileName: 'notes.txt', mediaType: 'text/plain', data: 'aGk=' }];
+    const options = createOptions({ currentProvider: 'codex', selectedModel: 'native-model', reasoningEffort: 'ultra' });
+    const { result } = renderHook(() => {
+      const [invalidate, setInvalidate] = useState(false);
+      const sender = useMessageSender(options);
+      useLayoutEffect(() => {
+        if (invalidate) updateCodexReasoningCapabilities([], true);
+      }, [invalidate]);
+      const queue = useMessageQueue({ isLoading: sender.reasoningCapabilitiesUnconfirmed,
+        onExecute: sender.handleSubmit, retryKey: sender.queueRetryKey });
+      return { queue, setInvalidate };
+    });
+    act(() => {
+      result.current.queue.enqueue('survive the drain race', attachments);
+      result.current.setInvalidate(true);
+    });
+    expect(result.current.queue.queue).toHaveLength(1);
+    expect(result.current.queue.queue[0]).toMatchObject({ content: 'survive the drain race', attachments });
+    expect(options.setMessages).not.toHaveBeenCalled();
+    expect(window.sendToJava).not.toHaveBeenCalled();
+    act(() => updateCodexReasoningCapabilities([{ id: 'native-model', supportedReasoningEfforts: ['high', 'ultra'] }]));
+    expect(result.current.queue.queue).toHaveLength(0);
+    expect(getBridgePayload('send_message_with_attachments')).toMatchObject({ text: 'survive the drain race', reasoningEffort: 'ultra' });
+    expect(vi.mocked(window.sendToJava!).mock.calls.filter(([line]) => line.startsWith('send_message_with_attachments:'))).toHaveLength(1);
+  });
+
+  it('retains a refused bridge dispatch without leaving a duplicate optimistic user bubble', () => {
+    delete window.sendToJava;
+    const options = createOptions();
+    const { result } = renderHook(() => {
+      const [messages, setMessages] = useState<import('../types').ClaudeMessage[]>([]);
+      const sender = useMessageSender({ ...options, setMessages });
+      const queue = useMessageQueue({ isLoading: false, onExecute: sender.handleSubmit, retryKey: sender.queueRetryKey });
+      return { queue, messages };
+    });
+    act(() => result.current.queue.enqueue('keep my refused message'));
+    expect(result.current.queue.queue.map(item => item.content)).toEqual(['keep my refused message']);
+    expect(result.current.messages).toEqual([]);
+  });
+
+  it.each([false, true])('rechecks route capability before sending (attachments: %s)', attachments => {
+    const id = 'ccs-claude-haiku-provider--glm-flash';
+    const { result } = renderHook(() => useMessageSender(createOptions({ selectedModel: id, longContextEnabled: true })));
+    for (const supports1MContext of [true, false]) {
+      window.sendToJava = vi.fn();
+      updateClaudeModelCapabilities([{ id, supports1MContext }]);
+      act(() => result.current.handleSubmit('hello', attachments
+        ? [{ id: 'a', fileName: 'a.txt', mediaType: 'text/plain', data: 'aGk=' }] : undefined));
+      const calls = vi.mocked(window.sendToJava!).mock.calls.map(([message]) => message);
+      const modelCall = calls.findIndex(message => message.startsWith('set_model:'));
+      const sendCall = calls.findIndex(message => message.startsWith('send_message'));
+      expect(calls[modelCall]).toBe('set_model:' + id + (supports1MContext ? '[1m]' : ''));
+      expect(sendCall).toBeGreaterThan(modelCall);
+    }
+    updateClaudeModelCapabilities([]);
+  });
+
+  it.each(['xhigh', 'max'] as const)('forwards %s in aggregate, route and direct modes', (effort) => {
+    for (const mode of ['aggregate', 'route', 'direct']) {
+      localStorage.clear();
+      window.sendToJava = vi.fn();
+      if (mode !== 'aggregate') {
+        writeClaudeModelMapping({ sonnet: mode === 'route' ? 'claude-sonnet-5' : 'glm-pro' });
+      }
+      const { result, unmount } = renderHook(() => useMessageSender(createOptions({
+        selectedModel: mode === 'aggregate' ? 'ccs-claude-provider-a--glm-pro' : 'claude-sonnet-5',
+        reasoningEffort: effort,
+      })));
+      act(() => result.current.handleSubmit('hello'));
+      expect(getBridgePayload('send_message').reasoningEffort).toBe(effort);
+      unmount();
+    }
+  });
+
+  it('passes the stored OMP effort through so omp picks the nearest level itself', () => {
+    const { result } = renderHook(() => useMessageSender(createOptions({
+      currentProvider: 'omp', selectedModel: 'omp-model', reasoningEffort: 'max',
+    })));
+    act(() => result.current.handleSubmit('hello'));
+    expect(getBridgePayload('send_message').reasoningEffort).toBe('max');
+  });
+
+  it('sends a stored Codex Ultra effort to OMP as max, the level its picker shows', () => {
+    const { result } = renderHook(() => useMessageSender(createOptions({
+      currentProvider: 'omp', selectedModel: 'omp-model', reasoningEffort: 'ultra',
+    })));
+    act(() => result.current.handleSubmit('hello'));
+    expect(getBridgePayload('send_message').reasoningEffort).toBe('max');
+  });
+
+  it.each([false, true])('ends a refused Codex message dispatch without sending a text fallback (attachments: %s)', withAttachments => {
+    const opts = createOptions({ currentProvider: 'codex', selectedModel: 'gpt-5.5' });
+    window.sendToJava = vi.fn(message => {
+      if (message.startsWith('send_message')) throw new Error('fixture bridge unavailable');
+    });
     const { result } = renderHook(() => useMessageSender(opts));
-    const pending = result.current.executeMessage('partial');
-    result.current.interruptSession();
-    expect(window.sendToJava).toHaveBeenLastCalledWith('interrupt_session:');
-    accept(true);
-    expect(await pending).toBe(false);
-    expect(opts.setMessages).not.toHaveBeenCalled();
+    act(() => result.current.handleSubmit('keep this submission', withAttachments
+      ? [{ id: 'attachment', fileName: 'image.png', mediaType: 'image/png', data: 'synthetic-image' }] : undefined));
     expect(opts.setLoading).toHaveBeenLastCalledWith(false);
-    const broken = { id: 'a', fileName: 'a.txt', mediaType: 'text/plain', get data(): string { throw new Error('read failed'); } };
-    expect(await result.current.executeMessage('keep', [broken])).toBe(false);
-    expect(post).toHaveBeenCalledTimes(1);
-    expect(window.sendToJava).toHaveBeenCalledTimes(1);
+    expect(opts.setLoadingStartTime).toHaveBeenLastCalledWith(null);
+    expect(opts.setStreamingActive).toHaveBeenLastCalledWith(false);
+    expect(opts.addToast).toHaveBeenCalledWith(expect.any(String), 'error');
+    const attempted = vi.mocked(window.sendToJava!).mock.calls.map(([message]) => message)
+      .filter(message => message.startsWith('send_message'));
+    expect(attempted).toHaveLength(1);
+    expect(attempted[0]).toMatch(withAttachments ? /^send_message_with_attachments:/ : /^send_message:/);
   });
 
   it('sends get_context_usage with base model when longContext is disabled', () => {
@@ -196,7 +362,7 @@ describe('useMessageSender - /context command', () => {
     { supported: false, withAttachment: true },
     { supported: true, withAttachment: false },
     { supported: true, withAttachment: true },
-  ])('sends Codex auto mode only with confirmed support ($supported, attachment: $withAttachment)', ({ supported, withAttachment }) => {
+  ])('preserves Codex native auto mode ($supported, attachment: $withAttachment)', ({ supported, withAttachment }) => {
     const opts = createOptions({
       currentProvider: 'codex',
       permissionMode: 'auto',
@@ -212,7 +378,152 @@ describe('useMessageSender - /context command', () => {
     });
 
     const event = withAttachment ? 'send_message_with_attachments' : 'send_message';
-    expect(getBridgePayload(event).permissionMode).toBe(supported ? 'auto' : 'default');
+    expect(getBridgePayload(event).permissionMode).toBe('auto');
+  });
+
+  it('switches Codex to plan and sends a body after the command prefix exactly once', () => {
+    const handleModeSelect = vi.fn();
+    const opts = createOptions({ currentProvider: 'codex', handleModeSelect });
+    const { result } = renderHook(() => useMessageSender(opts));
+
+    act(() => { result.current.handleSubmit('/plan inspect the workspace'); });
+
+    expect(handleModeSelect).toHaveBeenCalledWith('plan');
+    expect(getBridgePayload('send_message').text).toBe('inspect the workspace');
+    expect(getBridgePayload('send_message').permissionMode).toBe('plan');
+    expect(getBridgePayload('send_message').codexSettings.collaborationMode).toBe('plan');
+    expect((window.sendToJava as any).mock.calls.filter((call: [string]) => call[0].startsWith('send_message:'))).toHaveLength(1);
+  });
+
+  it('freezes native collaboration and policy settings on the submitted turn', () => {
+    const opts = createOptions({
+      currentProvider: 'codex',
+      codexCollaborationMode: 'plan',
+      codexApprovalPreset: 'request',
+      codexSandboxSelection: 'read-only',
+    });
+    const { result } = renderHook(() => useMessageSender(opts));
+
+    act(() => { result.current.handleSubmit('inspect only'); });
+
+    expect(getBridgePayload('send_message').codexSettings).toEqual({
+      collaborationMode: 'plan',
+      approvalPreset: 'request',
+      sandboxSelection: 'read-only',
+      skills: [],
+    });
+  });
+
+  it('retries a blocked message in Suggest while preserving the saved scope for other modes', () => {
+    const opts = createOptions({
+      currentProvider: 'codex', codexApprovalPreset: 'auto', codexSandboxSelection: 'danger-full-access',
+    });
+    const { result, rerender } = renderHook(({ mode }: { mode: 'plan' | 'default' }) => {
+      const sender = useMessageSender({ ...opts, permissionMode: mode, codexCollaborationMode: mode });
+      return useMessageQueue({ isLoading: false, onExecute: sender.handleSubmit, retryKey: sender.queueRetryKey });
+    }, { initialProps: { mode: 'plan' as 'plan' | 'default' } });
+    act(() => { result.current.enqueue('describe the file'); });
+    expect(result.current.queue).toHaveLength(1);
+    rerender({ mode: 'default' });
+    expect(result.current.queue).toHaveLength(0);
+    expect(getBridgePayload('send_message')).toMatchObject({
+      permissionMode: 'default',
+      codexSettings: { approvalPreset: 'auto', sandboxSelection: 'danger-full-access' },
+    });
+  });
+
+  it('uses the per-message Plan override for the auto review check even from Suggest', () => {
+    const opts = createOptions({ currentProvider: 'codex', permissionMode: 'default',
+      codexApprovalPreset: 'auto', codexSandboxSelection: 'danger-full-access' });
+    const { result } = renderHook(() => useMessageSender(opts));
+    act(() => { expect(result.current.handleSubmit('/plan explain this')).toBe('blocked'); });
+    expect(window.sendToJava).not.toHaveBeenCalledWith(expect.stringContaining('send_message:'));
+  });
+
+  it('blocks native auto review when the desired sandbox is full access', () => {
+    const addToast = vi.fn();
+    const opts = createOptions({
+      addToast,
+      currentProvider: 'codex',
+      permissionMode: 'auto',
+      codexApprovalPreset: 'auto',
+      codexSandboxSelection: 'danger-full-access',
+    });
+    const { result } = renderHook(() => useMessageSender(opts));
+
+    act(() => { result.current.handleSubmit('unsafe combination'); });
+
+    expect(window.sendToJava).not.toHaveBeenCalledWith(expect.stringContaining('send_message:'));
+    expect(addToast).toHaveBeenCalledWith(expect.stringContaining('cannot use danger-full-access'), 'warning');
+  });
+
+  it('keeps compact waiting while Stop is awaiting the native terminal', () => {
+    const opts = createOptions({ currentProvider: 'codex', codexCompactionPending: true });
+    const { result } = renderHook(() => useMessageSender(opts));
+    act(() => result.current.interruptSession());
+    expect(window.sendToJava).toHaveBeenCalledWith('interrupt_session:');
+    expect(opts.setLoading).not.toHaveBeenCalled();
+    expect(opts.setLoadingStartTime).not.toHaveBeenCalled();
+  });
+
+  it.each(['/compact', '/review'])('dispatches %s as a Codex control command', (command) => {
+    const opts = createOptions({ currentProvider: 'codex' });
+    const { result } = renderHook(() => useMessageSender(opts));
+
+    act(() => { result.current.handleSubmit(command); });
+
+    if (command === '/compact') {
+      expect(opts.startCodexCompaction).toHaveBeenCalledOnce();
+      expect(opts.addToast).not.toHaveBeenCalled();
+    } else {
+      expect(window.sendToJava).toHaveBeenCalledWith('codex_review:{}');
+    }
+    expect((window.sendToJava as any).mock.calls.filter((call: [string]) => call[0].startsWith('send_message:'))).toHaveLength(0);
+  });
+
+  it.each(['/review', '/diff'])('reports an unavailable bridge without claiming %s started', (command) => {
+    delete window.sendToJava;
+    const opts = createOptions({ currentProvider: 'codex' });
+    const { result } = renderHook(() => useMessageSender(opts));
+    act(() => { result.current.handleSubmit(command); });
+    expect(opts.addToast).toHaveBeenCalledExactlyOnceWith('Bridge is not available right now', 'error');
+    expect(opts.setLoading).not.toHaveBeenCalled();
+    expect(opts.setMessages).not.toHaveBeenCalled();
+  });
+
+  it.each(['/compact extra', '/review extra'])('rejects %s without sending a native operation', (command) => {
+    const opts = createOptions({ currentProvider: 'codex' });
+    const { result } = renderHook(() => useMessageSender(opts));
+
+    act(() => { result.current.handleSubmit(command); });
+
+    expect(window.sendToJava).not.toHaveBeenCalledWith(`codex_${command.split(' ')[0].slice(1)}:{}`);
+    expect((window.sendToJava as any).mock.calls.filter((call: [string]) => call[0].startsWith('send_message:'))).toHaveLength(0);
+  });
+
+  it('turns /init into one native user task without the slash prefix', () => {
+    const opts = createOptions({ currentProvider: 'codex' });
+    const { result } = renderHook(() => useMessageSender(opts));
+
+    act(() => { result.current.handleSubmit('/init inspect the repository'); });
+
+    expect(getBridgePayload('send_message').text).toContain('AGENTS.md');
+    expect(getBridgePayload('send_message').text).toContain('inspect the repository');
+    expect((window.sendToJava as any).mock.calls.filter((call: [string]) => call[0].startsWith('send_message:'))).toHaveLength(1);
+  });
+
+  it('reuses the optimistic message identity in the backend payload', () => {
+    const setMessages = vi.fn();
+    const opts = createOptions({ currentProvider: 'codex', setMessages });
+    const { result } = renderHook(() => useMessageSender(opts));
+
+    act(() => { result.current.handleSubmit('same prompt'); });
+
+    const payload = getBridgePayload('send_message');
+    const optimisticUpdater = setMessages.mock.calls[0][0] as (messages: unknown[]) => Array<Record<string, any>>;
+    const optimistic = optimisticUpdater([])[0];
+    expect(payload.clientMessageId).toBeTruthy();
+    expect(optimistic.raw.clientMessageId).toBe(payload.clientMessageId);
   });
 
   it('includes explicit Claude high reasoning effort in plain message payload', () => {
@@ -229,152 +540,16 @@ describe('useMessageSender - /context command', () => {
     });
 
     const payload = getBridgePayload('send_message');
-    expect(payload.streaming).toBe(true);
     expect(payload.reasoningEffort).toBe('high');
   });
 
-  it('includes provider and model on send so multi-window requests stay self-contained', () => {
-    const opts = createOptions({
-      currentProvider: 'codex',
-      selectedModel: 'gpt-5.5',
-      longContextEnabled: false,
-    });
-
-    const { result } = renderHook(() => useMessageSender(opts));
-
-    act(() => {
-      result.current.handleSubmit('hello multi-window');
-    });
-
-    const payload = getBridgePayload('send_message');
-    expect(payload.provider).toBe('codex');
-    expect(payload.model).toBe('gpt-5.5');
-  });
-
-  it('includes ContextBar file path when auto-open-file is enabled', () => {
-    const opts = createOptions({
-      currentProvider: 'opencode',
-      selectedModel: 'gpt-oss',
-      autoOpenFileEnabled: true,
-      contextBarFile: '/Users/zhukunpenglinyutong/Desktop/github/vscode-cc-gui/README.md',
-    });
-
-    const { result } = renderHook(() => useMessageSender(opts));
-
-    act(() => {
-      result.current.handleSubmit('这个文件的路径是什么？');
-    });
-
-    const payload = getBridgePayload('send_message');
-    expect(payload.contextBarFile).toBe(
-      '/Users/zhukunpenglinyutong/Desktop/github/vscode-cc-gui/README.md',
-    );
-  });
-
-  it('omits ContextBar file path when auto-open-file is closed', () => {
-    const opts = createOptions({
-      autoOpenFileEnabled: false,
-      contextBarFile: '/repo/README.md',
-    });
-
-    const { result } = renderHook(() => useMessageSender(opts));
-
-    act(() => {
-      result.current.handleSubmit('hello');
-    });
-
-    const payload = getBridgePayload('send_message');
-    expect(payload.contextBarFile).toBeUndefined();
-  });
-
-  it('applies [1m] model suffix on send when long context is enabled for Claude only', () => {
-    const opts = createOptions({
-      currentProvider: 'claude',
-      selectedModel: 'claude-opus-4-8',
-      longContextEnabled: true,
-    });
-
-    const { result } = renderHook(() => useMessageSender(opts));
-
-    act(() => {
-      result.current.handleSubmit('hello 1m');
-    });
-
-    const payload = getBridgePayload('send_message');
-    expect(payload.provider).toBe('claude');
-    expect(payload.model).toBe('claude-opus-4-8[1m]');
-  });
-
-  it('does not append [1m] to Grok profile ids even when long context is enabled', () => {
-    // Regression: multi-window fix applied apply1MContextSuffix to every provider.
-    // longContext is a Claude-only toggle but was shared globally, turning "grok"
-    // into "grok[1m]" which Grok CLI rejects as unknown model id.
-    const opts = createOptions({
-      currentProvider: 'grok',
-      selectedModel: 'grok',
-      longContextEnabled: true,
-    });
-
-    const { result } = renderHook(() => useMessageSender(opts));
-
-    act(() => {
-      result.current.handleSubmit('hello grok');
-    });
-
-    const payload = getBridgePayload('send_message');
-    expect(payload.provider).toBe('grok');
-    expect(payload.model).toBe('grok');
-  });
-
-  it('does not append [1m] to Codex model ids even when long context is enabled', () => {
-    const opts = createOptions({
-      currentProvider: 'codex',
-      selectedModel: 'gpt-5.6-sol',
-      longContextEnabled: true,
-    });
-
-    const { result } = renderHook(() => useMessageSender(opts));
-
-    act(() => {
-      result.current.handleSubmit('hello codex');
-    });
-
-    const payload = getBridgePayload('send_message');
-    expect(payload.provider).toBe('codex');
-    expect(payload.model).toBe('gpt-5.6-sol');
-  });
-
-  it('sends streaming=false when the streaming setting is disabled', () => {
-    const opts = createOptions({
-      streamingEnabledSetting: false,
-    });
-
-    const { result } = renderHook(() => useMessageSender(opts));
-
-    act(() => {
-      result.current.handleSubmit('hello');
-    });
-
-    const payload = getBridgePayload('send_message');
-    expect(payload.streaming).toBe(false);
-  });
-
-  it('includes current session identifiers in Codex payload so follow-up messages resume the same thread', () => {
-    const opts = createOptions({
-      currentProvider: 'codex',
-      selectedModel: 'gpt-5.5',
-      currentSessionId: 'thread-123',
-    });
-
-    const { result } = renderHook(() => useMessageSender(opts));
-
-    act(() => {
-      result.current.handleSubmit('follow up');
-    });
-
-    const payload = getBridgePayload('send_message');
-    expect(payload.threadId).toBe('thread-123');
-    expect(payload.sessionId).toBe('thread-123');
+  it.each([false, true])('forwards cc-switch reasoning effort with attachments=%s', (withAttachment) => {
+    const { result } = renderHook(() => useMessageSender(createOptions({
+      selectedModel: 'ccs-claude-provider-a--glm-pro', reasoningEffort: 'low',
+    })));
+    act(() => result.current.handleSubmit('hello', withAttachment
+      ? [{ id: 'att-1', fileName: 'note.txt', mediaType: 'text/plain', data: 'aGVsbG8=' }] : undefined));
+    expect(getBridgePayload(withAttachment ? 'send_message_with_attachments' : 'send_message').reasoningEffort).toBe('low');
   });
 
   it('includes explicit Claude high reasoning effort in attachment message payload', () => {
@@ -416,6 +591,79 @@ describe('useMessageSender - /context command', () => {
     expect(payload).not.toHaveProperty('reasoningEffort');
   });
 
+  it('never attaches reasoning effort to a gemini payload — the tier is in the slug', () => {
+    const opts = createOptions({
+      currentProvider: 'gemini',
+      selectedModel: 'gemini-3.7-flash-high',
+      reasoningEffort: 'high',
+    });
+
+    const { result } = renderHook(() => useMessageSender(opts));
+
+    act(() => {
+      result.current.handleSubmit('hello');
+    });
+
+    // The model does NOT ride the send_message payload (for any provider) —
+    // it travels as the separate set_model bridge event, which the
+    // useModelProviderState tests pin. Here the payload contract is only:
+    // no reasoningEffort key may leak for gemini.
+    const payload = getBridgePayload('send_message');
+    expect(payload).not.toHaveProperty('reasoningEffort');
+  });
+
+  it('carries the gemini plan mode onto the send payload unchanged', () => {
+    const opts = createOptions({
+      currentProvider: 'gemini',
+      selectedModel: 'gemini-3.7-flash-high',
+      permissionMode: 'plan',
+    });
+
+    const { result } = renderHook(() => useMessageSender(opts));
+
+    act(() => {
+      result.current.handleSubmit('hello');
+    });
+
+    const payload = getBridgePayload('send_message');
+    expect(payload.permissionMode).toBe('plan');
+  });
+
+  it('carries gemini auto mode and independent geminiSandbox toggle onto the send payload', () => {
+    const opts = createOptions({
+      currentProvider: 'gemini',
+      selectedModel: 'gemini-3.7-flash-high',
+      permissionMode: 'auto',
+      geminiSandbox: true,
+    });
+
+    const { result } = renderHook(() => useMessageSender(opts));
+
+    act(() => {
+      result.current.handleSubmit('hello');
+    });
+
+    const payload = getBridgePayload('send_message');
+    expect(payload.permissionMode).toBe('auto');
+    expect(payload.geminiSandbox).toBe(true);
+  });
+
+  it('uses the Java tab sandbox while the reloaded Webview still has provisional settings', () => {
+    vi.stubGlobal('__CCGUI_RECOVERY_RELOAD__', true);
+    vi.stubGlobal('__CCGUI_RECOVERY_STATE_APPLIED__', false);
+    try {
+      const { result } = renderHook(() => useMessageSender(createOptions({
+        currentProvider: 'gemini',
+        geminiSandbox: false,
+      })));
+      act(() => result.current.handleSubmit('hello'));
+
+      expect(getBridgePayload('send_message')).not.toHaveProperty('geminiSandbox');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('includes explicit non-default Claude reasoning effort in plain message payload', () => {
     const opts = createOptions({
       reasoningEffort: 'low',
@@ -449,5 +697,191 @@ describe('useMessageSender - /context command', () => {
 
     const payload = getBridgePayload('send_message_with_attachments');
     expect(payload.reasoningEffort).toBe('low');
+  });
+
+  it.each([false, true])('sends ompApprovalMode for omp and never for claude (attachments: %s)', (withAttachments) => {
+    const attachments = withAttachments
+      ? [{ id: 'a', fileName: 'a.txt', mediaType: 'text/plain', data: 'aGk=' }]
+      : undefined;
+    const event = withAttachments ? 'send_message_with_attachments' : 'send_message';
+
+    const omp = renderHook(() => useMessageSender(createOptions({
+      currentProvider: 'omp', selectedModel: 'auto', ompApprovalMode: 'write',
+    })));
+    act(() => omp.result.current.handleSubmit('hello', attachments));
+    expect(getBridgePayload(event).ompApprovalMode).toBe('write');
+    omp.unmount();
+
+    window.sendToJava = vi.fn();
+    const claude = renderHook(() => useMessageSender(createOptions({ ompApprovalMode: 'write' })));
+    act(() => claude.result.current.handleSubmit('hello', attachments));
+    expect(getBridgePayload(event)).not.toHaveProperty('ompApprovalMode');
+  });
+
+  it.each(['/context', '/plugins list'])('sends %s to OMP, which implements it itself', (command) => {
+    const addToast = vi.fn();
+    const openContextUsageDialog = vi.fn();
+    const { result } = renderHook(() => useMessageSender(createOptions({
+      currentProvider: 'omp', selectedModel: 'auto', addToast, openContextUsageDialog,
+    })));
+
+    act(() => result.current.handleSubmit(command));
+
+    expect(getBridgePayload('send_message').text).toBe(command);
+    expect(addToast).not.toHaveBeenCalled();
+    expect(openContextUsageDialog).not.toHaveBeenCalled();
+  });
+
+  it('answers /context locally for Claude and Codex, never for OMP', () => {
+    expect(isLocalContextCommand('/context', 'omp')).toBe(false);
+    expect(isLocalContextCommand('/context', 'claude')).toBe(true);
+    expect(isLocalContextCommand('/CONTEXT now', 'codex')).toBe(true);
+  });
+
+  it('does not treat other text as the local /context command', () => {
+    expect(isLocalContextCommand('context', 'claude')).toBe(false);
+    expect(isLocalContextCommand('/compact', 'claude')).toBe(false);
+  });
+});
+
+describe('useMessageSender - steerMessage', () => {
+  const t = ((key: string, opts?: any) => opts?.defaultValue ?? key) as any;
+
+  const createOptions = (overrides: Partial<UseMessageSenderOptions> = {}): UseMessageSenderOptions => ({
+    t,
+    addToast: vi.fn(),
+    currentProvider: 'claude',
+    selectedModel: 'claude-opus-4-8',
+    permissionMode: 'default',
+    reasoningEffort: 'high',
+    codexFastMode: 'normal',
+    codexNativeAutoReviewAvailable: true,
+    selectedAgent: null,
+    sdkStatusLoading: false,
+    currentSdkInstalled: true,
+    chatInputRef: { current: null },
+    messagesContainerRef: { current: null },
+    isUserAtBottomRef: { current: true },
+    userPausedRef: { current: false },
+    isStreamingRef: { current: false },
+    setMessages: vi.fn(),
+    setLoading: vi.fn(),
+    setLoadingStartTime: vi.fn(),
+    setStreamingActive: vi.fn(),
+    setSettingsInitialTab: vi.fn(),
+    setCurrentView: vi.fn(),
+    forceCreateNewSession: vi.fn(),
+    handleModeSelect: vi.fn(),
+    longContextEnabled: false,
+    openContextUsageDialog: vi.fn(),
+    closeContextUsageDialog: vi.fn().mockReturnValue(true),
+    startCodexCompaction: vi.fn(),
+    ...overrides,
+  });
+
+  const getBridgePayload = (eventName: string) => {
+    const calls = (window.sendToJava as any).mock.calls.map((call: [string]) => call[0]);
+    const prefix = `${eventName}:`;
+    const sendCall = calls.find((call: string) => call.startsWith(prefix));
+    expect(sendCall).toBeTruthy();
+    return JSON.parse(sendCall!.substring(prefix.length));
+  };
+
+  beforeEach(() => {
+    updateClaudeModelCapabilities([]);
+    updateCodexReasoningCapabilities([], true);
+    localStorage.clear();
+    pruneQuoteRegistry(new Set());
+    window.sendToJava = vi.fn();
+  });
+
+  it('sends the quoted text of a queued message even after the input dropped its quotes', () => {
+    const quoteId = registerQuote('the complete quoted source');
+    const options = createOptions();
+    const { result } = renderHook(() => {
+      const sender = useMessageSender(options);
+      // The queue snapshots the quotes when the message leaves the input.
+      const queue = useMessageQueue({ isLoading: true, onExecute: sender.handleSubmit });
+      return { sender, queue };
+    });
+
+    act(() => {
+      result.current.queue.enqueue(`inspect ${makeQuoteToken(quoteId)}`);
+    });
+    const queued = result.current.queue.queue[0];
+    // Typing the next message prunes every quote the input no longer shows,
+    // including the queued one — the same path that used to blank a steer.
+    pruneQuoteRegistry(new Set());
+
+    let outcome: ReturnType<typeof result.current.sender.steerMessage> | undefined;
+    act(() => {
+      outcome = result.current.sender.steerMessage(queued, {
+        steerId: 'steer-1', sessionId: 'session-a', runtimeSessionEpoch: 'epoch-a',
+      });
+    });
+
+    expect(outcome).toBe('started');
+    expect(getBridgePayload('steer_message')).toEqual({
+      steerId: 'steer-1',
+      text: 'inspect > the complete quoted source',
+      sessionId: 'session-a',
+      runtimeSessionEpoch: 'epoch-a',
+    });
+    // Steering never starts a turn on its own or adds a transcript row.
+    expect(options.setLoading).not.toHaveBeenCalled();
+    expect(options.setMessages).not.toHaveBeenCalled();
+  });
+
+  it('passes attachments and leaves the send_message path untouched', () => {
+    const attachment = { id: 'a', fileName: 'notes.txt', mediaType: 'text/plain', data: 'aGk=' };
+    const { result } = renderHook(() => useMessageSender(createOptions()));
+
+    act(() => {
+      result.current.steerMessage({
+        id: 'queue-1', content: 'use the other file', attachments: [attachment], queuedAt: 1,
+      }, { steerId: 'steer-2' });
+    });
+
+    expect(getBridgePayload('steer_message')).toEqual({
+      steerId: 'steer-2',
+      text: 'use the other file',
+      attachments: [{ fileName: 'notes.txt', mediaType: 'text/plain', data: 'aGk=' }],
+      sessionId: '',
+      runtimeSessionEpoch: '',
+    });
+    const events = vi.mocked(window.sendToJava!).mock.calls.map(([line]) => line);
+    expect(events.some(line => line.startsWith('send_message'))).toBe(false);
+  });
+
+  it('reports blocked when the bridge refuses the steer', () => {
+    delete window.sendToJava;
+    const options = createOptions();
+    const { result } = renderHook(() => useMessageSender(options));
+
+    let outcome: ReturnType<typeof result.current.steerMessage> | undefined;
+    act(() => {
+      outcome = result.current.steerMessage(
+        { id: 'queue-1', content: 'hello', queuedAt: 1 },
+        { steerId: 'steer-3' },
+      );
+    });
+
+    expect(outcome).toBe('blocked');
+    expect(options.addToast).toHaveBeenCalledWith(expect.any(String), 'error');
+  });
+
+  it('treats an empty steer with no attachments as handled without touching the bridge', () => {
+    const { result } = renderHook(() => useMessageSender(createOptions()));
+
+    let outcome: ReturnType<typeof result.current.steerMessage> | undefined;
+    act(() => {
+      outcome = result.current.steerMessage(
+        { id: 'queue-1', content: '   ', queuedAt: 1 },
+        { steerId: 'steer-4' },
+      );
+    });
+
+    expect(outcome).toBe('handled');
+    expect(window.sendToJava).not.toHaveBeenCalled();
   });
 });

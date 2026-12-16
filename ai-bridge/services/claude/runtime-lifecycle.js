@@ -1,8 +1,8 @@
-import { createHash } from 'node:crypto';
-import { requestContext as daemonContext } from '../../utils/request-context.js';
 import { AsyncStream } from '../../utils/async-stream.js';
 import { loadClaudeSdk } from '../../utils/sdk-loader.js';
+import { extractResultError, isNoConversationFoundError, normalizeSdkCompactSummary } from './message-utils.js';
 import { createPreToolUseHook, normalizePermissionMode } from './permission-mode.js';
+import { assertUltracodeSupported, applyNativeFlagSettings, supportsIndependentUltracode } from './ultracode.js';
 import { parseTaskNotificationXml, buildTaskNotificationEvent, extractTaskNotificationXml } from './task-notification-parser.js';
 import {
   beginRuntimeTurn,
@@ -11,6 +11,7 @@ import {
   clearActiveTurnRuntimeIf,
   endRuntimeTurn,
   findRuntimeForRequest,
+  getAllRuntimes,
   rememberRuntime,
   promoteRuntimeToSession,
   removeRuntime,
@@ -18,6 +19,16 @@ import {
 } from './runtime-registry.js';
 
 let cachedQueryFn = null;
+const FOLLOW_UP_ACTIVITY_EVENT = 'claude_follow_up_activity';
+
+// Registered by persistent-query-service to avoid importing steer-service in a cycle.
+let steerObserver = null;
+export function setSteerObserver(fn) {
+  steerObserver = typeof fn === 'function' ? fn : null;
+}
+
+import { withExecutionScope } from '../../utils/execution-scope.js';
+import { claudeCliSdkOptions } from '../../utils/claude-cli-path.js';
 
 /**
  * Emit a process-level daemon event that bypasses daemon.js's activeRequestId
@@ -47,8 +58,39 @@ function emitDaemonEvent(event, sessionId, payload = {}) {
   }
 }
 
-function emitInterTurnEvent(sessionId) {
-  emitDaemonEvent('session_updated', sessionId);
+/**
+ * Retire a missing resume target on both startup and active-turn failures.
+ * The epoch keeps a delayed event from invalidating another tab or a reopened
+ * instance of the same transcript. Terminal SDK errors may keep the CLI's
+ * actual load error only in stderr.
+ *
+ * @param {object|null} requestContext - Carries the requested session id/epoch.
+ * @param {Error} error - The failure that ended the turn or the stream.
+ * @param {object|null} runtime - Owning runtime, used for stderr fallback and dedup.
+ * @returns {boolean} True when this runtime's resume target is gone — whether
+ *   this call emitted the event or a previous one already did — so callers can
+ *   retire the runtime and stop treating it as reusable.
+ */
+export function notifyExpiredResume(requestContext, error, runtime = null) {
+  const expiredSessionId = requestContext?.requestedSessionId;
+  if (!expiredSessionId) return false;
+  if (runtime?.resumeExpired || error?.resumeExpiredNotified) return true;
+  const missingInStderr = error?.runtimeTerminated
+    && runtime?.stderrLines?.some(line => isNoConversationFoundError(line));
+  if (!isNoConversationFoundError(error) && !missingInStderr) return false;
+
+  if (runtime) runtime.resumeExpired = true;
+  if (error && typeof error === 'object') error.resumeExpiredNotified = true;
+  console.log('[LIFECYCLE] resume target transcript is gone, notifying Java to clear stale sessionId='
+    + expiredSessionId);
+  emitDaemonEvent('session_resume_expired', expiredSessionId, {
+    runtimeSessionEpoch: requestContext.runtimeSessionEpoch || null,
+  });
+  return true;
+}
+
+export function emitInterTurnEvent(runtime) {
+  emitInterTurnOutput(runtime, 'session_updated');
 }
 
 /**
@@ -61,8 +103,76 @@ function emitInterTurnEvent(sessionId) {
  * and executeTurn (in-turn) call this so every delivery path converges on
  * window.onTaskEvent, which dedups by tool_use_id + observable fields.
  */
-export function emitTaskEvent(sessionId, taskMsg) {
-  emitDaemonEvent('task_event', sessionId, { taskEvent: taskMsg });
+export function emitTaskEvent(sessionId, taskMsg, runtimeSessionEpoch = null) {
+  emitDaemonEvent('task_event', sessionId, { taskEvent: taskMsg, runtimeSessionEpoch });
+}
+
+/** Java routes receipts by session ID, which can arrive after a command's terminal frame. */
+export function emitSteerResult(runtime, receipt) {
+  const payload = { ...receipt, runtimeSessionEpoch: runtime.runtimeSessionEpoch };
+  if (runtime.sessionId || !runtime.turnSink) {
+    emitDaemonEvent('steer_result', runtime.sessionId, payload);
+  } else {
+    (runtime.pendingSteerReceipts ||= []).push(payload);
+  }
+}
+
+function flushSteerReceipts(runtime) {
+  if (!runtime.pendingSteerReceipts) return;
+  for (const receipt of runtime.pendingSteerReceipts) {
+    emitDaemonEvent('steer_result', runtime.sessionId, receipt);
+  }
+  runtime.pendingSteerReceipts = null;
+}
+
+/** Deliver follow-up events in transcript order, independently of the daemon request ID. */
+function emitInterTurnOutput(runtime, event, payload = {}) {
+  const details = { ...payload, runtimeSessionEpoch: runtime.runtimeSessionEpoch };
+  const pending = runtime.pendingInterTurnEvents;
+  // The composer needs the start before the foreground stream releases it.
+  // Bodies and terminals wait for the foreground output to finish so Java can
+  // append them after the reply. Keep the same order if the session is still anonymous.
+  const startsActivity = event === FOLLOW_UP_ACTIVITY_EVENT && payload.active;
+  if (pending?.length || (runtime.turnSink?.resultQueued && !(startsActivity && runtime.sessionId))) {
+    (runtime.pendingInterTurnEvents ||= []).push({ event, details });
+  } else if (runtime.sessionId) {
+    emitDaemonEvent(event, runtime.sessionId, details);
+  }
+}
+
+/** Release buffered follow-up output after the foreground send's terminal markers. */
+export function finishForegroundTurn(runtime) {
+  runtime.turnSink = null;
+  // A failed or stalled turn can end without init. Preserve its terminal
+  // events without attributing them to a session published by a later turn.
+  flushSteerReceipts(runtime);
+  const pending = runtime.pendingInterTurnEvents;
+  runtime.pendingInterTurnEvents = null;
+  if (!runtime.sessionId || !pending) return;
+  for (const { event, details } of pending) {
+    emitDaemonEvent(event, runtime.sessionId, details);
+  }
+}
+
+// An assistant stop_reason describes one reply. Only the runtime's result
+// (or disposal) establishes that a follow-up has released the CLI.
+function setFollowUpActivity(runtime, active) {
+  if (Boolean(runtime.followUpActive) === active) return;
+  runtime.followUpActive = active;
+  emitInterTurnOutput(runtime, FOLLOW_UP_ACTIVITY_EVENT, { active });
+}
+
+/**
+ * True when a user message carries at least one tool_result block.
+ *
+ * Inter-turn tool results must reach the frontend: the assistant's tool_use
+ * block already rendered as a card, and without the matching tool_result the
+ * frontend cannot settle it (findToolResult stays null) until a JSONL reload.
+ */
+function hasToolResultContent(msg) {
+  const content = msg?.message?.content ?? msg?.content;
+  if (!Array.isArray(content)) return false;
+  return content.some((block) => block && typeof block === 'object' && block.type === 'tool_result');
 }
 
 /**
@@ -82,6 +192,8 @@ export function createTurnSink() {
   let failureError = null;
 
   return {
+    resultQueued: false,
+
     /**
      * Push a message into the sink (called by perpetual reader during active turn).
      * Hands the message to the oldest pending take() if any, otherwise queues it.
@@ -132,15 +244,10 @@ export function createTurnSink() {
   };
 }
 
-export function buildRuntimeSignature(options, systemPromptAppend, streamingEnabled, runtimeSessionEpoch, modelId) {
-  const env = options.env || {};
-  const credential = env.ANTHROPIC_AUTH_TOKEN || env.ANTHROPIC_API_KEY || '';
+export function buildRuntimeSignature(options, systemPromptAppend, streamingEnabled, runtimeSessionEpoch, modelId, supplierRevision) {
   const material = {
-    // Endpoint and credentials are frozen into the CLI subprocess env at spawn,
-    // so a provider switch must rebuild the runtime (issue #16). The signature
-    // is logged, hence a short hash instead of the secret.
-    endpoint: env.ANTHROPIC_BASE_URL || env.ANTHROPIC_API_URL || '',
-    credential: credential ? createHash('sha256').update(credential).digest('hex').slice(0, 12) : '',
+    // Inside the JSON so canUpdateRuntimeSignature can still parse and compare it.
+    ...(supplierRevision ? { supplierRevision } : {}),
     cwd: options.cwd || '',
     additionalDirectories: options.additionalDirectories || [],
     systemPromptAppend: systemPromptAppend || '',
@@ -161,7 +268,8 @@ export function buildRuntimeSignature(options, systemPromptAppend, streamingEnab
     // Full Auto rebuilds the runtime with the correct launch flag. The other modes
     // (default/plan/acceptEdits/auto) need no launch flag and keep applying live via
     // setPermissionMode, so they intentionally do NOT change the signature.
-    bypassPermissions: options.permissionMode === 'bypassPermissions'
+    bypassPermissions: options.permissionMode === 'bypassPermissions',
+    settingSources: options.settingSources || []
   };
   return JSON.stringify(material);
 }
@@ -248,10 +356,28 @@ export function resetCachedQueryFn() {
 }
 
 export function registerRuntimeSession(runtime, sessionId, callbacks) {
-  promoteRuntimeToSession(runtime, sessionId, callbacks);
+  if (runtime.closed) {
+    // A short-lived CLI can exit before executeTurn consumes init and result.
+    // Publish the ID for buffered output without reviving the retired query.
+    runtime.sessionId = sessionId;
+  } else {
+    promoteRuntimeToSession(runtime, sessionId, callbacks);
+    for (const event of runtime.pendingTaskEvents || []) {
+      emitTaskEvent(sessionId, event, runtime.runtimeSessionEpoch);
+    }
+  }
+  runtime.pendingTaskEvents = [];
+  flushSteerReceipts(runtime);
+  const pending = runtime.pendingInterTurnEvents;
+  const first = pending?.[0];
+  if (first?.event === FOLLOW_UP_ACTIVITY_EVENT && first.details.active) {
+    emitDaemonEvent(first.event, sessionId, first.details);
+    pending.shift();
+  }
 }
 
 export async function disposeRuntime(runtime, callbacks) {
+  if (runtime?.disposePromise) return runtime.disposePromise;
   if (!runtime || runtime.closed) return;
   console.log('[LIFECYCLE] disposeRuntime sessionId=' + (runtime.sessionId || '(new)')
     + ' epoch=' + (runtime.runtimeSessionEpoch || '(none)')
@@ -259,20 +385,65 @@ export async function disposeRuntime(runtime, callbacks) {
   runtime.closed = true;
   runtime.activeTurnCount = 0;
 
+  if (runtime.sessionId && (runtime.hasBackgroundTaskSnapshot || (runtime.backgroundTaskIds?.size || 0) > 0)) {
+    emitTaskEvent(runtime.sessionId, {
+      type: 'system', subtype: 'background_tasks_changed', tasks: [], session_id: runtime.sessionId,
+      ...(!runtime.hasBackgroundTaskSnapshot ? { source: 'legacy' } : {}),
+    }, runtime.runtimeSessionEpoch);
+  }
+  runtime.backgroundTaskIds?.clear();
+
   try {
     runtime.inputStream.done();
   } catch (err) {
     console.error('[LIFECYCLE] inputStream.done() failed:', err?.message || err);
   }
 
-  try {
-    runtime.query?.close?.();
-  } catch (err) {
-    console.error('[LIFECYCLE] query.close() failed:', err?.message || err);
-  }
+  runtime.disposePromise = (async () => {
+    try {
+      await runtime.query?.close?.();
+    } catch (err) {
+      // Best-effort cleanup callers keep their existing behavior. A Stop caller
+      // must inspect this evidence before acknowledging native cancellation.
+      runtime.closeError = err;
+      console.error('[LIFECYCLE] query.close() failed:', err?.message || err);
+    } finally {
+      runtime.disposeSettled = true;
+      removeRuntime(runtime, callbacks?.removeSession);
+      clearActiveTurnRuntimeIf(runtime);
+      // The composer releases queued input on this event. Keep it waiting
+      // until acquisition can safely create a replacement for this runtime.
+      setFollowUpActivity(runtime, false);
+    }
+  })();
+  return runtime.disposePromise;
+}
 
-  removeRuntime(runtime, callbacks?.removeSession);
-  clearActiveTurnRuntimeIf(runtime);
+/**
+ * Query options for a runtime: the request's options plus the handler that
+ * collects the CLI's stderr into runtime.stderrLines (expired-resume recovery
+ * reads it). The SDK calls the `stderr` option only from its own spawn, so a
+ * launcher started by a custom spawner (Windows .cmd/.bat) gets the same
+ * handler passed to that spawner.
+ */
+export function buildRuntimeQueryOptions(runtime, baseOptions, claudeCliTestHooks = {}) {
+  const stderr = (data) => {
+    try {
+      const text = (data ?? '').toString().trim();
+      if (!text) return;
+      runtime.stderrLines.push(text);
+      if (runtime.stderrLines.length > 200) {
+        runtime.stderrLines.shift();
+      }
+      console.error(`[SDK-STDERR] ${text}`);
+    } catch (_) {
+    }
+  };
+  const options = { ...baseOptions, stderr };
+  if (baseOptions.pathToClaudeCodeExecutable) {
+    Object.assign(options, claudeCliSdkOptions(baseOptions.pathToClaudeCodeExecutable, { ...claudeCliTestHooks, stderr }));
+  }
+  return options;
 }
 
 async function createRuntime(requestContext, callbacks) {
@@ -284,12 +455,17 @@ async function createRuntime(requestContext, callbacks) {
     sessionId: requestContext.requestedSessionId || null,
     runtimeSessionEpoch: requestContext.runtimeSessionEpoch || null,
     runtimeSignature: requestContext.runtimeSignature,
+    // Which settings this runtime's CLI loaded at spawn. The /context fast path compares it
+    // with the request's trust because it reuses runtimes without building a signature.
+    settingSources: [...(requestContext.options?.settingSources || [])],
     currentModel: requestContext.sdkModelName || null,
     modelId: requestContext.modelId || null, // Original model ID, may contain [1m] suffix
     currentResolvedModel: requestContext.resolvedModelId || null,
     currentPermissionMode: initialPermissionMode,
     permissionModeState: { value: initialPermissionMode },
     currentMaxThinkingTokens: requestContext.maxThinkingTokens ?? null,
+    currentUltracode: requestContext.options?.settings?.ultracode,
+    currentEffort: requestContext.options?.effort ?? null,
     createdAt: Date.now(),
     lastUsedAt: Date.now(),
     activeTurnCount: 0,
@@ -298,6 +474,13 @@ async function createRuntime(requestContext, callbacks) {
     // has not. readerProgress: ticks per message the perpetual reader routes.
     cliTurnInFlight: false,
     readerProgress: 0,
+    // Steer bookkeeping. pendingSteers maps CLI uuid -> pending steer record;
+    // steerWindowOpen gates injection to the active foreground turn.
+    // (settledSteerUuids is created lazily by steer-service.ensureSteerMaps.)
+    pendingSteers: new Map(),
+    // UUIDs whose separate CLI results must drain before opening another sink.
+    followUpSteers: new Map(),
+    steerWindowOpen: false,
     // Async Agent/Task sidechains may continue after the foreground result.
     // The idle reaper must wait for their terminal notifications.
     backgroundTaskIds: new Set(),
@@ -305,51 +488,37 @@ async function createRuntime(requestContext, callbacks) {
     query: null,
     inputStream: new AsyncStream(),
     lastEmittedSessionId: null,
-    titleGenerationAttempted: false
+    titleGenerationAttempted: false,
+    // Why the runtime's stream died (reader error, EOF, or a missing resume
+    // target). executeTurn / waitForReaderQuiescent / assertRuntimeOwnership
+    // surface it instead of a generic "Runtime is closed", so the user sees
+    // the CLI's real failure. resumeExpired dedups the
+    // session_resume_expired event once per runtime — see notifyExpiredResume.
+    terminalError: null,
+    resumeExpired: false
   };
 
-  const options = {
-    ...requestContext.options,
-    stderr: (data) => {
-      try {
-        const text = (data ?? '').toString().trim();
-        if (!text) return;
-        runtime.stderrLines.push(text);
-        if (runtime.stderrLines.length > 200) {
-          runtime.stderrLines.shift();
-        }
-        console.error(`[SDK-STDERR] ${text}`);
-      } catch (_) {
-      }
-    }
-  };
+  const options = buildRuntimeQueryOptions(runtime, requestContext.options);
 
-  // A reused SDK reader runs in the context of its initial connection.
-  // Rebind both callbacks to the live turn without stamping tool input.
-  // The pre-send drain can still receive tail events from a previous turn.
-  const toolOwner = () => runtime.turnSink ? runtime.activeTurnContext : undefined;
+  const originalCanUseTool = options.canUseTool;
+  if (typeof originalCanUseTool === 'function') {
+    options.canUseTool = (...args) => withExecutionScope(runtime.permissionModeState.executionScope,
+      () => originalCanUseTool(...args));
+  }
   const preToolUse = createPreToolUseHook(runtime.permissionModeState, options.cwd, async (mode) => {
     const applied = await applyPermissionModeToRuntime(runtime, mode);
-    if (!applied) console.warn('[LIFECYCLE] hook setPermissionMode failed, keeping local state unchanged');
+    if (!applied) {
+      console.warn('[LIFECYCLE] hook setPermissionMode failed, keeping local state unchanged:', mode);
+    }
     return applied;
   });
+
   options.hooks = {
     ...(options.hooks || {}),
     PreToolUse: [{
-      hooks: [(...args) => daemonContext.run(toolOwner(), preToolUse, ...args)]
+      hooks: [input => withExecutionScope(runtime.permissionModeState.executionScope, () => preToolUse(input))]
     }]
   };
-
-  const baseCanUseTool = options.canUseTool;
-  if (typeof baseCanUseTool === 'function') {
-    options.canUseTool = async (toolName, input, toolOptions = {}) => {
-      const owner = toolOwner();
-      return daemonContext.run(owner, baseCanUseTool, toolName, input, {
-        ...toolOptions,
-        bridgeRequestId: owner?.id,
-      });
-    };
-  }
 
   runtime.query = queryFn({
     prompt: runtime.inputStream,
@@ -366,7 +535,34 @@ async function createRuntime(requestContext, callbacks) {
   // The reader will continuously consume runtime.query.next() for the runtime's lifetime
   startPerpetualReader(runtime, callbacks);
 
+  if (runtime.currentUltracode === true) {
+    try {
+      await assertUltracodeSupported(runtime.query, options);
+      // Exercise the native control path before accepting any user input: an
+      // unavailable workflow/model policy must not silently become a normal turn.
+      await applyNativeFlagSettings(runtime.query, { ultracode: true });
+    } catch (error) {
+      await disposeRuntime(runtime, callbacks);
+      throw error;
+    }
+  }
+
   return runtime;
+}
+
+/**
+ * A refused cancel means the CLI took the steer as its next turn, which
+ * announces itself within milliseconds. A reservation that never starts must
+ * not hold every later send.
+ */
+export const UNSTARTED_STEER_GRACE_MS = 30_000;
+
+function releaseUnstartedFollowUpSteers(runtime) {
+  for (const [uuid, record] of runtime.followUpSteers ?? []) {
+    if (record?.started || Date.now() - (record?.reservedAt ?? 0) < UNSTARTED_STEER_GRACE_MS) continue;
+    runtime.followUpSteers.delete(uuid);
+    console.warn('[LIFECYCLE] steer ' + uuid + ' never started after its cancel was refused; releasing the next send');
+  }
 }
 
 /**
@@ -379,39 +575,43 @@ async function createRuntime(requestContext, callbacks) {
  * sticky "answered my previous message" / one-behind shift (#1410).
  *
  * Quiescence = a full macrotask with no reader progress (the reader is parked on
- * a pending query.next()) AND cliTurnInFlight === false. An idle pipe therefore
+ * a pending query.next()), no CLI output in flight and no reserved steer
+ * results. An idle pipe therefore
  * returns after one macrotask — the CLI would queue our send behind an in-flight
  * run anyway, so this adds no latency on the common path; it only aligns the
  * daemon's accounting with the CLI's actual order. Resolves on quiescence, on
  * dispose (runtime.closed is checked each tick so abort stays responsive and the
  * turn fails fast), or a loud 120s protocol-anomaly backstop so a stuck CLI
- * cannot wedge the daemon silently.
+ * cannot wedge the daemon silently. A steer running as its own turn is not an
+ * anomaly: it holds the gate until its result.
  */
 export async function waitForReaderQuiescent(runtime) {
   if (!runtime || runtime.closed) {
-    throw new Error(runtime?.abortRequested
-      ? 'Turn aborted'
-      : 'Runtime closed while waiting for the CLI to become quiet');
+    throw runtime?.abortRequested ? new Error('Turn aborted')
+      : runtime?.terminalError || new Error('Runtime closed while waiting for the CLI to become quiet');
   }
   const deadline = Date.now() + 120_000;
   let lastProgress = runtime.readerProgress || 0;
   for (;;) {
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    await new Promise((resolve) => setTimeout(resolve, runtime.followUpSteers?.size ? 10 : 0));
     if (runtime.closed) {
-      throw new Error(runtime.abortRequested
-        ? 'Turn aborted'
-        : 'Runtime closed while waiting for the CLI to become quiet');
+      throw runtime.abortRequested ? new Error('Turn aborted')
+        : runtime.terminalError || new Error('Runtime closed while waiting for the CLI to become quiet');
     }
+    releaseUnstartedFollowUpSteers(runtime);
     // Normalize: readerProgress is undefined until the reader processes its
     // first message, and undefined !== 0 would otherwise read as perpetual
     // progress and wedge the gate on a fresh/parked reader.
     const progress = runtime.readerProgress || 0;
     const progressed = progress !== lastProgress;
     lastProgress = progress;
-    if (!progressed && !runtime.cliTurnInFlight) {
+    if (!progressed && !runtime.cliTurnInFlight && !runtime.followUpSteers?.size) {
       return;
     }
-    if (Date.now() > deadline) {
+    // A steer running as its own turn holds the gate until its result: opening
+    // a sink earlier would close this question with that answer. The CLI queues
+    // this send behind it anyway, and Stop still ends the wait.
+    if (Date.now() > deadline && !runtime.followUpSteers?.size) {
       console.warn('[LIFECYCLE] waitForReaderQuiescent timed out after 120s'
         + ' (protocol anomaly; proceeding) cliTurnInFlight=' + !!runtime.cliTurnInFlight);
       return;
@@ -424,37 +624,84 @@ export async function waitForReaderQuiescent(runtime) {
  * Claude versions expose this either through task_* system events or through
  * a task-notification XML message, so support both representations.
  */
-export function updateBackgroundTaskState(runtime, msg) {
+export function updateBackgroundTaskState(runtime, msg, taskNotificationXml = extractTaskNotificationXml(msg)) {
   if (!runtime || !msg) return;
   if (!(runtime.backgroundTaskIds instanceof Set)) {
     runtime.backgroundTaskIds = new Set();
   }
+
+  if (msg.type === 'system' && msg.subtype === 'background_tasks_changed' && Array.isArray(msg.tasks)) {
+    // Native level snapshots are authoritative and ordered independently of
+    // task_* edges. Once available, do not re-add tasks from a late bookend.
+    runtime.hasBackgroundTaskSnapshot = true;
+    runtime.backgroundTaskIds = new Set(msg.tasks.filter(task => !task.ambient).map(task => task.task_id).filter(Boolean));
+    runtime.legacyTaskDescriptions?.clear();
+    runtime.legacyTaskAliases?.clear();
+    return;
+  }
+  if (runtime.hasBackgroundTaskSnapshot) return;
+
+  // Older CLIs expose only edges. Present those known tasks with the same Stop
+  // affordance, without claiming their set is an authoritative native snapshot
+  // (in particular, it must not disable the six-hour legacy backstop).
+  const descriptions = runtime.legacyTaskDescriptions ||= new Map();
+  const aliases = runtime.legacyTaskAliases ||= new Map();
+  let changed = false;
+  const add = (id, description, taskId) => {
+    if (!id) return;
+    id = aliases.get(id) || id;
+    if (taskId && taskId !== id) {
+      aliases.set(taskId, id);
+      if (runtime.backgroundTaskIds.delete(taskId)) changed = true;
+      descriptions.delete(taskId);
+    }
+    if (!runtime.backgroundTaskIds.has(id)) changed = true;
+    runtime.backgroundTaskIds.add(id);
+    if (typeof description === 'string' && description.trim() && descriptions.get(id) !== description.trim()) {
+      descriptions.set(id, description.trim());
+      changed = true;
+    }
+  };
+  const remove = id => {
+    if (!id) return;
+    const canonical = aliases.get(id) || id;
+    if (runtime.backgroundTaskIds.delete(canonical)) changed = true;
+    descriptions.delete(canonical);
+    for (const [alias, task] of aliases) if (task === canonical) aliases.delete(alias);
+  };
 
   const content = msg?.message?.content ?? msg?.content;
   if (Array.isArray(content)) {
     for (const block of content) {
       if (block?.type !== 'tool_use' || block?.input?.run_in_background !== true) continue;
       const taskId = block.id || block.tool_use_id;
-      if (taskId) runtime.backgroundTaskIds.add(taskId);
+      add(taskId, block.input.description || block.input.command || block.name);
     }
   }
 
   if (msg?.type === 'system' && typeof msg.subtype === 'string') {
     const taskId = msg.tool_use_id || msg.task_id;
     if ((msg.subtype === 'task_started' || msg.subtype === 'task_progress') && taskId) {
-      runtime.backgroundTaskIds.add(taskId);
+      add(taskId, msg.description, msg.task_id);
     } else if (msg.subtype === 'task_notification') {
-      if (msg.tool_use_id) runtime.backgroundTaskIds.delete(msg.tool_use_id);
-      if (msg.task_id) runtime.backgroundTaskIds.delete(msg.task_id);
+      remove(msg.tool_use_id);
+      remove(msg.task_id);
     }
   }
 
-  const taskNotificationXml = extractTaskNotificationXml(msg);
   if (taskNotificationXml !== null) {
     const parsed = parseTaskNotificationXml(taskNotificationXml);
-    if (parsed?.toolUseId) runtime.backgroundTaskIds.delete(parsed.toolUseId);
-    if (parsed?.taskId) runtime.backgroundTaskIds.delete(parsed.taskId);
+    remove(parsed?.toolUseId);
+    remove(parsed?.taskId);
   }
+  if (!changed) return;
+  return {
+    type: 'system', subtype: 'background_tasks_changed', source: 'legacy',
+    session_id: runtime.sessionId,
+    tasks: [...runtime.backgroundTaskIds].map(task_id => ({
+      task_id, task_type: 'legacy_task', description: descriptions.get(task_id) || task_id,
+    })),
+  };
 }
 
 /**
@@ -472,6 +719,18 @@ export function startPerpetualReader(runtime, callbacks) {
   // scope above so executeTurn can share the in-turn task-event emission path.
   // See those definitions for the bypass-activeRequestId rationale.
 
+  const resumeContext = {
+    requestedSessionId: runtime.sessionId,
+    runtimeSessionEpoch: runtime.runtimeSessionEpoch,
+  };
+  const failOpenSink = (error) => {
+    // Once queued, the native result owns the foreground outcome even if the
+    // SDK iterator immediately fails while the consumer is still catching up.
+    const sink = runtime.turnSink;
+    if (sink && !sink.resultQueued) sink.fail(error);
+    else if (!sink && !runtime.abortRequested) notifyExpiredResume(resumeContext, error, runtime);
+  };
+
   // Start the perpetual reader loop; return the promise so callers (and tests)
   // can await its completion.
   return (async () => {
@@ -485,30 +744,62 @@ export function startPerpetualReader(runtime, callbacks) {
           next = await runtime.query.next();
         } catch (error) {
           console.error('[PERPETUAL_READER] query.next() error:', error?.message || error);
-          // Forward error to turnSink if active turn exists
-          if (runtime.turnSink) {
-            runtime.turnSink.fail(error);
-          }
+          const terminalError = runtime.terminalError || (error instanceof Error ? error : new Error(String(error)));
+          terminalError.runtimeTerminated = true;
+          runtime.terminalError = terminalError;
+          failOpenSink(terminalError);
           break; // Exit loop on error
+        }
+
+        // Disposal can finish while next() is pending. Its terminal task
+        // snapshot must not be followed by buffered output from the old query.
+        // A turn still waiting on this reader (e.g. after a stuck-runtime reap)
+        // must end here, or executeTurn blocks the daemon command queue forever.
+        if (runtime.closed) {
+          failOpenSink(runtime.terminalError
+            || Object.assign(new Error('Claude runtime was closed'), { runtimeTerminated: true }));
+          break;
         }
 
         // Check for iterator completion
         if (next.done) {
           console.log('[PERPETUAL_READER] Iterator completed (done: true)');
-          if (runtime.turnSink) {
-            runtime.turnSink.fail(new Error('stream ended'));
-          }
+          const terminalError = runtime.terminalError || Object.assign(new Error('stream ended'), { runtimeTerminated: true });
+          runtime.terminalError = terminalError;
+          failOpenSink(terminalError);
           break; // Exit loop
         }
 
-        const msg = next.value;
+        const msg = normalizeSdkCompactSummary(next.value);
+        const taskNotificationXml = extractTaskNotificationXml(msg);
+
+        // The CLI can exit before executeTurn consumes its queued error result.
+        // Save the resume failure before routing so EOF cannot replace its cause.
+        if (msg?.type === 'result' && msg.is_error && !msg.parent_tool_use_id && msg.origin?.kind !== 'task-notification') {
+          const resultError = new Error(extractResultError(msg));
+          if (isNoConversationFoundError(resultError)) {
+            runtime.terminalError = Object.assign(resultError, { runtimeTerminated: true });
+          }
+        }
 
         // Keep the runtime's idle timer fresh while it actively produces output.
         // Refresh the idle clock for every in-turn and inter-turn message. The reaper
         // also checks active turns, CLI activity, and tracked background tasks, so a
         // long-running sidechain is not terminated between progress notifications.
         touchRuntime(runtime);
-        updateBackgroundTaskState(runtime, msg);
+        const legacySnapshot = updateBackgroundTaskState(runtime, msg, taskNotificationXml);
+        if (legacySnapshot) {
+          if (runtime.sessionId) emitTaskEvent(runtime.sessionId, legacySnapshot, runtime.runtimeSessionEpoch);
+          else (runtime.pendingTaskEvents ||= []).push(legacySnapshot);
+        }
+
+        const turnSink = runtime.turnSink?.resultQueued ? null : runtime.turnSink;
+        const mainSession = !msg?.parent_tool_use_id;
+        const mainResult = mainSession && msg?.type === 'result';
+        const closesForeground = mainResult && msg.origin?.kind !== 'task-notification';
+        const assistantOutput = msg?.type === 'assistant'
+          || (msg?.type === 'stream_event' && msg.event && msg.event.type !== 'message_stop');
+        const liveUserOutput = msg?.type === 'user' && !msg.isReplay && taskNotificationXml === null;
 
         // CLI turn accounting for executeTurn's quiescence gate. Substantive
         // output (assistant / user / stream_event) means a CLI run is in flight;
@@ -518,56 +809,65 @@ export function startPerpetualReader(runtime, callbacks) {
         // a still-in-flight run (e.g. a run_in_background completion, #1305)
         // instead of absorbing its output — and worse, its result — which is the
         // sticky "answered my previous message" / one-behind shift (#1410).
-        if (msg?.type === 'result') {
+        if (mainResult && (!turnSink || closesForeground)) {
           runtime.cliTurnInFlight = false;
-        } else if (msg?.type === 'assistant' || msg?.type === 'user' || msg?.type === 'stream_event') {
+        } else if (mainSession && (assistantOutput || liveUserOutput)) {
           runtime.cliTurnInFlight = true;
+          if (!turnSink && !runtime.abortRequested && assistantOutput) {
+            setFollowUpActivity(runtime, true);
+          }
         }
         // readerProgress ticks once per processed message so waitForReaderQuiescent
         // can tell a parked reader (no progress across a macrotask) from one still
         // draining the pipe.
         runtime.readerProgress = (runtime.readerProgress || 0) + 1;
 
+        // Lifecycle frames must not sit behind a foreground result in turnSink:
+        // executeTurn stops at that result and discards its remaining queue.
+        // Use one process-level route in both phases so replace-set snapshots
+        // cannot be lost or replayed out of order by a second delivery path.
+        if (msg?.type === 'system' && typeof msg.subtype === 'string'
+            && (msg.subtype.startsWith('task_') || msg.subtype === 'background_tasks_changed')) {
+          if (runtime.sessionId) {
+            emitTaskEvent(runtime.sessionId, msg, runtime.runtimeSessionEpoch);
+          } else {
+            // system/init can still be queued ahead of us. Flush only after
+            // executeTurn publishes SESSION_ID, so Java can route this event.
+            (runtime.pendingTaskEvents ||= []).push(msg);
+          }
+          continue;
+        }
+
+        // The reader can pass the result before executeTurn consumes a queued
+        // start. Observe both phases here so later frames cannot win that race.
+        if (mainSession && steerObserver?.(runtime, msg, !!turnSink)) continue;
+        if (!turnSink && mainSession && !runtime.abortRequested && msg?.type === 'command_lifecycle'
+            && msg.state === 'started' && runtime.followUpSteers?.has(msg.command_uuid)) {
+          setFollowUpActivity(runtime, true);
+        }
+
         // Dual-mode routing: check if we're in an active turn or inter-turn period
-        if (runtime.turnSink) {
-          // IN-TURN MODE: Forward message to executeTurn via turnSink
-          runtime.turnSink.push(msg);
+        if (turnSink) {
+          // The reader can drain the next follow-up before executeTurn resumes
+          // from take(). Stop routing to this sink as soon as its result is queued.
+          turnSink.resultQueued = closesForeground;
+          turnSink.push(msg);
         } else {
-          // INTER-TURN MODE: Handle message outside of active turn
-          // For phase 1: only emit event when we see a 'result' message
-          // This indicates a complete turn has been generated by CLI
-          if (msg?.type === 'result') {
-            // Validate sessionId: only emit events for registered runtimes
+          if (mainResult) {
+            // Resume validation can finish before executeTurn opens its sink.
+            // Preserve that failure instead of disguising it as a history update.
+            if (runtime.terminalError && notifyExpiredResume(resumeContext, runtime.terminalError, runtime)) {
+              break;
+            }
             if (runtime.sessionId) {
               console.log('[PERPETUAL_READER] Inter-turn result detected, emitting session_updated for sessionId=' + runtime.sessionId);
-              emitInterTurnEvent(runtime.sessionId);
-            } else {
-              // Anonymous runtime - silently consume
-              console.log('[PERPETUAL_READER] Inter-turn result for anonymous runtime, consuming silently');
             }
-          }
-          // task_* SDK system events (async subagent lifecycle) that reach
-          // this inter-turn branch are the late ones - they settle AFTER the
-          // turn's result, by which point executeTurn has already exited and
-          // cleared turnSink, so they could not ride the in-turn [MESSAGE]
-          // stream. A task_notification that settles BEFORE the result is
-          // pushed to turnSink while it is still live, so executeTurn emits
-          // it in-turn and it never reaches this branch. Forward the late
-          // ones to Java so the frontend subagent list can mark the agent
-          // done instead of staying stuck on "running" until a manual reload.
-          // Other inter-turn message types are still silently consumed
-          // (already persisted to JSONL by the CLI).
-          if (msg?.type === 'system' && typeof msg.subtype === 'string' && msg.subtype.startsWith('task_')) {
-            // Mirror emitInterTurnEvent's sessionId guard: anonymous runtimes
-            // (no session_id yet) have no Java listener to claim the event, so
-            // emitting {sessionId: null} only wastes a cross-process hop and
-            // risks JsonNull handling on the Java side. Silently consume instead.
-            if (runtime.sessionId) {
-              console.log('[PERPETUAL_READER] Inter-turn task_* event for sessionId=' + runtime.sessionId + ', subtype=' + msg.subtype);
-              emitTaskEvent(runtime.sessionId, msg);
-            } else {
-              console.log('[PERPETUAL_READER] Inter-turn task_* event for anonymous runtime, consuming silently (subtype=' + msg.subtype + ')');
-            }
+            emitInterTurnEvent(runtime);
+            // Only confirmed starts own the composer. An unresolved cancel
+            // still guards the next sink, but must not leave the UI busy.
+            const steerRunning = runtime.followUpSteers?.size
+              && [...runtime.followUpSteers.keys()].some(uuid => runtime.settledSteerUuids?.has(uuid));
+            if (!runtime.abortRequested && !steerRunning) setFollowUpActivity(runtime, false);
           }
           // Recent Claude Code terminates a background Agent by injecting a
           // <task-notification> XML into the main session, not as an SDK
@@ -580,22 +880,15 @@ export function startPerpetualReader(runtime, callbacks) {
           // window.onTaskEvent can surface the report without waiting for a
           // reload. (The frontend also recovers these from history on its own —
           // see collectTaskEventsFromMessages — so this is the live fast-path.)
-          const taskNotificationXml = extractTaskNotificationXml(msg);
           if (taskNotificationXml !== null) {
+            // This report settles one worker. The main-session reply it can
+            // trigger has its own stream and result.
             if (runtime.sessionId) {
               const parsed = parseTaskNotificationXml(taskNotificationXml);
               const event = buildTaskNotificationEvent(parsed);
               if (event) {
-                // A terminal <task-notification> XML carries a background
-                // agent's result report (recent CLI emits no separate `result`
-                // for it), so it IS the run's completion — clear the in-flight
-                // flag so the next user turn's quiescence gate does not wait on
-                // a run that already ended. A message that merely contains the
-                // substring but fails to parse as a terminal notification must
-                // NOT clear it, or the gate would misjudge a live run as quiet.
-                runtime.cliTurnInFlight = false;
                 console.log('[PERPETUAL_READER] Inter-turn task-notification message for sessionId=' + runtime.sessionId + ', toolUseId=' + parsed.toolUseId + ', status=' + event.status);
-                emitTaskEvent(runtime.sessionId, event);
+                emitTaskEvent(runtime.sessionId, event, runtime.runtimeSessionEpoch);
               } else {
                 console.log('[PERPETUAL_READER] Inter-turn task-notification message could not be parsed (no tool_use_id or non-terminal status), consuming silently');
               }
@@ -603,15 +896,33 @@ export function startPerpetualReader(runtime, callbacks) {
               console.log('[PERPETUAL_READER] Inter-turn task-notification message for anonymous runtime, consuming silently');
             }
           }
+          // A background follow-up turn's rows are the ones the user must
+          // actually see. They are persisted to JSONL, but the reload path that
+          // normally recovers them is best-effort (DeferredReload stream-end
+          // races, fan-out last answers), so forward them live as
+          // inter_turn_message daemon events, mirroring emitTaskEvent's
+          // delivery.
+          //
+          // Two shapes are forwarded:
+          //  - assistant bodies (the AI's analysis of a completed task);
+          //  - user rows carrying tool_result blocks, so the tool card the
+          //    assistant opened can settle without waiting for a reload.
+          // Sidechain rows (non-null parent_tool_use_id) stay excluded — their
+          // transcript loads separately via onSubagentHistoryLoaded. The
+          // task-notification XML carrier handled above is a user message with
+          // no tool_result, so it can never reach this branch twice.
+          const interTurnAssistant = msg?.type === 'assistant' && mainSession;
+          const interTurnToolResult = liveUserOutput && mainSession && hasToolResultContent(msg);
+          if (interTurnAssistant || interTurnToolResult) {
+            emitInterTurnOutput(runtime, 'inter_turn_message', { message: msg });
+          }
           // For other message types during inter-turn, we silently consume
           // (they've already been persisted to JSONL by the CLI)
         }
       }
     } catch (error) {
       console.error('[PERPETUAL_READER] Unexpected error in reader loop:', error);
-      if (runtime.turnSink) {
-        runtime.turnSink.fail(error);
-      }
+      failOpenSink(error);
     } finally {
       console.log('[PERPETUAL_READER] Exiting for sessionId=' + (runtime.sessionId || '(new)'));
       // The reader only exits on a terminal condition (query error, stream end,
@@ -636,14 +947,57 @@ export function startPerpetualReader(runtime, callbacks) {
 async function applyDynamicControls(runtime, requestContext) {
   if (!runtime || runtime.closed) return;
 
+  const targetEffort = requestContext.reasoningEffort ?? requestContext.options?.effort ?? null;
+  const effortChanged = (runtime.currentEffort ?? null) !== targetEffort;
+  const targetModel = requestContext.sdkModelName || null;
+  const targetResolvedModel = requestContext.resolvedModelId || null;
+  const modelChanged = runtime.currentModel !== targetModel || runtime.currentResolvedModel !== targetResolvedModel;
+  const settingsUncertain = runtime.nativeSettingsUncertain === true;
+  const ultracodeChanged = typeof requestContext.ultracode === 'boolean'
+    && (runtime.currentUltracode !== requestContext.ultracode || settingsUncertain);
+  const nativeReconfigure = (effortChanged || modelChanged || settingsUncertain) && await canApplyNativeRuntimeSettings(runtime);
+
+  if (ultracodeChanged || nativeReconfigure) {
+    await waitForReaderQuiescent(runtime);
+    const targetUltracode = requestContext.ultracode ?? runtime.currentUltracode;
+    if (targetUltracode) {
+      await assertUltracodeSupported(runtime.query, requestContext.options);
+    }
+    if (typeof runtime.query?.applyFlagSettings !== 'function') {
+      // A runtime created without Ultracode on an older SDK already has it off.
+      if (runtime.currentUltracode === true) throw new Error('The running Claude SDK cannot turn Ultracode off. Update Claude in Settings > Dependencies.');
+    } else {
+      try {
+        await applyNativeFlagSettings(runtime.query, {
+          ...(nativeReconfigure && (modelChanged || settingsUncertain) ? { model: targetResolvedModel || targetModel } : {}),
+          ...(nativeReconfigure && (effortChanged || settingsUncertain) ? { effortLevel: targetEffort } : {}),
+          // A native effort-only update turns Ultracode off. Carry its explicit
+          // state in the same control request so the two UI controls stay independent.
+          ...(typeof targetUltracode === 'boolean' ? { ultracode: targetUltracode } : {}),
+        });
+        runtime.nativeSettingsUncertain = false;
+      } catch (error) {
+        // Native settings may have been acknowledged before capability
+        // verification failed. Resend the complete next-turn selection on the
+        // next attempt, including an explicit off, without killing workers.
+        runtime.nativeSettingsUncertain = true;
+        throw error;
+      }
+    }
+    runtime.currentUltracode = targetUltracode;
+    if (nativeReconfigure) {
+      runtime.currentEffort = targetEffort;
+      runtime.currentModel = targetModel;
+      runtime.currentResolvedModel = targetResolvedModel;
+    }
+  }
+
   const targetPermissionMode = normalizePermissionMode(requestContext.permissionMode);
   const applied = await applyPermissionModeToRuntime(runtime, targetPermissionMode);
   if (!applied) {
     console.error('[DAEMON] setPermissionMode failed; keeping local state unchanged:', targetPermissionMode);
   }
 
-  const targetModel = requestContext.sdkModelName || null;
-  const targetResolvedModel = requestContext.resolvedModelId || null;
   // Compare both the SDK short name AND the resolved model ID: a settings-side
   // remap (e.g. sonnet -> "MiniMax-M2.5") changes only the resolved ID.
   // Pass the resolved ID to setModel, not the short name: the CLI subprocess
@@ -676,7 +1030,7 @@ async function applyDynamicControls(runtime, requestContext) {
 
 function assertRuntimeOwnership(runtime, requestContext) {
   if (!runtime || runtime.closed) {
-    const err = new Error('Runtime is closed');
+    const err = runtime?.terminalError || new Error('Runtime is closed');
     err.runtimeTerminated = true;
     throw err;
   }
@@ -700,28 +1054,67 @@ function assertRuntimeOwnership(runtime, requestContext) {
 
 const acquireLocks = new Map();
 
+async function canApplyNativeRuntimeSettings(runtime) {
+  if (typeof runtime.query?.applyFlagSettings !== 'function' || typeof runtime.query?.initializationResult !== 'function') return false;
+  const initialization = await runtime.query.initializationResult();
+  return supportsIndependentUltracode(initialization?.claude_code_version);
+}
+
+async function canUpdateRuntimeSignature(runtime, signature) {
+  try {
+    const previous = JSON.parse(runtime.runtimeSignature);
+    const next = JSON.parse(signature);
+    delete previous.effort;
+    delete next.effort;
+    delete previous.model;
+    delete next.model;
+    return JSON.stringify(previous) === JSON.stringify(next) && await canApplyNativeRuntimeSettings(runtime);
+  } catch {
+    return false;
+  }
+}
+
 async function acquireRuntimeUnlocked(requestContext, callbacks) {
-  await cleanupAnonymousFromRegistry((runtime) => disposeRuntime(runtime, callbacks));
-  await cleanupSessionsFromRegistry((runtime) => disposeRuntime(runtime, callbacks));
+  // Scheduling cleanup closes input synchronously and leaves the owner in the
+  // registry until transport disposal settles. A hung unrelated cleanup must
+  // not hold this request; its own retiring runtime is fenced below.
+  await cleanupAnonymousFromRegistry((runtime) => disposeRuntime(runtime, callbacks), { waitForDisposal: false });
+  await cleanupSessionsFromRegistry((runtime) => disposeRuntime(runtime, callbacks), { waitForDisposal: false });
 
   let runtime = findRuntimeForRequest(requestContext);
 
-  // Never reuse a runtime that is closed but somehow still registered. If it
-  // reached acquireRuntime, executeTurn would immediately throw "Runtime is
-  // closed", and the prior abort left abortRequested=true on it, so sendInternal
-  // would swallow that failure as a graceful "User interrupted" — silently
-  // eating the message the user just sent. Evict it from the registry and treat
-  // it as absent so a fresh runtime is created instead. (disposeRuntime removes
-  // the runtime from the registry synchronously, so this branch is a defensive
-  // invariant, not a common path.)
+  // Stop releases the foreground send before its native interrupt handshake
+  // finishes. A fast follow-up must wait for that retirement, never enqueue
+  // into the query that the preceding Stop is about to close.
+  if (runtime?.abortPromise) {
+    // A previous turn's failed interrupt belongs to that Stop/send, not to
+    // this new request. Retirement is the separate prerequisite for reuse.
+    try { await runtime.abortPromise; } catch { /* checked independently below */ }
+    if (!runtime.closed || getAllRuntimes().has(runtime)) {
+      throw new Error('Claude is still closing the previous runtime. Retry after cleanup finishes.');
+    }
+    runtime = null;
+  }
+
+  // Input closure precedes asynchronous transport disposal. Never reuse that
+  // runtime or erase its ownership fence while cleanup is still pending.
+  // A stale closed entry with no pending cleanup is safe to evict.
   if (runtime && runtime.closed) {
+    if (runtime.disposePromise && !runtime.disposeSettled) {
+      throw new Error('Claude is still closing the previous runtime. Retry after cleanup finishes.');
+    }
     console.log('[LIFECYCLE] discardClosedRuntime sessionId=' + (runtime.sessionId || '(new)')
       + ' epoch=' + (runtime.runtimeSessionEpoch || '(none)'));
     removeRuntime(runtime, callbacks?.removeSession);
     runtime = null;
   }
 
-  if (runtime && runtime.runtimeSignature !== requestContext.runtimeSignature) {
+  if (runtime && runtime.runtimeSignature !== requestContext.runtimeSignature
+      && !await canUpdateRuntimeSignature(runtime, requestContext.runtimeSignature)) {
+    await waitForReaderQuiescent(runtime);
+    if ((runtime.backgroundTaskIds?.size || 0) > 0) {
+      throw new Error('Claude is still running background tasks. Wait for them to finish or stop them before changing settings that restart the session.');
+    }
     await disposeRuntime(runtime, callbacks);
     runtime = null;
   }
@@ -743,6 +1136,7 @@ async function acquireRuntimeUnlocked(requestContext, callbacks) {
 
   assertRuntimeOwnership(runtime, requestContext);
   await applyDynamicControls(runtime, requestContext);
+  runtime.runtimeSignature = requestContext.runtimeSignature;
   touchRuntime(runtime);
   return runtime;
 }
@@ -766,11 +1160,11 @@ export async function acquireRuntime(requestContext, callbacks) {
 }
 
 export async function cleanupStaleAnonymousRuntimes(callbacks) {
-  return cleanupAnonymousFromRegistry((runtime) => disposeRuntime(runtime, callbacks));
+  return cleanupAnonymousFromRegistry((runtime) => disposeRuntime(runtime, callbacks), { waitForDisposal: false });
 }
 
 export async function cleanupStaleSessionRuntimes(callbacks) {
-  return cleanupSessionsFromRegistry((runtime) => disposeRuntime(runtime, callbacks));
+  return cleanupSessionsFromRegistry((runtime) => disposeRuntime(runtime, callbacks), { waitForDisposal: false });
 }
 
-export { beginRuntimeTurn, endRuntimeTurn, touchRuntime, applyDynamicControls };
+export { beginRuntimeTurn, endRuntimeTurn, touchRuntime, applyDynamicControls, emitDaemonEvent };

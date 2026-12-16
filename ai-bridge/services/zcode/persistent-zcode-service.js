@@ -11,15 +11,15 @@
  * the other CLI providers.
  */
 
+import { isDeepStrictEqual } from 'node:util';
 import { ZcodeAppServerClient } from './zcode-appserver-client.js';
 import { ZcodeEventNormalizer } from './zcode-event-normalizer.js';
 import {
   resolveZcodeCliPath,
   resolveActiveProvider,
   buildRuntimeModel,
-  buildZcodeEnv,
+  PLUGIN_PERSONAL_PROVIDER_ID,
 } from './zcode-config.js';
-import { getRequestId, requestContext, isRequestCancelled } from '../../utils/request-context.js';
 
 // =============================================================================
 // State
@@ -40,25 +40,29 @@ const sessionModels = new Map();
 const sessionRuntimeModels = new Map();
 /** sessionId -> in-flight resume promise (concurrent resume dedupe). */
 const resumeInFlight = new Map();
-/** requestId family -> cached permission reply (server retries with new ids). */
+/** sessionId -> requestId family -> reply, valid only in one process and mode. */
 const permissionAnswerCache = new Map();
 /** sessionId+model -> available thoughtLevel values (string[]). */
 const thoughtLevelCache = new Map();
 
 /** Active turn being streamed: {sessionId, turnId, normalizer, settle}. */
 let activeTurn = null;
-/** Daemon request id owning the active turn (multi-window scoped abort). */
-let activeTurnRequestId = null;
 
 const REVERSE_UNSUPPORTED = -32601;
 const SESSION_NOT_ACTIVE = -32004;
+
+/** zod strict-schema rejection (0.18.x rejects unknown keys like runtimeModel). */
+function isStrictParamsError(err) {
+  return err?.code === -32602 || /unrecognized key/i.test(String(err?.message || ''));
+}
 
 // =============================================================================
 // Client lifecycle
 // =============================================================================
 
 function ensureClient(cwd) {
-  if (client && client.alive && clientCwd === cwd) return client;
+  const activeProvider = resolveActiveProvider();
+  if (client?.alive && clientCwd === cwd && isDeepStrictEqual(client.activeProvider, activeProvider)) return client;
   if (client) {
     try { client.close(); } catch { /* already dead */ }
     client = null;
@@ -78,22 +82,22 @@ function ensureClient(cwd) {
     nodePath: process.execPath,
     cliPath,
     cwd,
-    env: buildZcodeEnv(),
+    activeProvider,
     onReverseRequest: handleReverseRequest,
   });
-  const owner = client;
-  client.on('notification', (event) => {
-    if (client === owner) handleNotification(event);
-  });
+  client.on('notification', handleNotification);
   client.on('stderrLine', (line) => {
     console.error(`[ZCODE-SERVER] ${line}`);
   });
   client.on('exit', (err) => {
-    if (client !== owner) return;
     console.error(`[ZCODE] app-server exited: ${err.message}`);
     settleActiveTurn(false, 'ZCode app-server exited');
     activatedSessions.clear();
     subscribedSessions.clear();
+    sessionModels.clear();
+    sessionRuntimeModels.clear();
+    permissionAnswerCache.clear();
+    thoughtLevelCache.clear();
   });
   client.start();
   clientCwd = cwd;
@@ -182,6 +186,20 @@ async function handleReverseRequest(method, params) {
       // Captcha-gated gateway header refresh — cannot be performed headlessly.
       return { headersApplied: false };
 
+    case 'interaction/requestOfficialMcpAuthHeaders':
+      // Official MCP site auth is wired to the desktop client; report the
+      // capability as unavailable so zcode-site MCP tools degrade gracefully.
+      return { ok: false, reason: 'official_auth_unavailable' };
+
+    case 'interaction/requestCredentialCipher':
+      // OAuth credential decryption under ~/.zcode is desktop-client territory.
+      // The plugin-owned personal provider rules carry an inline key, so normal
+      // turns never hit this; decline explicitly and let the CLI degrade. The
+      // string code lives in the message: the client only forwards numeric codes.
+      throw Object.assign(new Error('CREDENTIAL_SECURE_STORAGE_UNAVAILABLE: credential cipher host is unavailable'), {
+        code: 'CREDENTIAL_SECURE_STORAGE_UNAVAILABLE',
+      });
+
     case 'interaction/browserList':
       // No embedded browser in this host; protocol treats an empty list as
       // graceful "capability unavailable".
@@ -195,31 +213,39 @@ async function handleReverseRequest(method, params) {
   }
 }
 
+function recordSessionMode(sessionId, mode) {
+  if (sessionModes.get(sessionId) !== mode) permissionAnswerCache.delete(sessionId);
+  sessionModes.set(sessionId, mode);
+}
+
 function answerPermission(params) {
+  if (sessionModes.get(params.sessionId) === 'plan') {
+    return { decision: 'deny', reason: 'Plan mode: no changes allowed' };
+  }
   const familyId = params.requestId || null;
-  if (familyId && permissionAnswerCache.has(familyId)) {
-    return permissionAnswerCache.get(familyId);
+  const cached = permissionAnswerCache.get(params.sessionId);
+  if (familyId && cached?.has(familyId)) {
+    return cached.get(familyId);
   }
 
-  const mode = sessionModes.get(params.sessionId) || 'build';
+  // build / edit / yolo: prefer the option the server itself offers as
+  // allow-once; fall back to a plain allow, then deny.
+  const options = Array.isArray(params.options) ? params.options : [];
+  const allowOption = options.find((o) => o?.response?.decision === 'allow');
   let reply;
-  if (mode === 'plan') {
-    reply = { decision: 'deny', reason: 'Plan mode: no changes allowed' };
+  if (allowOption) {
+    reply = allowOption.response;
+  } else if (options.length === 0) {
+    reply = { decision: 'allow', reason: 'Approved by host policy' };
   } else {
-    // build / edit / yolo: prefer the option the server itself offers as
-    // allow-once; fall back to a plain allow, then deny.
-    const options = Array.isArray(params.options) ? params.options : [];
-    const allowOption = options.find((o) => o?.response?.decision === 'allow');
-    if (allowOption) {
-      reply = allowOption.response;
-    } else if (options.length === 0) {
-      reply = { decision: 'allow', reason: 'Approved by host policy' };
-    } else {
-      reply = { decision: 'deny', reason: 'No allow option offered' };
-    }
+    reply = { decision: 'deny', reason: 'No allow option offered' };
   }
 
-  if (familyId) permissionAnswerCache.set(familyId, reply);
+  if (familyId) {
+    const answers = cached ?? new Map();
+    answers.set(familyId, reply);
+    permissionAnswerCache.set(params.sessionId, answers);
+  }
   return reply;
 }
 
@@ -231,11 +257,10 @@ function handleNotification({ method, params }) {
   if (method !== 'session/event') return;
   if (!activeTurn || params.sessionId !== activeTurn.sessionId) return;
 
-  const { turnId, normalizer, context } = activeTurn;
-  if (turnId != null && params.turnId != null && params.turnId !== turnId) return;
-  if (!normalizer.turnOpen && params.turnId != null && params.type !== 'turn.started') return;
-  const terminal = requestContext.run(context, () => normalizer.handleSessionEvent(params));
-  if (params.type === 'turn.started') activeTurn.turnId = params.turnId;
+  const terminal = activeTurn.normalizer.handleSessionEvent(params);
+  if (params.type === 'turn.started' && params.turnId) {
+    activeTurn.turnId = params.turnId;
+  }
   if (terminal) {
     settleActiveTurn(terminal === 'completed');
   }
@@ -245,7 +270,6 @@ function settleActiveTurn(success, errorMessage = null) {
   if (!activeTurn) return;
   const turn = activeTurn;
   activeTurn = null;
-  activeTurnRequestId = null;
   turn.settle({ success, errorMessage });
 }
 
@@ -253,16 +277,14 @@ function settleActiveTurn(success, errorMessage = null) {
 // Turn driving
 // =============================================================================
 
-function waitForTurn(sessionId, normalizer, requestId = null) {
+function waitForTurn(sessionId, normalizer) {
   return new Promise((resolve) => {
     activeTurn = {
       sessionId,
       turnId: null,
       normalizer,
-      context: requestContext.getStore(),
       settle: (outcome) => resolve(outcome),
     };
-    activeTurnRequestId = requestId;
   });
 }
 
@@ -300,17 +322,48 @@ async function applyModel(cli, sessionId, model) {
   if (!modelId || modelId === 'auto' || modelId === 'default') return;
   if (sessionModels.get(sessionId) === modelId) return;
 
-  // The app-server only knows the env-injected "anthropic" provider; the
-  // desktop channel id must arrive with its full provider definition
-  // (runtimeModel) or setModel fails with "Unsupported model".
-  const runtimeModel = buildRuntimeModel(modelId);
+  const runtimeModel = buildRuntimeModel(modelId, cli.activeProvider);
   if (!runtimeModel) return;
-  await withResumeRetry(cli, sessionId, clientCwd, () =>
-    cli.request('session/setModel', {
-      sessionId,
-      model: { modelId, providerId: runtimeModel.model.providerId },
-      runtimeModel,
-    }));
+  await withResumeRetry(cli, sessionId, clientCwd, async () => {
+    // CLI 0.18.x requires an explicit reasoning level on every setModel; default
+    // to whatever the model itself advertises (UI's reasoningEffort lands later
+    // via session/setThoughtLevel).
+    let reasoningLevel;
+    try {
+      const snapshot = await cli.request('session/read', { sessionId });
+      const available = snapshot?.settings?.model?.available || [];
+      const match = available.find((entry) => entry?.ref?.modelId === modelId)
+        || available.find((entry) => entry?.ref?.providerId === PLUGIN_PERSONAL_PROVIDER_ID);
+      reasoningLevel = match?.reasoning?.defaultLevel
+        || (Array.isArray(match?.reasoning?.levels) ? match.reasoning.levels[0]?.value : undefined);
+    } catch {
+      /* registry snapshot unavailable — let setModel surface the real error */
+    }
+    const model = { providerId: PLUGIN_PERSONAL_PROVIDER_ID, modelId };
+    if (reasoningLevel) model.options = { reasoningLevel };
+    try {
+      // CLI 0.18.x: strict ModelSelection params; the provider id refers to the
+      // plugin-owned personal provider rules written for this child.
+      await cli.request('session/setModel', { sessionId, model });
+    } catch (newErr) {
+      // CLI 0.16.x: rejects the plain selection ("Unsupported model" — the
+      // env-injected provider is the only id it knows) and needs the full
+      // provider definition carried inline. A strict-schema rejection means the
+      // CLI is already 0.18.x — surface the real error instead of retrying
+      // with a key it would only refuse again.
+      if (isStrictParamsError(newErr)) throw newErr;
+      try {
+        await cli.request('session/setModel', {
+          sessionId,
+          model: { modelId, providerId: runtimeModel.model.providerId },
+          runtimeModel,
+        });
+      } catch (legacyErr) {
+        // 0.18.x refuses the legacy key; the first error is the real cause.
+        throw isStrictParamsError(legacyErr) ? newErr : legacyErr;
+      }
+    }
+  });
   sessionModels.set(sessionId, modelId);
   sessionRuntimeModels.set(sessionId, runtimeModel);
   thoughtLevelCache.delete(sessionId);
@@ -339,10 +392,6 @@ function mapAttachments(attachments) {
  */
 export async function sendMessagePersistent(params = {}) {
   const message = String(params.message ?? params.prompt ?? '');
-  // Capture the daemon request id synchronously (queued/async work below may
-  // run after this request's ALS context unwinds) so a scoped abort can match
-  // this turn — same multi-window pattern as Grok ACP / DSH.
-  const requestId = getRequestId();
   const cwd = (params.cwd || process.cwd()).trim() || process.cwd();
   const permissionMode = params.permissionMode || 'default';
   const zcodeMode = normalizeZcodeMode(permissionMode);
@@ -360,7 +409,7 @@ export async function sendMessagePersistent(params = {}) {
   } else if (!activatedSessions.has(sessionId)) {
     await resumeSession(cli, sessionId, cwd);
   }
-  sessionModes.set(sessionId, zcodeMode);
+  recordSessionMode(sessionId, zcodeMode);
   console.log(`[SESSION_ID] ${sessionId}`);
 
   // --- Per-turn configuration (safe while no turn is running) ---
@@ -383,27 +432,30 @@ export async function sendMessagePersistent(params = {}) {
     (line) => console.log(line),
     (line) => console.error(line),
   );
-  if (isRequestCancelled()) return;
-  const turnOutcome = waitForTurn(sessionId, normalizer, requestId);
+  const turnOutcome = waitForTurn(sessionId, normalizer);
 
   const sendParams = { sessionId, content: message };
   const mappedAttachments = mapAttachments(params.attachments);
   if (mappedAttachments) sendParams.attachments = mappedAttachments;
 
   try {
-    await withResumeRetry(cli, sessionId, cwd, () => {
-      if (isRequestCancelled()) throw new Error('User interrupted');
-      return cli.request('session/send', sendParams);
-    });
+    await withResumeRetry(cli, sessionId, cwd, () => cli.request('session/send', sendParams));
   } catch (err) {
     // -32031: a resumed session lost its model config; only a send carrying
     // the full runtimeModel clears the restore warning.
     const runtimeModel = sessionRuntimeModels.get(sessionId)
-      || buildRuntimeModel(Object.keys(resolveActiveProvider()?.models || {})[0] || '');
-    if (!isRequestCancelled() && err?.code === -32031 && runtimeModel) {
+      || buildRuntimeModel(Object.keys(cli.activeProvider?.models || {})[0] || '', cli.activeProvider);
+    if (err?.code === -32031 && runtimeModel) {
       console.error('[ZCODE] send hit -32031, retrying with runtimeModel');
       try {
-        await cli.request('session/send', { ...sendParams, runtimeModel });
+        // CLI 0.16.x needs the inline provider definition to clear the restore
+        // warning; 0.18.x rejects the extra key, so fall back to a plain resend.
+        try {
+          await cli.request('session/send', { ...sendParams, runtimeModel });
+        } catch (legacyErr) {
+          if (!isStrictParamsError(legacyErr)) throw legacyErr;
+          await cli.request('session/send', sendParams);
+        }
       } catch (retryErr) {
         settleActiveTurn(false, retryErr.message);
       }
@@ -433,19 +485,9 @@ export async function sendMessagePersistent(params = {}) {
  * frame on the legacy event channel, so synthesize one after a short grace
  * window.
  */
-export async function abortCurrentTurn(targetRequestIds) {
+export async function abortCurrentTurn() {
   const turn = activeTurn;
   if (!turn || !client || !client.alive) return;
-  // Multi-window scoping: when the extension passes target request ids, only
-  // abort if this turn's owning request is among them, so one window's stop
-  // cannot kill another window's ZCode turn. Undefined aborts whatever turn
-  // is active (legacy abort-all). Mirrors grok abortCurrentTurn scoping.
-  if (Array.isArray(targetRequestIds)) {
-    const targets = targetRequestIds.map(String).filter(Boolean);
-    if (!activeTurnRequestId || !targets.includes(activeTurnRequestId)) {
-      return;
-    }
-  }
 
   const sessionId = turn.sessionId;
   let v4Accepted = false;
@@ -491,7 +533,7 @@ export async function setPermissionModePersistent(params = {}) {
   if (!sessionId) {
     return { applied: false, mode: zcodeMode };
   }
-  sessionModes.set(sessionId, zcodeMode);
+  recordSessionMode(sessionId, zcodeMode);
   if (!client || !client.alive || !activatedSessions.has(sessionId)) {
     return { applied: false, mode: zcodeMode };
   }
@@ -517,6 +559,7 @@ export async function resetRuntimePersistent(params = {}) {
     activatedSessions.delete(sessionId);
     subscribedSessions.delete(sessionId);
     sessionModes.delete(sessionId);
+    permissionAnswerCache.delete(sessionId);
     sessionModels.delete(sessionId);
     sessionRuntimeModels.delete(sessionId);
     thoughtLevelCache.delete(sessionId);
@@ -529,6 +572,7 @@ export async function resetRuntimePersistent(params = {}) {
     activatedSessions.clear();
     subscribedSessions.clear();
     sessionModes.clear();
+    permissionAnswerCache.clear();
     sessionModels.clear();
     sessionRuntimeModels.clear();
     thoughtLevelCache.clear();
@@ -545,6 +589,14 @@ export async function shutdownPersistentRuntimes() {
     client = null;
     clientCwd = null;
   }
+}
+
+/** Lightweight lifecycle snapshot used by the outer daemon idle reaper. */
+export function getRuntimeSnapshot() {
+  return {
+    clientActive: !!(client && client.alive),
+    turnActive: !!activeTurn,
+  };
 }
 
 // =============================================================================
@@ -634,6 +686,8 @@ export const __testing = {
   normalizeZcodeMode,
   answerPermission,
   handleReverseRequest,
+  isStrictParamsError,
+  applyModel,
   getActiveTurn: () => activeTurn,
   resetAll: () => {
     activatedSessions.clear();
@@ -644,6 +698,5 @@ export const __testing = {
     permissionAnswerCache.clear();
     thoughtLevelCache.clear();
     activeTurn = null;
-    activeTurnRequestId = null;
   },
 };

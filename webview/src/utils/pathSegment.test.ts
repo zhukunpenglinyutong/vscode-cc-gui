@@ -1,4 +1,4 @@
-import { looksLikePathSegment } from './pathSegment';
+import { looksLikePathSegment } from './pathSegment.js';
 
 describe('looksLikePathSegment', () => {
   it('accepts segments containing a path separator', () => {

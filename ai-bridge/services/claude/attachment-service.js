@@ -4,12 +4,11 @@
  */
 
 import fs from 'fs';
-import { mkdir, writeFile, readdir, stat as statAsync, unlink } from 'fs/promises';
+import { readdir, stat as statAsync, unlink } from 'fs/promises';
 import path from 'path';
 import os from 'os';
-import crypto from 'crypto';
-// Retain cleanup (and the Codex local_image materialization below) for image
-// files written by older plugin versions.
+
+// Retain cleanup for image files written by older plugin versions.
 const TEMP_IMAGE_SUBDIR = 'cc-gui-images';
 // Files older than 24h are removed at daemon startup to bound disk growth.
 const TEMP_IMAGE_TTL_MS = 24 * 60 * 60 * 1000;
@@ -102,47 +101,6 @@ export async function loadAttachments(stdinData) {
 
   // Fall back to file-based loading (backward compatible with older versions)
   return loadAttachmentsFromEnv();
-}
-
-/**
- * Save base64 image data to a temporary file.
- *
- * Used by the Codex sender (services/codex/message-service.js), whose CLI only
- * accepts images as `local_image` file paths. The Claude paths keep images as
- * inline base64 vision blocks — see buildContentBlocks.
- *
- * @param {string} base64Data - Base64-encoded image data (no "data:" prefix)
- * @param {string} mediaType - MIME type (e.g. "image/png")
- * @param {string} fileName - Original file name (optional)
- * @returns {string|null} Absolute path to the saved file, or null on failure
- */
-export async function saveImageToTemp(base64Data, mediaType, fileName) {
-  try {
-    if (!base64Data || typeof base64Data !== 'string') {
-      return null;
-    }
-    const ext = (typeof mediaType === 'string' && mediaType.split('/')[1])
-      ? mediaType.split('/')[1].toLowerCase()
-      : 'png';
-    const tempDir = path.join(os.tmpdir(), TEMP_IMAGE_SUBDIR);
-    await mkdir(tempDir, { recursive: true });
-
-    let safeName;
-    const uniqueId = crypto.randomUUID();
-    if (fileName && typeof fileName === 'string') {
-      const baseName = path.basename(fileName).replace(/[^a-zA-Z0-9._-]/g, '_');
-      safeName = `${uniqueId}-${baseName}`;
-    } else {
-      safeName = `image-${uniqueId}.${ext}`;
-    }
-
-    const filePath = path.join(tempDir, safeName);
-    await writeFile(filePath, Buffer.from(base64Data, 'base64'));
-    return filePath;
-  } catch (e) {
-    console.error('[ATTACHMENTS] Failed to save image to temp:', e.message);
-    return null;
-  }
 }
 
 /**

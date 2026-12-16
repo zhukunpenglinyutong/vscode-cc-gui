@@ -2,14 +2,51 @@
 .status-panel {
   position: relative;
   margin: 0 20px 8px 20px;
+  /* Collapsing the panel also drops the gap above the input area. */
+  transition: margin-bottom 0.2s ease;
+}
+
+/* Accordion wrapper: grid rows track the tab header height, so expand /
+   collapse eases instead of snapping. The popover is absolutely positioned
+   and therefore outside the clipped wrapper. */
+.status-panel-collapse {
+  display: grid;
+  grid-template-rows: 1fr;
+  transition: grid-template-rows 0.2s ease;
+}
+
+.status-panel-collapse-inner {
+  min-height: 0;
+  overflow: hidden;
+  transition: opacity 0.16s ease;
+}
+
+.status-panel.collapsed {
+  margin-bottom: 0;
+
+  .status-panel-collapse {
+    grid-template-rows: 0fr;
+  }
+
+  .status-panel-collapse-inner {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .status-panel,
+  .status-panel-collapse,
+  .status-panel-collapse-inner {
+    transition: none;
+  }
 }
 
 /* Tab Header - Always visible */
 .status-panel-tabs {
   display: flex;
   align-items: center;
-  background: var(--bg-secondary);
-  border: 1px solid var(--border-primary);
+  background: var(--color-chat-bars-bg, var(--bg-secondary));
+  border: 1px solid var(--color-chat-bars-border, var(--border-primary));
   border-radius: 6px;
   padding: 5px 8px;
   gap: 0;
@@ -44,7 +81,7 @@
   gap: 4px;
   padding: 4px 8px;
   font-weight: 500;
-  color: var(--text-muted);
+  color: var(--color-chat-bars-muted-text, var(--text-muted));
   cursor: pointer;
   user-select: none;
   border-radius: 4px;
@@ -54,7 +91,7 @@
 
   /* 分割线 - 除了最后一个 tab */
   &:not(:last-child) {
-    border-right: 1px solid var(--border-primary);
+    border-right: 1px solid var(--color-chat-bars-border, var(--border-primary));
     border-radius: 4px 0 0 4px;
     margin-right: -1px;
   }
@@ -64,13 +101,13 @@
   }
 
   &:hover {
-    color: var(--text-primary);
-    background: var(--bg-hover);
+    color: var(--color-chat-bars-text, var(--text-primary));
+    background: var(--color-chat-bars-hover-bg, var(--bg-hover));
   }
 
   &.active {
-    color: var(--text-primary);
-    background: var(--bg-tertiary);
+    color: var(--color-chat-bars-text, var(--text-primary));
+    background: var(--color-chat-bars-active-bg, var(--bg-tertiary));
   }
 
   .codicon {
@@ -88,12 +125,12 @@
 
   .tab-progress {
     font-size: 10px;
-    color: var(--text-secondary);
+    color: var(--color-chat-bars-muted-text, var(--text-secondary));
     font-family: var(--idea-editor-font-family, monospace);
   }
 
   &.active .tab-progress {
-    color: var(--text-primary);
+    color: var(--color-chat-bars-text, var(--text-primary));
   }
 
   .tab-stats {
@@ -121,11 +158,16 @@
 
 /* Popover - Floating content panel */
 .status-panel-popover {
+  display: flex;
+  flex-direction: column;
+  max-height: var(--status-panel-available-height, 240px);
   position: absolute;
-  bottom: 100%;
+  bottom: var(--status-panel-popover-bottom, 100%);
+  top: var(--status-panel-popover-top, auto);
   left: 0;
   right: 0;
   margin-bottom: 4px;
+  margin-top: var(--status-panel-popover-margin-top, 0);
   background: var(--bg-secondary);
   border: 1px solid var(--border-primary);
   border-radius: 8px;
@@ -148,6 +190,7 @@
 
 /* File Changes Content */
 .file-changes-list {
+  min-height: 0;
   padding: 4px 8px;
   max-height: 200px;
   overflow-y: auto;
@@ -213,6 +256,11 @@
 .file-change-name {
   flex: 1;
   min-width: 0;
+  background: none;
+  border: none;
+  padding: 0;
+  font-family: inherit;
+  text-align: left;
   font-size: 12px;
   color: var(--text-primary);
   overflow: hidden;
@@ -523,7 +571,8 @@
 }
 
 .subagent-note-card,
-.subagent-result-card {
+.subagent-result-card,
+.subagent-prompt-card {
   padding: 10px;
   border: 1px solid var(--border-primary);
   border-radius: 7px;
@@ -676,6 +725,14 @@
 
   &.status-completed .codicon {
     color: var(--color-todo-status-completed);
+  }
+
+  &.status-skipped .codicon {
+    color: var(--text-tertiary);
+  }
+
+  &.status-failed .codicon {
+    color: var(--color-error);
   }
 }
 
@@ -920,12 +977,14 @@
 
 /* File Changes Container (with batch actions) */
 .file-changes-container {
+  min-height: 0;
   display: flex;
   flex-direction: column;
 }
 
 /* Batch Actions Bar */
 .file-changes-actions-bar {
+  flex-shrink: 0;
   display: flex;
   align-items: center;
   justify-content: flex-end;

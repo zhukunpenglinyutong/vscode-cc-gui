@@ -14,7 +14,7 @@ export interface UseServerManagementOptions {
   messagePrefix: string;
   cacheKeys: CacheKeys;
   setServerTools: React.Dispatch<React.SetStateAction<ServerToolsState>>;
-  loadServers: () => void;
+  loadServers: (refreshExpandedTools?: boolean) => void;
   loadServerStatus: () => void;
   loadServerTools: (server: McpServer, forceRefresh?: boolean) => void;
   onLog: (message: string, type: RefreshLog['type'], details?: string, serverName?: string, requestInfo?: string, errorReason?: string) => void;
@@ -62,7 +62,8 @@ export function useServerManagement({
     clearAllToolsCache(cacheKeys);
     // Clear current tools state
     setServerTools({});
-    loadServers();
+    // Defer the expanded card request until the refreshed catalog arrives.
+    loadServers(true);
     loadServerStatus();
   }, [cacheKeys, setServerTools, loadServers, loadServerStatus, t, onLog]);
 
@@ -123,10 +124,6 @@ export function useServerManagement({
       return next;
     });
 
-    // Codex mutations report success only after the daemon wrote config.toml:
-    // the toast + reload happen in the codexMcpServerToggled callback instead
-    // (see McpSettingsSection). Claude edits are applied synchronously by the
-    // backend, so the optimistic toast stays for them.
     if (!isCodexMode) {
       onToast(
         enabled

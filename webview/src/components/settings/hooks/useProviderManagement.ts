@@ -1,8 +1,8 @@
 import { useState, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { ProviderConfig } from '../../../types/provider';
-import { useProviderWrite } from '../../../hooks/useProviderWrite';
-import { syncActiveProviderModelMapping } from '../../../utils/claudeModelMapping';
+import { SPECIAL_PROVIDER_IDS } from '../../../types/provider';
+import { parseClaudeModelMappingEnv, writeClaudeModelMapping } from '../../../utils/claudeModelMapping';
 
 const sendToJava = (message: string) => {
   if (window.sendToJava) {
@@ -33,7 +33,6 @@ export function useProviderManagement(options: UseProviderManagementOptions = {}
   // Provider list state
   const [providers, setProviders] = useState<ProviderConfig[]>([]);
   const [loading, setLoading] = useState(false);
-  const write = useProviderWrite('claude', setLoading, onError);
 
   // Provider dialog state
   const [providerDialog, setProviderDialog] = useState<ProviderDialogState>({
@@ -47,6 +46,15 @@ export function useProviderManagement(options: UseProviderManagementOptions = {}
     provider: null,
   });
 
+  // Sync active provider model mapping to localStorage
+  const syncActiveProviderModelMapping = useCallback((provider?: ProviderConfig | null) => {
+    if (!provider || !provider.settingsConfig || !provider.settingsConfig.env) {
+      writeClaudeModelMapping({});
+      return;
+    }
+    writeClaudeModelMapping(parseClaudeModelMappingEnv(provider.settingsConfig.env));
+  }, []);
+
   // Load provider list
   const loadProviders = useCallback(() => {
     setLoading(true);
@@ -57,10 +65,15 @@ export function useProviderManagement(options: UseProviderManagementOptions = {}
   const updateProviders = useCallback(
     (providersList: ProviderConfig[]) => {
       setProviders(providersList);
-      syncActiveProviderModelMapping(providersList.find((p) => p.isActive));
+      const active = providersList.find((p) => p.isActive);
+      if (active) {
+        syncActiveProviderModelMapping(active);
+      } else {
+        syncActiveProviderModelMapping(null);
+      }
       setLoading(false);
     },
-    []
+    [syncActiveProviderModelMapping]
   );
 
   // Update active provider (used by window callback)
@@ -73,7 +86,7 @@ export function useProviderManagement(options: UseProviderManagementOptions = {}
         syncActiveProviderModelMapping(activeProvider);
       }
     },
-    []
+    [syncActiveProviderModelMapping]
   );
 
   // Open edit dialog
@@ -105,7 +118,7 @@ export function useProviderManagement(options: UseProviderManagementOptions = {}
         return false;
       }
 
-      let parsedConfig: unknown;
+      let parsedConfig;
       try {
         parsedConfig = JSON.parse(data.jsonConfig || '{}');
       } catch (e) {
@@ -120,21 +133,67 @@ export function useProviderManagement(options: UseProviderManagementOptions = {}
         settingsConfig: parsedConfig,
       };
 
-      const existing = providerDialog.provider;
-      const payload = existing
-        ? { id: existing.id, updates }
-        : { id: crypto.randomUUID(), ...updates };
-      return write(existing ? 'update_provider' : 'add_provider', payload, () => {
-        setProviderDialog({ isOpen: false, provider: null });
-        onSuccess?.(t(existing ? 'toast.providerUpdated' : 'toast.providerAdded'));
-      });
+      const isAdding = !providerDialog.provider;
+
+      if (isAdding) {
+        const newProvider = {
+          id: crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(),
+          ...updates,
+        };
+        sendToJava(`add_provider:${JSON.stringify(newProvider)}`);
+        onSuccess?.(t('toast.providerAdded'));
+      } else {
+        if (!providerDialog.provider) return false;
+
+        const providerId = providerDialog.provider.id;
+        const currentProvider =
+          providers.find((p) => p.id === providerId) || providerDialog.provider;
+        const isActive = currentProvider.isActive;
+
+        const updateData = {
+          id: providerId,
+          updates,
+        };
+        sendToJava(`update_provider:${JSON.stringify(updateData)}`);
+        onSuccess?.(t('toast.providerUpdated'));
+
+        if (isActive) {
+          syncActiveProviderModelMapping({
+            ...currentProvider,
+            settingsConfig: parsedConfig,
+          });
+          setTimeout(() => {
+            sendToJava(`switch_provider:${JSON.stringify({ id: providerId })}`);
+          }, 100);
+        }
+      }
+
+      setProviderDialog({ isOpen: false, provider: null });
+      setLoading(true);
+      return true;
     },
-    [providerDialog.provider, write, onError, onSuccess, t]
+    [providerDialog.provider, providers, syncActiveProviderModelMapping, onError, onSuccess]
   );
 
-  const handleSwitchProvider = useCallback((id: string) => {
-    write('switch_provider', { id });
-  }, [write]);
+  // Switch provider
+  const handleSwitchProvider = useCallback(
+    (id: string) => {
+      const data = { id };
+      if (id === SPECIAL_PROVIDER_IDS.DISABLED) {
+        syncActiveProviderModelMapping(null);
+        sendToJava(`switch_provider:${JSON.stringify(data)}`);
+        setLoading(true);
+        return;
+      }
+      const target = providers.find((p) => p.id === id);
+      if (target) {
+        syncActiveProviderModelMapping(target);
+      }
+      sendToJava(`switch_provider:${JSON.stringify(data)}`);
+      setLoading(true);
+    },
+    [providers, syncActiveProviderModelMapping]
+  );
 
   // Delete provider
   const handleDeleteProvider = useCallback((provider: ProviderConfig) => {
@@ -146,11 +205,12 @@ export function useProviderManagement(options: UseProviderManagementOptions = {}
     const provider = deleteConfirm.provider;
     if (!provider) return;
 
-    write('delete_provider', { id: provider.id }, () => {
-      onSuccess?.(t('toast.providerDeleted'));
-      setDeleteConfirm({ isOpen: false, provider: null });
-    });
-  }, [deleteConfirm.provider, write, onSuccess, t]);
+    const data = { id: provider.id };
+    sendToJava(`delete_provider:${JSON.stringify(data)}`);
+    onSuccess?.(t('toast.providerDeleted'));
+    setLoading(true);
+    setDeleteConfirm({ isOpen: false, provider: null });
+  }, [deleteConfirm.provider, onSuccess]);
 
   // Cancel deletion
   const cancelDeleteProvider = useCallback(() => {

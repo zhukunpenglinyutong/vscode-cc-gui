@@ -7,29 +7,29 @@ import {
   isCustomBaseUrl,
   loadClaudeSettings,
   setupApiKey,
-  buildCliEnv,
   buildWebviewControlledSettingsOverride,
 } from '../../config/api-config.js';
 import { selectWorkingDirectory } from '../../utils/path-utils.js';
+import { buildSessionClaudeConfig, buildSessionClaudeSettingsOverride } from '../../config/session-supplier.js';
 import {
-  mapModelIdToSdkName,
   resolveModelFromSettings,
+  resolveSdkModelName,
   setModelEnvironmentVariables
 } from '../../utils/model-utils.js';
 import { canUseTool } from '../../permission-handler.js';
-import { requestContext as daemonContext, isRequestCancelled } from '../../utils/request-context.js';
 import { buildContentBlocks, loadAttachments } from './attachment-service.js';
-import { buildIDEContextPrompt } from '../system-prompts.js';
+import { buildIDEContextPrompt, buildTurnIDEContextPrompt } from '../system-prompts.js';
 import { buildQuickFixPrompt } from '../quickfix-prompts.js';
 import { registerActiveQueryResult, removeSession } from './message-service.js';
 import { normalizePermissionMode } from './permission-mode.js';
-import { redactSecrets, truncateString } from './message-output-filter.js';
-import { extractResultError } from './message-utils.js';
+import { MAX_SEND_ERROR_LENGTH, prependSdkStderr, redactSecrets, truncateString } from './message-output-filter.js';
+import { buildClaudeChatEnv, extractResultError } from './message-utils.js';
 import {
   beginRuntimeTurn,
   cleanupStaleAnonymousRuntimes,
   cleanupStaleSessionRuntimes,
   disposeRuntime,
+  notifyExpiredResume,
   registerRuntimeSession,
   acquireRuntime,
   applyDynamicControls,
@@ -40,10 +40,22 @@ import {
   setCachedQueryFn,
   touchRuntime,
   createTurnSink,
+  emitInterTurnEvent,
   emitTaskEvent,
   waitForReaderQuiescent,
+  finishForegroundTurn,
+  setSteerObserver,
 } from './runtime-lifecycle.js';
 import { parseTaskNotificationXml, buildTaskNotificationEvent, extractTaskNotificationXml } from './task-notification-parser.js';
+import { appendSteer } from './steer-ledger.js';
+import {
+  steerMessagePersistent,
+  resetSteerMaps,
+  observeSteer,
+  settleSteersOnResult,
+  settleResidualPendingSteers,
+  dumpPendingSteersAsUndeliveredOnAbort,
+} from './steer-service.js';
 import {
   SESSION_CLEANUP_INTERVAL_MS,
   clearActiveTurnRuntime,
@@ -59,15 +71,47 @@ import { loadMcpServersConfigAsRecord } from './mcp-status/config-loader.js';
 import {
   createTurnState,
   emitUsageTag,
+  flushPendingStreamDelta,
   processMessageContent,
   processStreamEvent,
   processToolResultMessages,
   shouldOutputMessage,
 } from './stream-event-processor.js';
+import { projectTrustFor, settingSourcesFor } from './project-trust.js';
+import { resolveStallTimeoutMs, takeWithStallTimeout, trackToolActivity } from './turn-stall-watchdog.js';
 import { generateSessionTitle } from '../session-title-service.js';
-import { getClaudeCliPathOverride } from '../../utils/claude-cli-path.js';
+import { getClaudeCliPathOverride, claudeCliSdkOptions } from '../../utils/claude-cli-path.js';
+import { withUltracodeSetting } from './ultracode.js';
 
 const SUPPORTED_EFFORT_LEVELS = new Set(['low', 'medium', 'high', 'xhigh', 'max']);
+
+setSteerObserver(observeSteer);
+
+// Individual sends own their cancellation intent. Never keep a session-level
+// tombstone that could accidentally cancel a later message in the same chat.
+const pendingSends = new Set();
+
+export function matchesClaudeStopTarget(candidate, target = {}) {
+  const sessionId = typeof target.sessionId === 'string' ? target.sessionId.trim() : '';
+  const epoch = typeof target.runtimeSessionEpoch === 'string' ? target.runtimeSessionEpoch.trim() : '';
+  return !!(sessionId || epoch)
+    && (!sessionId || (typeof candidate?.sessionId === 'string' && candidate.sessionId.trim() === sessionId))
+    && (!epoch || (typeof candidate?.runtimeSessionEpoch === 'string' && candidate.runtimeSessionEpoch.trim() === epoch));
+}
+
+export function validateClaudeStopTarget(params = {}, queuedParams = []) {
+  if (!matchesClaudeStopTarget(params, params)) {
+    throw new Error('Claude stop requires a session ID or runtime session epoch.');
+  }
+  if (typeof params.runtimeSessionEpoch === 'string' && params.runtimeSessionEpoch.trim()) return;
+  const matching = [...pendingSends, ...getAllRuntimes(), ...queuedParams]
+    .filter(candidate => (!candidate.closed || candidate.abortPromise || candidate.disposePromise)
+      && matchesClaudeStopTarget(candidate, params));
+  const epochs = new Set(matching.map(candidate => candidate.runtimeSessionEpoch || ''));
+  if (epochs.size > 1) {
+    throw new Error('Claude stop is ambiguous across session generations. Specify the runtime session epoch.');
+  }
+}
 
 function resolveReasoningEffort(params) {
   const effort = typeof params.reasoningEffort === 'string'
@@ -105,29 +149,44 @@ function extractUserMessageText(userMessage) {
   const content = userMessage.message.content;
   if (typeof content === 'string') return content;
   if (Array.isArray(content)) {
-    const textBlock = content.find(b => b.type === 'text');
+    const textBlock = content.findLast(b => b.type === 'text');
     return textBlock?.text || null;
   }
   return null;
 }
 
 function buildSystemPromptAppend(params) {
-  const openedFiles = params.openedFiles || null;
-  const agentPrompt = params.agentPrompt || null;
-  if (openedFiles && openedFiles.isQuickFix) {
-    return buildQuickFixPrompt(openedFiles, params.message || '');
-  }
-  return buildIDEContextPrompt(openedFiles, agentPrompt);
+  // Only conversation-wide instructions belong in the launch-time prompt.
+  // Editor changes must not restart a query that owns background work.
+  return buildIDEContextPrompt(null, params.agentPrompt || null);
+}
+
+function prependTurnContext(contentBlocks, params) {
+  if (!params.openedFiles || typeof params.openedFiles !== 'object') return contentBlocks;
+  const context = params.openedFiles.isQuickFix
+    ? buildQuickFixPrompt(params.openedFiles, params.message || '')
+    : buildTurnIDEContextPrompt(params.openedFiles);
+  // Keep the wrapper well-formed even if selected source contains these tags.
+  // Java strips this internal block from both live echoes and history replay.
+  const escapedContext = context.replace(/<\/?system-reminder>/g, tag => tag.replace('<', '&lt;').replace('>', '&gt;'));
+  // Claude Code parses slash commands from the final text block. Keep the
+  // user's input and arguments last, after both IDE context and attachments.
+  return [{
+    type: 'text',
+    text: `<system-reminder>\nThe following IDE context applies to the user message below.\n${escapedContext || 'No active editor context is available.'}\n</system-reminder>`,
+  }, ...contentBlocks];
 }
 
 function resolveRequestModelState(modelId, settingsEnv) {
+  const resolvedModelId = resolveModelFromSettings(modelId, settingsEnv);
   return {
-    sdkModelName: mapModelIdToSdkName(modelId),
-    resolvedModelId: resolveModelFromSettings(modelId, settingsEnv),
+    // Exact id, not the family alias - see resolveSdkModelName.
+    sdkModelName: resolveSdkModelName(modelId, resolvedModelId),
+    resolvedModelId,
   };
 }
 
-function buildQueryOptions(workingDirectory, sdkModelName, permissionMode, maxThinkingTokens, reasoningEffort, streamingEnabled, systemPromptAppend, requestedSessionId, mcpServers, modelId) {
+function buildQueryOptions(workingDirectory, sdkModelName, permissionMode, maxThinkingTokens, reasoningEffort, streamingEnabled, systemPromptAppend, requestedSessionId, mcpServers, modelId, settingsEnv, resolvedModelId, ultracode, childEnv, projectTrusted) {
   const claudeCliOverride = getClaudeCliPathOverride();
   return {
     cwd: workingDirectory,
@@ -135,8 +194,8 @@ function buildQueryOptions(workingDirectory, sdkModelName, permissionMode, maxTh
     model: sdkModelName,
     maxTurns: 1000,
     enableFileCheckpointing: true,
-    env: buildCliEnv(),
-    settings: buildWebviewControlledSettingsOverride(modelId),
+    env: buildClaudeChatEnv(childEnv, settingsEnv),
+    settings: withUltracodeSetting(buildWebviewControlledSettingsOverride(modelId, settingsEnv, resolvedModelId), ultracode),
     ...(reasoningEffort && { effort: reasoningEffort }),
     ...(maxThinkingTokens !== undefined && { maxThinkingTokens }),
     ...(streamingEnabled && { includePartialMessages: true }),
@@ -146,13 +205,13 @@ function buildQueryOptions(workingDirectory, sdkModelName, permissionMode, maxTh
       )
     ),
     canUseTool,
-    settingSources: ['user', 'project', 'local'],
+    settingSources: settingSourcesFor(projectTrusted),
     // bypassPermissions requires this flag per SDK contract (sdk.d.ts: "Must be set to
     // true when using permissionMode: 'bypassPermissions'"). Without it a future SDK
     // version could silently drop bypass and change permission behavior.
     ...(permissionMode === 'bypassPermissions' && { allowDangerouslySkipPermissions: true }),
     ...(mcpServers && { mcpServers }),
-    ...(claudeCliOverride && { pathToClaudeCodeExecutable: claudeCliOverride }),
+    ...claudeCliSdkOptions(claudeCliOverride),
     systemPrompt: {
       type: 'preset',
       preset: 'claude_code',
@@ -170,7 +229,7 @@ async function buildUserMessage(params, withAttachments, requestedSessionId) {
       type: 'user',
       session_id: requestedSessionId || '',
       parent_tool_use_id: null,
-      message: { role: 'user', content: contentBlocks }
+      message: { role: 'user', content: prependTurnContext(contentBlocks, params) }
     };
   }
 
@@ -179,12 +238,13 @@ async function buildUserMessage(params, withAttachments, requestedSessionId) {
     type: 'user',
     session_id: requestedSessionId || '',
     parent_tool_use_id: null,
-    message: { role: 'user', content: [{ type: 'text', text: userText }] }
+    message: { role: 'user', content: prependTurnContext([{ type: 'text', text: userText }], params) }
   };
 }
 
 async function buildRequestContext(params, withAttachments, overrides = {}) {
-  setupApiKey();
+  const supplier = buildSessionClaudeConfig(params.supplierId);
+  if (!supplier) setupApiKey();
 
   const baseUrl = process.env.ANTHROPIC_BASE_URL || process.env.ANTHROPIC_API_URL || '';
   if (isCustomBaseUrl(baseUrl)) {
@@ -205,10 +265,10 @@ async function buildRequestContext(params, withAttachments, overrides = {}) {
     console.error('[WARNING] Failed to change process.cwd():', error.message);
   }
 
-  const settings = overrides.settings ?? loadClaudeSettings();
+  const settings = overrides.settings ?? supplier?.settings ?? loadClaudeSettings();
   const modelId = params.model || null;
   const { sdkModelName, resolvedModelId } = resolveRequestModelState(modelId, settings?.env);
-  setModelEnvironmentVariables(resolvedModelId, modelId);
+  setModelEnvironmentVariables(resolvedModelId, modelId, settings?.env, supplier?.env ?? process.env);
 
   const permissionMode = normalizePermissionMode(params.permissionMode);
   const streamingEnabled = resolveStreamingEnabled(params, settings);
@@ -216,17 +276,21 @@ async function buildRequestContext(params, withAttachments, overrides = {}) {
   const maxThinkingTokens = resolveThinkingTokens(params, settings);
   const systemPromptAppend = buildSystemPromptAppend(params);
 
-  const mcpServers = await loadMcpServersConfigAsRecord(workingDirectory);
+  const projectTrusted = projectTrustFor(params.projectTrusted, params.cwd, workingDirectory);
+  const mcpServers = await loadMcpServersConfigAsRecord(workingDirectory, projectTrusted);
 
   const options = buildQueryOptions(
     workingDirectory, sdkModelName, permissionMode,
     maxThinkingTokens, reasoningEffort, streamingEnabled, systemPromptAppend, requestedSessionId,
-    mcpServers, modelId
+    mcpServers, modelId, settings?.env, resolvedModelId, params.ultracode, supplier?.env, projectTrusted
   );
+  options.settings = buildSessionClaudeSettingsOverride(supplier, options.settings);
 
   const userMessage = await buildUserMessage(params, withAttachments, requestedSessionId);
 
-  const runtimeSignature = buildRuntimeSignature(options, systemPromptAppend, streamingEnabled, runtimeSessionEpoch, modelId);
+  const runtimeSignature = buildRuntimeSignature(
+    options, systemPromptAppend, streamingEnabled, runtimeSessionEpoch, modelId, supplier?.revision
+  );
   console.log('[LIFECYCLE] buildRequestContext sessionId=' + (requestedSessionId || '(new)')
     + ' epoch=' + (runtimeSessionEpoch || '(none)')
     + ' signature=' + runtimeSignature);
@@ -234,6 +298,8 @@ async function buildRequestContext(params, withAttachments, overrides = {}) {
   return {
     requestedSessionId,
     runtimeSessionEpoch,
+    executionScope: params.executionScope,
+    supplier,
     streamingEnabled,
     options,
     userMessage,
@@ -243,6 +309,7 @@ async function buildRequestContext(params, withAttachments, overrides = {}) {
     permissionMode,
     maxThinkingTokens,
     reasoningEffort,
+    ultracode: typeof params.ultracode === 'boolean' ? params.ultracode : undefined,
     runtimeSignature
   };
 }
@@ -265,14 +332,14 @@ const _runtimeCleanupTimer = setInterval(async () => {
 // unref() so the timer does not prevent natural process exit
 _runtimeCleanupTimer.unref();
 
-async function executeTurn(runtime, requestContext, turnMeta) {
+  async function executeTurn(runtime, requestContext, turnMeta) {
   if (!runtime || runtime.closed) {
-    const err = new Error('Runtime is closed');
+    const err = runtime?.terminalError || new Error('Runtime is closed');
     err.runtimeTerminated = true;
     throw err;
   }
+  if (runtime.abortPromise) throw new Error('Turn aborted');
 
-  if (runtime.activeTurnCount > 0) throw new Error('Runtime is already handling a turn');
   setActiveTurnRuntime(runtime);
   console.log('[LIFECYCLE] executeTurn sessionId=' + (requestContext.requestedSessionId || runtime.sessionId || '(new)')
     + ' epoch=' + (requestContext.runtimeSessionEpoch || runtime.runtimeSessionEpoch || '(none)'));
@@ -281,10 +348,6 @@ async function executeTurn(runtime, requestContext, turnMeta) {
   if (turnMeta) {
     turnMeta.state = turnState;
   }
-
-  // The query and its hook closures can outlive multiple requests.
-  const owner = daemonContext.getStore();
-  runtime.activeTurnContext = owner;
 
   try {
     beginRuntimeTurn(runtime);
@@ -307,24 +370,48 @@ async function executeTurn(runtime, requestContext, turnMeta) {
     // Resolves on quiescence, on dispose (abort stays responsive), or a 120s
     // protocol-anomaly backstop.
     await waitForReaderQuiescent(runtime);
-    if (isRequestCancelled()) return;
+    // Stop may have failed a still-null sink while native interrupt is pending.
+    // Do not open a new sink or enqueue after that cancellation intent.
+    if (runtime.closed || runtime.abortRequested || runtime.abortPromise) {
+      throw new Error('Turn aborted');
+    }
 
     // Create and register turnSink after beginRuntimeTurn to avoid race
     // (ensures executeTurn is ready to consume before perpetual reader can push)
     runtime.turnSink = createTurnSink();
+    // Open the steer window only after the sink exists. Any steer still pending
+    // from a previous turn (a cross-turn race the turn-end settle missed) is
+    // settled with a terminal receipt before resetSteerMaps clears it, so the
+    // webview row never silently sticks in `steering` (design §3.1: four states
+    // all visible). Then drop the per-turn bookkeeping.
+    settleResidualPendingSteers(runtime, 'cancel_refused_disposed');
+    resetSteerMaps(runtime);
+    runtime.steerWindowOpen = true;
+    if (runtime.permissionModeState) {
+      runtime.permissionModeState.executionScope = requestContext.executionScope || '';
+    }
 
     console.log('[MESSAGE_START]');
     runtime.inputStream.enqueue(requestContext.userMessage);
+
+    const stallTimeoutMs = resolveStallTimeoutMs();
+    const pendingToolUseIds = new Set();
 
     while (true) {
       let next;
       try {
         // Receive message from perpetual reader via turnSink
-        // (perpetual reader owns runtime.query.next())
-        next = await runtime.turnSink.take();
+        // (perpetual reader owns runtime.query.next()). A stalled upstream would
+        // otherwise leave this wait, and every request queued behind it, hanging.
+        next = await takeWithStallTimeout(runtime.turnSink, {
+          timeoutMs: stallTimeoutMs,
+          hasToolInFlight: () => pendingToolUseIds.size > 0,
+        });
       } catch (error) {
         const wrapped = new Error(error?.message || String(error));
+        if (error?.code) wrapped.code = error.code;
         wrapped.runtimeTerminated = true;
+        wrapped.resumeExpiredNotified = error?.resumeExpiredNotified === true;
         throw wrapped;
       }
 
@@ -336,6 +423,10 @@ async function executeTurn(runtime, requestContext, turnMeta) {
 
       touchRuntime(runtime);
       const msg = next.value;
+
+      if (!msg?.parent_tool_use_id) {
+        trackToolActivity(pendingToolUseIds, msg);
+      }
 
       if (turnState.streamingEnabled && !turnState.streamStarted) {
         process.stdout.write('[STREAM_START]\n');
@@ -357,6 +448,12 @@ async function executeTurn(runtime, requestContext, turnMeta) {
       // this provenance specifically so hosts can keep it out of the main turn.
       if (msg?.type === 'result' && msg.origin?.kind === 'task-notification') {
         console.log('[LIFECYCLE] Skipping task-notification result for active user turn');
+        // The skipped result closes a background follow-up whose assistant body
+        // may already have flowed through this turn's sink (rendered into the
+        // active turn). Emit session_updated so Java schedules a JSONL reload
+        // that makes the follow-up content reachable and correctly attributed —
+        // without letting this result end the turn (the #1410 one-behind lesson).
+        emitInterTurnEvent(runtime);
         continue;
       }
 
@@ -368,23 +465,19 @@ async function executeTurn(runtime, requestContext, turnMeta) {
       // reaches the frontend subagent card and the raw XML never leaks into the
       // [MESSAGE] stream (which would only render as an opaque user message).
       // The frontend also recovers these from history on its own.
-      // Only a parseable, terminal-status notification is consumed here: a
-      // message that merely contains the '<task-notification' substring (or a
-      // non-terminal envelope) falls through to normal message processing so
-      // its content is not silently swallowed.
       const taskNotificationXml = extractTaskNotificationXml(msg);
       if (taskNotificationXml !== null) {
         const parsed = parseTaskNotificationXml(taskNotificationXml);
         const event = buildTaskNotificationEvent(parsed);
-        if (event) {
-          if (runtime.sessionId) {
-            console.log('[LIFECYCLE] In-turn task-notification message for sessionId=' + runtime.sessionId + ', toolUseId=' + parsed.toolUseId + ', status=' + event.status);
-            emitTaskEvent(runtime.sessionId, event);
-          } else {
-            console.log('[LIFECYCLE] In-turn task-notification message for anonymous runtime, consuming silently');
-          }
-          continue;
+        if (event && runtime.sessionId) {
+          console.log('[LIFECYCLE] In-turn task-notification message for sessionId=' + runtime.sessionId + ', toolUseId=' + parsed.toolUseId + ', status=' + event.status);
+          emitTaskEvent(runtime.sessionId, event, runtime.runtimeSessionEpoch);
+        } else if (!event) {
+          console.log('[LIFECYCLE] In-turn task-notification message could not be parsed (no tool_use_id or non-terminal status), consuming silently');
+        } else {
+          console.log('[LIFECYCLE] In-turn task-notification message for anonymous runtime, consuming silently');
         }
+        continue;
       }
 
       if (msg?.type === 'stream_event' && turnState.streamingEnabled) {
@@ -393,12 +486,13 @@ async function executeTurn(runtime, requestContext, turnMeta) {
         continue;
       }
 
-      // Preserve all existing message processing logic
-      if (shouldOutputMessage(msg, turnState)) {
+      const outputMessage = shouldOutputMessage(msg, turnState);
+      if (outputMessage) {
+        if (msg?.type === 'assistant' || msg?.type === 'result') flushPendingStreamDelta(turnState);
         console.log('[MESSAGE]', JSON.stringify(msg));
       }
 
-      processMessageContent(msg, turnState);
+      processMessageContent(msg, turnState, outputMessage);
       // Emit usage tag for assistant messages.
       // IMPORTANT: This is the authoritative source for token usage, NOT the accumulatedUsage.
       // The assistant message's usage field contains the correct cumulative total.
@@ -407,7 +501,9 @@ async function executeTurn(runtime, requestContext, turnMeta) {
       emitUsageTag(msg);
       processToolResultMessages(msg);
 
-      if (msg?.type === 'system' && msg.session_id) {
+      // A result-only turn has no init frame. Publish its session before
+      // flushing early steer receipts, without rebinding an existing session.
+      if ((msg?.type === 'system' || (msg?.type === 'result' && !runtime.sessionId)) && msg.session_id) {
         turnState.finalSessionId = msg.session_id;
         if (runtime.lastEmittedSessionId !== msg.session_id) {
           runtime.lastEmittedSessionId = msg.session_id;
@@ -417,11 +513,26 @@ async function executeTurn(runtime, requestContext, turnMeta) {
       }
 
       if (msg?.type === 'result') {
+        // Settle pending steers before either terminal path: both the success
+        // break and the is_error throw go through here. On success the outcome
+        // travels in turnMeta for the caller (D9 conditional dispose); on error
+        // the original error text is thrown unchanged below.
+        const steerOutcome = await settleSteersOnResult(runtime, msg);
+        if (turnMeta) {
+          turnMeta.needsDispose = steerOutcome.needsDispose;
+        }
         if (msg.is_error) {
           // The SDK puts the real error text in msg.errors (array), not in
           // result/message — extractResultError covers all three so the true
-          // failure reaches the UI instead of a generic fallback.
+          // failure reaches the UI instead of a generic fallback. Error text
+          // takes precedence even if Stop landed during settlement.
           throw new Error(extractResultError(msg));
+        }
+        if (steerOutcome.deferredToAbort) {
+          // Stop landed during settlement: the abort path owns the terminal
+          // result. Throw so sendInternal's catch emits its abort terminal
+          // instead of the success:true below.
+          throw new Error('Turn aborted');
         }
         // A result belongs to the active user turn unless the SDK explicitly marks
         // it as a background task follow-up above. Result-only turns are valid.
@@ -458,7 +569,7 @@ async function executeTurn(runtime, requestContext, turnMeta) {
       runtime.titleGenerationAttempted = true;
       const userMessageText = extractUserMessageText(requestContext.userMessage);
       if (userMessageText) {
-        generateSessionTitle(userMessageText, finalSessionId, requestContext.options.cwd)
+        generateSessionTitle(userMessageText, finalSessionId, requestContext.options.cwd, requestContext.supplier)
           .then((completed) => {
             if (!completed) {
               runtime.titleGenerationAttempted = false;
@@ -470,11 +581,25 @@ async function executeTurn(runtime, requestContext, turnMeta) {
       }
     }
   } finally {
+    // Close the steer window before releasing the foreground sink: no new
+    // steer may be injected into a turn that is ending.
+    runtime.steerWindowOpen = false;
+    // Reader disconnect / stall can end the turn without reaching the result
+    // branch, leaving steers pending that no cancel ever answered. Settle them
+    // as undelivered (never requeued) with the shared settledSteerUuids set so an
+    // abort or result settlement cannot emit a second terminal for the same uuid.
+    // A leftover pending steer here means the CLI may still hold it, so mark the
+    // runtime for disposal (the "cancel_refused_disposed" reason must be true).
+    if (settleResidualPendingSteers(runtime, 'cancel_refused_disposed') && turnMeta) {
+      turnMeta.needsDispose = true;
+    }
     endRuntimeTurn(runtime);
-    // Clear turnSink after endRuntimeTurn (reverse of creation order)
-    runtime.turnSink = null;
+    if (runtime.permissionModeState) {
+      runtime.permissionModeState.executionScope = '';
+    }
+    // Release the result's successor only after the terminal output above.
+    finishForegroundTurn(runtime);
     // Only clear if this runtime still owns the pointer (not cleared by abort)
-    if (runtime.activeTurnContext === owner) runtime.activeTurnContext = undefined;
     clearActiveTurnRuntimeIf(runtime);
   }
 }
@@ -494,11 +619,11 @@ function emitSendError(runtime, error, requestContext) {
 
   if (runtime?.stderrLines?.length) {
     const sdkErrorText = redactSecrets(runtime.stderrLines.slice(-10).join('\n'));
-    payload.error = `SDK-STDERR:\n\`\`\`\n${sdkErrorText}\n\`\`\`\n\n${payload.error}`;
+    payload.error = prependSdkStderr(payload.error, sdkErrorText);
     payload.details.sdkError = sdkErrorText;
   }
 
-  payload.error = truncateString(payload.error, 2500);
+  payload.error = truncateString(payload.error, MAX_SEND_ERROR_LENGTH);
 
   // The error payload is emitted on three channels intentionally:
   //   1. stderr ([SEND_ERROR] tag) — captured by Java's stderrLines for diagnostics
@@ -560,6 +685,25 @@ function shouldRecreateRuntimeForModel(runtime, modelId) {
 }
 
 /**
+ * Whether an existing runtime loaded different setting sources than this request may load.
+ *
+ * The send path rebuilds such a runtime through the runtime signature. The /context fast path
+ * skips buildRequestContext, so it compares the trust here: otherwise a runtime started while
+ * the project was trusted would keep its project MCP servers after the trust is revoked.
+ *
+ * @param {object|null} runtime - The runtime the fast path would reuse.
+ * @param {object} params - The context usage request ({ cwd, projectTrusted }).
+ * @returns {boolean} True if the runtime must be disposed and recreated.
+ */
+function shouldRecreateRuntimeForTrust(runtime, params) {
+  if (!runtime || runtime.closed) return false;
+  const workingDirectory = selectWorkingDirectory(params?.cwd || null);
+  const requested = settingSourcesFor(projectTrustFor(params?.projectTrusted, params?.cwd, workingDirectory));
+  const current = Array.isArray(runtime.settingSources) ? runtime.settingSources : [];
+  return requested.length !== current.length || requested.some((source, index) => source !== current[index]);
+}
+
+/**
  * Temporarily set `CLAUDE_CODE_DISABLE_1M_CONTEXT` for the duration of `operation`.
  *
  * NOT concurrency-safe: mutates a process-global env var. If two callers run in
@@ -595,29 +739,63 @@ async function withScopedContextWindowPreference(modelId, operation) {
 
 async function sendInternal(params, withAttachments) {
   const safeParams = params || {};
+  // Registration must precede the first await: Stop can arrive while settings,
+  // attachments, SDK loading, or runtime initialization are still in progress.
+  const pendingSend = {
+    sessionId: safeParams.sessionId,
+    runtimeSessionEpoch: safeParams.runtimeSessionEpoch,
+    cancelled: false,
+  };
+  pendingSends.add(pendingSend);
   const turnMeta = { state: null };
   let runtime = null;
   let requestContext = null;
   const sendStartTime = Date.now();
   try {
     requestContext = await buildRequestContext(safeParams, withAttachments);
-    if (isRequestCancelled()) return;
+    if (pendingSend.cancelled) {
+      await pendingSend.abortPromise;
+      return { outcome: 'cancelled' };
+    }
     runtime = await acquireRuntime(requestContext, { registerActiveQueryResult, removeSession });
-    if (isRequestCancelled()) return;
+    if (pendingSend.cancelled) {
+      await abortRuntime(runtime);
+      return { outcome: 'cancelled' };
+    }
     await executeTurn(runtime, requestContext, turnMeta);
+    // Retire a query with unresolved delivery after a transport failure.
+    if (runtime && !runtime.closed && turnMeta.needsDispose === true) {
+      await disposeRuntime(runtime, { removeSession });
+    }
+    return { outcome: 'completed' };
   } catch (error) {
     // Only clear if this runtime still owns the pointer (not cleared by abort)
     clearActiveTurnRuntimeIf(runtime);
 
     const elapsedMs = Date.now() - sendStartTime;
 
-    const wasAborted = isRequestCancelled() || (runtime?.abortRequested === true && error?.runtimeTerminated);
+    const abortCompletion = runtime?.abortRequested === true && runtime.abortPromise
+      || pendingSend.cancelled && pendingSend.abortPromise;
+    const abortRequested = !!abortCompletion;
+    let wasAborted = false;
+    if (abortRequested) {
+      try {
+        // Failing the turn sink only unblocks the reader. A native interrupt
+        // acknowledgement and successful cleanup establish cancellation.
+        const result = await abortCompletion;
+        wasAborted = result?.stopped === true;
+      } catch (abortError) {
+        error = abortError;
+      }
+    }
 
     if (turnMeta.state?.streamingEnabled && turnMeta.state?.streamStarted && !turnMeta.state?.streamEnded) {
+      flushPendingStreamDelta(turnMeta.state);
       process.stdout.write('[STREAM_END]\n');
       turnMeta.state.streamEnded = true;
     }
 
+    let expiredResume = false;
     if (wasAborted) {
       // Graceful abort — output a clean result instead of SEND_ERROR so Java side
       // does not show an error toast. Also emit elapsed time like Codex does.
@@ -627,22 +805,38 @@ async function sendInternal(params, withAttachments) {
         elapsedMs
       }));
     } else {
+      expiredResume = notifyExpiredResume(requestContext, error, runtime);
       emitSendError(runtime, error, requestContext);
     }
 
-    // Only dispose if not already disposed by abort
-    if (runtime && !runtime.closed && error?.runtimeTerminated) {
+    // Failed resumes and transport failures must retire their query.
+    if (runtime && !runtime.closed && !abortRequested
+        && (error?.runtimeTerminated || expiredResume || turnMeta.needsDispose === true)) {
       await disposeRuntime(runtime, { removeSession });
     }
+    return wasAborted
+      ? { outcome: 'cancelled' }
+      : { outcome: 'failed', error: redactSecrets(error?.message || String(error)) };
+  } finally {
+    pendingSends.delete(pendingSend);
   }
 }
 
+/**
+ * Inject a steer into the running foreground turn. Owns the two deps
+ * steerMessagePersistent needs: buildUserMessage (module-private here) and the
+ * per-session ledger writer. Returns the same {accepted, reason?} shape.
+ */
+export async function steerPersistent(params = {}) {
+  return steerMessagePersistent(params, { buildUserMessage, appendSteer });
+}
+
 export async function sendMessagePersistent(params = {}) {
-  await sendInternal(params, false);
+  return sendInternal(params, false);
 }
 
 export async function sendMessageWithAttachmentsPersistent(params = {}) {
-  await sendInternal(params, true);
+  return sendInternal(params, true);
 }
 
 export async function preconnectPersistent(params = {}) {
@@ -667,7 +861,6 @@ export async function resetRuntimePersistent(params = {}) {
     }
   }
 }
-
 
 /**
  * Hot-swap the permission mode of a live runtime mid-conversation.
@@ -730,12 +923,6 @@ export async function setPermissionModePersistent(params = {}) {
     return;
   }
 
-  if (runtime.currentPermissionMode === targetPermissionMode) {
-    log(`setPermissionModePersistent no-op: already ${targetPermissionMode}`
-      + ` sessionId=${sessionId || '(none)'} epoch=${epoch || '(none)'}`);
-    return;
-  }
-
   // Transition mechanics are centralized in applyPermissionModeToRuntime so the
   // hook path, applyDynamicControls, and this daemon entry point follow one rule
   // set: a Full Auto (bypassPermissions) transition marks the runtime for rebuild
@@ -747,6 +934,13 @@ export async function setPermissionModePersistent(params = {}) {
     (targetPermissionMode === 'bypassPermissions')
       !== (runtime.currentPermissionMode === 'bypassPermissions');
   const applied = await applyPermissionModeToRuntime(runtime, targetPermissionMode);
+  if (runtime.closed
+      || (sessionId && getRuntimeForSession(sessionId) !== runtime)
+      || (!sessionId && getActiveTurnRuntime() !== runtime)) {
+    log(`setPermissionModePersistent ignored stale runtime result sessionId=${sessionId || '(none)'}`
+      + ` epoch=${epoch || '(none)'} mode=${targetPermissionMode}`);
+    return;
+  }
   if (!applied) {
     log(`setPermissionMode failed, local state left unchanged (will resync next turn):`
       + ` sessionId=${sessionId || '(none)'} epoch=${epoch || '(none)'}`
@@ -765,11 +959,58 @@ export async function setPermissionModePersistent(params = {}) {
     + ` epoch=${epoch || '(none)'} mode=${targetPermissionMode}`);
 }
 
-export async function abortCurrentTurn(targetRequestIds) {
-  const runtime = Array.isArray(targetRequestIds)
-    ? [...getAllRuntimes()].find(item => targetRequestIds.includes(item.activeTurnContext?.id))
-    : getActiveTurnRuntime();
-  if (!runtime || runtime.abortRequested) return;
+export async function abortCurrentTurn() {
+  // Atomic swap: clear first to prevent double-disposal from rapid abort calls.
+  // JS is single-threaded so assignment is atomic — only the first caller gets
+  // a non-null runtime, subsequent callers see null and exit early.
+  const runtime = getActiveTurnRuntime();
+  if (!runtime) return;
+  return abortRuntime(runtime);
+}
+
+/** Stop one session's foreground turn and native background workflows. */
+export async function abortTurnPersistent(params = {}) {
+  validateClaudeStopTarget(params);
+  const matchingSends = [...pendingSends].filter(send => matchesClaudeStopTarget(send, params));
+  for (const send of matchingSends) send.cancelled = true;
+  const runtime = [...getAllRuntimes()].find(candidate => (!candidate.closed || candidate.abortPromise || candidate.disposePromise)
+    && matchesClaudeStopTarget(candidate, params));
+  // An unsent request is cancellable locally: its token prevents input from
+  // ever reaching the SDK. Submitted work still needs native acknowledgement.
+  const completions = new Set(matchingSends.map(send => send.abortPromise).filter(Boolean));
+  if (runtime) completions.add(abortRuntime(runtime));
+  const abortPromise = completions.size
+    ? Promise.all(completions).then(results => ({ stopped: results.some(result => result.stopped) }))
+    : Promise.resolve({ stopped: matchingSends.length > 0 });
+  // Preserve the exact cancellation outcome even if acquisition/setup throws
+  // before its runtime can be assigned to sendInternal's local variable.
+  // Repeated Stop must not replace an in-progress/failed native cancellation
+  // with a local success merely because disposal has already set closed=true.
+  for (const send of matchingSends) send.abortPromise ||= abortPromise;
+  return abortPromise;
+}
+
+async function withAbortTimeout(operation, timeoutMs, message) {
+  let timeout;
+  try {
+    return await Promise.race([
+      operation,
+      new Promise((_, reject) => { timeout = setTimeout(() => reject(new Error(message)), timeoutMs); }),
+    ]);
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+async function abortRuntime(runtime) {
+  if (runtime.abortPromise) return runtime.abortPromise;
+  console.log('[LIFECYCLE] abortCurrentTurn epoch=' + (runtime.runtimeSessionEpoch || '(none)'));
+
+  // Every pending steer is undelivered once the process is destroyed. Do this
+  // past the idempotence gate but before clearing the sink: the shared
+  // settledSteerUuids set dedups against any result-path settlement, so each
+  // uuid gets exactly one terminal receipt even on a result/abort race.
+  dumpPendingSteersAsUndeliveredOnAbort(runtime);
 
   // Clear turnSink first to stop incoming messages, then fail it to unblock waiting take()
   const sinkToClose = runtime.turnSink;
@@ -781,15 +1022,42 @@ export async function abortCurrentTurn(targetRequestIds) {
 
   // Mark abort after sink is cleared
   runtime.abortRequested = true;
+
   clearActiveTurnRuntimeIf(runtime);
 
-  try {
-    if (!runtime.closed) {
-      await disposeRuntime(runtime, { removeSession });
+  runtime.abortPromise = (async () => {
+    let failure;
+    try {
+      if (typeof runtime.query?.interrupt !== 'function') {
+        throw new Error('The running Claude SDK cannot acknowledge native cancellation. Update Claude in Settings > Dependencies.');
+      }
+      // Native interrupt covers foreground and background work. Cancel queued
+      // input too on SDKs that support it; close remains the final cleanup step.
+      await withAbortTimeout(runtime.query.interrupt({ cancelQueued: true }), 5000,
+        'Claude did not acknowledge native cancellation within 5 seconds.');
+    } catch (error) {
+      failure = error;
+      console.error('[ABORT] Native interrupt failed:', error.message);
     }
-  } catch (error) {
-    // Best-effort — log but don't throw so abort always "succeeds"
-    console.error('[ABORT] Failed to dispose runtime:', error.message);
+    try {
+      await withAbortTimeout(disposeRuntime(runtime, { removeSession }), 3000,
+        'Claude runtime cleanup did not finish within 3 seconds.');
+      if (runtime.closeError) throw runtime.closeError;
+    } catch (error) {
+      failure ||= error;
+    }
+    if (failure) throw failure;
+    return { stopped: true };
+  })();
+  return runtime.abortPromise;
+}
+
+/** An idle runtime serves a status read only if it was built for the same supplier revision. */
+function runtimeMatchesSupplier(runtime, supplier) {
+  try {
+    return (JSON.parse(runtime.runtimeSignature).supplierRevision || null) === (supplier?.revision || null);
+  } catch {
+    return !supplier;
   }
 }
 
@@ -806,9 +1074,6 @@ export async function getContextUsagePersistent(params = {}) {
   const sessionId = safeParams.sessionId || null;
   const modelId = safeParams.model || null; // Original model ID, may contain [1m] suffix
   return withScopedContextWindowPreference(modelId, async () => {
-    const settings = loadClaudeSettings();
-    const { resolvedModelId } = resolveRequestModelState(modelId, settings?.env);
-    const targetModel = resolvedModelId || modelId || null;
     let runtime = null;
 
     // Try to find the runtime for the specific session first
@@ -823,9 +1088,22 @@ export async function getContextUsagePersistent(params = {}) {
       }
     }
 
-    const mustRecreate = shouldRecreateRuntimeForModel(runtime, modelId);
+    // A status read must never replace or reconfigure a running turn, even if
+    // the saved supplier was edited or deleted after that turn started.
+    const active = runtime && !runtime.closed && ((runtime.activeTurnCount || 0) > 0
+      || runtime.cliTurnInFlight || runtime.followUpSteers?.size > 0 || runtime.backgroundTaskIds?.size > 0);
+    if (active && safeParams.runtimeSessionEpoch && runtime.runtimeSessionEpoch !== safeParams.runtimeSessionEpoch) {
+      throw new Error('The runtime session changed. Refresh the context usage query.');
+    }
+    const supplier = active ? null : buildSessionClaudeConfig(safeParams.supplierId);
+    const settings = active ? null : supplier?.settings ?? loadClaudeSettings();
+    const { resolvedModelId } = resolveRequestModelState(modelId, settings?.env);
+    const targetModel = resolvedModelId || modelId || null;
+    // A trust change during a running turn is applied by the send path once the turn ends.
+    const mustRecreate = !active && (shouldRecreateRuntimeForModel(runtime, modelId)
+      || shouldRecreateRuntimeForTrust(runtime, safeParams));
 
-    if (!runtime || runtime.closed || mustRecreate) {
+    if (!active && (!runtime || runtime.closed || mustRecreate || !runtimeMatchesSupplier(runtime, supplier))) {
       if (mustRecreate && runtime && !runtime.closed) {
         await disposeRuntime(runtime, { removeSession });
         runtime = null;
@@ -834,14 +1112,19 @@ export async function getContextUsagePersistent(params = {}) {
         await buildRequestContext(safeParams, false)
       );
       runtime = await acquireRuntime(requestContext, { registerActiveQueryResult, removeSession });
-    } else {
+    } else if (!active) {
       // Fast path: reuse existing runtime with minimal model sync.
       // Only map the model ID and call setModel if needed - skip full buildRequestContext
       // which would unnecessarily load MCP config, settings, etc.
-      setModelEnvironmentVariables(targetModel, modelId);
+      // Pass settings.env here as well: process.env is daemon-wide shared state, so writing
+      // only the current tier would leave tiers spread by an earlier turn in place, out of sync
+      // with this turn's settings.json. setModelEnvironmentVariables() also clears tiers the
+      // current settings no longer configure, which is what keeps this path in agreement.
+      // A supplier's routing goes into its own child env copy, as in buildRequestContext.
+      setModelEnvironmentVariables(targetModel, modelId, settings?.env, supplier?.env ?? process.env);
     }
 
-    if (typeof runtime.query?.setModel === 'function') {
+    if (!active && typeof runtime.query?.setModel === 'function') {
       try {
         await runtime.query.setModel(targetModel || undefined);
         runtime.currentModel = targetModel;
@@ -889,6 +1172,9 @@ export const __testing = {
   setQueryFn(queryFn) {
     setCachedQueryFn(queryFn);
   },
+  notifyExpiredResume,
+  emitSendError,
+  extractUserMessageText,
   async buildRequestContext(params = {}, withAttachments = false, overrides = {}) {
     return buildRequestContext(params, withAttachments, overrides);
   },
@@ -916,6 +1202,7 @@ export const __testing = {
   async abortCurrentTurn() {
     return abortCurrentTurn();
   },
+  abortTurnPersistent,
   setActiveTurnRuntime(runtime) {
     setActiveTurnRuntime(runtime);
   },

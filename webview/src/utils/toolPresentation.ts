@@ -50,8 +50,7 @@ const extractToolResultText = (result?: ToolResultBlock | null): string | undefi
 
   if (Array.isArray(result.content)) {
     const text = result.content
-      .map((item) => (item && typeof item.text === 'string' ? item.text : ''))
-      .filter(Boolean)
+      .flatMap((item) => (item && typeof item.text === 'string' && item.text ? [item.text] : []))
       .join('\n');
     return text || undefined;
   }
@@ -147,7 +146,7 @@ const parseUnifiedDiffFirstHunk = (text?: string): { start?: number; end?: numbe
 
 const WINDOWS_DRIVE_REGEX = /^[A-Za-z]:[\\\/]/;
 
-const isAbsolutePath = (path: string): boolean => {
+export const isAbsolutePath = (path: string): boolean => {
   return path.startsWith('/') || path.startsWith('\\') || WINDOWS_DRIVE_REGEX.test(path);
 };
 
@@ -220,14 +219,16 @@ export interface ToolTargetInfo {
 
 export const resolveToolTarget = (input: ToolInput, name?: string): ToolTargetInfo | undefined => {
   const normalizedInput = normalizeToolInput(name, input) ?? input;
-  const workdir = typeof input.workdir === 'string' ? input.workdir : undefined;
+  const lowerName = normalizeToolName(name ?? '');
+  const workdir = typeof input.workdir === 'string' ? input.workdir
+    : lowerName === 'run_command' && typeof normalizedInput.cwd === 'string' ? normalizedInput.cwd : undefined;
   const standardPath =
     (typeof normalizedInput.file_path === 'string' ? normalizedInput.file_path : undefined) ??
+    (typeof normalizedInput.filePath === 'string' ? normalizedInput.filePath : undefined) ??
     (typeof normalizedInput.path === 'string' ? normalizedInput.path : undefined) ??
     (typeof normalizedInput.target_file === 'string' ? normalizedInput.target_file : undefined) ??
+    (typeof normalizedInput.targetFile === 'string' ? normalizedInput.targetFile : undefined) ??
     (typeof normalizedInput.notebook_path === 'string' ? normalizedInput.notebook_path : undefined);
-
-  const lowerName = normalizeToolName(name ?? '');
 
   // Handle apply_patch tool - extract file path from patch content
   if (lowerName === 'apply_patch') {
@@ -263,6 +264,8 @@ export const resolveToolTarget = (input: ToolInput, name?: string): ToolTargetIn
 
   // Command-executing tools that may contain file paths
   const isCommandTool = lowerName === 'read' ||
+    lowerName === 'read_file' ||
+    lowerName === 'read_multiple_files' ||
     lowerName === 'write' ||
     isCommandToolName(lowerName);
 
@@ -284,7 +287,15 @@ export const resolveToolTarget = (input: ToolInput, name?: string): ToolTargetIn
   const displayPath = truncatePathFromStart(relativizeDisplayPath(rawPath, workdir));
   const fileName = getFileName(displayPath);
   const cleanFileName = getFileName(stripLineSuffix(displayPath));
-  const isDirectory = detectDirectory(rawPath);
+  // agy file-only tools can target extensionless files.
+  const explicitFile =
+    ((lowerName === 'read_file' || lowerName === 'write_file' || lowerName === 'edit_file') && input.Path === rawPath)
+    || (lowerName === 'write_to_file' && input.TargetFile === rawPath)
+    || lowerName === 'view_file'
+    || lowerName === 'replace_file_content'
+    || lowerName === 'multi_replace_file_content';
+  const explicitDirectory = lowerName === 'list_dir' || lowerName === 'grep_search' || lowerName === 'find_by_name';
+  const isDirectory = explicitDirectory || (!explicitFile && detectDirectory(rawPath));
 
   return {
     rawPath,
@@ -309,11 +320,11 @@ export const getToolLineInfo = (
   // Read-tool offset is a 1-based starting line number (defaults to 1), so the
   // range covers lines [offset, offset + limit - 1]. Clamp 0 to 1 — the schema
   // still allows 0 and the tool treats it the same as 1.
-  if (offset !== undefined && limit !== undefined) {
-    const startLine = Math.max(offset, 1);
+  if (offset !== undefined || (limit !== undefined && limit > 0)) {
+    const startLine = Math.max(offset ?? 1, 1);
     return {
       start: startLine,
-      end: startLine + limit - 1,
+      end: limit !== undefined && limit > 0 ? startLine + limit - 1 : undefined,
     };
   }
 

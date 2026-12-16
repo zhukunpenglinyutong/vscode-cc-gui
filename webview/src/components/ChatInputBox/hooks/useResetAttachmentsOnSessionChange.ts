@@ -27,11 +27,7 @@ export function useResetAttachmentsOnSessionChange({
   const prevSessionIdRef = useRef(currentSessionId);
   useEffect(() => {
     if (prevSessionIdRef.current === currentSessionId) return;
-    const previous = prevSessionIdRef.current;
     prevSessionIdRef.current = currentSessionId;
-    // Accepted switches remount the editor. A native ID arriving in the same
-    // editor only identifies the first turn and must preserve the next draft.
-    if (previous === null && window.__ccguiRequest) return;
     if (!isControlled) {
       clearInternalAttachments();
     }

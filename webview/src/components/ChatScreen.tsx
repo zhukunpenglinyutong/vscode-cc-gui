@@ -1,14 +1,20 @@
-import { type RefObject, useCallback, useMemo } from 'react';
+import { type RefObject, useCallback, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ChatInputBox } from './ChatInputBox';
+import { useSessionSuppliers } from '../hooks/useSessionSuppliers';
+import { SessionSupplierContext } from '../contexts/SessionSupplierContext';
 import type {
-  SubmitChatMessage,
   ChatInputBoxHandle,
+  ChatInputBoxProps,
 } from './ChatInputBox/types';
-import { MessageAnchorRail } from './MessageAnchorRail';
-import { MessageList } from './MessageList';
+import { TurnDirectory } from './TurnDirectory';
+import { HistoryTurn } from './HistoryTurn';
+import { useHistoryDirectory } from '../hooks/useHistoryDirectory';
+import { MessageList, type TurnWindow } from './MessageList';
 import { ScrollControl } from './ScrollControl';
 import { StatusPanel, StatusPanelErrorBoundary } from './StatusPanel';
+import { ClaudeBackgroundTasksPanel } from './StatusPanel/ClaudeBackgroundTasksPanel';
+import { getVisibleClaudeBackgroundTasks, subscribeClaudeBackgroundTasks } from '../utils/claudeBackgroundTasks';
 import { WelcomeScreen } from './WelcomeScreen';
 import { ConversationSearch } from './ConversationSearch';
 import type { MessageListRevealHandle } from './ConversationSearch/types';
@@ -19,11 +25,21 @@ import {
 } from '../contexts/SubagentContext';
 import { useMessages } from '../contexts/MessagesContext';
 import { useSession } from '../contexts/SessionContext';
+import { CliUpdateNotice } from './CliUpdate';
 import { useUIState } from '../contexts/UIStateContext';
 import { extractMarkdownContent } from '../utils/copyUtils';
 import type { ClaudeMessage, TodoItem, ToolResultBlock } from '../types';
 import type { useMessageProcessing, useFileChanges, useSubagents, useFileChangesManagement, useModelProviderState, useMessageQueue } from '../hooks';
 import type { GetToolResultRawFn } from '../contexts/SubagentContext';
+import { CodexPetStatusBridge } from './codexPet/CodexPetStatusBridge';
+import { shouldToggleCodexPet } from './codexPet/petState';
+import { useCodexPetPreference } from './codexPet/useCodexPetPreference';
+import { reconcileMessageKeys, type MessageKeySnapshot } from '../utils/messageUtils';
+import { StartupHistoryLoadBanner } from './StartupHistoryLoadBanner';
+import type { StartupHistoryLoadState } from '../types/startupHistory';
+import { CodexPlanActions } from './CodexPlanActions';
+import type { CodexPlanItem } from '../hooks/useCodexPlanState';
+import type { StatusPanelProps } from './StatusPanel/types';
 
 type SubagentHistoryMap = ReturnType<typeof useMessages>['subagentHistories'];
 type ProviderState = ReturnType<typeof useModelProviderState>;
@@ -35,6 +51,7 @@ type FileChangeMgmt = ReturnType<typeof useFileChangesManagement>;
 export interface ChatScreenProps {
   // Computed message data
   mergedMessages: ClaudeMessage[];
+  sessionTitle: string;
   getMessageText: (message: ClaudeMessage) => string;
   getContentBlocks: ReturnType<typeof useMessageProcessing>['getContentBlocks'];
   findToolResult: (toolUseId?: string, messageIndex?: number) => ToolResultBlock | null;
@@ -46,6 +63,7 @@ export interface ChatScreenProps {
   filteredFileChanges: FileChangeList;
   subagentHistoryCtxValue: SubagentHistoryMap;
   sessionIdCtxValue: { currentSessionId: string | null; currentProvider: string };
+  startupHistoryLoadState: StartupHistoryLoadState | null;
 
   // Refs
   chatInputRef: RefObject<ChatInputBoxHandle | null>;
@@ -59,20 +77,17 @@ export interface ChatScreenProps {
   /** Cooperate with useScrollBehavior to avoid pausing auto-follow during search scrolls. */
   isAutoScrollingRef?: React.RefObject<boolean>;
 
-  // Anchor rail
-  anchorCollapsedCount: number;
-  setAnchorCollapsedCount: React.Dispatch<React.SetStateAction<number>>;
+  isUserAtBottomRef: RefObject<boolean>;
   onMessageNodeRef: (id: string, node: HTMLDivElement | null) => void;
 
   // Status panel
   statusPanelExpanded: boolean;
   forceStatusUpdate: React.Dispatch<React.SetStateAction<number>>;
-  onUndoFile: FileChangeMgmt['handleUndoFile'];
-  onDiscardAll: () => void;
+  fileUndo: StatusPanelProps['fileUndo'];
   onKeepAll: FileChangeMgmt['handleKeepAll'];
 
   // Submit / interrupt / nav
-  onSubmit: SubmitChatMessage;
+  onSubmit: NonNullable<ChatInputBoxProps['onSubmit']>;
   onInterrupt: () => void;
   onRewind: () => void;
   onNavigateToProviderSettings: () => void;
@@ -84,13 +99,18 @@ export interface ChatScreenProps {
   permissionMode: ProviderState['permissionMode'];
   codexNativeAutoReviewAvailable?: ProviderState['codexNativeAutoReviewAvailable'];
   selectedAgent: ProviderState['selectedAgent'];
-  sdkStatusLoaded: ProviderState['sdkStatusLoaded'];
+  sdkStatusLoading: ProviderState['sdkStatusLoading'];
+  sdkStatusError: ProviderState['sdkStatusError'];
+  onRetrySdkStatus: ProviderState['retrySdkStatus'];
   currentSdkInstalled: ProviderState['currentSdkInstalled'];
   activeProviderConfig: ProviderState['activeProviderConfig'];
   claudeSettingsAlwaysThinkingEnabled: ProviderState['claudeSettingsAlwaysThinkingEnabled'];
   reasoningEffort: ProviderState['reasoningEffort'];
+  claudeUltracode?: boolean;
+  onClaudeUltracodeChange?: (enabled: boolean) => void;
   codexFastMode: ProviderState['codexFastMode'];
   dshPreset: ProviderState['dshPreset'];
+  ompApprovalMode: ProviderState['ompApprovalMode'];
   streamingEnabledSetting: ProviderState['streamingEnabledSetting'];
   sendShortcut: ProviderState['sendShortcut'];
   autoOpenFileEnabled: ProviderState['autoOpenFileEnabled'];
@@ -106,6 +126,7 @@ export interface ChatScreenProps {
   onReasoningChange: ProviderState['handleReasoningChange'];
   onCodexFastModeChange: ProviderState['handleCodexFastModeChange'];
   onDshPresetChange: ProviderState['handleDshPresetChange'];
+  onOmpApprovalModeChange: ProviderState['handleOmpApprovalModeChange'];
   onToggleThinking: ProviderState['handleToggleThinking'];
   onStreamingEnabledChange: ProviderState['handleStreamingEnabledChange'];
   onAutoOpenFileEnabledChange: ProviderState['handleAutoOpenFileEnabledChange'];
@@ -114,6 +135,28 @@ export interface ChatScreenProps {
   // Message queue
   messageQueue: MessageQueueValue;
   onRemoveFromQueue: (id: string) => void;
+  onSendFromQueue?: (id: string) => void;
+  /** Edit queued message: dequeue it and restore its draft into the input */
+  onEditFromQueue: (id: string) => void;
+  /** Drag-sort callback; orderedIds[0] is the next message to execute */
+  onReorderQueue?: (orderedIds: string[]) => void;
+  /** Put a `steered-failed` row back in the queue as `queued` (in place) */
+  onRequeue?: (id: string) => void;
+  /** Inject a queued row into the running turn */
+  onSteer?: (id: string) => void;
+  /** Whether the live runtime accepts steers (capability gate) */
+  canSteer?: boolean;
+
+  // Native Codex plan actions
+  codexPlan?: CodexPlanItem | null;
+  codexPlanExecutionPending?: boolean;
+  codexCompactionPending?: boolean;
+  codexCompactionStartedAt?: number | null;
+  codexTurnActive?: boolean;
+  /** A background follow-up turn is producing output outside any user turn. */
+  claudeFollowUpActive?: boolean;
+  onExecuteCodexPlan?: () => void;
+  onContinueCodexPlan?: () => void;
 }
 
 /**
@@ -125,34 +168,72 @@ export interface ChatScreenProps {
  * Stage 5 of TASK-P1-01.
  */
 export const ChatScreen = ({
-  mergedMessages, getMessageText, getContentBlocks, findToolResult, getToolResultRaw,
+  mergedMessages, sessionTitle, getMessageText, getContentBlocks, findToolResult, getToolResultRaw,
   subagents, globalTodos, filteredFileChanges,
-  subagentHistoryCtxValue, sessionIdCtxValue,
+  subagentHistoryCtxValue, sessionIdCtxValue, startupHistoryLoadState,
   chatInputRef, messagesContainerRef, messagesEndRef, inputAreaRef,
   messageNodeMapRef, userCollapsedRef, messageListRef, isAutoScrollingRef,
-  anchorCollapsedCount, setAnchorCollapsedCount, onMessageNodeRef,
+  isUserAtBottomRef, onMessageNodeRef,
   statusPanelExpanded, forceStatusUpdate,
-  onUndoFile, onDiscardAll, onKeepAll,
+  fileUndo, onKeepAll,
   onSubmit, onInterrupt, onRewind,
   onNavigateToProviderSettings, onProviderSelect,
   currentProvider, selectedModel, permissionMode, selectedAgent,
   codexNativeAutoReviewAvailable = true,
-  sdkStatusLoaded, currentSdkInstalled,
+  sdkStatusLoading, sdkStatusError, onRetrySdkStatus, currentSdkInstalled,
   activeProviderConfig, claudeSettingsAlwaysThinkingEnabled,
-  reasoningEffort, codexFastMode, streamingEnabledSetting, sendShortcut, autoOpenFileEnabled,
-  dshPreset,
+  reasoningEffort, claudeUltracode, onClaudeUltracodeChange, codexFastMode, dshPreset, ompApprovalMode, streamingEnabledSetting, sendShortcut, autoOpenFileEnabled,
   longContextEnabled, usagePercentage, usageUsedTokens, usageMaxTokens,
-  onModeSelect, onModelSelect, onAgentSelect, onReasoningChange, onCodexFastModeChange, onToggleThinking,
-  onDshPresetChange,
+  onModeSelect, onModelSelect, onAgentSelect, onReasoningChange, onCodexFastModeChange, onDshPresetChange, onOmpApprovalModeChange, onToggleThinking,
   onStreamingEnabledChange,
   onAutoOpenFileEnabledChange, onLongContextChange,
-  messageQueue, onRemoveFromQueue,
+  messageQueue, onRemoveFromQueue, onSendFromQueue, onEditFromQueue, onReorderQueue, onRequeue, onSteer,
+  canSteer = false,
+  codexPlan = null, codexPlanExecutionPending = false,
+  codexCompactionPending = false,
+  codexCompactionStartedAt = null,
+  codexTurnActive = false,
+  claudeFollowUpActive = false,
+  onExecuteCodexPlan, onContinueCodexPlan,
 }: ChatScreenProps) => {
   const { t } = useTranslation();
-  const { messages, loading, isThinking, streamingActive, loadingStartTime, subagentHistories } = useMessages();
+  const { messages, status, loading, isThinking, streamingActive, loadingStartTime, subagentHistories } = useMessages();
+  // Native stream cleanup can precede the control reply without ending its wait.
+  // codexTurnActive mirrors the native FIFO (operationQueued → operationDone), so
+  // a turn that is really running — including plan execution, which never
+  // claims `loading` — keeps its stop button even when `loading` missed the
+  // stream lifecycle. claudeFollowUpActive does the same for a background
+  // follow-up turn, which streams via inter-turn fragments without `loading`.
+  const waiting = loading || codexCompactionPending || codexTurnActive || claudeFollowUpActive;
   const { currentSessionId } = useSession();
+  // Long-running tasks can outlive a reply. Keep the composer active without blocking new sends.
+  const backgroundTaskCount = useSyncExternalStore(subscribeClaudeBackgroundTasks,
+    () => getVisibleClaudeBackgroundTasks(currentProvider, currentSessionId).length);
+  const sessionSuppliers = useSessionSuppliers(currentProvider,
+    loading || streamingActive || codexTurnActive || codexPlanExecutionPending || codexCompactionPending || claudeFollowUpActive);
+  const sessionThinking = sessionSuppliers.thinkingSettings;
+  const [turns, setTurns] = useState<TurnWindow>({ startIndexes: [], hiddenTurns: 0 });
+  const directory = useHistoryDirectory(currentProvider, currentSessionId, turns.page);
+  const returnToLatest = useCallback(() => {
+    directory.clear();
+    isUserAtBottomRef.current = true;
+    const container = messagesContainerRef.current;
+    if (container) container.scrollTop = container.scrollHeight;
+  }, [directory.clear, isUserAtBottomRef, messagesContainerRef]);
+  const previousMessageKeySnapshotRef = useRef<MessageKeySnapshot | undefined>(undefined);
+  const messageKeySnapshot = useMemo(
+    () => reconcileMessageKeys(
+      mergedMessages,
+      previousMessageKeySnapshotRef.current,
+      `${currentProvider}:${currentSessionId ?? 'active-session'}`,
+    ),
+    [currentProvider, currentSessionId, mergedMessages],
+  );
+  useLayoutEffect(() => {
+    previousMessageKeySnapshotRef.current = messageKeySnapshot;
+  }, [messageKeySnapshot]);
   const {
-    setSettingsInitialTab, setSettingsProviderSubTab, setCurrentView,
+    currentView, setSettingsInitialTab, setCurrentView, setSettingsProviderSubTab,
     contextInfo, setContextInfo,
     setAddModelDialogOpen,
     addToast,
@@ -160,6 +241,28 @@ export const ChatScreen = ({
     openChangelogDialog,
     searchOpen, setSearchOpen,
   } = useUIState();
+  const openCliSettings = useCallback(() => {
+    setSettingsInitialTab('providers');
+    setSettingsProviderSubTab('cli');
+    setCurrentView('settings');
+  }, [setSettingsInitialTab, setSettingsProviderSubTab, setCurrentView]);
+  const { enabled: petEnabled, toggle: togglePet } = useCodexPetPreference();
+  const codexPetErrorCount = useMemo(
+    () => messages.reduce((count, message) => count + (message.type === 'error' ? 1 : 0), 0),
+    [messages],
+  );
+  const handleSubmit = useCallback<ChatScreenProps['onSubmit']>((content, attachments, target) => {
+    if (shouldToggleCodexPet(currentProvider, content, attachments?.length ?? 0)) {
+      togglePet();
+      setDraftInput('');
+      addToast(
+        petEnabled ? t('codexPet.hidden', 'Codex pet hidden') : t('codexPet.shown', 'Codex pet shown'),
+        'success',
+      );
+      return;
+    }
+    onSubmit(content, attachments, target);
+  }, [addToast, currentProvider, onSubmit, petEnabled, setDraftInput, t, togglePet]);
 
   // Signal that the search hook can listen to for re-scanning. Combines
   // length + last timestamp + streaming flag + last-message content size.
@@ -214,12 +317,21 @@ export const ChatScreen = ({
   return (
     <>
       <div className="messages-shell">
-        <MessageAnchorRail
-          messages={mergedMessages}
-          collapsedCount={anchorCollapsedCount}
-          containerRef={messagesContainerRef}
-          messageNodeMap={messageNodeMapRef}
-        />
+        {!searchOpen && (turns.startIndexes.length + directory.earlier.length > 1 || !!directory.status
+          || directory.available) && (
+          <TurnDirectory
+            key={messageKeySnapshot.scope}
+            turns={turns}
+            directory={directory}
+            messages={mergedMessages}
+            messageKeys={messageKeySnapshot.keys}
+            getMessageText={getMessageText}
+            containerRef={messagesContainerRef}
+            messageNodeMap={messageNodeMapRef}
+            messageListRef={messageListRef}
+            isUserAtBottomRef={isUserAtBottomRef}
+          />
+        )}
         <ConversationSearch
           open={searchOpen}
           onClose={handleSearchClose}
@@ -229,6 +341,7 @@ export const ChatScreen = ({
           isAutoScrollingRef={isAutoScrollingRef}
         />
         <div className="messages-container" ref={messagesContainerRef}>
+          <StartupHistoryLoadBanner state={startupHistoryLoadState} currentSessionId={currentSessionId} />
           {messages.length === 0 && (
             <WelcomeScreen
               currentProvider={currentProvider}
@@ -241,19 +354,15 @@ export const ChatScreen = ({
           <SessionIdContext.Provider value={sessionIdCtxValue}>
             <SubagentHistoryContext.Provider value={subagentHistoryCtxValue}>
               <ToolResultRawContext.Provider value={getToolResultRaw}>
-                {/*
-                  Session key remounts MessageList on switch to drop old MessageItem
-                  subtrees / reduce JCEF ghosting. Keep Welcome as a direct child of
-                  .messages-container so height:100% centering still works.
-                */}
                 <MessageList
-                  key={currentSessionId ?? 'new'}
                   ref={messageListRef}
                   messages={mergedMessages}
+                  messageKeys={messageKeySnapshot.keys}
                   streamingActive={streamingActive}
                   isThinking={isThinking}
-                  loading={loading}
-                  loadingStartTime={loadingStartTime}
+                  loading={waiting}
+                  loadingStartTime={codexCompactionPending ? codexCompactionStartedAt : loadingStartTime}
+                  waitingLabel={codexCompactionPending ? t('chat.compactSummary.nativeInProgress') : undefined}
                   t={t}
                   getMessageText={getMessageText}
                   getContentBlocks={getContentBlocks}
@@ -261,17 +370,42 @@ export const ChatScreen = ({
                   extractMarkdownContent={extractMarkdownContent}
                   messagesEndRef={messagesEndRef}
                   onMessageNodeRef={onMessageNodeRef}
-                  onCollapsedCountChange={setAnchorCollapsedCount}
+                  onTurnWindowChange={setTurns}
+                  earlierPromptCount={directory.earlier.length || undefined}
+                  historyTurn={currentSessionId && directory.selection && (
+                    <HistoryTurn key={directory.selection.prompt.id} selection={directory.selection}
+                      provider={currentProvider} sessionId={currentSessionId}
+                      ordinal={directory.selectedIndex + 1} onReturn={returnToLatest} />
+                  )}
                   onNavigateToProviderSettings={onNavigateToProviderSettings}
                   onNavigateToDependencySettings={handleNavigateToDependencySettings}
+                  currentProvider={currentProvider}
+                  currentSessionId={currentSessionId}
                 />
               </ToolResultRawContext.Provider>
             </SubagentHistoryContext.Provider>
           </SessionIdContext.Provider>
         </div>
+        <CodexPetStatusBridge
+          key={currentProvider}
+          active={petEnabled && (currentProvider === 'codex' || currentProvider === 'claude')}
+          loading={waiting}
+          streamingActive={streamingActive}
+          isThinking={isThinking}
+          status={status}
+          errorCount={codexPetErrorCount}
+          provider={currentProvider}
+          model={selectedModel}
+          tabTitle={sessionTitle.trim() || undefined}
+        />
       </div>
 
+      <div className="chat-controls">
       <ScrollControl containerRef={messagesContainerRef} inputAreaRef={inputAreaRef} />
+
+      {/* Zero-height anchor: its pill rides the status tabs' top border. */}
+      <ClaudeBackgroundTasksPanel provider={currentProvider} sessionId={currentSessionId}
+        foregroundActive={waiting} onStop={onInterrupt} />
 
       <StatusPanelErrorBoundary>
         <StatusPanel
@@ -283,89 +417,112 @@ export const ChatScreen = ({
           currentProvider={currentProvider}
           expanded={statusPanelExpanded}
           isStreaming={streamingActive}
-          onUndoFile={onUndoFile}
-          onDiscardAll={onDiscardAll}
+          fileUndo={fileUndo}
           onKeepAll={onKeepAll}
         />
       </StatusPanelErrorBoundary>
 
-      <div className="input-area" ref={inputAreaRef}>
-        <ChatInputBox
-          ref={chatInputRef}
-          isLoading={loading}
-          selectedModel={selectedModel}
-          permissionMode={permissionMode}
-          codexNativeAutoReviewAvailable={codexNativeAutoReviewAvailable}
-          currentProvider={currentProvider}
-          usagePercentage={usagePercentage}
-          usageUsedTokens={usageUsedTokens}
-          usageMaxTokens={usageMaxTokens}
-          showUsage={true}
-          alwaysThinkingEnabled={activeProviderConfig?.settingsConfig?.alwaysThinkingEnabled ?? claudeSettingsAlwaysThinkingEnabled}
-          placeholder={sendShortcut === 'cmdEnter' ? t('chat.inputPlaceholderCmdEnter') : t('chat.inputPlaceholderEnter')}
-          sdkInstalled={currentSdkInstalled}
-          sdkStatusLoading={!sdkStatusLoaded}
-          onInstallSdk={() => {
-            setSettingsInitialTab('dependencies');
-            setCurrentView('settings');
-          }}
-          value={draftInput}
-          onInput={setDraftInput}
-          onSubmit={onSubmit}
-          onStop={onInterrupt}
-          onModeSelect={onModeSelect}
-          onModelSelect={onModelSelect}
-          onProviderSelect={onProviderSelect}
-          reasoningEffort={reasoningEffort}
-          onReasoningChange={onReasoningChange}
-          codexFastMode={codexFastMode}
-          onCodexFastModeChange={onCodexFastModeChange}
-          dshPreset={dshPreset}
-          onDshPresetChange={onDshPresetChange}
-          onToggleThinking={onToggleThinking}
-          streamingEnabled={streamingEnabledSetting}
-          onStreamingEnabledChange={onStreamingEnabledChange}
-          sendShortcut={sendShortcut}
-          selectedAgent={selectedAgent}
-          onAgentSelect={onAgentSelect}
-          activeFile={contextInfo?.file}
-          selectedLines={contextInfo?.startLine !== undefined && contextInfo?.endLine !== undefined
-            ? (contextInfo.startLine === contextInfo.endLine
-                ? `L${contextInfo.startLine}`
-                : `L${contextInfo.startLine}-${contextInfo.endLine}`)
-            : undefined}
-          onClearContext={() => setContextInfo(null)}
-          onOpenAgentSettings={() => {
-            setSettingsInitialTab('agents');
-            setCurrentView('settings');
-          }}
-          onOpenPromptSettings={() => {
-            setSettingsInitialTab('prompts');
-            setCurrentView('settings');
-          }}
-          onOpenCliSettings={() => {
-            setSettingsInitialTab('providers');
-            setSettingsProviderSubTab('cli');
-            setCurrentView('settings');
-          }}
-          onOpenModelSettings={() => {
-            setAddModelDialogOpen(true);
-          }}
-          hasMessages={messages.length > 0}
-          onRewind={onRewind}
-          statusPanelExpanded={statusPanelExpanded}
-          onToggleStatusPanel={() => {
-            userCollapsedRef.current = !userCollapsedRef.current;
-            forceStatusUpdate((c) => c + 1);
-          }}
-          addToast={addToast}
-          messageQueue={messageQueue}
-          onRemoveFromQueue={onRemoveFromQueue}
-          autoOpenFileEnabled={autoOpenFileEnabled}
-          onAutoOpenFileEnabledChange={onAutoOpenFileEnabledChange}
-          longContextEnabled={longContextEnabled}
-          onLongContextChange={onLongContextChange}
+      {currentProvider === 'codex' && onExecuteCodexPlan && onContinueCodexPlan && (
+        <CodexPlanActions
+          plan={codexPlan}
+          executionPending={codexPlanExecutionPending}
+          onExecute={onExecuteCodexPlan}
+          onContinue={onContinueCodexPlan}
         />
+      )}
+
+      <div className="input-area" ref={inputAreaRef}>
+        {currentView === 'chat' && (
+          <CliUpdateNotice onOpenSettings={openCliSettings} />
+        )}
+        <SessionSupplierContext.Provider value={sessionSuppliers}>
+          <ChatInputBox
+            ref={chatInputRef}
+            isLoading={waiting}
+            backgroundTaskCount={backgroundTaskCount}
+            selectedModel={selectedModel}
+            permissionMode={permissionMode}
+            codexNativeAutoReviewAvailable={codexNativeAutoReviewAvailable}
+            currentProvider={currentProvider}
+            usagePercentage={usagePercentage}
+            usageUsedTokens={usageUsedTokens}
+            usageMaxTokens={usageMaxTokens}
+            showUsage={true}
+            alwaysThinkingEnabled={sessionThinking?.enabled ?? activeProviderConfig?.settingsConfig?.alwaysThinkingEnabled ?? claudeSettingsAlwaysThinkingEnabled}
+            placeholder={sendShortcut === 'cmdEnter' ? t('chat.inputPlaceholderCmdEnter') : t('chat.inputPlaceholderEnter')}
+            sdkInstalled={currentSdkInstalled}
+            sdkStatusLoading={sdkStatusLoading}
+            sdkStatusError={sdkStatusError !== null}
+            onRetrySdkStatus={onRetrySdkStatus}
+            onInstallSdk={() => {
+              setSettingsInitialTab('dependencies');
+              setCurrentView('settings');
+            }}
+            value={draftInput}
+            onInput={setDraftInput}
+            onSubmit={handleSubmit}
+            onStop={onInterrupt}
+            onModeSelect={onModeSelect}
+            onModelSelect={onModelSelect}
+            onProviderSelect={onProviderSelect}
+            reasoningEffort={reasoningEffort}
+            dshPreset={dshPreset}
+            ompApprovalMode={ompApprovalMode}
+            onReasoningChange={onReasoningChange}
+            claudeUltracode={claudeUltracode}
+            onClaudeUltracodeChange={onClaudeUltracodeChange}
+            codexFastMode={codexFastMode}
+            onCodexFastModeChange={onCodexFastModeChange}
+            onDshPresetChange={onDshPresetChange}
+            onOmpApprovalModeChange={onOmpApprovalModeChange}
+            onToggleThinking={currentProvider === 'claude' ? sessionThinking?.onChange ?? (() => {}) : onToggleThinking}
+            streamingEnabled={streamingEnabledSetting}
+            onStreamingEnabledChange={onStreamingEnabledChange}
+            sendShortcut={sendShortcut}
+            selectedAgent={selectedAgent}
+            onAgentSelect={onAgentSelect}
+            activeFile={contextInfo?.file}
+            selectedLines={contextInfo?.startLine !== undefined && contextInfo?.endLine !== undefined
+              ? (contextInfo.startLine === contextInfo.endLine
+                  ? `L${contextInfo.startLine}`
+                  : `L${contextInfo.startLine}-${contextInfo.endLine}`)
+              : undefined}
+            onClearContext={() => setContextInfo(null)}
+            onOpenAgentSettings={() => {
+              setSettingsInitialTab('agents');
+              setCurrentView('settings');
+            }}
+            onOpenCliSettings={openCliSettings}
+            onOpenPromptSettings={() => {
+              setSettingsInitialTab('prompts');
+              setCurrentView('settings');
+            }}
+            onOpenModelSettings={() => {
+              setAddModelDialogOpen(true);
+            }}
+            hasMessages={messages.length > 0}
+            onRewind={onRewind}
+            statusPanelExpanded={statusPanelExpanded}
+            onToggleStatusPanel={() => {
+              userCollapsedRef.current = !userCollapsedRef.current;
+              forceStatusUpdate((c) => c + 1);
+            }}
+            addToast={addToast}
+            messageQueue={messageQueue}
+            onRemoveFromQueue={onRemoveFromQueue}
+            onSendFromQueue={onSendFromQueue}
+            onEditFromQueue={onEditFromQueue}
+            onReorderQueue={onReorderQueue}
+            onRequeue={onRequeue}
+            onSteer={onSteer}
+            canSteer={canSteer}
+            autoOpenFileEnabled={autoOpenFileEnabled}
+            onAutoOpenFileEnabledChange={onAutoOpenFileEnabledChange}
+            longContextEnabled={longContextEnabled}
+            onLongContextChange={onLongContextChange}
+          />
+        </SessionSupplierContext.Provider>
+      </div>
       </div>
     </>
   );

@@ -1,18 +1,16 @@
 import { describe, expect, it } from 'vitest';
-
 import {
   computeStatusScopeMessages,
   finalizeTodosForSettledTurn,
+  findLatestConversationTurnStart,
+  isSteeredUserMessage,
   selectLatestSubagentTurn,
+  sliceLatestConversationTurn,
 } from './turnScope';
 import type { ClaudeMessage, SubagentInfo, TodoItem } from '../types';
 
 const userMsg = (content: string): ClaudeMessage => ({ type: 'user', content });
 const assistantMsg = (): ClaudeMessage => ({ type: 'assistant', content: 'ok' });
-const todo = (status: TodoItem['status']): TodoItem => ({
-  content: 'work',
-  status,
-});
 
 describe('computeStatusScopeMessages', () => {
   it('uses the full conversation when not streaming', () => {
@@ -48,75 +46,43 @@ describe('computeStatusScopeMessages', () => {
   });
 });
 
-const subagent = (input: SubagentInfo['status'] | Partial<SubagentInfo>): SubagentInfo => ({
+const subagent = (overrides: Partial<SubagentInfo>): SubagentInfo => ({
   id: 'tu_1',
   type: 'research',
   description: 'task',
   status: 'running',
   messageIndex: 0,
-  ...(typeof input === 'string' ? { status: input } : input),
+  ...overrides,
 });
 
 describe('finalizeTodosForSettledTurn', () => {
-  it('leaves todos unchanged while streaming', () => {
-    const todos = [todo('in_progress'), todo('pending')];
-    expect(finalizeTodosForSettledTurn(todos, true, 'claude')).toEqual(todos);
-  });
-
-  it('promotes in_progress todos to completed once the turn settles', () => {
-    const result = finalizeTodosForSettledTurn(
-      [todo('in_progress'), todo('pending'), todo('completed')],
-      false,
-      'claude',
-    );
-    expect(result.map((item) => item.status)).toEqual([
-      'completed',
-      'pending',
-      'completed',
-    ]);
-  });
+  const todos: TodoItem[] = [{ content: 'Implement', status: 'in_progress' }];
 
   it('preserves Codex plan state when the main turn settles', () => {
-    const todos = [todo('in_progress'), todo('pending')];
     expect(finalizeTodosForSettledTurn(todos, false, 'codex')).toEqual(todos);
   });
+
+  it('keeps agy update_steps state authoritative when the main turn settles', () => {
+    expect(finalizeTodosForSettledTurn(todos, false, 'gemini')).toEqual(todos);
+  });
+
+  it('keeps the existing Claude settled-task behavior', () => {
+    expect(finalizeTodosForSettledTurn(todos, false, 'claude')).toEqual([
+      { content: 'Implement', status: 'completed' },
+    ]);
+  });
 });
 
 describe('selectLatestSubagentTurn', () => {
   const user = (content: string): ClaudeMessage => ({ type: 'user', content });
   const assistant = (): ClaudeMessage => ({ type: 'assistant' });
 
-  it('keeps only the most recent turn containing valid extracted subagents', () => {
+  it('keeps an earlier background agent visible while the next turn starts another agent', () => {
     const messages = [user('first'), assistant(), user('second'), assistant()];
-    const first = subagent('completed');
-    const second = { ...subagent('running'), id: 'second', messageIndex: 3 };
-
-    expect(selectLatestSubagentTurn(messages, [{ ...first, messageIndex: 1 }, second])).toEqual([second]);
-  });
-
-  it('keeps the previous valid turn when a later turn produced no valid subagent', () => {
-    const messages = [user('first'), assistant(), user('noise-only'), assistant()];
-    const first = { ...subagent('running'), id: 'first', messageIndex: 1 };
-
-    expect(selectLatestSubagentTurn(messages, [first])).toEqual([first]);
-  });
-
-  it('keeps all valid subagents from the selected turn', () => {
-    const messages = [user('first'), assistant(), assistant()];
-    const first = { ...subagent('running'), id: 'first', messageIndex: 1 };
-    const second = { ...subagent('running'), id: 'second', messageIndex: 2 };
-
+    const first = subagent({ id: 'first', messageIndex: 1, isAsync: true });
+    const second = subagent({ id: 'second', messageIndex: 3, isAsync: true });
     expect(selectLatestSubagentTurn(messages, [first, second])).toEqual([first, second]);
   });
-
-  it('returns an empty list when there are no subagents', () => {
-    expect(selectLatestSubagentTurn([user('only')], [])).toEqual([]);
-  });
-});
-
-describe('selectLatestSubagentTurn', () => {
-  const user = (content: string): ClaudeMessage => ({ type: 'user', content });
-  const assistant = (): ClaudeMessage => ({ type: 'assistant' });
 
   it('keeps only the most recent turn containing valid extracted subagents', () => {
     const messages = [user('first'), assistant(), user('second'), assistant()];
@@ -139,5 +105,47 @@ describe('selectLatestSubagentTurn', () => {
     const second = subagent({ id: 'second', messageIndex: 2 });
 
     expect(selectLatestSubagentTurn(messages, [first, second])).toEqual([first, second]);
+  });
+});
+
+describe('steered rows are not turn starts', () => {
+  const steeredUser = (content: string, steerId = 'steer-1'): ClaudeMessage => ({
+    type: 'user',
+    content,
+    raw: { steered: true, steerId },
+  });
+
+  it('skips a steered row when finding the latest turn start', () => {
+    const messages = [userMsg('original question'), assistantMsg(), steeredUser('use the other file')];
+
+    expect(findLatestConversationTurnStart(messages)).toBe(0);
+    expect(sliceLatestConversationTurn(messages)).toEqual(messages);
+  });
+
+  it('matches the baseline exactly when no row is steered', () => {
+    const messages = [userMsg('first'), assistantMsg(), userMsg('second'), assistantMsg()];
+
+    // Same result as the pre-change scan: the last non-tool-result user row.
+    expect(findLatestConversationTurnStart(messages)).toBe(2);
+    expect(sliceLatestConversationTurn(messages)).toEqual(messages.slice(2));
+  });
+
+  it('does not treat a steered row as a turn start for subagent scoping', () => {
+    // turn start 0, assistant, steered insert, assistant
+    const messages = [userMsg('first'), assistantMsg(), steeredUser('insert'), assistantMsg()];
+    const beforeInsert = subagent({ id: 'before', messageIndex: 1 });
+    const afterInsert = subagent({ id: 'after', messageIndex: 3 });
+
+    // Both subagents resolve to the original question's turn: the steered row
+    // is not a turn start, so neither agent is filtered out as an older turn.
+    expect(selectLatestSubagentTurn(messages, [beforeInsert, afterInsert]))
+      .toEqual([beforeInsert, afterInsert]);
+  });
+
+  it('recognises a steered user row and ignores other message types', () => {
+    expect(isSteeredUserMessage(steeredUser('insert'))).toBe(true);
+    expect(isSteeredUserMessage(userMsg('plain'))).toBe(false);
+    expect(isSteeredUserMessage({ type: 'assistant', raw: { steered: true } })).toBe(false);
+    expect(isSteeredUserMessage({ type: 'user', raw: 'not-an-object' })).toBe(false);
   });
 });

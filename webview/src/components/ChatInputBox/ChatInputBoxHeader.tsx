@@ -3,12 +3,16 @@ import type { Attachment, SelectedAgent, QueuedMessage } from './types.js';
 import { AttachmentList } from './AttachmentList.js';
 import { ContextBar } from './ContextBar.js';
 import { MessageQueue } from './MessageQueue.js';
-import { openBrowser, GITHUB_REPO_URL } from '../../utils/bridge';
+import { OpenSourceBanner } from './OpenSourceBanner.js';
+import { SdkStatusBar } from './SdkStatusBar.js';
 
 export function ChatInputBoxHeader({
   sdkStatusLoading,
+  sdkStatusError,
   sdkInstalled,
   currentProvider,
+  selectedModel,
+  onRetrySdkStatus,
   onInstallSdk,
   t,
   attachments,
@@ -29,7 +33,12 @@ export function ChatInputBoxHeader({
   onToggleStatusPanel,
   messageQueue,
   onRemoveFromQueue,
-  onRestoreUnconfirmed,
+  onSendFromQueue,
+  onEditFromQueue,
+  onReorderQueue,
+  onRequeue,
+  onSteer,
+  canSteer = false,
   showOpenSourceBanner,
   onDismissOpenSourceBanner,
   autoOpenFileEnabled,
@@ -37,7 +46,10 @@ export function ChatInputBoxHeader({
 }: {
   sdkInstalled: boolean;
   sdkStatusLoading: boolean;
+  sdkStatusError: boolean;
   currentProvider: string;
+  selectedModel?: string;
+  onRetrySdkStatus?: () => void;
   onInstallSdk?: () => void;
   t: TFunction;
   attachments: Attachment[];
@@ -58,88 +70,49 @@ export function ChatInputBoxHeader({
   onToggleStatusPanel?: () => void;
   messageQueue?: QueuedMessage[];
   onRemoveFromQueue?: (id: string) => void;
-  onRestoreUnconfirmed?: (item: QueuedMessage) => void;
+  onSendFromQueue?: (id: string) => void;
+  onEditFromQueue?: (id: string) => void;
+  onReorderQueue?: (orderedIds: string[]) => void;
+  onRequeue?: (id: string) => void;
+  onSteer?: (id: string) => void;
+  canSteer?: boolean;
   showOpenSourceBanner?: boolean;
   onDismissOpenSourceBanner?: () => void;
   autoOpenFileEnabled?: boolean;
   onRequestEnableFileContext?: () => void;
 }) {
-  const handleStarProject = () => {
-    openBrowser(GITHUB_REPO_URL);
-  };
-
   return (
     <>
       {/* Open source banner */}
-      {showOpenSourceBanner && (
-        <div className="open-source-banner">
-          <span className="banner-text">{t('chat.openSourceBanner')}</span>
-          <button
-            type="button"
-            className="banner-star"
-            aria-label={t('chat.openSourceBannerStarAria')}
-            onClick={(e) => {
-              e.stopPropagation();
-              handleStarProject();
-            }}
-          >
-            <svg className="star-icon" viewBox="0 0 24 24" width="12" height="12" aria-hidden="true">
-              <path d="M12 2.5l2.9 5.88 6.49.94-4.7 4.58 1.11 6.46L12 17.9l-5.8 3.05 1.11-6.46-4.7-4.58 6.49-.94z" />
-            </svg>
-            <span className="banner-star-text">{t('chat.openSourceBannerStar')}</span>
-          </button>
-          <button
-            className="banner-close"
-            aria-label="Close"
-            onClick={(e) => {
-              e.stopPropagation();
-              onDismissOpenSourceBanner?.();
-            }}
-          >
-            &#x2715;
-          </button>
-        </div>
-      )}
+      <OpenSourceBanner
+        show={showOpenSourceBanner}
+        onDismiss={onDismissOpenSourceBanner}
+        t={t}
+      />
 
-      {/* SDK status loading or not installed warning bar */}
-      {(sdkStatusLoading || !sdkInstalled) && (
-        <div className={`sdk-warning-bar ${sdkStatusLoading ? 'sdk-loading' : ''}`}>
-          <span
-            className={`codicon ${sdkStatusLoading ? 'codicon-loading codicon-modifier-spin' : 'codicon-warning'}`}
-          />
-          <span className="sdk-warning-text">
-            {sdkStatusLoading
-              ? t('chat.sdkStatusLoading')
-              : t('chat.sdkNotInstalled', {
-                  provider:
-                    currentProvider === 'codex' ? 'Codex'
-                      : currentProvider === 'grok' ? 'Grok CLI'
-                        : currentProvider === 'kimi' ? 'Kimi CLI'
-                          : currentProvider === 'opencode' ? 'OpenCode'
-                            : currentProvider === 'pi' ? 'PI CLI'
-                              : 'Claude Code',
-                })}
-          </span>
-          {!sdkStatusLoading && (
-            <button
-              className="sdk-install-btn"
-              onClick={(e) => {
-                e.stopPropagation();
-                onInstallSdk?.();
-              }}
-            >
-              {t('chat.goInstallSdk')}
-            </button>
-          )}
-        </div>
-      )}
+      {/* SDK status loading, query error, or not installed warning bar */}
+      <SdkStatusBar
+        sdkStatusLoading={sdkStatusLoading}
+        sdkStatusError={sdkStatusError}
+        sdkInstalled={sdkInstalled}
+        currentProvider={currentProvider}
+        onRetrySdkStatus={onRetrySdkStatus}
+        onInstallSdk={onInstallSdk}
+        t={t}
+      />
 
       {/* Message queue */}
       {messageQueue && messageQueue.length > 0 && (
         <MessageQueue
           queue={messageQueue}
-          onRestore={onRestoreUnconfirmed}
           onRemove={onRemoveFromQueue ?? (() => {})}
+          onSendNow={onSendFromQueue}
+          onEdit={onEditFromQueue}
+          onReorder={onReorderQueue}
+          onRequeue={onRequeue ?? (() => {})}
+          onSteer={onSteer}
+          canSteer={canSteer}
+          t={t}
         />
       )}
 
@@ -161,6 +134,7 @@ export function ChatInputBoxHeader({
         selectedAgent={selectedAgent}
         onClearAgent={onClearAgent}
         currentProvider={currentProvider}
+        selectedModel={selectedModel}
         hasMessages={hasMessages}
         onRewind={onRewind}
         statusPanelExpanded={statusPanelExpanded}
@@ -171,4 +145,3 @@ export function ChatInputBoxHeader({
     </>
   );
 }
-

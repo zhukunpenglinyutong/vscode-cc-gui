@@ -2,10 +2,24 @@
  * Global window interface extensions for IDEA plugin communication
  */
 interface Window {
+  setMarkdownReviewConfig?: (raw: string) => void;
   /**
    * Send message to Java backend
    */
   sendToJava?: (message: string) => void;
+
+  /** Legacy windowed-JCEF repaint requested after its IntelliJ content tab is activated. */
+  onTabActivated?: (remote?: boolean | string) => void;
+  __CCGUI_DRAFT_CACHE_KEY__?: string;
+  /** Java's open chat windows; deletes persisted drafts of closed windows in the same scope. */
+  pruneClosedDrafts?: (json: string) => void;
+
+  /** Strict two-frame OSR damage pulse, owned by a Java frame-fence attempt token. */
+  __ccguiSurfaceDamagePhaseA?: (token: string) => boolean;
+  __ccguiSurfaceDamagePhaseB?: (token: string) => boolean;
+  __ccguiSurfaceDamageReplace?: (previousToken: string, nextToken: string) => boolean;
+  __ccguiSurfaceDamageFinish?: (token: string) => boolean;
+  __ccguiSurfaceDamageCancel?: (token: string, predecessorToken?: string) => boolean;
 
   /**
    * Get clipboard file path from Java
@@ -13,7 +27,13 @@ interface Window {
   getClipboardFilePath?: () => Promise<string>;
 
   /**
-   * Handle file path(s) dropped from Java (supports batch files)
+   * Insert structured absolute file references from Java or another IDE
+   * integration. The array form preserves spaces inside each path.
+   */
+  insertFileReferencesAtCursor?: (filePathInput: string | string[]) => void;
+
+  /**
+   * Legacy file-path callback retained for older integrations.
    */
   handleFilePathFromJava?: (filePathInput: string | string[]) => void;
 
@@ -21,6 +41,12 @@ interface Window {
    * Update messages from backend
    */
   updateMessages?: (json: string, sequence?: string | number) => void;
+  /** Replace a long conversation's tail without resending its unchanged prefix. */
+  updateMessageTail?: (
+    json: string,
+    baseIndex: string | number,
+    sequence?: string | number,
+  ) => void;
 
   /**
    * Patch a single message UUID without re-sending the full message list.
@@ -58,9 +84,11 @@ interface Window {
   onExportSessionData?: (json: string) => void;
 
   /**
-   * Clear all messages
+   * Clear all messages. The optional barrier sequence (the backend coalescer's
+   * post-reset updateSequence) advances __minAcceptedUpdateSequence so stale
+   * in-flight updateMessages from the previous session are rejected.
    */
-  clearMessages?: () => void;
+  clearMessages?: (barrierSequence?: string | number, transitionToken?: string) => void;
 
   /**
    * Add error message
@@ -77,26 +105,50 @@ interface Window {
    */
   onContextUsageError?: (message: string, requestId?: string) => void;
 
-  /**
-   * Add single history message (used for Codex session loading)
-   */
-  addHistoryMessage?: (message: any) => void;
+  onSubagentHistoryChunk?: (transferId: string, chunk: string, isFinal: string | boolean) => void;
+  beginCodexHistoryPage?: (json: string) => void;
+  appendCodexHistoryPageBatch?: (pageId: string, json: string) => void;
+  appendCodexHistoryPageChunk?: (
+    pageId: string,
+    chunk: string,
+    transferId: string,
+    isFinal: string | boolean,
+  ) => void;
+  completeCodexHistoryPage?: (json: string) => void;
+  codexHistoryPageError?: (json: string) => void;
+  /** A full-thread reload replaced the paged view: no earlier page is left to fetch. */
+  codexHistoryFullyLoaded?: (sessionId: string) => void;
+  codexHistoryPageRenderComplete?: () => void;
+  __codexHistoryPageInfo?: import('./types').CodexHistoryPageInfo;
 
-  /**
-   * Full session history payload callback.
-   */
-  onSessionMessages?: (json: string) => void;
+  /** Ordered chunks of a prompt index or one independently read historical turn. */
+  receiveHistoryDirectory?: (id: string, index: string, count: string, chunk: string) => void;
 
-  /**
-   * Buffered session_messages payload before the handler is registered.
-   */
-  __pendingSessionMessages?: string;
+  // Claude history pagination callbacks
+  claudeHistoryPageInfo?: (json: string) => void;
+  claudeHistoryPageError?: (json: string) => void;
+  /** Cached Claude pagination state so a remounted MessageList can restore it. */
+  __claudeHistoryPageInfo?: import('./types').CodexHistoryPageInfo;
 
   /**
    * History load complete callback - invoked when history messages finish loading.
    * Triggers Markdown re-rendering to fix incorrect rendering on first history load.
    */
-  historyLoadComplete?: () => void;
+  historyLoadComplete?: (expectedMessageCount?: string | number, transitionToken?: string) => void;
+  /** A rejected session transition preserves the existing binding and draft/queue. */
+  sessionTransitionFailed?: (error: string, transitionToken?: string) => void;
+  /** IDE-initiated transitions pause frontend sends before stopping the old session. */
+  sessionTransitionStarted?: (nextSessionId: string, nextTitle: string, transitionToken?: string) => void;
+  updateStartupHistoryLoadState?: (json: string) => void;
+  __pendingStartupHistoryLoadState?: string;
+  /** Early history completion buffered before React installs the real callback. */
+  __pendingHistoryLoadComplete?: { expectedMessageCount?: string | number; transitionToken?: string };
+  /** Number of messages in the latest full backend snapshot accepted by this page. */
+  __lastAcceptedMessageCount?: number;
+  /** Restored-history snapshot size that still needs a React commit acknowledgment. */
+  __pendingHistoryRefreshMessageCount?: number;
+  /** Identifies or invalidates a commit-bound repaint when the page changes sessions first. */
+  __historySurfaceRefreshEpoch?: number;
 
   /**
    * Subagent sidechain history callback.
@@ -107,14 +159,67 @@ interface Window {
   onSubagentStatusesLoaded?: (json: string) => void;
 
   /**
+   * task_* SDK system event callback (async subagent lifecycle).
+   * Payload: { subtype: 'task_started'|'task_progress'|'task_notification',
+   *   task_id, tool_use_id, status?, summary?, usage?, output_file? }.
+   * task_notification carries the terminal status and result summary that the
+   * StatusPanel uses to mark a background (run_in_background) Agent subagent as completed.
+   */
+  onTaskEvent?: (eventJson: string) => void;
+
+  /**
+   * Inter-turn rows from a background follow-up turn. Payload:
+   * { sessionId, message }, built by ClaudeChatWindow (the daemon already
+   * carries sessionId, and dropping it here would make every event fail the
+   * session guard). An assistant message appends a live bubble; a user row
+   * carrying tool_result blocks settles the matching tool card instead of
+   * rendering. A later updateMessages snapshot supersedes the appended copy.
+   */
+  onInterTurnMessage?: (json: string) => void;
+
+  /** Native inter-turn work begins with main-session output and ends on result or runtime disposal. */
+  onClaudeFollowUpActivity?: (sessionId: string, active: 'true' | 'false') => void;
+
+  /**
+   * Authoritative steer receipt: { steerId, sessionId, status, steerUuid?,
+   * rowUuid?, atResult?, reason? }. status is accepted | folded | undelivered |
+   * rejected; it is the only signal that settles a steered queue row.
+   */
+  onSteerReceipt?: (json: string) => void;
+
+  /** Live runtime steer capability: { sessionId, steer }. */
+  onSteerCapabilities?: (json: string) => void;
+
+  /** Structured native Codex app-server event envelope. */
+  onCodexRuntimeEvent?: (eventJson: string) => void;
+  /** Native Codex catalog/history response envelope. */
+  onCodexNativeData?: (json: string) => void;
+  loadCodexHistoryPage?: (cursor: unknown) => void;
+  onCodexWorkspaceDiff?: (json: string) => void;
+  onCodexInteractionResponse?: (json: string) => void;
+  __pendingCodexWorkspaceDiff?: string;
+  __pendingCodexRuntimeEvents?: string[];
+  __pendingCodexNativeData?: string[];
+  __codexFrontendPageGeneration?: number;
+
+  /**
    * SDK-to-CLI session conversion result callback.
    * Called by the Java backend after attempting to convert entrypoint from "sdk-cli" to "cli".
    * Payload: { success: boolean, infoCode?: string, errorCode?: string }.
    * infoCode carries extra context on success (e.g. ALREADY_CLI_SESSION);
    * errorCode identifies the failure reason for i18n lookup.
    */
-  onHistoryDeleteResult?: (json: string) => void;
   onConversionResult?: (json: string) => void;
+
+  /**
+   * History deletion outcome, sent once per delete request after the backend
+   * quiesced (or refused) the targets.
+   * Payload: { requestId?: string, provider: string, sessionIds: string[],
+   * deletedSessionIds: string[], success: boolean, errorCode?: string }.
+   * requestId echoes the delete request; deletedSessionIds lists requested ids whose files are gone.
+   * errorCode is SESSION_RUNNING, SELECTED_DATA_CHANGED or DELETE_FAILED.
+   */
+  onHistoryDeleteResult?: (json: string) => void;
 
   /**
    * Add user message to chat (used for external Quick Fix feature)
@@ -125,12 +230,12 @@ interface Window {
   /**
    * Set current session ID (for rewind feature)
    */
-  setSessionId?: (sessionId: string) => void;
+  setSessionId?: (sessionId: string, transitionToken?: string) => void;
 
   /**
    * Add toast notification (called from backend)
    */
-  addToast?: (message: string, type: 'success' | 'error' | 'warning' | 'info', durationMs?: number) => void;
+  addToast?: (message: string, type: 'success' | 'error' | 'warning' | 'info') => void;
 
   /**
    * Toast deferred until a session transition finishes, because backend
@@ -146,10 +251,11 @@ interface Window {
    */
   onUsageUpdate?: (json: string) => void;
 
-  /**
-   * Claude plan-usage snapshot callback (host answers get_claude_plan_usage polls)
-   */
-  updateClaudePlanUsage?: (json: string) => void;
+  /** Buffers the latest usage update received before React callbacks mount. */
+  __pendingUsageUpdate?: string;
+
+  /** Custom title pushed before React registered restoreSessionTitle. */
+  __pendingRestoreSessionTitle?: { sessionId: string; title: string };
 
   /**
    * Mode changed callback
@@ -182,11 +288,30 @@ interface Window {
    * Show AskUserQuestion dialog
    */
   showAskUserQuestionDialog?: (json: string) => void;
+  updateCodexPets?: (json: string) => void;
+  updateCodexPetPreview?: (json: string) => void;
+  onCodexPetAssetsChanged?: () => void;
+  updateCodexPetConfig?: (json: string) => void;
+  updatePetdexCatalog?: (json: string) => void;
+  updatePetdexPreview?: (json: string) => void;
+  onCodexPetOperation?: (json: string) => void;
+  updateHatchPetStatus?: (json: string) => void;
+  updateHatchPetReference?: (json: string) => void;
+  onHatchPetCommandPrepared?: (json: string) => void;
 
   /**
    * Show PlanApproval dialog
    */
   showPlanApprovalDialog?: (json: string) => void;
+
+  /** Closes question dialogs matching the ID and token; an empty ID closes all. */
+  forceCloseAskUserQuestionDialog?: (requestId?: string | null, dialogToken?: string) => void;
+
+  /** Closes permission dialogs matching the ID and token; an empty ID closes all. */
+  forceClosePermissionDialog?: (channelId?: string | null, dialogToken?: string) => void;
+
+  /** Closes plan dialogs matching the ID and token; an empty ID closes all. */
+  forceClosePlanApprovalDialog?: (requestId?: string | null, dialogToken?: string) => void;
 
   /**
    * Add selection info (file and line numbers) - auto-tracked, only updates ContextBar
@@ -204,6 +329,14 @@ interface Window {
   insertCodeSnippetAtCursor?: (selectionInfo: string) => void;
 
   /**
+   * Insert an inline quote chip. Payload: JSON { text } - registered by ChatInputBox
+   */
+  addQuotedSnippet?: (payload: string) => void;
+  addArtifactReview?: (payload: string) => void;
+  showArtifactReviewChat?: () => void;
+    setArtifactReviewTarget?: (payload: string) => void;
+
+  /**
    * Focus the chat input box - registered by ChatInputBox
    */
   focusChatInput?: () => void;
@@ -219,6 +352,21 @@ interface Window {
   onFileListResult?: (json: string) => void;
 
   /**
+   * Update MCP marketplace sources.
+   */
+  updateMcpMarketplaceSources?: (json: string) => void;
+
+  /**
+   * Update MCP marketplace entries.
+   */
+  updateMcpMarketplaceEntries?: (json: string) => void;
+
+  /**
+   * Preview of MCP servers parsed from an external (e.g. GitHub Copilot) configuration.
+   */
+  updateCopilotImportPreview?: (json: string) => void;
+
+  /**
    * Update MCP servers list
    */
   updateMcpServers?: (json: string) => void;
@@ -231,21 +379,10 @@ interface Window {
   /**
    * Update MCP server tools list
    */
-  updateCodexMcpServerTools?: (json: string) => void;
-  onTokenTrackerResponse?: (json: string) => void;
-  updateAskUserQuestionNotificationEnabled?: (json: string) => void;
-  updateTaskCompletionNotificationEnabled?: (json: string) => void;
-  /** Closes permission dialogs matching the ID and token; an empty ID closes all. */
-  forceClosePermissionDialog?: (channelId?: string | null, dialogToken?: string) => void;
-  /** Closes question dialogs matching the ID and token; an empty ID closes all. */
-  forceCloseAskUserQuestionDialog?: (requestId?: string | null, dialogToken?: string) => void;
-  /** Closes plan dialogs matching the ID and token; an empty ID closes all. */
-  forceClosePlanApprovalDialog?: (requestId?: string | null, dialogToken?: string) => void;
-  onTaskEvent?: (json: string) => void;
-  updateCodexSubscriptionQuota?: (json: string) => void;
   updateMcpServerTools?: (json: string) => void;
 
-  mcpServerToggled?: (json: string) => void;
+  /** Update Codex MCP server tools list. */
+  updateCodexMcpServerTools?: (json: string) => void;
 
   /**
    * Update Codex MCP servers list (from ~/.codex/config.toml)
@@ -287,62 +424,16 @@ interface Window {
    */
   updateActiveProvider?: (providerId: string) => void;
 
-  /**
-   * CLI install/version detection payload (Settings → CLI tab)
-   */
-  updateCliStatus?: (json: string) => void;
-
-  /**
-   * Dynamic CLI model catalog (Kimi / OpenCode / PI / DSH)
-   */
-  setCliModels?: (
-    dataOrStr: string | { provider?: string; models?: unknown; success?: boolean; error?: string; defaultModel?: unknown;
-      /** Dynamic model roles (omp); description = resolved model selector. */
-      roles?: unknown }
-  ) => void;
-
-  /**
-   * DSH host lifecycle status. The extension pushes JSON after
-   * `get_dsh_status` / `start_dsh_host` / `stop_dsh_host` /
-   * `save_dsh_settings:<json>` via channel-manager `dsh status|ensureHost|stopHost`.
-   */
-  updateDshStatus?: (
-    dataOrStr:
-      | string
-      | {
-          success?: boolean;
-          provider?: string;
-          installed?: boolean;
-          version?: string | null;
-          bin?: string;
-          origin?: string;
-          hostRunning?: boolean;
-          ownership?: 'spawned' | 'adopted' | null;
-          error?: string;
-          describe?: {
-            version?: string;
-            provider?: string;
-            model?: string;
-            attachedSessions?: number;
-          };
-          settings?: {
-            bin?: string;
-            host?: string;
-            port?: number;
-            autoStart?: boolean;
-          };
-        }
-  ) => void;
-
-  /** User-installed DSH agent preset ids discovered from the DSH home. */
-  __INITIAL_DSH_PRESETS__?: string[];
-
   updateThinkingEnabled?: (json: string) => void;
 
   /**
    * Update streaming enabled setting
    */
   updateStreamingEnabled?: (json: string) => void;
+
+  /** Update application-level startup history loading preference. */
+  updateLoadHistoryOnStartup?: (json: string) => void;
+  updateHistoryLoadTimeout?: (json: string) => void;
 
   /**
    * Update Codex sandbox mode setting
@@ -387,12 +478,28 @@ interface Window {
   /**
    * Update status bar widget enabled state
    */
+  updateSessionGitRepositoryMatchingEnabled?: (json: string) => void;
   updateStatusBarWidgetEnabled?: (json: string) => void;
 
   /**
-   * Update debug log enabled state
+   * Update task completion notification enabled state
    */
-  updateEnableDebugLog?: (json: string) => void;
+  updateTaskCompletionNotificationEnabled?: (json: string) => void;
+
+  /**
+   * Update AskUserQuestion reminder notification enabled state
+   */
+  updateAskUserQuestionNotificationEnabled?: (json: string) => void;
+
+  /**
+   * Update visual system notification focus gate state
+   */
+  updateSystemNotificationOnlyWhenUnfocused?: (json: string) => void;
+
+  /**
+   * Update AskUserQuestion reminder sound notification enabled state
+   */
+  updateAskUserQuestionSoundNotificationEnabled?: (json: string) => void;
 
   /**
    * Update permission dialog timeout setting
@@ -400,9 +507,9 @@ interface Window {
   updatePermissionDialogTimeout?: (json: string) => void;
 
   /**
-   * Update current Claude config
+   * Update the Gemini idle-reap window (minutes) setting
    */
-  updateCurrentClaudeConfig?: (json: string) => void;
+  updateGeminiIdleReapMinutes?: (json: string) => void;
 
   /**
    * Show error message
@@ -425,10 +532,9 @@ interface Window {
   updateClaudeCliPath?: (path: string) => void;
 
   /**
-   * Claude plan-usage snapshot pushed back for get_claude_plan_usage polls
-   * (JSON string; see useClaudePlanUsage / ClaudePlanUsageHandler).
+   * Update custom Claude config directory
    */
-  updateClaudePlanUsage?: (json: string) => void;
+  updateClaudeConfigDir?: (path: string) => void;
 
   /**
    * Update working directory configuration
@@ -444,11 +550,6 @@ interface Window {
    * File path resolved callback - receives the resolved absolute path for a file link tooltip.
    */
   onFilePathResolved?: (json: string) => void;
-
-  /**
-   * Drag-drop path batch resolved callback (absolute OS paths from extension host).
-   */
-  onDropPathsResolved?: (json: string) => void;
 
   /**
    * Show success message
@@ -479,6 +580,9 @@ interface Window {
    * Skill toggle result callback
    */
   skillToggleResult?: (json: string) => void;
+
+  onUsageStatistics?: (id: string, update: import('./components/UsageStatistics/data').Update) => void;
+  onUsageExport?: (id: string, success: boolean | null) => void;
 
   /**
    * Update slash commands list (from SDK)
@@ -529,7 +633,7 @@ interface Window {
   /**
    * Apply effective plugin UI font configuration (called from Java backend)
    */
-  applyUiFontConfig?: (config: import('./types/uiFontConfig').UiFontConfig | string) => void;
+  applyUiFontConfig?: (config: import('./types/uiFontConfig').UiFontConfig | string, isStartup?: boolean) => void;
 
   /**
    * Apply effective plugin code font configuration (called from Java backend)
@@ -557,15 +661,13 @@ interface Window {
   } | string) => void;
 
   /**
-   * Pending language config before applyIdeaLanguageConfig is registered.
-   * Host may inject an object (HTML seed) or a JSON string (bridge).
+   * Pending language config before applyIdeaLanguageConfig is registered
    */
   __pendingLanguageConfig?: {
     language: string;
     source?: string;
     ideaLocale?: string;
-    manuallySet?: boolean;
-  } | string;
+  };
 
   /**
    * Update enhanced prompt result (for prompt enhancer feature)
@@ -588,6 +690,16 @@ interface Window {
    * @param title - The generated title text
    */
   updateSessionTitle?: (sessionId: string, title: string) => void;
+  /** Regeneration result for the history-list refresh button: {sessionId, success, title?, code?, error?}. */
+  onTitleRegenerated?: (json: string) => void;
+
+  /**
+   * Restore the user-set title persisted in session-titles.json after a
+   * webview restart.
+   * @param sessionId - The session ID the title belongs to
+   * @param title - The persisted custom title text
+   */
+  restoreSessionTitle?: (sessionId: string, title: string) => void;
 
   /**
    * Editor font config received callback - receives IDEA editor font configuration
@@ -605,6 +717,11 @@ interface Window {
   onCodeFontConfigReceived?: (json: string) => void;
 
   /**
+   * Browser page zoom was put back to 100%; the payload carries the zoom level it had before
+   */
+  onPageZoomReset?: (json: string) => void;
+
+  /**
    * IDE theme received callback - receives IDE theme configuration
    */
   onIdeThemeReceived?: (json: string) => void;
@@ -614,10 +731,17 @@ interface Window {
    */
   onIdeThemeChanged?: (json: string) => void;
 
+  /** The IDE sends an empty URL when there is no wallpaper for this panel. */
+  onIdeBackgroundChanged?: (enabled: boolean, url: string) => void;
+
   /**
    * Update agents list
    */
   updateAgents?: (json: string) => void;
+  updateHooks?: (json: string) => void;
+  hookSourceResult?: (json: string) => void;
+  hookMutationResult?: (json: string) => void;
+  hookToggleResult?: (json: string) => void;
 
   /**
    * Agent operation result callback
@@ -680,24 +804,17 @@ interface Window {
   onSelectedAgentChanged?: (json: string) => void;
 
   /**
-   * Update MCP marketplace sources list (get_mcp_marketplace_sources response)
-   */
-  updateMcpMarketplaceSources?: (json: string) => void;
-
-  /**
-   * Update MCP marketplace search results (search_mcp_marketplace response)
-   */
-  updateMcpMarketplaceEntries?: (json: string) => void;
-
-  /**
-   * Update GitHub Copilot MCP config import preview (parse_copilot_mcp_config response)
-   */
-  updateCopilotImportPreview?: (json: string) => void;
-
-  /**
    * Update Codex providers list
    */
   updateCodexProviders?: (json: string) => void;
+
+  /**
+   * Deliver the Codex subscription quota reply to its requesting views.
+   */
+  updateCodexSubscriptionQuota?: (json: string, requestId?: string) => void;
+
+  /** Reply to the Antigravity quota request identified by requestId. */
+  updateGeminiPlanUsage?: (requestId: string, json: string) => void;
 
   /**
    * Update active Codex provider
@@ -726,34 +843,13 @@ interface Window {
   // ============================================================================
 
   /**
-   * Turn messages flush — fired once per Codex turn just before stream_end.
-   * Payload: JSON-stringified array of raw assistant/user messages buffered
-   * during the turn. Used to populate raw blocks on the streaming assistant
-   * and insert intermediate tool-loop messages so StatusPanel tabs work.
+   * Starts streaming. Replay may carry pre-boundary text, thinking and block offsets for delta providers.
+   * The optional stream ID lets a replay reuse the reply an ordinary start created on this page.
    */
-  onTurnMessages?: (json: string) => void;
-
-  /**
-   * Individual message data — fired for each assistant/user message as it
-   * arrives during a Codex streaming turn (before the turn_messages flush).
-   */
-  onMessage?: (json: string) => void;
-
-  /**
-   * Send failure callback — surfaces backend errors as a chat error message.
-   * Payload is usually JSON: `{ success: false, error: "..." }`.
-   */
-  onSendError?: (payload?: string) => void;
-
-  /** Last send_error text shown (debounce duplicate multi-path delivery). */
-  __lastSendErrorText?: string;
-  /** Timestamp of last send_error UI surface. */
-  __lastSendErrorAt?: number;
-
-  /**
-   * Stream start callback - called when streaming begins
-   */
-  onStreamStart?: (mode?: string | boolean) => void;
+  onStreamStart?: (
+    mode?: string | boolean, replayBaseline?: string | number, replaySequence?: string | number, streamId?: string,
+  ) => void;
+  __seedStreamingReplay?: (snapshot: import('./types').ClaudeMessage[]) => void;
 
   /**
    * Content delta callback - called when a content delta is received
@@ -813,6 +909,22 @@ interface Window {
   __sessionTransitionToken?: string | null;
 
   /**
+   * Latest history/session snapshot received while `__sessionTransitioning` was true.
+   * Applied when the transition ends (historyLoadComplete / setSessionId) so Grok (and
+   * other providers) do not lose the transcript if updateMessages races the guard.
+   */
+  __deferredTransitionUpdateMessages?: { json: string; sequence: number | null } | null;
+
+  /** Stash an updateMessages payload for post-transition flush. */
+  __stashDeferredTransitionUpdateMessages?: (json: string, sequence?: number | null) => void;
+
+  /** Apply and clear `__deferredTransitionUpdateMessages` after the guard is released. */
+  __flushDeferredTransitionUpdateMessages?: () => void;
+
+  /** Clear inter-turn grouping when the transcript resets or a foreground turn takes over. */
+  __resetActiveInterTurnId?: () => void;
+
+  /**
    * Resets all transient UI state (loading, streaming, toasts, refs) in one shot.
    * Called by beginSessionTransition (useSessionManagement) to synchronously
    * clear both React state AND internal refs before starting a new session.
@@ -865,10 +977,10 @@ interface Window {
 
   /**
    * Pending timer handle and JSON for deferred updateMessages processing during
-   * streaming (historical "rAF" naming). Stored on window so re-registration of
-   * message callbacks cancels stale timers.
+   * streaming. Stored on window so re-registration of message callbacks cancels
+   * stale timers.
    */
-  __pendingUpdateRaf?: number | null;
+  __pendingUpdateTimer?: number | null;
   __pendingUpdateJson?: string | null;
   __pendingUpdateSequence?: number | null;
   /** Deltas arrived while a structural snapshot was pending; rendering resumes after it applies. */
@@ -876,8 +988,16 @@ interface Window {
   /** Re-schedule deferred delta rendering once the pending snapshot has been applied. */
   __flushDeferredStreamingRenders?: () => void;
   __minAcceptedUpdateSequence?: number;
+  /** Positive sequence already seen before the current live turn started. */
+  __previousTurnSequence?: number;
+  /** Number of paged history messages prepended ahead of the backend session snapshot. */
+  __prependedHistoryMessageCount?: number;
+  /** Backend index represented by the first non-prepended message; zero means its full prefix is present. */
+  __messageBaseIndex?: number;
   /** Cancel the pending deferred updateMessages (set by messageCallbacks, called by stream lifecycle guards). */
-  __cancelPendingUpdateMessages?: () => void;
+    __cancelPendingUpdateMessages?: () => void;
+    /** Commit the pending complete transcript before native stream finalization. */
+    __flushPendingUpdateMessages?: () => void;
 
   /**
    * Rewind result callback - returns the result of a rewind operation
@@ -885,12 +1005,14 @@ interface Window {
   onRewindResult?: (json: string) => void;
 
   /**
-   * Undo file result callback - returns the result of a single-file undo operation
+   * A row undo echoes requestId. A native Diff rejection carries its frozen review origin.
+   * Replies without either (pre-requestId bridges) are matched by filePath.
    */
   onUndoFileResult?: (json: string) => void;
 
   /**
-   * Undo all files result callback - returns the result of a batch undo operation
+   * A batch undo echoes requestId and reports successfulFiles on partial failure.
+   * A legacy reply without requestId settles the pending batch when it reports an outcome.
    */
   onUndoAllFileResult?: (json: string) => void;
 
@@ -901,7 +1023,9 @@ interface Window {
 
   /**
    * Handle interactive diff result - processes the result of an interactive diff action (Apply/Reject)
-   * @param json JSON string containing { filePath, action, content?, error? }
+   * @param json JSON string containing { filePath, action, error?, sessionId?, provider?, ledgerKeys? }
+   *   `sessionId`/`provider`/`ledgerKeys` are the origin of the reviewed operations; their
+   *   presence routes the receipt to the per-session review checkpoint instead of this session.
    */
   handleDiffResult?: (json: string) => void;
 
@@ -913,6 +1037,14 @@ interface Window {
    * Update dependency status callback
    */
   updateDependencyStatus?: (json: string) => void;
+
+  /**
+   * CLI tools install/version detection result (Settings → CLI tab).
+   * Payload is a map of tool id → { id, name, binaryName, installed, version?, path?, error? }.
+   */
+  updateCliStatus?: (json: string) => void;
+  onCliUpdateInstall?: (json: string) => void;
+  onCliUpdateCheck?: (json: string) => void;
 
   /**
    * Dependency install progress callback
@@ -968,6 +1100,8 @@ interface Window {
    * Pending dependency status payload before React initialization
    */
   __pendingDependencyStatus?: string;
+  __dependencyStatusState?: 'pending' | 'ready' | 'error';
+  __ccgOnBridgeReady?: () => void;
 
   /**
    * Pending streaming enabled status before React initialization
@@ -988,15 +1122,6 @@ interface Window {
    * Pending permission dialog timeout before React initialization
    */
   __pendingPermissionDialogTimeout?: string;
-  __pendingStreamStallTimeout?: string;
-  /** Seconds of no stream activity before the frontend stall watchdog ends the turn. */
-  __streamStallTimeoutSeconds?: number;
-  updateStreamStallTimeout?: (json: string) => void;
-  /**
-   * Set by Stop button / stall watchdog. While true, late stream deltas must not
-   * call ensureStreamingStarted() and reopen the turn.
-   */
-  __streamHardStopped?: boolean;
 
   /** Preserves arrival order for dialog events received before React mounts. */
   __pendingDialogEvents?: Array<
@@ -1054,6 +1179,60 @@ interface Window {
    */
   __INITIAL_IDE_THEME__?: 'light' | 'dark';
 
+  /**
+   * Per-tab provider id ("claude" / "codex") injected by Java into the HTML
+   * before React boots. Used by useModelStatePersistence to override the
+   * global localStorage snapshot ("model-selection-state") when the backend
+   * has already restored a provider for this tab. Empty / unset means no
+   * backend preference — fall back to localStorage. See issue #1353.
+   */
+  __INITIAL_TAB_PROVIDER__?: string;
+
+  /**
+   * Per-tab model id injected by Java, used the same way as
+   * __INITIAL_TAB_PROVIDER__. Empty / unset means no backend preference.
+   */
+  __INITIAL_TAB_MODEL__?: string;
+
+  /** Explicit per-tab effort; null or unset inherits the last-used preference. */
+  __INITIAL_TAB_REASONING_EFFORT__?: string | null;
+
+  /** Native Claude workflow preference for this tab, including explicit off. */
+  __INITIAL_TAB_CLAUDE_ULTRACODE__?: boolean;
+
+  /** Independent Gemini sandbox preference for this tab, including explicit off. */
+  __INITIAL_TAB_GEMINI_SANDBOX__?: boolean;
+
+  /** User-installed DSH agent preset ids discovered from the DSH home. */
+  __INITIAL_DSH_PRESETS__?: string[];
+
+  /** Runtime page generation established by Java before exposing the bridge. */
+  __CCG_PAGE_GENERATION__?: number;
+
+  /** Identifies initial load, startup retry, or runtime recovery for this page. */
+  __CCGUI_PAGE_LOAD_KIND__?: 'initial_load' | 'startup_retry' | 'runtime_recovery';
+
+  /** True after Java has installed the runtime generation and load context. */
+  __CCGUI_PAGE_CONTEXT_READY__?: boolean;
+
+  /** True for a native watchdog reload that reuses the tab's original HTML. */
+  __CCGUI_RECOVERY_RELOAD__?: boolean;
+
+  /** True after React applies Java's authoritative recovery provider/model state. */
+  __CCGUI_RECOVERY_STATE_APPLIED__?: boolean;
+
+  /** Applies the current Java session configuration without echoing bridge commands. */
+  applyBackendTabState?: (json: string) => void;
+
+  /** Buffers backend tab state when Java responds before React callbacks mount. */
+  __pendingBackendTabState?: string;
+
+  /** Java's copy of this tab's OMP approval mode, pushed after every page (re)load. */
+  onOmpApprovalModeReceived?: (mode: string) => void;
+
+  /** Buffers the OMP approval mode when Java responds before the provider hook mounts. */
+  __pendingOmpApprovalMode?: string;
+
   // ============================================================================
   // Provider settings panel callbacks (registered by ProviderList)
   // ============================================================================
@@ -1071,9 +1250,74 @@ interface Window {
   import_preview_result?: (dataOrStr: string | { providers?: unknown }) => void;
 
   /**
+   * Codex cc-switch import preview result callback. Mirrors import_preview_result
+   * but is Codex-scoped so the Codex panel (mounted alongside the Claude panel)
+   * owns its own import channel without colliding with the Claude flow.
+   */
+  codex_import_preview_result?: (dataOrStr: string | { providers?: unknown }) => void;
+
+  /**
+   * Codex cc-switch import notification callback (type, title, message),
+   * used for success/error/info toasts during Codex import. Codex-scoped to
+   * avoid double toasts from the shared backend_notification channel.
+   */
+  codex_cc_switch_notification?: (...args: unknown[]) => void;
+
+  /**
    * Backend notification callback (variadic for backward compatibility).
    * Modern callers pass (type, title, message); legacy callers pass a single
    * JSON string or object with shape { type, title, message }.
    */
   backend_notification?: (...args: unknown[]) => void;
+
+  /**
+   * CLI provider model catalog (Kimi / OpenCode). Java pushes JSON after
+   * `get_cli_models:<provider>` via channel-manager `listModels`.
+   */
+  setCliModels?: (
+    dataOrStr:
+      | string
+      | {
+          success?: boolean;
+          provider?: string;
+          models?: Array<{ id?: string; label?: string; description?: string; supportedReasoningEfforts?: string[] }>;
+          /** Dynamic model roles (omp); description = resolved model selector. */
+          roles?: Array<{ id?: string; label?: string; description?: string }>;
+          error?: string;
+          defaultModel?: string;
+        }
+  ) => void;
+
+  /**
+   * DSH host lifecycle status. Java pushes JSON after
+   * `get_dsh_status` / `start_dsh_host` / `stop_dsh_host` /
+   * `save_dsh_settings:<json>` via channel-manager `dsh status|ensureHost|stopHost`.
+   */
+  updateDshStatus?: (
+    dataOrStr:
+      | string
+      | {
+          success?: boolean;
+          provider?: string;
+          installed?: boolean;
+          version?: string;
+          bin?: string;
+          origin?: string;
+          hostRunning?: boolean;
+          ownership?: 'spawned' | 'adopted';
+          error?: string;
+          describe?: {
+            version?: string;
+            provider?: string;
+            model?: string;
+            attachedSessions?: number;
+          };
+          settings?: {
+            bin?: string;
+            host?: string;
+            port?: number;
+            autoStart?: boolean;
+          };
+        }
+  ) => void;
 }

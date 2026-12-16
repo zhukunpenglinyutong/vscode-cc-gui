@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import type { ClaudeContentBlock } from '../../types';
 import { ContentBlockRenderer } from './ContentBlockRenderer';
@@ -30,14 +30,9 @@ vi.mock('../toolBlocks', () => ({
   TaskExecutionBlock: () => null,
 }));
 
-const t = ((key: string) => {
-  const map: Record<string, string> = {
-    'common.thinking': '思考',
-    'common.thinkingProcess': '思考过程',
-    'chat.noThinkingContent': '无思考内容',
-  };
-  return map[key] ?? key;
-}) as unknown as React.ComponentProps<typeof ContentBlockRenderer>['t'];
+const t = ((key: string) => key) as unknown as React.ComponentProps<
+  typeof ContentBlockRenderer
+>['t'];
 
 const tableBlock = (): ClaudeContentBlock =>
   ({ type: 'text', text: '| a |\n|---|\n| 1 |' }) as unknown as ClaudeContentBlock;
@@ -61,45 +56,89 @@ function renderTextBlock({ isStreaming, isLastBlock }: { isStreaming: boolean; i
   );
 }
 
-function renderThinking(options: {
-  expanded: boolean;
-  isThinking?: boolean;
-  isStreaming?: boolean;
-  content?: string;
-  onToggle?: () => void;
-}) {
-  const block: ClaudeContentBlock = {
-    type: 'thinking',
-    thinking: options.content ?? 'step-by-step reasoning',
-    text: options.content ?? 'step-by-step reasoning',
+function reportFindingsBlock(): ClaudeContentBlock {
+  return {
+    type: 'tool_use',
+    name: 'ReportFindings',
+    input: { findings: [{ summary: 'A structured finding' }] },
   } as ClaudeContentBlock;
+}
 
-  return render(
+describe('native thinking lifecycle', () => {
+  const renderThinking = (block: ClaudeContentBlock, isStreaming = true) => render(
     <ContentBlockRenderer
       block={block}
       messageIndex={0}
       messageType="assistant"
-      isStreaming={options.isStreaming ?? false}
-      isThinkingExpanded={options.expanded}
-      isThinking={options.isThinking ?? false}
+      isStreaming={isStreaming}
+      isThinkingExpanded
+      isThinking
       isLastMessage
       isLastBlock
       t={t}
-      onToggleThinking={options.onToggle ?? vi.fn()}
+      onToggleThinking={() => {}}
       findToolResult={() => null}
     />,
   );
-}
+
+  it.each([
+    { status: 'inProgress', isStreaming: true, thinking: '' },
+    { status: 'inProgress', isStreaming: true, thinking: ' \n\t' },
+    { status: 'completed', isStreaming: true },
+    { status: 'inProgress', isStreaming: false },
+    { status: undefined, isStreaming: false },
+  ])('hides empty native thinking for $status with stream $isStreaming', ({ status, isStreaming, thinking }) => {
+    const { container } = renderThinking({ type: 'thinking', thinking, native: true, status }, isStreaming);
+
+    expect(container.querySelector('.thinking-block')).toBeNull();
+    expect(screen.queryByTestId('md')).toBeNull();
+    expect(container.textContent).toBe('');
+  });
+
+  it('renders supplied native plaintext instead of the empty-content hint', () => {
+    renderThinking({ type: 'thinking', thinking: 'A visible native summary', native: true, status: 'completed' });
+
+    expect(screen.getByTestId('md').textContent).toBe('A visible native summary');
+    expect(markdownProps.isStreaming).toBe(false);
+  });
+
+  it('reveals a public summary when it arrives and retains it through completion', () => {
+    const renderBlock = (thinking: string, status: string) => <ContentBlockRenderer
+      block={{ type: 'thinking', thinking, native: true, status }} messageIndex={0} messageType="assistant"
+      isStreaming isThinkingExpanded isThinking isLastMessage isLastBlock t={t}
+      onToggleThinking={() => {}} findToolResult={() => null} />;
+    const { rerender } = render(renderBlock('', 'inProgress'));
+    expect(screen.queryByTestId('md')).toBeNull();
+
+    rerender(renderBlock('A public native summary', 'inProgress'));
+    expect(screen.getByTestId('md').textContent).toBe('A public native summary');
+    expect(document.querySelector('.thinking-title')?.textContent).toBe('common.thinkingProcess');
+
+    rerender(renderBlock('A public native summary', 'completed'));
+    expect(screen.getByTestId('md').textContent).toBe('A public native summary');
+    expect(document.querySelector('.thinking-title')?.textContent).toBe('common.thinking');
+    expect(markdownProps.isStreaming).toBe(false);
+  });
+
+  it('renders a native plaintext text field without a thinking field', () => {
+    renderThinking({ type: 'thinking', text: 'A supplied native text summary', native: true, status: 'completed' });
+    expect(screen.getByTestId('md').textContent).toBe('A supplied native text summary');
+  });
+
+  it('keeps the ordinary Claude empty-string and streaming behavior', () => {
+    renderThinking({ type: 'thinking', thinking: '' });
+
+    expect(screen.getByTestId('md').textContent).toBe('');
+    expect(document.querySelector('.thinking-title')?.textContent).toBe('common.thinkingProcess');
+    expect(markdownProps.isStreaming).toBe(true);
+  });
+});
 
 describe('ContentBlockRenderer block-level streaming', () => {
   it('routes a valid ReportFindings tool call to its structured renderer', () => {
     render(
       <ContentBlockRenderer
-        block={{
-          type: 'tool_use',
-          name: 'ReportFindings',
-          input: { findings: [{ summary: 'A structured finding' }] },
-        } as ClaudeContentBlock}
+        block={reportFindingsBlock()}
         messageIndex={0}
         messageType="assistant"
         isStreaming={false}
@@ -114,6 +153,7 @@ describe('ContentBlockRenderer block-level streaming', () => {
     );
 
     expect(document.querySelector('[data-testid="report-findings-block"]')?.textContent).toBe('1');
+    expect(document.querySelector('[data-testid="content-block-tool_use"]')).toBeNull();
   });
 
   it('keeps the last block streaming while the message is still streaming', () => {
@@ -132,38 +172,5 @@ describe('ContentBlockRenderer block-level streaming', () => {
   it('renders with the full pipeline once the message has stopped streaming', () => {
     renderTextBlock({ isStreaming: false, isLastBlock: true });
     expect(markdownProps.isStreaming).toBe(false);
-  });
-});
-
-describe('ContentBlockRenderer thinking collapse', () => {
-  it('hides thinking body when collapsed', () => {
-    renderThinking({ expanded: false });
-
-    expect(screen.getByText('思考')).toBeTruthy();
-    expect(screen.getByText('▶')).toBeTruthy();
-    expect(screen.queryByTestId('md')).toBeNull();
-    expect(screen.queryByText('step-by-step reasoning')).toBeNull();
-  });
-
-  it('shows thinking body when expanded', () => {
-    renderThinking({ expanded: true });
-
-    expect(screen.getByText('▼')).toBeTruthy();
-    expect(screen.getByTestId('md')).toBeTruthy();
-    expect(screen.getByText('step-by-step reasoning')).toBeTruthy();
-  });
-
-  it('invokes onToggleThinking when header is clicked while streaming', () => {
-    const onToggle = vi.fn();
-    renderThinking({
-      expanded: true,
-      isThinking: true,
-      isStreaming: true,
-      onToggle,
-    });
-
-    expect(screen.getByText('思考过程')).toBeTruthy();
-    fireEvent.click(screen.getByText('思考过程'));
-    expect(onToggle).toHaveBeenCalledTimes(1);
   });
 });

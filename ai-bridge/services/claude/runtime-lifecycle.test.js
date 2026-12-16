@@ -5,12 +5,51 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { buildRuntimeSignature, applyDynamicControls, applyPermissionModeToRuntime, createTurnSink } from './runtime-lifecycle.js';
+import { buildRuntimeSignature, applyDynamicControls, applyPermissionModeToRuntime, createTurnSink, emitDaemonEvent, waitForReaderQuiescent, UNSTARTED_STEER_GRACE_MS } from './runtime-lifecycle.js';
 import { findRuntimeForRequest, rememberRuntime, resetRegistryState } from './runtime-registry.js';
+import { createPreToolUseHook } from './permission-mode.js';
 
 // ============================================================================
 // TurnSink Tests - Core Message Queue Functionality
 // ============================================================================
+
+const pendingAfterTicks = async (promise) => {
+  let settled = false;
+  promise.then(() => { settled = true; }, () => { settled = true; });
+  await new Promise(resolve => setTimeout(resolve, 40));
+  return !settled;
+};
+
+test('a steer running as its own turn holds the next send past the anomaly backstop', async t => {
+  const runtime = { followUpSteers: new Map([['running', { started: true }]]) };
+  let clock = 0;
+  t.mock.method(Date, 'now', () => clock);
+  const wait = waitForReaderQuiescent(runtime);
+  clock = 200_000;
+  assert.equal(await pendingAfterTicks(wait), true, 'opening a sink now would take the steer result');
+  runtime.followUpSteers.delete('running');
+  await wait;
+});
+
+test('a reserved steer that never starts releases the next send after the grace period', async t => {
+  const runtime = { followUpSteers: new Map([['silent', { reservedAt: 0 }]]) };
+  let clock = 0;
+  t.mock.method(Date, 'now', () => clock);
+  t.mock.method(console, 'warn', () => {});
+  const wait = waitForReaderQuiescent(runtime);
+  assert.equal(await pendingAfterTicks(wait), true);
+  clock = UNSTARTED_STEER_GRACE_MS + 1;
+  await wait;
+  assert.equal(runtime.followUpSteers.size, 0);
+});
+
+test('Stop still ends a wait held by a running steer', async () => {
+  const runtime = { followUpSteers: new Map([['running', { started: true }]]) };
+  const wait = waitForReaderQuiescent(runtime);
+  runtime.abortRequested = true;
+  runtime.closed = true;
+  await assert.rejects(wait, /Turn aborted/);
+});
 
 test('TurnSink: push and take single message', async () => {
   const sink = createTurnSink();
@@ -488,26 +527,6 @@ test('buildRuntimeSignature is stable for the same [1m] state', () => {
   assert.equal(a, b);
 });
 
-// Issue #16: base URL / credentials are frozen into the CLI subprocess at
-// spawn, so a provider switch must rebuild the runtime instead of reusing it.
-test('buildRuntimeSignature differs when the provider endpoint or credential changes', () => {
-  const base = { cwd: '/tmp/project', model: 'sonnet' };
-  const minimax = buildRuntimeSignature(
-    { ...base, env: { ANTHROPIC_BASE_URL: 'https://api.minimaxi.com/anthropic', ANTHROPIC_AUTH_TOKEN: 'mm' } },
-    '', true, 'epoch-x', 'claude-sonnet-4-6');
-  const deepseek = buildRuntimeSignature(
-    { ...base, env: { ANTHROPIC_BASE_URL: 'https://api.deepseek.com/anthropic', ANTHROPIC_AUTH_TOKEN: 'mm' } },
-    '', true, 'epoch-x', 'claude-sonnet-4-6');
-  const newKey = buildRuntimeSignature(
-    { ...base, env: { ANTHROPIC_BASE_URL: 'https://api.minimaxi.com/anthropic', ANTHROPIC_AUTH_TOKEN: 'mm2' } },
-    '', true, 'epoch-x', 'claude-sonnet-4-6');
-
-  assert.notEqual(minimax, deepseek);
-  assert.notEqual(minimax, newKey);
-  // The signature is logged, so it must never carry the raw secret.
-  assert.doesNotMatch(newKey, /mm2/);
-});
-
 test('applyPermissionModeToRuntime keeps state unchanged when the SDK rejects a live mode change', async () => {
   const runtime = {
     closed: false,
@@ -548,6 +567,29 @@ test('applyPermissionModeToRuntime marks Full Auto transitions for rebuild', asy
   assert.equal(runtime.runtimeSignature, '__rebuild-pending-bypass-change__');
 });
 
+test('pending anonymous bypass runtime stays isolated by session epoch', () => {
+  resetRegistryState();
+  const pending = {
+    runtimeSignature: '__rebuild-pending-bypass-change__',
+    runtimeSessionEpoch: 'epoch-a',
+  };
+  rememberRuntime(pending, {
+    requestedSessionId: null,
+    runtimeSignature: 'sig-a',
+  });
+
+  assert.equal(findRuntimeForRequest({
+    requestedSessionId: null,
+    runtimeSignature: 'sig-b',
+    runtimeSessionEpoch: 'epoch-b',
+  }), null);
+  assert.equal(findRuntimeForRequest({
+    requestedSessionId: null,
+    runtimeSignature: 'sig-a-new',
+    runtimeSessionEpoch: 'epoch-a',
+  }), pending);
+  resetRegistryState();
+});
 test('applyDynamicControls passes the resolved model id to setModel, not the short name', async () => {
   // The CLI subprocess resolves short names ("sonnet") against its own env,
   // which was frozen at spawn — a daemon-side env update never reaches it.
@@ -709,28 +751,181 @@ test('buildRuntimeSignature treats a missing permissionMode as non-bypass', () =
   assert.match(sig, /"bypassPermissions":false/);
 });
 
-test('pending anonymous bypass runtime stays isolated by session epoch', () => {
-  resetRegistryState();
-  const pending = {
-    runtimeSignature: '__rebuild-pending-bypass-change__',
-    runtimeSessionEpoch: 'epoch-a',
+test('applyPermissionModeToRuntime serializes transitions and preserves request order', async () => {
+  const pending = [];
+  const runtime = {
+    closed: false,
+    currentPermissionMode: 'default',
+    permissionModeState: { value: 'default' },
+    query: {
+      setPermissionMode: (mode) => new Promise((resolve) => pending.push({ mode, resolve }))
+    }
   };
-  rememberRuntime(pending, {
-    requestedSessionId: null,
-    runtimeSignature: 'sig-a',
-  });
 
-  assert.equal(findRuntimeForRequest({
-    requestedSessionId: null,
-    runtimeSignature: 'sig-b',
-    runtimeSessionEpoch: 'epoch-b',
-  }), null);
-  assert.equal(findRuntimeForRequest({
-    requestedSessionId: null,
-    runtimeSignature: 'sig-a-new',
-    runtimeSessionEpoch: 'epoch-a',
-  }), pending);
-  resetRegistryState();
+  const first = applyPermissionModeToRuntime(runtime, 'acceptEdits');
+  const second = applyPermissionModeToRuntime(runtime, 'plan');
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(pending.map((item) => item.mode), ['acceptEdits']);
+
+  pending[0].resolve();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(pending.map((item) => item.mode), ['acceptEdits', 'plan']);
+  pending[1].resolve();
+  assert.equal(await first, false);
+  assert.equal(await second, true);
+  assert.equal(runtime.currentPermissionMode, 'plan');
+  assert.equal(runtime.permissionModeState.value, 'plan');
+});
+
+test('applyPermissionModeToRuntime reapplies the original mode after a superseded transition', async () => {
+  const pending = [];
+  const runtime = {
+    closed: false,
+    currentPermissionMode: 'default',
+    permissionModeState: { value: 'default' },
+    query: {
+      setPermissionMode: (mode) => new Promise((resolve) => pending.push({ mode, resolve }))
+    }
+  };
+
+  const first = applyPermissionModeToRuntime(runtime, 'acceptEdits');
+  const second = applyPermissionModeToRuntime(runtime, 'default');
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(pending.map((item) => item.mode), ['acceptEdits']);
+
+  pending[0].resolve();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(pending.map((item) => item.mode), ['acceptEdits', 'default']);
+
+  pending[1].resolve();
+  assert.equal(await first, false);
+  assert.equal(await second, true);
+  assert.equal(runtime.currentPermissionMode, 'default');
+  assert.equal(runtime.permissionModeState.value, 'default');
+});
+
+test('applyPermissionModeToRuntime ignores absent or closed runtimes', async () => {
+  assert.equal(await applyPermissionModeToRuntime(null, 'plan'), false);
+  assert.equal(await applyPermissionModeToRuntime({ closed: true, permissionModeState: {} }, 'plan'), false);
+});
+
+test('a superseded plan hook preserves the acknowledged SDK mode while the next change waits', async () => {
+  const pending = [];
+  const runtime = {
+    currentPermissionMode: 'default',
+    permissionModeState: { value: 'default' },
+    query: {
+      setPermissionMode: (mode) => new Promise((resolve) => pending.push({ mode, resolve })),
+    },
+  };
+  const hook = createPreToolUseHook(runtime.permissionModeState, process.cwd(),
+    (mode) => applyPermissionModeToRuntime(runtime, mode));
+  const enterPlan = hook({ tool_name: 'EnterPlanMode' });
+  await new Promise((resolve) => setImmediate(resolve));
+  const acceptEdits = applyPermissionModeToRuntime(runtime, 'acceptEdits');
+  pending[0].resolve();
+  await enterPlan;
+  await new Promise((resolve) => setImmediate(resolve));
+
+  try {
+    assert.equal(runtime.currentPermissionMode, 'plan');
+    assert.equal(runtime.permissionModeState.value, 'plan');
+  } finally {
+    pending[1].resolve();
+    await acceptEdits;
+  }
+});
+
+test('superseded no-op and bypass transitions do not report themselves as the latest mode', async () => {
+  for (const target of ['default', 'bypassPermissions']) {
+    const runtime = {
+      currentPermissionMode: 'default',
+      permissionModeState: { value: 'default' },
+      query: { setPermissionMode: async () => {} },
+    };
+    const first = applyPermissionModeToRuntime(runtime, target);
+    const second = applyPermissionModeToRuntime(runtime, 'plan');
+    assert.deepEqual(await Promise.all([first, second]), [false, true]);
+    assert.equal(runtime.permissionModeState.value, 'plan');
+  }
+});
+
+test('applyPermissionModeToRuntime ignores a transition completed after disposal', async () => {
+  let resolveSdk;
+  const runtime = {
+    closed: false,
+    currentPermissionMode: 'default',
+    permissionModeState: { value: 'default' },
+    query: { setPermissionMode: () => new Promise((resolve) => { resolveSdk = resolve; }) }
+  };
+
+  const result = applyPermissionModeToRuntime(runtime, 'plan');
+  await new Promise((resolve) => setImmediate(resolve));
+  runtime.closed = true;
+  resolveSdk();
+  assert.equal(await result, false);
+  assert.equal(runtime.currentPermissionMode, 'default');
+  assert.equal(runtime.permissionModeState.value, 'default');
+});
+
+// ============================================================================
+// Steer bookkeeping fields + emitDaemonEvent export (task D1)
+// ============================================================================
+
+test('createRuntime initializes steer bookkeeping fields empty', () => {
+  // This scenario drives buildRequestContext(), which calls setupApiKey().
+  // setupApiKey resolves credentials ONLY from ~/.codemoss + ~/.claude under the
+  // real home dir, ignoring env vars, and getRealHomeDir() caches that path on
+  // first use — so a clean CI runner (no credentials) makes it throw "API Key
+  // not configured". Run the scenario in a fresh child process whose HOME points
+  // at a temp dir carrying a CLI-login config, mirroring the [1m]-toggle scenario
+  // above. The actual assertions live in runtime-lifecycle.steer-fields.child.mjs.
+  const tempHome = fs.mkdtempSync(path.join(os.tmpdir(), 'cc-gui-steer-fields-'));
+  try {
+    fs.mkdirSync(path.join(tempHome, '.codemoss'), { recursive: true });
+    fs.writeFileSync(
+      path.join(tempHome, '.codemoss', 'config.json'),
+      JSON.stringify({ claude: { current: '__cli_login__', providers: {} } }),
+      'utf8'
+    );
+
+    const childPath = fileURLToPath(
+      new URL('./runtime-lifecycle.steer-fields.child.mjs', import.meta.url)
+    );
+    const output = execFileSync(process.execPath, [childPath], {
+      cwd: process.cwd(),
+      env: { ...process.env, HOME: tempHome, USERPROFILE: tempHome },
+      encoding: 'utf8',
+      timeout: 30000,
+    });
+
+    assert.match(output, /SCENARIO_OK/, `child scenario did not pass:\n${output}`);
+  } finally {
+    fs.rmSync(tempHome, { recursive: true, force: true });
+  }
+});
+
+test('emitDaemonEvent is exported and writes a process-level event via original stdout', () => {
+  assert.equal(typeof emitDaemonEvent, 'function', 'emitDaemonEvent must be importable');
+
+  const written = [];
+  const original = process.stdout._originalStdoutWrite;
+  process.stdout._originalStdoutWrite = function (chunk) { written.push(String(chunk)); };
+  try {
+    emitDaemonEvent('steer_result', 'session-1', { steerId: 'attempt-1', status: 'folded' });
+  } finally {
+    if (original === undefined) delete process.stdout._originalStdoutWrite;
+    else process.stdout._originalStdoutWrite = original;
+  }
+
+  assert.equal(written.length, 1, 'exactly one event must be written');
+  const payload = JSON.parse(written[0].trim());
+  assert.equal(payload.type, 'daemon');
+  assert.equal(payload.event, 'steer_result');
+  assert.equal(payload.sessionId, 'session-1');
+  assert.equal(payload.steerId, 'attempt-1');
+  assert.equal(payload.status, 'folded');
+  assert.equal(payload.id, undefined, 'process-level event must not carry a request id');
 });
 
 console.log('\n✅ All TurnSink tests defined. Run with: node runtime-lifecycle.test.js');

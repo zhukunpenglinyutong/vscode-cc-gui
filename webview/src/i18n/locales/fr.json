@@ -1,7 +1,70 @@
 {
+  "startupHistory": {
+    "unloaded": "L’historique de cette session restaurée n’a pas encore été chargé.",
+    "loading": "Chargement de l’historique…",
+    "loaded_one": "{{count}} message chargé.",
+    "loaded_other": "{{count}} messages chargés.",
+    "missing": "L’historique enregistré n’est plus disponible. Une nouvelle session est prête.",
+    "timeout": "Le chargement a expiré. Cliquez sur Réessayer.",
+    "cancelled": "Le chargement a été annulé. Cliquez sur Réessayer.",
+    "failed": "Le chargement a échoué. Cliquez sur Réessayer.",
+    "superseded": "Une activité plus récente a interrompu le chargement. Cliquez sur Réessayer pour le charger.",
+    "load": "Charger l’historique",
+    "retry": "Réessayer",
+    "cancel": "Annuler"
+  },
+  "markdownReview": {
+    "legacyContextCard": "Contexte de revue Markdown",
+    "contextCard_one": "Revue Markdown · {{count}} élément",
+    "contextCard_other": "Revue Markdown · {{count}} éléments",
+    "contextDetails": "Instantané de la source et référence",
+    "settings": {
+      "submitShortcut": {
+        "label": "Raccourci d’envoi des commentaires Markdown",
+        "enter": "Entrée envoie, Ctrl+Entrée insère un saut de ligne",
+        "ctrlEnter": "Ctrl+Entrée envoie, Entrée insère un saut de ligne",
+        "hint": "S’applique à l’ajout et à l’enregistrement des commentaires. Maj+Entrée insère toujours un saut de ligne ; utilisez Commande sur macOS. La validation de la méthode de saisie n’envoie pas."
+      },
+      "title": "Revues Markdown (projet actuel)",
+      "on": "Activé",
+      "off": "Désactivé",
+      "error": "Impossible de mettre à jour les préférences de revue. Rouvrez les paramètres et réessayez.",
+      "enabled": {
+        "label": "Activer les annotations de l’aperçu Markdown (bêta)",
+        "hint": "Ajoute des contrôles de revue à l’aperçu Markdown natif du projet actuel. La désactivation masque immédiatement la surcouche et conserve les commentaires. Après activation, un aperçu déjà ouvert doit être rouvert une fois pour afficher les contrôles."
+      },
+      "autoAddToChat": {
+        "label": "Ajouter automatiquement les commentaires au brouillon du chat (bêta)",
+        "hint": "Désactivé par défaut. Créer ou modifier un commentaire ajoute son dernier instantané à la saisie du chat CC GUI sélectionné. Vérifiez le brouillon avant l’envoi. Terminer ou supprimer un commentaire retire aussi son brouillon ajouté automatiquement ; les commentaires ajoutés manuellement et les citations sont conservés."
+      },
+      "autoDeleteAffected": {
+        "label": "Supprimer automatiquement les commentaires introuvables (bêta)",
+        "hint": "Un commentaire est conservé avec la mention « Source modifiée » tant que le début ou la fin de la citation reste localisable ; une modification ou un saut de ligne ne le supprime pas. Il n'est supprimé que lorsqu'aucun fragment n'est localisable. Les sélections formatées peuvent couvrir tout un bloc source. Le nettoyage ne prouve pas l'achèvement : l'agent doit signaler les éléments inachevés. Les brouillons ajoutés automatiquement sont retirés avec le commentaire supprimé ; les ajouts manuels et les citations restent intacts."
+      },
+      "persist": {
+        "label": "Conserver commentaires et instantanés en attente après redémarrage (bêta)",
+        "hint": "Désactivé par défaut : les données ne sont conservées que pendant l’ouverture du projet. Activez pour enregistrer dans l’espace de travail du projet. La désactivation supprime le contenu enregistré à la prochaine sauvegarde de l’IDE et conserve les commentaires actifs. Les messages du chat utilisent leur stockage existant. Lorsque l’option est désactivée, les commentaires et brouillons non envoyés sont perdus à la fermeture du projet ou au redémarrage de l’IDE."
+      },
+      "versionRequired": "Les annotations Markdown nécessitent IntelliJ IDEA 2024.3 ou une version ultérieure."
+    },
+    "count_one": "{{count}} élément de revue",
+    "count_other": "{{count}} éléments de revue",
+    "removeBatch": "Retirer la revue du brouillon",
+    "remove": "Retirer",
+    "snapshot": "Ce brouillon est un instantané ; les modifications ultérieures des commentaires source ne l’affectent pas.",
+    "tooLarge": "Cette revue est trop volumineuse. Retirez des éléments avant l’envoi.",
+    "block": "Bloc source",
+    "source": "Texte sélectionné",
+    "quote": "Citation",
+    "attached": "Localisé",
+    "ambiguous": "Emplacements multiples possibles",
+    "orphaned": "Texte d’origine modifié"
+  },
   "common": {
     "ready": "Prêt",
     "loading": "Chargement",
+    "expand": "Développer",
+    "collapse": "Réduire",
     "save": "Enregistrer",
     "cancel": "Annuler",
     "confirm": "Confirmer",
@@ -23,10 +86,7 @@
     "info": "Information",
     "seconds": "s",
     "minutes": "m",
-    "optional": "Optional",
-    "collapse": "Réduire",
-    "expand": "Développer",
-    "gotIt": "Compris"
+    "optional": "Optional"
   },
   "chat": {
     "sendMessage": "Envoyer un message à {{provider}}",
@@ -47,8 +107,50 @@
     "currentMode": "Mode actuel : {{mode}}",
     "currentModel": "Modèle actuel : {{model}}",
     "removeAttachment": "Supprimer la pièce jointe",
+    "queue": {
+      "sendNow": "Envoyer maintenant (interrompt la réponse en cours)",
+      "sendNowLabel": "Envoyer maintenant le message {{position}} en attente",
+      "edit": "Modifier le message en file d'attente",
+      "remove": "Retirer de la file d'attente",
+      "editLabel": "Modifier le message {{position}} en file d'attente",
+      "removeLabel": "Retirer le message {{position}} de la file d'attente",
+      "reorderLabel": "Réordonner le message {{position}}",
+      "reorderHint": "Faire glisser pour réordonner, ou utiliser les flèches après avoir mis le focus",
+      "mergedIntoDraft": "Le message en file d'attente a été ajouté au brouillon en cours",
+      "attachmentsNotRestored": "Les pièces jointes du message en file n ont pas été restaurées",
+      "editBlockedAttachments": "Ses pièces jointes ne peuvent pas être restaurées ici, le message reste dans la file d'attente",
+      "steerNow": "Insérer dans le tour en cours",
+      "steerLabel": "Insérer le message {{position}} dans le tour",
+      "steering": "Insertion dans ce tour…",
+      "steered": "Inséré dans ce tour",
+      "requeueNow": "Remettre dans la file d'attente",
+      "requeueConfirm": "Ce message a peut-être déjà été exécuté. Le remettre dans la file d'attente peut l'exécuter une seconde fois. Continuer ?",
+      "steer": "Insérer dans le tour en cours",
+      "requeue": "Remettre dans la file d'attente",
+      "requeueLabel": "Remettre le message {{position}} dans la file d'attente"
+    },
+    "steer": {
+      "badgeDeferred": "Nouveau tour lancé",
+      "badgeUnconfirmed": "Envoyé, non confirmé",
+      "badgeSteered": "Inséré dans ce tour",
+      "badgePending": "Insertion dans ce tour…",
+      "undelivered": "Le message inséré n'a pas été livré. Il reste dans la file d'attente pour être renvoyé.",
+      "rejected": {
+        "no_active_turn": "Aucun tour en cours pour y insérer ce message.",
+        "session_mismatch": "La session a changé avant que ce message ne puisse être inséré.",
+        "runtime_closed": "Le runtime Claude s'est fermé avant l'insertion de ce message.",
+        "unsupported_cli_version": "Cette version de la CLI Claude ne peut pas insérer de message dans un tour en cours.",
+        "invalid_steer_id": "La demande d'insertion a été rejetée car mal formée.",
+        "invalid_session": "La session n'était pas prête pour cette insertion.",
+        "attachment_limit": "Trop de pièces jointes pour une insertion dans un tour en cours (limite 10).",
+        "message_too_large": "Ce message est trop volumineux pour être inséré dans un tour en cours.",
+        "unsupported_provider": "Ce fournisseur ne peut pas insérer de messages dans un tour en cours.",
+        "duplicate_steer_id": "Ce message a déjà été inséré dans le tour en cours, ne réessayez pas."
+      }
+    },
     "closePreview": "Fermer l'aperçu",
     "loadingDropdown": "Chargement...",
+    "modelsLoadFailed": "Échec du chargement des modèles. Cliquez pour réessayer",
     "addAttachment": "Ajouter une pièce jointe",
     "stopGeneration": "Arrêter la génération",
     "generatingResponse": "Génération de la réponse",
@@ -64,6 +166,7 @@
     "noAvailableAgents": "Aucun agent disponible",
     "collapse": "Réduire",
     "expand": "Développer",
+    "bridgeUnavailable": "La passerelle n’est pas disponible pour le moment",
     "backToTop": "Retour en haut",
     "backToBottom": "Retour en bas",
     "refresh": "Actualiser",
@@ -83,18 +186,39 @@
     "localProject": "Local",
     "disabled": "Désactivé",
     "sdkNotInstalled": "{{provider}} SDK n'est pas installé. Veuillez installer le SDK pour commencer à discuter.",
+    "codexUltraCapabilitiesLoading": "Vérification de la disponibilité d’Ultra. Réessayez l’envoi après le chargement du modèle.",
+    "codexUltraCapabilitiesUnavailable": "Impossible de vérifier la disponibilité d’Ultra. Rechargez les modèles ou choisissez un autre niveau d’effort.",
+    "sessionTransitionTakingLonger": "Le changement de session prend plus de temps que prévu. Vous pouvez réessayer de l’ouvrir ; les messages en attente sont suspendus.",
+    "sessionTransitionInProgress": "Un changement de session est déjà en cours. Veuillez patienter.",
     "sdkStatusLoading": "Checking SDK status...",
+    "pasteImagePreparing": "Préparation de l'image collée...",
+    "sdkStatusUnavailable": "Impossible de vérifier l'état du SDK.",
+    "retrySdkStatus": "Réessayer",
     "openSourceBanner": "Ce projet est garanti 100% open source et gratuit (méfiez-vous des projets piratés)",
+    "openSourceBannerStar": "Star",
+    "openSourceBannerStarAria": "Ouvrir le dépôt sur GitHub et mettre une étoile",
     "goInstallSdk": "Aller installer",
     "commandNotImplemented": "La fonctionnalité `{{command}}` n'est pas encore implémentée.",
     "clearCommandDescription": "Effacer l'historique et démarrer une nouvelle session",
     "attachmentFile": "[Pièce jointe: {{fileName}}]",
     "unknownFile": "Unknown file",
     "attachmentsUploaded": "[Pièces jointes téléchargées]",
+    "streamingConnected": "{{provider}} connecté, en train de comprendre votre question",
     "showEarlierMessages": "Afficher {{count}} messages précédents",
+    "directory": {
+      "earlier": "Charger les échanges précédents",
+      "title": "Liste des questions",
+      "search": "Rechercher une question",
+      "return": "Tour {{number}} · Revenir aux derniers messages"
+    },
+    "showEarlierTurns": "Afficher les {{count}} tours précédents ({{remaining}} tours chargés restants)",
+    "loadEarlierTurns": "Charger {{count}} tours précédents depuis le disque ({{remaining}} sur {{total}} restants)",
+    "loadingEarlierTurns": "Chargement des tours précédents...",
     "totalDuration": "Cette réponse a pris",
     "tokenUsage": "{{input}} entrée / {{output}} sortie",
     "tokenUsageDetail": "Total du tour — entrée {{input}} · écriture cache {{cacheWrite}} · lecture cache {{cacheRead}} · sortie {{output}}",
+    "tokenUsageThinking": "Réflexion {{thinking}}",
+    "cacheHitsWithRatio": " ({{tokens}} cache atteint, {{ratio}})",
     "search": {
       "ariaLabel": "Rechercher dans la conversation",
       "placeholder": "Rechercher dans la conversation…",
@@ -108,28 +232,106 @@
       "matchCase": "Respecter la casse (Alt+C)",
       "wholeWord": "Mot entier (Alt+W)",
       "regex": "Expression régulière (Alt+R)",
-      "invalidRegex": "Regex invalide",
-      "openTooltip": "Rechercher dans la conversation (Cmd/Ctrl+F)"
+      "invalidRegex": "Regex invalide"
     },
     "compactSummary": {
+      "receivedTime": "Heure enregistrée",
       "summarizedConversation": "Conversation résumée",
       "compactSummary": "Résumé compact",
       "messagesUpTo": "{{count}} messages résumés jusqu'à ce point",
       "messagesFrom": "{{count}} messages résumés à partir de ce point",
       "userContext": "Contexte : « {{context}} »",
       "expand": "Développer le résumé",
-      "collapse": "Réduire le résumé"
+      "collapse": "Réduire le résumé",
+      "nativeCompleted": "Contexte compacté",
+      "nativeInProgress": "Compactage du contexte",
+      "nativeFailed": "Échec du compactage",
+      "nativeInterrupted": "Compactage interrompu",
+      "manual": "Manuel",
+      "auto": "Automatique",
+      "timeUnknown": "Heure inconnue",
+      "turnTime": "Début du tour"
     },
-    "openSourceBannerStar": "Star",
-    "openSourceBannerStarAria": "Ouvrir le dépôt sur GitHub et mettre une étoile",
-    "cacheHitsWithRatio": "(succès du cache {{tokens}}, {{ratio}})",
-    "planModeEnabled": "Mode Plan activé",
-    "commandProviderOnly": "{{command}} n'est disponible que pour le fournisseur {{provider}}",
-    "bridgeUnavailable": "Le pont n'est pas disponible pour le moment"
+    "codexCompactUsage": "Use /compact without arguments",
+    "codexCompactStarted": "Codex is compacting the conversation",
+    "codexReviewUsage": "Use /review without arguments",
+    "codexReviewStarted": "Codex is reviewing the workspace",
+    "codexDiffUsage": "Use /diff without arguments",
+    "codexApprovalsUsage": "Use /approvals without arguments",
+    "codexCliOutdated": "Codex CLI {{version}} est obsolète ; certains modèles et modes d'autorisation peuvent ne pas fonctionner. Mettez à jour vers la version {{minimumVersion}} ou ultérieure.",
+    "codexSandboxConflict": "Codex automatic review cannot use danger-full-access. Choose workspace-write or request approval.",
+    "continueRefiningPlan": "Continuer à affiner ce plan :",
+    "backgroundTasksRunning": "{{count}} tâches en arrière-plan en cours",
+    "backgroundTasksRunning_one": "{{count}} tâche en arrière-plan en cours",
+    "backgroundTasksRunning_other": "{{count}} tâches en arrière-plan en cours",
+    "stopBackgroundTasks": "Arrêter les tâches en arrière-plan",
+    "backgroundTasksPill": "{{count}} tâches en arrière-plan",
+    "backgroundTasksPill_one": "{{count}} tâche en arrière-plan",
+    "backgroundTasksPill_other": "{{count}} tâches en arrière-plan",
+    "backgroundTasksTitle": "Tâches en arrière-plan",
+    "backgroundTasksActive": "{{count}} en cours",
+    "backgroundTasksActive_one": "{{count}} en cours",
+    "backgroundTasksActive_other": "{{count}} en cours",
+    "backgroundTasksStopAfterAnswer": "Arrêt possible après la réponse",
+    "backgroundTaskDetails": {
+      "type": "Type",
+      "taskId": "ID de tâche",
+      "runId": "ID d'exécution",
+      "parent": "Tâche parente",
+      "elapsed": "En cours depuis"
+    },
+    "backgroundTaskTypes": {
+      "local_bash": "Commande",
+      "local_agent": "Sous-agent",
+      "remote_agent": "Agent distant",
+      "local_workflow": "Workflow",
+      "in_process_teammate": "Coéquipier",
+      "monitor_mcp": "Moniteur",
+      "other": "Tâche"
+    },
+    "planUsage": {
+      "title": "Utilisation du forfait Claude",
+      "balanceLabel": "Solde : ",
+      "balanceRemaining": "Solde : {{value}}",
+      "balanceDetail": "Total {{total}} · Utilisé {{used}}",
+      "grokTitle": "Utilisation du forfait Grok",
+      "geminiTitle": "Utilisation du forfait Antigravity",
+      "codexTitle": "Utilisation du forfait Codex",
+      "seriesGemini": "Gemini",
+      "series3p": "Claude et GPT",
+      "staleIdle": "Dernière lecture. Elle sera actualisée lors de votre prochaine utilisation de Grok",
+      "loading": "Chargement de l'utilisation…",
+      "unavailable": "Utilisation indisponible",
+      "dash": "Utilisation —",
+      "tooltipWindow": "{{period}} · {{percent}} utilisé",
+      "tooltipReset": "Réinitialisation : {{value}} (heure locale)",
+      "clickToSwitch": "Cliquez pour changer de période",
+      "remaining": "Reste",
+      "status": {
+        "fast": "Rythme rapide",
+        "steady": "Rythme normal",
+        "slow": "Rythme lent",
+        "low": "Quota faible",
+        "empty": "Épuisé",
+        "unused": "Inutilisé",
+        "unknown": "Rythme inconnu",
+        "stale": "Dernier relevé"
+      },
+      "resetIn": "Réinitialisation dans {{time}}",
+      "forecast": "À ce rythme, le quota sera épuisé dans environ {{time}}, soit {{early}} avant la réinitialisation.",
+      "updated": "Mis à jour le {{time}}",
+      "stale": "Les données peuvent être obsolètes (échec de l'actualisation)"
+    }
   },
   "settings": {
     "title": "Paramètres",
     "basic": {
+      "bashGroupCollapsed": {
+        "label": "Replier les résumés des outils",
+        "hint": "Pour toutes les CLI. Si désactivé, le dernier groupe reste ouvert jusqu’au suivant. Les choix manuels sont conservés.",
+        "enabled": "Activé",
+        "disabled": "Désactivé"
+      },
       "title": "Configuration de base",
       "description": "Configurer le thème de la page, la langue et l'environnement d'exécution Node.js",
       "tabs": {
@@ -172,6 +374,11 @@
         "label": "Chemin du CLI Claude (remplacement)",
         "placeholder": "ex. /usr/local/bin/claude — laissez vide pour utiliser le SDK intégré",
         "hint": "Facultatif. Lorsqu'il est défini, le plugin lance ce binaire au lieu du @anthropic-ai/claude-agent-sdk intégré. Le démon redémarre lors de l'enregistrement."
+      },
+      "claudeConfigDir": {
+        "label": "Répertoire de configuration de Claude (remplacement)",
+        "placeholder": "ex. ~/.claude-work — laissez vide pour utiliser CLAUDE_CONFIG_DIR ou ~/.claude",
+        "hint": "Facultatif. L'historique des discussions, les actions de session et le processus Claude lisent ce répertoire à la place de ~/.claude. Le settings.json et les serveurs MCP du plugin le suivent ; ses pages de compétences et de Hooks utilisent toujours ~/.claude. Les statistiques d'utilisation l'ajoutent à ~/.claude (cumul, pas par profil) et un serveur de statistiques en cours d'exécution le prend en compte à sa prochaine synchronisation ; l'utilisation déjà comptabilisée est conservée si vous l'effacez. Utilisez un chemin absolu ou ~/… ; avec un node WSL, un chemin Linux comme /home/me/.claude-work fonctionne et le CLAUDE_CONFIG_DIR de Windows n'est pas utilisé. Associez-le au chemin du CLI Claude du même profil. Le démon redémarre lors de l'enregistrement."
       },
       "workingDirectory": {
         "label": "Working Directory",
@@ -223,6 +430,17 @@
         "disabled": "Désactivé",
         "hint": "Lorsqu'activé, sélectionner un fichier dans l'arborescence du projet enverra automatiquement son chemin à l'AI (note : seul le chemin du fichier est envoyé, pas son contenu). Lorsque désactivé, une action manuelle est requise."
       },
+      "loadHistoryOnStartup": {
+        "label": "Charger l’historique au démarrage",
+        "enabled": "Activé",
+        "disabled": "Désactivé",
+        "hint": "Charge automatiquement l’historique des sessions restaurées. Après un échec ou une expiration, réessayez manuellement."
+      },
+      "historyLoadTimeout": {
+        "label": "Délai de chargement de l’historique",
+        "unit": "secondes",
+        "hint": "La restauration automatique et le chargement manuel partagent ce délai (5 à 120 secondes). Vous pouvez réessayer dans la conversation."
+      },
       "promptEnhancer": {
         "label": "Prompt Enhancer",
         "modelLabel": "Enhancer Model",
@@ -233,23 +451,79 @@
           "claude": "Claude Code",
           "codex": "Codex",
           "grok": "Grok CLI",
+          "kimi": "Kimi CLI",
+          "opencode": "OpenCode",
+          "pi": "PI CLI",
+          "omp": "OMP CLI",
+          "minimax": "MiniMax Code",
           "zcode": "ZCode"
         },
         "currentProviderAuto": "Currently using automatic selection: {{provider}}",
         "currentProviderManual": "Currently using manually selected provider: {{provider}}",
-        "currentProviderUnavailable": "The selected provider is currently unavailable: {{provider}}"
+        "currentProviderUnavailable": "The selected provider is currently unavailable: {{provider}}",
+        "modeLabel": "Mode de sélection",
+        "modeAuto": "Auto",
+        "modeManual": "Manuel",
+        "autoSummary": "Suit le CLI du chat actuel · actuellement {{provider}}",
+        "autoUnavailable": "Aucun CLI disponible. Passez en Manuel pour en choisir un."
       },
       "diffExpanded": {
         "label": "Développer les différences par défaut",
-        "enabled": "Développé",
-        "disabled": "Réduit",
+        "enabled": "Activé",
+        "disabled": "Désactivé",
         "hint": "Lorsque activé, les différences de code dans le chat seront développées par défaut. Lorsque désactivé, les différences commencent réduites."
       },
       "taskCompletionNotification": {
-        "label": "Notification de fin de tâche",
+        "label": "Notification système de fin de tâche",
         "enabled": "Activé",
         "disabled": "Désactivé",
-        "hint": "Lorsque activé, affiche un toast dans le panneau de chat à la fin de la tâche. Lorsque désactivé, rien n'apparaît."
+        "hint": "Lorsque activé, affiche une notification système lorsque la tâche AI est terminée. Lorsque désactivé, aucune notification apparaît."
+      },
+      "askUserQuestionNotification": {
+        "label": "Notification système de question",
+        "enabled": "Activé",
+        "disabled": "Désactivé",
+        "hint": "Lorsque activé, affiche une notification système lorsque Claude vous pose une question, pour ne pas la manquer. Lorsque désactivé, aucune notification apparaît."
+      },
+      "detailedOutput": {
+        "label": "Informations de sortie détaillées",
+        "enabled": "Activé",
+        "disabled": "Désactivé",
+        "hint": "Lorsque cette option est activée, le pied des messages affiche le coût estimé du tour quand il est disponible et inclut les accès au cache dans le résumé des tokens d’entrée. La consommation de tokens reste toujours visible."
+      },
+      "askUserQuestionSoundNotification": {
+        "label": "Son d'alerte de question",
+        "enabled": "Activé",
+        "disabled": "Désactivé",
+        "hint": "Lorsque activé, joue le son d'alerte configuré lorsque Claude vous pose une question. Utilise la sélection du son et les règles de focus ci-dessous."
+      },
+      "systemNotificationOnlyWhenUnfocused": {
+        "label": "Afficher les notifications système uniquement lorsque l'IDE n'est pas au premier plan",
+        "enabled": "Activé",
+        "disabled": "Désactivé",
+        "hint": "Lorsque activé, les notifications système de fin de tâche et de question s'affichent uniquement lorsque l'IDE n'est pas au premier plan."
+      },
+      "soundNotification": {
+        "label": "Son d'alerte de fin de tâche",
+        "enabled": "Activé",
+        "disabled": "Désactivé",
+        "hint": "Lorsque activé, un son de notification est joué lorsque l'IA termine une tâche, afin que vous le sachiez même loin de l'écran.",
+        "onlyWhenUnfocused": "Jouer les sons d'alerte uniquement lorsque l'IDE n'est pas au premier plan",
+        "onlyWhenUnfocusedHint": "Lorsque activé, les sons d'alerte de fin de tâche et de question sont joués uniquement lorsque l'IDE n'est pas au premier plan.",
+        "selectSound": "Son de notification",
+        "soundDefault": "Par défaut",
+        "soundChime": "Carillon",
+        "soundBell": "Cloche",
+        "soundDing": "Ding",
+        "soundSuccess": "Succès",
+        "soundCustom": "Personnalisé...",
+        "customSound": "Fichier son personnalisé",
+        "customSoundPlaceholder": "Sélectionnez ou saisissez le chemin du fichier audio",
+        "customSoundHint": "Formats WAV, MP3 et AIFF pris en charge",
+        "testSound": "Tester",
+        "browse": "Parcourir",
+        "useDefault": "Utiliser par défaut",
+        "customSoundSaved": "Son personnalisé enregistré"
       },
       "sendShortcut": {
         "label": "Raccourci d'envoi",
@@ -261,13 +535,25 @@
       "permissionDialogTimeout": {
         "label": "Délai d'expiration des dialogues de permission et de question",
         "unit": "secondes",
-        "hint": "Définissez le délai d'expiration pour les dialogues de questions de l'IA et les dialogues de demande de permission (30~3600 secondes). Après expiration, le dialogue se fermera automatiquement et l'IA continuera."
+        "hint": "Définissez le délai d'expiration pour les dialogues de questions de Claude et les dialogues de demande de permission (30~3600 secondes). Après expiration, le dialogue se fermera automatiquement et Claude continuera."
+      },
+      "ideBackground": {
+        "label": "Utiliser l’image de fond d’IDEA",
+        "enabled": "Activé",
+        "disabled": "Désactivé",
+        "hint": "Affiche l’image de fond d’IDEA dans le chat. Si aucune image n’est définie, le chat garde sa couleur de fond."
       },
       "chatBgColor": {
         "label": "Couleur de fond du chat",
         "custom": "Personnalisé",
         "reset": "Réinitialiser",
         "hint": "Personnaliser la couleur de fond de la zone de chat. Laisser vide pour suivre le thème par défaut."
+      },
+      "chatBarColor": {
+        "label": "Couleur de l’en-tête et de la barre d’état",
+        "custom": "Personnalisée",
+        "reset": "Réinitialiser",
+        "hint": "Utilisez une couleur commune pour l’en-tête de session et la barre d’état des tâches. Laissez vide pour suivre le thème actuel."
       },
       "userMsgColor": {
         "label": "Couleur des messages",
@@ -281,23 +567,11 @@
         "disabled": "Désactivé",
         "hint": "Lorsqu'elle est désactivée, créer une nouvelle session dans une conversation contenant des messages se fera directement, sans afficher la boîte de dialogue de confirmation."
       },
-      "detailedOutput": {
-        "label": "Informations de sortie détaillées",
+      "sessionGitRepositoryMatching": {
+        "label": "Associer les sessions par dépôt Git distant",
         "enabled": "Activé",
         "disabled": "Désactivé",
-        "hint": "Lorsque cette option est activée, le pied des messages affiche le coût estimé du tour quand il est disponible et inclut les accès au cache dans le résumé des tokens d’entrée. La consommation de tokens reste toujours visible."
-      },
-      "askUserQuestionNotification": {
-        "label": "Notification de question à l'utilisateur",
-        "enabled": "Activé",
-        "disabled": "Désactivé",
-        "hint": "Lorsque activé, affiche une notification système lorsque l'IA vous pose une question, pour ne pas la manquer. Lorsque désactivé, aucune notification apparaît."
-      },
-      "chatBarColor": {
-        "label": "Chat bar color",
-        "custom": "Custom",
-        "reset": "Reset",
-        "hint": "Applies to the chat header and status bar. Leave empty to follow the theme default."
+        "hint": "Inclut l'historique Codex et Claude Code d'autres répertoires ayant le même hôte distant, propriétaire et dépôt normalisés. Sans informations Git, l'association se fait par répertoire de travail."
       }
     },
     "providers": "Gestion des fournisseurs",
@@ -314,6 +588,7 @@
       "manage": "Gérer les modèles",
       "pricing": {
         "title": "Tarif (USD par 1M de tokens)",
+        "optionalLabel": "Facultatif",
         "hint": "Facultatif. Laissez un champ vide pour utiliser le tarif par défaut de ce type de token.",
         "inputLabel": "Entrée",
         "outputLabel": "Sortie",
@@ -324,21 +599,20 @@
         "cacheWriteShort": "Écriture cache",
         "cacheReadShort": "Lecture cache",
         "invalidValue": "Le tarif doit être un nombre non négatif",
-        "defaultPricing": "Tarif par défaut utilisé",
-        "optionalLabel": "Facultatif"
+        "defaultPricing": "Tarif par défaut utilisé"
+      },
+      "contextWindow": {
+        "label": "Contexte maximal (K tokens)",
+        "placeholder": "ex. 500",
+        "hint": "Facultatif. Saisissez un nombre entier de milliers de tokens (500 = 500 000 tokens). Utilisé uniquement pour l’affichage dans le plugin.",
+        "invalidValue": "Le contexte maximal doit être un entier positif en unités K",
+        "summary": "Contexte : {{value}} tokens"
       },
       "configuredSectionTitle": "Modèles Claude configurés",
       "configuredSectionDesc": "Les modèles du fournisseur Claude actif ou de settings.json figurent déjà dans le sélecteur. Seul le tarif peut être modifié ici.",
       "configuredEditHint": "Ce modèle est géré par le fournisseur Claude actif ou settings.json. Seul le tarif peut être modifié ici.",
       "customSectionTitle": "Modèles personnalisés",
-      "editPricing": "Modifier le tarif",
-      "contextWindow": {
-        "label": "Context window (K tokens)",
-        "placeholder": "e.g. 200 for 200K",
-        "hint": "Optional. Enter thousands of tokens (200 = 200,000). Codex only.",
-        "invalidValue": "Maximum context must be a positive integer in K units",
-        "summary": "Context: {{value}} tokens"
-      }
+      "editPricing": "Modifier le tarif"
     },
     "dependencies": "Dépendances SDK",
     "dependenciesDesc": "Gérer les installations et mises à jour des dépendances AI SDK",
@@ -348,8 +622,8 @@
       "installPolicyTip": "Problème d'installation ? Copiez l'erreur vers un CLI AI terminal pour résoudre",
       "claudeSdkName": "Claude Code SDK",
       "claudeSdkDescription": "Requis pour les fonctionnalités Claude AI. Inclut Claude Code SDK et les dépendances associées.",
-      "codexSdkName": "Codex SDK",
-      "codexSdkDescription": "Requis pour les fonctionnalités Codex AI. Inclut OpenAI Codex SDK.",
+      "codexMigratedTitle": "Codex a été déplacé vers Gestion des fournisseurs → CLI",
+      "codexMigratedDesc": "Codex n'installe plus de SDK ici : il utilise la CLI Codex déjà installée sur votre machine (@openai/codex) et le chat passe par l'app-server officiel. Consultez son état dans Gestion des fournisseurs → CLI ; si elle n'est pas installée, lancez npm install -g @openai/codex dans un terminal, puis cliquez sur Re-check sur cette page.",
       "loading": "Chargement de l'état des dépendances...",
       "install": "Installer",
       "installing": "Installation...",
@@ -365,22 +639,11 @@
       "uninstallSuccess": "{{name}} a été désinstallé",
       "uninstallFailed": "Échec de la désinstallation: {{error}}",
       "updating": "Mise à jour...",
-      "updateSuccess": "{{name}} mis à jour avec succès"
+      "updateSuccess": "{{name}} mis à jour avec succès",
+      "cliTransportBadge": "CLI · {{transport}}"
     },
     "usage": "Statistiques d'utilisation",
     "usageDesc": "Afficher votre consommation de Token, statistiques de coûts et analyse des tendances d'utilisation",
-    "socialDocs": "Documentation officielle",
-    "socialTitle": "Suivez-nous",
-    "socialGithub": "Dépôt GitHub — mettez une étoile !",
-    "socialX": "X (Twitter) @ZPeng31310",
-    "socialZhihu": "Zhihu @vscodeai",
-    "socialXiaohongshu": "Xiaohongshu (RED)",
-    "socialDouyin": "Douyin — survolez pour scanner et suivre",
-    "socialYoutube": "Chaîne YouTube",
-    "douyinQrAlt": "Code QR Douyin",
-    "douyinId": "ID Douyin : nengyongai",
-    "douyinCopied": "ID Douyin copié dans le presse-papiers",
-    "douyinCopyFailed": "Échec de la copie. Veuillez copier manuellement.",
     "mcp": "Serveurs MCP",
     "mcpDesc": "Configurer et gérer les serveurs Model Context Protocol",
     "permissions": "Permissions",
@@ -400,7 +663,12 @@
         "providerUnavailable": "Non disponible",
         "currentProviderAuto": "Utilise actuellement la sélection automatique : {{provider}}",
         "currentProviderManual": "Utilise actuellement le fournisseur sélectionné manuellement : {{provider}}",
-        "currentProviderUnavailable": "Le fournisseur sélectionné n'est actuellement pas disponible : {{provider}}"
+        "currentProviderUnavailable": "Le fournisseur sélectionné n'est actuellement pas disponible : {{provider}}",
+        "modeLabel": "Mode de sélection",
+        "modeAuto": "Auto",
+        "modeManual": "Manuel",
+        "autoSummary": "Suit le CLI du chat actuel · actuellement {{provider}}",
+        "autoUnavailable": "Aucun CLI disponible. Passez en Manuel pour en choisir un."
       },
       "prompt": {
         "label": "Additional Prompt",
@@ -467,8 +735,7 @@
         "enabled": "Activé",
         "disabled": "Désactivé",
         "hint": "Lorsqu'activé, un titre court généré par Haiku est créé après le premier tour d'une nouvelle session. Désactivé, le premier message de l'utilisateur reste le titre."
-      },
-      "loadError": "Échec du chargement des paramètres"
+      }
     },
     "codexFeatureUnavailable": "Cette section des paramètres n'est pas encore disponible dans Codex. Passez à Claude Code.",
     "sidebar": {
@@ -479,12 +746,56 @@
     "communityDesc": "Scannez le code QR ci-dessous pour rejoindre le groupe WeChat officiel pour obtenir les dernières nouvelles et le support technique",
     "communityQrTip": "Scannez avec WeChat pour rejoindre la communauté",
     "communityQrAlt": "Code QR de la communauté WeChat officielle",
+    "socialDocs": "Documentation officielle",
+    "socialTitle": "Suivez-nous",
+    "socialGithub": "Dépôt GitHub — mettez une étoile !",
+    "socialX": "X (Twitter) @ZPeng31310",
+    "socialZhihu": "Zhihu @vscodeai",
+    "socialXiaohongshu": "Xiaohongshu (RED)",
+    "socialDouyin": "Douyin — survolez pour scanner et suivre",
+    "socialYoutube": "Chaîne YouTube",
+    "douyinQrAlt": "Code QR Douyin",
+    "douyinId": "ID Douyin : nengyongai",
+    "douyinCopied": "ID Douyin copié dans le presse-papiers",
+    "douyinCopyFailed": "Échec de la copie. Veuillez copier manuellement.",
     "sponsor": "Sponsor",
     "sponsorDesc": "If this project helps you, consider sponsoring to support ongoing maintenance!",
     "alipay": "Alipay",
     "wechatPay": "WeChat Pay",
     "paypal": "PayPal",
     "provider": {
+      "backup": {
+        "exportInvalidConfig": "Échec de l’exportation : une configuration de fournisseur enregistrée n’a pas passé la validation. Aucun fichier de sauvegarde n’a été créé.",
+        "errorProvider": "Vérifiez le fournisseur enregistré n° {{index}} (hors paramètres locaux et connexions CLI).",
+        "errorField": "Champ : {{field}}.",
+        "import": "Importer",
+        "export": "Exporter",
+        "importFile": "Importer une sauvegarde CC GUI",
+        "importTitle": "Importer les fournisseurs {{engine}}",
+        "exportTitle": "Exporter les fournisseurs {{engine}}",
+        "scope": "Seuls les fournisseurs enregistrés dans cet onglet, clés comprises, sont transférés. Les sessions CLI locales et leur état actif sont exclus.",
+        "mergeHint": "Importez uniquement des fichiers fiables. Les configurations identiques sont ignorées ; les autres sont ajoutées sans écrasement ni activation. Noms, notes, identifiants et dates ne comptent pas pour la déduplication.",
+        "selectFile": "Choisir un fichier",
+        "passwordOptional": "Mot de passe d’exportation (facultatif)",
+        "passwordRequired": "Saisir le mot de passe du fichier",
+        "confirmPassword": "Confirmer le mot de passe",
+        "plaintextWarning": "Je comprends : sans mot de passe, les clés API seront exportées en clair. Je conserverai le fichier en lieu sûr.",
+        "passwordHint": "Utilisez au moins 8 caractères ; un mot de passe long et unique est conseillé. Un mot de passe perdu ne peut pas être récupéré.",
+        "passwordShort": "Le mot de passe doit contenir au moins 8 caractères.",
+        "passwordMismatch": "Les mots de passe ne correspondent pas.",
+        "working": "Traitement en cours…",
+        "importSuccess": "Importation terminée : {{imported}} ajouts, {{skipped}} configurations en double ignorées.",
+        "exportSuccess": "Configuration exportée.",
+        "exportPartial": "Fournisseurs exportés : {{exported}}. Ignorés car non valides : {{skipped}} ({{positions}} ; numérotation hors paramètres locaux et connexions CLI).",
+        "invalidFile": "Fichier, version ou configuration non valide. Aucune importation effectuée.",
+        "wrongEngine": "Ce fichier correspond à un autre onglet. Choisissez l’onglet Claude Code ou Codex approprié.",
+        "tooLarge": "Fichier ou configuration trop volumineux (8 MiB et 2000 fournisseurs maximum).",
+        "empty": "Aucune configuration de fournisseur à traiter.",
+        "wrongPassword": "Mot de passe incorrect ou fichier chiffré endommagé. Aucune importation effectuée.",
+        "failed": "Échec de l’opération. Vérifiez les autorisations et la configuration du fichier, puis réessayez.",
+        "busy": "Une autre importation/exportation est en cours. Réessayez plus tard.",
+        "timeout": "Délai d’attente dépassé. L’opération peut être encore en cours ; vérifiez la liste ou le fichier exporté avant de réessayer."
+      },
       "currentConfig": "Configuration ClaudeCode actuelle",
       "loading": "Chargement...",
       "noConfig": "Aucune information de configuration",
@@ -566,7 +877,7 @@
             "proxyConfigCodeLabel": "~/.claude/settings.json",
             "proxyConfigCode": "{\n  \"env\": {\n    \"HTTP_PROXY\": \"http://127.0.0.1:7897\",\n    \"HTTPS_PROXY\": \"http://127.0.0.1:7897\"\n  }\n}",
             "issuePrefix": "Si cela ne fonctionne toujours pas, signalez un problème sur GitHub : ",
-            "issueUrl": "https://github.com/zhukunpenglinyutong/vscode-cc-gui/issues"
+            "issueUrl": "https://github.com/zhukunpenglinyutong/idea-claude-code-gui/issues"
           },
           "codex": {
             "title": "Configuration du compte d'abonnement Codex",
@@ -580,7 +891,7 @@
             "proxyConfigCodeLabel": "",
             "proxyConfigCode": "",
             "issuePrefix": "Si cela ne fonctionne toujours pas, signalez un problème sur GitHub : ",
-            "issueUrl": "https://github.com/zhukunpenglinyutong/vscode-cc-gui/issues"
+            "issueUrl": "https://github.com/zhukunpenglinyutong/idea-claude-code-gui/issues"
           }
         }
       },
@@ -617,6 +928,8 @@
         "modelMapping": "Mappage des modèles (sera injecté dans l'env du JSON)",
         "mainModel": "Modèle principal",
         "mainModelPlaceholder": "par ex., claude-sonnet-4-6",
+        "fableModel": "Modèle Fable par défaut",
+        "fableModelPlaceholder": "par ex., claude-fable-5",
         "haikuModel": "Modèle Haiku par défaut",
         "haikuModelPlaceholder": "par ex., claude-haiku-4-5",
         "sonnetModel": "Modèle Sonnet par défaut",
@@ -638,27 +951,24 @@
         "visualView": "Visual",
         "formatJson": "Format",
         "invalidJson": "Invalid JSON format, please switch to code view to fix",
-        "presetGroup": "Quick Presets",
-        "fableModel": "Modèle par défaut Fable",
-        "fableModelPlaceholder": "par ex., claude-fable-5"
+        "presetGroup": "Quick Presets"
       },
       "presets": {
         "custom": "Custom",
         "zhipu": "Zhipu GLM",
-        "kimi": "Kimi K2",
+        "kimi": "Kimi",
+        "kimiCoding": "Kimi Coding",
         "deepseek": "DeepSeek",
         "minimax": "MiniMax",
         "xiaomi": "Xiaomi MiMo",
         "xiaomiPlan": "Xiaomi MiMo Plan",
         "qwen": "Alibaba Qwen",
-        "openrouter": "OpenRouter",
-        "kimiCoding": "Kimi Coding",
         "bailian": "Bailian",
         "bailianCoding": "Bailian Coding",
         "longcat": "LongCat",
-        "opencodeGo": "OpenCode Go"
-      },
-      "disabled": "Désactivé"
+        "opencodeGo": "OpenCode Go",
+        "openrouter": "OpenRouter"
+      }
     },
     "comingSoon": "Bientôt disponible...",
     "permissionsComingSoon": "Configuration des permissions bientôt disponible...",
@@ -675,6 +985,9 @@
         "editTitle": "Edit Provider: {{name}}",
         "addDescription": "Configure new Codex provider, will be written to ~/.codex/ directory",
         "editDescription": "Changes will be applied immediately to ~/.codex/ directory",
+        "officialPreset": "OpenAI Official Direct",
+        "officialSectionHint": "Use your manually entered OPENAI_API_KEY with the official endpoint https://api.openai.com/v1.",
+        "presetHint": "These presets include only third-party or proxy endpoints that match the Claude Code provider set.",
         "providerName": "Provider Name",
         "providerNamePlaceholder": "e.g., Codex Official",
         "configJson": "Config",
@@ -715,40 +1028,36 @@
         "envKeyInvalid": "Invalid key name (must start with letter/underscore, alphanumeric only)",
         "envKeyProtected": "Cannot set built-in variable: {{key}}",
         "envKeyDuplicate": "Duplicate key: {{key}}",
-        "envValueTooLong": "Valeur trop longue (max {{max}} caractères)",
-        "officialPreset": "OpenAI Officiel Direct",
-        "officialSectionHint": "Utilisez vos identifiants saisis manuellement avec le point de terminaison officiel https://api.openai.com.",
-        "presetHint": "Ces préréglages acheminent les requêtes vers des points de terminaison tiers ou proxy au lieu de l'API officielle OpenAI.",
-        "noEnvVars": "Aucune variable d'environnement définie"
+        "envValueTooLong": "Valeur trop longue (max {{max}} caractères)"
       }
     },
     "agent": {
-      "title": "Agents",
+      "title": "Invites",
       "create": "Créer",
-      "createAgent": "Créer un Agent",
-      "createAgentHint": "Cliquez pour accéder à la page de configuration des agents",
-      "customAgents": "Agents personnalisés",
-      "noAgents": "Aucun agent personnalisé",
-      "noAgentsDropdown": "Aucun agent",
+      "createAgent": "Créer un Invite",
+      "createAgentHint": "Cliquez pour accéder à la page de configuration des invites",
+      "customAgents": "Invites personnalisés",
+      "noAgents": "Aucun invite personnalisé",
+      "noAgentsDropdown": "Aucun invite",
       "loadFailed": "Échec du chargement",
       "loading": "Chargement...",
       "menu": "Menu",
-      "addSuccess": "Agent créé avec succès",
-      "updateSuccess": "Agent mis à jour avec succès",
-      "deleteSuccess": "Agent supprimé avec succès",
+      "addSuccess": "Invite créé avec succès",
+      "updateSuccess": "Invite mis à jour avec succès",
+      "deleteSuccess": "Invite supprimé avec succès",
       "operationSuccess": "Opération réussie",
       "operationFailed": "Opération échouée",
       "deleteConfirmTitle": "Confirmer la suppression",
-      "deleteConfirmMessage": "Êtes-vous sûr de vouloir supprimer l'agent \"{{name}}\" ? Cette action ne peut pas être annulée.",
-      "clearAgent": "Effacer l'agent sélectionné",
+      "deleteConfirmMessage": "Êtes-vous sûr de vouloir supprimer l'invite \"{{name}}\" ? Cette action ne peut pas être annulée.",
+      "clearAgent": "Effacer l'invite sélectionné",
       "dialog": {
-        "addTitle": "Créer un Agent",
-        "editTitle": "Modifier l'Agent",
+        "addTitle": "Créer un Invite",
+        "editTitle": "Modifier l'Invite",
         "name": "Nom",
-        "namePlaceholder": "Entrez le nom de l'agent",
-        "nameRequired": "Veuillez entrer le nom de l'agent",
+        "namePlaceholder": "Entrez le nom de l'invite",
+        "nameRequired": "Veuillez entrer le nom de l'invite",
         "prompt": "Invite",
-        "promptPlaceholder": "Entrez le rôle, le ton, le flux de travail, les préférences d'outils et les règles de l'agent. (Facultatif)",
+        "promptPlaceholder": "Entrez le rôle, le ton, le flux de travail, les préférences d'outils et les règles de l'invite. (Facultatif)",
         "promptHint": "L'invite sera envoyée à l'IA comme instructions système au début de la conversation",
         "confirmAdd": "Créer",
         "saveChanges": "Enregistrer"
@@ -788,9 +1097,51 @@
         "saveChanges": "Save"
       }
     },
-    "configure": "Configurer",
+    "gemini": {
+      "idleReapLabel": "Arrêter automatiquement les tours silencieux",
+      "idleReapHelp": "Met fin à un tour Gemini sans aucune sortie pendant ce nombre de minutes — généralement une CLI bloquée sur une invite interactive ou un backend en panne. 0 désactive l'arrêt automatique.",
+      "idleReapDisabled": "Désactivé"
+    },
     "cli": {
-      "hint": "These CLIs must be installed and configured in your system terminal. The plugin only detects installation status and version — it will never install them for you. Confirm each CLI works in the terminal before coming back here to use it.",
+      "hint": "Installez et configurez les CLI dans le terminal. Codex installé via Homebrew se met à jour en un clic.",
+      "update": {
+        "auto": "Signaler les mises à jour dans le chat (toutes les 6 h)",
+        "check": "Rechercher des mises à jour",
+        "available": "Mise à jour de la CLI disponible",
+        "how": "Voir comment",
+        "skip": "Ignorer cette version",
+        "later": "Me le rappeler dans 24 h",
+        "current": "Aucune version stable plus récente que v{{version}}",
+        "failed": "Vérification impossible. Réessayez plus tard.",
+        "guide": "Les versions proviennent de npm. Les autres canaux peuvent avoir du retard. Une fois les tâches terminées, mettez à jour dans le terminal avec la méthode d’installation initiale.",
+        "newRelease": "Mise à jour de {{name}} disponible",
+        "now": "Mettre à jour",
+        "after": "Après la réponse",
+        "cancelQueue": "Annuler",
+        "more": "Autres options de mise à jour",
+        "details": "Détails de la mise à jour",
+        "disable": "Désactiver les rappels",
+        "settings": "Paramètres CLI",
+        "restore": "Réactiver les rappels",
+        "queued": "Mise à jour prévue",
+        "wait": "Démarrage à la fin de la réponse",
+        "checking": "Vérification de {{name}}",
+        "installing": "Installation de {{name}}",
+        "steps": {
+          "checking": "Vérifier la source et la version",
+          "installing": "Télécharger et installer Codex CLI",
+          "verifying": "Vérifier la nouvelle version"
+        },
+        "updateFailed": "Homebrew n’a pas pu terminer la mise à jour. Réessayez ou consultez les détails.",
+        "verifying": "Validation de {{name}}",
+        "updated": "{{name}} à jour",
+        "nextLaunch": "v{{version}} · Au prochain lancement de la CLI",
+        "installFailed": "Échec de la mise à jour de {{name}}",
+        "busy": "Codex est occupé. Réessayez plus tard.",
+        "changed": "Installation modifiée. Vérifiez à nouveau.",
+        "verifyFailed": "Version non vérifiée. Réessayez ou consultez les détails.",
+        "brewGuide": "Homebrew mettra à jour Codex. La conversation et le brouillon seront conservés. La nouvelle version sera utilisée au prochain lancement de la CLI."
+      },
       "refresh": "Re-check",
       "retry": "Retry",
       "loading": "Checking CLI installation status…",
@@ -800,11 +1151,23 @@
         "notInstalled": "Not installed"
       },
       "viewInstallGuide": "Install guide",
-      "howToInstall": "View install guide",
+      "howToInstall": "Install guide",
       "copy": "Copy",
       "copied": "Copied to clipboard",
       "copyFailed": "Failed to copy",
       "tools": {
+        "codex": {
+          "name": "Codex CLI",
+          "description": "Détecte Codex CLI installé. La vérification de version ne lit pas la configuration du compte ; le chat utilise app-server."
+        },
+        "minimax": {
+          "name": "MiniMax Code",
+          "description": "Agent de code en terminal de MiniMax. Nécessite Node.js 22.19+ / 24+ (pas 23) ; commandes : minimax / mcode"
+        },
+        "zcode": {
+          "name": "ZCode",
+          "description": "Application de bureau de codage ZCode de Zhipu avec modèles GLM"
+        },
         "grok": {
           "name": "Grok CLI",
           "description": "xAI Grok terminal coding agent"
@@ -819,19 +1182,15 @@
         },
         "pi": {
           "name": "PI CLI",
-          "description": "Minimal terminal coding agent with multi-provider model support"
+          "description": "Agent de codage terminal minimaliste avec prise en charge multi-fournisseurs"
         },
         "omp": {
           "name": "OMP CLI",
           "description": "Agent de codage terminal Oh My Pi avec prise en charge multi-fournisseurs"
         },
-        "minimax": {
-          "name": "MiniMax Code",
-          "description": "Agent de code en terminal de MiniMax. Nécessite Node.js 22.19+ / 24+ (pas 23) ; commandes : minimax / mcode"
-        },
-        "zcode": {
-          "name": "ZCode",
-          "description": "Application de bureau de codage ZCode de Zhipu avec modèles GLM"
+        "gemini": {
+          "name": "Antigravity CLI",
+          "description": "Agent de codage en terminal Google Antigravity (agy)"
         }
       },
       "installDialog": {
@@ -846,17 +1205,174 @@
         "altCommand": "Alternative install method",
         "openDocs": "Open official docs"
       },
-      "listTitle": "Local CLI tools",
-      "summary": "{{installed}} / {{total}} installed",
-      "moreComingSoon": "More coming soon",
-      "copyPath": "Copy path",
+      "listTitle": "Outils CLI locaux",
+      "summary": "{{installed}} / {{total}} installés",
+      "moreComingSoon": "D’autres à venir",
+      "copyPath": "Copier le chemin",
       "visibility": {
         "hide": "Masquer dans le sélecteur de fournisseur",
         "show": "Afficher dans le sélecteur de fournisseur"
       }
+    },
+    "permissionsPanel": {
+      "codexSandboxTitle": "Codex Sandbox Mode",
+      "codexSandboxDesc": "Control system access boundaries when Codex executes commands. Defaults to the safer workspace-write (read/write within the workspace only). Switch to danger-full-access for system-level commands such as adb or docker.",
+      "workspaceWriteTitle": "workspace-write",
+      "workspaceWriteDesc": "Read/write is limited to the workspace. System-level operations are restricted for safety.",
+      "fullAccessTitle": "danger-full-access",
+      "fullAccessDesc": "Allows higher system access, suitable for commands like adb or docker that require extra permissions.",
+      "hint": "This setting only affects Codex process sandboxing and does not change Claude Code permission behavior.",
+      "desired": "Desired: {{mode}}",
+      "effective": "Effective: {{mode}}",
+      "conflict": "Native policy rejected the requested access range.",
+      "source": "Source: {{source}}",
+      "readOnlyTitle": "Read only",
+      "readOnlyDesc": "Inspect files without writing to the workspace.",
+      "suggestModeReadOnlyHint": "Le mode Suggestion utilise un accès en lecture seule et demande votre accord avant de modifier les fichiers. Changer de mode peut modifier le réglage enregistré du bac à sable ({{mode}})."
+    },
+    "hooks": {
+      "title": "Hooks",
+      "description": "Consultez et modifiez les hooks Codex et Claude Code en toute sécurité.",
+      "refresh": "Actualiser",
+      "provider": "Fournisseur",
+      "scope": "Portée",
+      "all": "Tous",
+      "allProviders": "Tous les fournisseurs",
+      "allScopes": "Toutes les portées",
+      "global": "Utilisateur",
+      "project": "Projet",
+      "projectLocal": "Projet (surcharge locale)",
+      "search": "Rechercher des hooks",
+      "searchPlaceholder": "Rechercher événements, commandes ou chemins",
+      "noMatches": "Aucun hook ne correspond aux filtres.",
+      "toggleUnavailable": "Le basculement individuel attend la vérification du comportement du fournisseur.",
+      "enabled": "Activé",
+      "disabled": "Désactivé",
+      "enable": "Activer le hook",
+      "disable": "Désactiver le hook",
+      "managedToggleHint": "Basculement géré par CC GUI ; la configuration d’origine est conservée et restaurable.",
+      "nativeToggleHint": "Modifie votre préférence Codex ; la confiance, les fonctionnalités et les règles contrôlent aussi l’exécution.",
+      "toggleFailed": "Échec du basculement",
+      "loading": "Recherche des hooks…",
+      "empty": "Aucun hook trouvé.",
+      "valid": "Format reconnu",
+      "validationWarning": "À vérifier",
+      "matcher": "Filtre",
+      "noCommand": "Aucune commande",
+      "readOnly": "Lecture seule",
+      "viewSource": "Voir la source",
+      "editSource": "Modifier la source",
+      "sourcePreview": "Aperçu de la source",
+      "sourceTab": "Source",
+      "detailsTab": "Détails",
+      "viewMode": "Vue des hooks",
+      "loadingSource": "Chargement de la source…",
+      "sourceEditor": "Éditeur de source",
+      "affectedFile": "Fichier concerné",
+      "backupDirectory": "Dossier de sauvegarde",
+      "latestBackup": "Restaurer la dernière sauvegarde de cette session d’édition",
+      "lastModified": "Dernière modification",
+      "event": "Événement",
+      "format": "Format",
+      "revision": "Révision",
+      "command": "Commande",
+      "validationIssues": "Problèmes de validation",
+      "providerFields": "Champs du fournisseur",
+      "noProviderFields": "Aucun champ spécifique",
+      "none": "Aucun",
+      "reviewChanges": "Vérifier les modifications",
+      "hideChanges": "Masquer les différences",
+      "noChanges": "Aucune modification à enregistrer",
+      "technicalInfo": "Informations techniques",
+      "moreActions": "Autres actions",
+      "conflictTitle": "La source a été modifiée ailleurs",
+      "conflictDescription": "Rechargez la version externe ou gardez le brouillon en synchronisant la dernière révision.",
+      "reloadExternal": "Recharger la version externe",
+      "keepDraft": "Garder le brouillon et synchroniser",
+      "discardDraft": "Abandonner le brouillon",
+      "discardChangesTitle": "Abandonner les modifications ?",
+      "discardChangesMessage": "Les modifications non enregistrées seront perdues à la fermeture.",
+      "backupOnSave": "Une sauvegarde précède l’enregistrement",
+      "save": "Enregistrer",
+      "saving": "Enregistrement…",
+      "restore": "Restaurer la dernière sauvegarde de cette session d’édition",
+      "saveFailed": "Échec de l’enregistrement",
+      "sourceLoadFailed": "Échec du rechargement",
+      "noPreview": "Aucun aperçu.",
+      "sourceNotice": "{{count}} sources sont à vérifier ; leurs opérations sont limitées.",
+      "sharedProjectWarning": "La configuration du projet peut être commitée et affecter d’autres utilisateurs. Vérifiez les différences avant partage.",
+      "bridgeUnavailable": "Connexion à l’IDE indisponible. Rouvrez les paramètres.",
+      "sourceTimeout": "Lecture expirée. Rechargez la source avant de modifier.",
+      "mutationTimeout": "Confirmation expirée. Actualisez avant de réessayer ; la modification peut être enregistrée.",
+      "mutationConfirmedLate": "L’enregistrement retardé est confirmé. Brouillon conservé ; rechargez la source.",
+      "issues": {
+        "COMMAND_MISSING": "Commande manquante",
+        "TYPE_MISSING": "Type manquant",
+        "HOOKS_NOT_OBJECT": "hooks doit être un objet",
+        "SETTINGS_NOT_OBJECT": "Les paramètres doivent être un objet",
+        "INVALID_JSON": "JSON non valide",
+        "HOOK_ENTRY_NOT_OBJECT": "L’entrée doit être un objet",
+        "INVALID_TOML": "TOML non valide",
+        "CODEX_HOOKS_NOT_TABLE": "hooks Codex doit être une table",
+        "CODEX_HOOK_EVENT_NOT_ARRAY": "Les événements doivent être des tableaux",
+        "CODEX_HOOK_ENTRY_NOT_TABLE": "L’entrée doit être une table",
+        "CODEX_ENABLED_INVALID": "Champ d’activation non valide",
+        "CODEX_MATCHER_INVALID": "Filtre non valide",
+        "CODEX_COMMANDS_INVALID": "Commande ou outil MCP valide manquant",
+        "CODEX_HOOKS_FEATURE_DISABLED": "Fonction hooks désactivée",
+        "READ_FAILED": "Échec de la lecture",
+        "CODEX_EVENT_UNSUPPORTED": "Événement non pris en charge par le schéma vérifié",
+        "CODEX_HANDLER_UNSUPPORTED": "Type de gestionnaire non pris en charge",
+        "CODEX_HOOK_FILE_FIELDS_INVALID": "Champs du fichier non valides",
+        "CODEX_STATE_INLINE_UNSUPPORTED": "État en ligne non modifiable en sécurité ; utilisez une table.",
+        "LINKED_SOURCE_READ_ONLY": "Les fichiers liés sont en lecture seule. Modifiez directement le fichier original.",
+        "HOOK_SOURCE_UNAVAILABLE": "Le fichier source est indisponible."
+      },
+      "sharedToggleTitle": "Confirmer la modification du projet partagé",
+      "sharedToggleMessage": "Cette action modifie le fichier partagé .claude/settings.json et peut affecter les autres contributeurs. Les données de restauration restent sur cet ordinateur.",
+      "confirmSharedToggle": "Modifier la configuration partagée",
+      "sensitiveSourceWarning": "Ce fichier peut contenir des identifiants et des paramètres sensibles. Affichez-le lorsque vous êtes prêt à le modifier.",
+      "revealSource": "Afficher la configuration",
+      "errors": {
+        "HOOK_SHARED_CONFIRMATION_REQUIRED": "Confirmez d’abord la modification de la configuration partagée.",
+        "HOOK_CATALOG_TIMEOUT": "Actualisation des hooks expirée. Actualisez avant de modifier un autre hook.",
+        "HOOK_REVISION_CONFLICT": "Le fichier a été modifié en dehors de cette page. Actualisez puis réessayez.",
+        "HOOK_RESTORE_CONFLICT": "Impossible de restaurer le hook : cet événement n’est plus une liste dans le fichier. Corrigez le fichier puis réessayez.",
+        "HOOK_TOGGLE_LOCKED": "Une autre modification de ce fichier est en cours. Réessayez dans un instant.",
+        "HOOK_TOGGLE_LOCK_FAILED": "Impossible de verrouiller le fichier pour cette modification.",
+        "HOOK_FILE_LOCKED": "Une autre modification de ce fichier est en cours. Réessayez dans un instant.",
+        "HOOK_NOT_FOUND": "Ce hook n’est plus dans le fichier. Actualisez la liste.",
+        "HOOK_NOT_DISABLED": "Ce hook n’est pas désactivé. Actualisez la liste.",
+        "HOOK_ALREADY_DISABLED": "Ce hook est déjà désactivé. Actualisez la liste.",
+        "HOOK_STATE_WRITE_FAILED": "Impossible d’enregistrer l’état du hook désactivé. La modification du fichier a été annulée dans la mesure du possible.",
+        "HOOK_TOGGLE_FAILED": "Impossible de modifier ce hook.",
+        "INVALID_HOOK_PATH": "Ce fichier ne peut pas être modifié ici. Les fichiers liés et ceux situés hors des emplacements connus sont en lecture seule.",
+        "INVALID_BACKUP_PATH": "Le fichier de sauvegarde n’est pas disponible.",
+        "SOURCE_TOO_LARGE": "Le fichier dépasse 128 Ko et ne peut pas être modifié ici.",
+        "INVALID_REQUEST": "Requête invalide. Actualisez la page puis réessayez.",
+        "WRITE_FAILED": "Impossible d’enregistrer le fichier.",
+        "RESTORE_FAILED": "Impossible de restaurer la sauvegarde.",
+        "UNSUPPORTED_HOOK_PROVIDER": "Ce type de hook ne peut pas être modifié ici.",
+        "UNKNOWN_ERROR": "Erreur inconnue."
+      }
     }
   },
   "history": {
+    "today": "Aujourd’hui",
+    "yesterday": "Hier",
+    "lastWeek": "7 derniers jours",
+    "lastMonth": "30 derniers jours",
+    "older": "Plus anciennes",
+    "all": "Toutes",
+    "favorites": "Favoris",
+    "recent": "Récentes",
+    "messages": "Plus de messages",
+    "size": "Taille décroissante",
+    "filterType": "Filtrer par type de session",
+    "sortGroup": "Trier dans chaque groupe",
+    "current": "En cours",
+    "moreActions": "Plus d’actions",
+    "copyId": "Copier l’ID",
     "title": "Historique des sessions",
     "sessionDeleted": "Session supprimée",
     "confirmDelete": "Confirmer la suppression",
@@ -882,10 +1398,12 @@
     "loading": "Chargement de l'historique...",
     "loadFailed": "Échec du chargement",
     "noSessions": "Aucune session historique",
-    "noSessionsDesc": "Aucun enregistrement de session Claude trouvé dans le projet actuel",
+    "noSessionsDesc": "Aucun enregistrement de session trouvé dans le projet actuel",
     "totalSessions": "{{count}} sessions · {{total}} messages",
+    "totalSessionsOnly": "{{count}} sessions",
     "messageCount": "{{count}} messages",
-    "searchPlaceholder": "Rechercher titre de session...",
+    "messageCountUnknown": "Nombre de messages indisponible",
+    "searchPlaceholder": "Rechercher par titre ou ID",
     "noSearchResults": "Aucune session correspondante trouvée",
     "tryOtherKeywords": "Essayez d'autres mots-clés de recherche",
     "deepSearchTooltip": "Deep Search (clear cache and reload)",
@@ -894,6 +1412,16 @@
     "cancelEditButton": "Annuler",
     "titleTooLong": "Titre trop long (maximum 50 caractères)",
     "titleUpdated": "Titre mis à jour",
+    "regenerateTitle": "Régénérer le titre à partir de la conversation",
+    "titleRegenerated": "Titre régénéré",
+    "titleRegenerateFailed": {
+      "generic": "Échec de la régénération du titre",
+      "emptySession": "Aucun contenu de conversation pour générer un titre",
+      "disabled": "La génération de titres par IA est désactivée dans les paramètres",
+      "sessionNotFound": "Fichier de session introuvable",
+      "generationFailed": "Échec de la génération du titre, réessayez plus tard",
+      "customTitle": "Cette session possède un titre manuel, qui prime sur le titre généré par l’IA"
+    },
     "copySessionId": "Copier l'ID de session pour CLI resume",
     "sessionIdCopied": "ID de session copié",
     "copyFailed": "Échec de la copie",
@@ -930,9 +1458,23 @@
       "sdk-cli": "Cette session a été créée par le plugin via SDK et n'est pas affichée dans CLI par défaut. Cliquez sur 'Convertir en CLI' pour qu'elle apparaisse dans la liste /resume du CLI du terminal",
       "claude-vscode": "Cette session a été créée par l'extension VS Code et n'est pas affichée dans CLI par défaut. Cliquez sur 'Convertir en CLI' pour qu'elle apparaisse dans la liste /resume du CLI du terminal",
       "remote": "Cette session a été créée par une instance distante de Claude Code"
-    }
+    },
+    "loadMore": "Load more",
+    "sessionInUse": "Les sessions en cours d'utilisation ne peuvent pas être supprimées.",
+    "deleteFailed": "Impossible de supprimer la session. Veuillez réessayer.",
+    "confirmDirectoryTitle": "Ouvrir la session dans un autre répertoire ?",
+    "confirmDirectoryMessage": "Les commandes et les modifications de fichiers seront exécutées dans le répertoire ci-dessous.",
+    "executionDirectory": "Exécuter dans"
   },
   "permission": {
+    "waiting": {
+      "question": "En attente de votre réponse",
+      "permission": "En attente d’autorisation",
+      "plan": "En attente de validation du plan",
+      "queued": "En file d’attente : {{count}}"
+    },
+    "timedOut": "Délai expiré",
+    "allowSession": "Autoriser pour cette session",
     "dialogTitle": "Demande de permission",
     "allow": "Autoriser une fois",
     "allowAlways": "Toujours autoriser",
@@ -953,10 +1495,29 @@
       "readDirectory": "Lire le répertoire",
       "timeoutWarning": "Veuillez répondre rapidement, la boîte de dialogue se fermera dans {{seconds}} secondes"
     },
-    "timeoutWarning": "Veuillez répondre rapidement, la boîte de dialogue se fermera dans {{seconds}} secondes"
+    "userCancelled": "Permission request cancelled",
+    "previewUnavailable": "Native file preview is unavailable. You can deny or cancel this request.",
+    "requestedPermissions": "Requested native permissions",
+    "allowWithRule": "Allow with this command rule",
+    "allowWithNetworkRule": "Allow with this network rule",
+    "codexDeliveryRetry": "Codex n'a pas reçu votre choix ({{error}}). Veuillez choisir à nouveau.",
+    "codexDeliveryFailed": "Codex n'a pas reçu votre choix ({{error}}). Si la conversation ne reprend pas, cliquez sur Arrêter puis renvoyez votre message.",
+    "codexDeliveryUnconfirmed": "Codex n'a pas encore confirmé votre choix ({{error}}). Il peut encore être appliqué, ne répondez donc pas une seconde fois ; si la conversation ne reprend pas, cliquez sur Arrêter puis renvoyez votre message."
+  },
+  "modelConfig": {
+    "approvals": "Approbations",
+    "ultracode": {
+      "label": "Ultracode",
+      "description": "Workflow natif Claude avec délégation automatique des tâches. Conserve le niveau de raisonnement choisi."
+    },
+    "geminiSandbox": {
+      "label": "Sandbox",
+      "description": "Exécute les commandes Gemini CLI dans le sandbox du terminal (--sandbox). S'applique au tour suivant."
+    }
   },
   "askUserQuestion": {
-    "title": "L'IA a quelques questions pour vous",
+    "ompTitle": "OMP a quelques questions à vous poser",
+    "title": "Claude a quelques questions pour vous",
     "progress": "Question {{current}} / {{total}}",
     "multiSelectHint": "Vous pouvez sélectionner plusieurs options",
     "cancel": "Annuler",
@@ -969,14 +1530,20 @@
     "timeoutWarning": "Veuillez répondre rapidement, la boîte de dialogue se fermera dans {{seconds}} secondes",
     "expand": "Développer",
     "collapse": "Réduire",
-    "clickToAnswer": "Cliquez pour répondre"
+    "clickToAnswer": "Cliquez pour répondre",
+    "recordTitle": "Questions de Codex",
+    "recordAnswer": "Votre réponse",
+    "recordSkipped": "Ignorée (fermée sans réponse)",
+    "answerNotSent": "Votre réponse à la question de Codex n'a pas été envoyée, car une autre conversation est ouverte. Revenez à cette conversation et renvoyez votre réponse."
   },
   "planApproval": {
+    "sendFeedback": "Envoyer les commentaires",
+    "revise": "Demander des modifications",
     "title": "Plan Ready for Approval",
-    "subtitle": "AI has finished planning and is ready to execute.",
+    "subtitle": "Claude has finished planning and is ready to execute.",
     "requestedPermissions": "Requested Permissions",
     "executionMode": "Execution Mode",
-    "executionModeDescription": "Select how AI should execute the plan:",
+    "executionModeDescription": "Select how Claude should execute the plan:",
     "approve": "Approve & Execute",
     "reject": "Reject",
     "toApprove": "to approve",
@@ -1002,7 +1569,11 @@
     "invalidJsonConfig": "Format de configuration JSON invalide",
     "providerAdded": "Fournisseur ajouté",
     "providerUpdated": "Fournisseur mis à jour",
-    "providerDeleted": "Fournisseur supprimé"
+    "providerDeleted": "Fournisseur supprimé",
+    "codexSettingsDispatchFailed": "Impossible d'envoyer les paramètres Codex à l'IDE. Rouvrez la discussion et réessayez.",
+    "codexSettingsRuntimeInactive": "L’environnement d’exécution de Codex est inactif. Rouvrez la conversation et réessayez.",
+    "codexSettingsServiceUnavailable": "Le service Codex est indisponible. Rouvrez la conversation et réessayez.",
+    "codexSettingsUpdateFailed": "Impossible de confirmer les paramètres de Codex. Rouvrez la conversation et réessayez."
   },
   "config": {
     "clickToCopy": "Cliquer pour copier",
@@ -1014,6 +1585,39 @@
       "loading": "Chargement des fournisseurs...",
       "empty": "Aucun fournisseur disponible",
       "switched": "Basculé vers {{provider}}"
+    },
+    "antigravityQuota": {
+      "title": "Quota Antigravity",
+      "cliMissing": "Installez Antigravity CLI (agy) pour consulter le quota.",
+      "cliOutdated": "Antigravity CLI {{version}} ou une version ultérieure est requis. Exécutez agy update.",
+      "noQuota": "Aucun quota reçu. Vérifiez le compte connecté à agy.",
+      "timeout": "Délai de consultation du quota dépassé. Rouvrez ce panneau pour réessayer.",
+      "queryFailed": "Impossible de récupérer le quota. Rouvrez ce panneau pour réessayer.",
+      "buckets": {
+        "gemini-5h": "Gemini · 5 heures",
+        "gemini-weekly": "Gemini · Hebdomadaire",
+        "gemini-argon-wtu-weekly": "Gemini Argon · Hebdomadaire",
+        "3p-5h": "Claude et GPT · 5 heures",
+        "3p-weekly": "Claude et GPT · Hebdomadaire"
+      }
+    },
+    "providerQuota": {
+      "loading": "Chargement du quota...",
+      "unavailable": "Quota indisponible",
+      "lastUpdated": "Mis à jour {{value}}",
+      "windowRemainingPercent": "{{percent}}% restant",
+      "windowRemainingPercentWithReset": "{{percent}}% restant · Réinitialisation {{value}}",
+      "windowUsedOnly": "{{used}} utilisé",
+      "windowUnavailable": "Indisponible"
+    },
+    "codexQuota": {
+      "title": "Quota Codex",
+      "fiveHour": "Utilisation 5 h",
+      "weekly": "Utilisation hebdomadaire",
+      "monthly": "Utilisation mensuelle",
+      "periodUsage": "Utilisation sur {{period}}",
+      "reset": "Le quota a été réinitialisé. Rouvrez le menu après la prochaine requête à Codex pour voir la consommation à jour.",
+      "apiKeyMode": "Le mode clé API n'a pas de quota d'abonnement"
     },
     "nodeProcesses": {
       "title": "Gestionnaire de processus Node",
@@ -1058,23 +1662,119 @@
   "markdown": {
     "copyCode": "Copier le code",
     "copyMessage": "Copier le message",
-    "copySuccess": "Copié !"
+    "copySuccess": "Copié !",
+    "quoteMessage": "Citer le message",
+    "quoteSuccess": "Cité !"
+  },
+  "contextMenu": {
+    "cut": "Couper",
+    "copy": "Copier",
+    "paste": "Coller",
+    "newline": "Insérer un saut de ligne",
+    "quote": "Citer",
+    "copyLink": "Copier l'adresse du lien"
   },
   "usage": {
-    "checkingLabel": "Vérification de tokentracker-cli…",
-    "installingLabel": "Installation de tokentracker-cli…",
-    "installingDesc": "Cela peut prendre une minute. L'application vérifiera à nouveau et démarrera le serveur local une fois l'installation terminée.",
-    "startingLabel": "Démarrage du serveur tokentracker…",
-    "guideTitle": "Installez tokentracker-cli pour voir les statistiques d'utilisation",
-    "guideDesc": "Les statistiques d'utilisation sont fournies par tokentracker-cli. Il exécute un serveur local qui agrège l'utilisation des tokens de vos outils IA et les affiche dans un tableau de bord.",
-    "guideInstallLabel": "Commande d'installation",
-    "guideCopy": "Copier",
-    "guideCopied": "Copié",
-    "guideInstallNow": "Installer maintenant",
-    "guideNoteHooks": "Au premier démarrage, le serveur tokentracker écrit des hooks dans vos outils IA installés (c'est ainsi qu'il collecte les données d'utilisation).",
-    "guideNoteTelemetry": "Cette application a désactivé la télémétrie anonyme.",
-    "errorTitle": "Échec du démarrage du serveur tokentracker",
-    "errorRetry": "Réessayer"
+    "title": "Statistiques",
+    "day": "Jour",
+    "week": "Sem.",
+    "month": "Mois",
+    "total": "Total",
+    "custom": "Plage",
+    "from": "Début",
+    "to": "Fin",
+    "all": "Toutes",
+    "source": "Source",
+    "sources": "Sources",
+    "tokens": "Total de tokens",
+    "estimate": "Coût estimé",
+    "chats": "Chats",
+    "chatCount": "{{n}} chats",
+    "trend": "Tendance",
+    "zoom": "Agrandir",
+    "last7": "7 jours",
+    "last30": "30 jours",
+    "avg30": "Moy. 30 j",
+    "chat30": "Chats 30 j",
+    "ranking": "Classement",
+    "model": "Modèle",
+    "modelCount": "{{n}} modèles",
+    "viewAll": "Voir les {{n}} modèles",
+    "clear": "Effacer le filtre",
+    "heat": "Activité",
+    "active": "{{n}} jours actifs",
+    "since": "Début",
+    "low": "Moins",
+    "high": "Plus",
+    "daily": "Jours",
+    "projects": "Projets",
+    "analysis": "Analyse",
+    "project": "Projet",
+    "date": "Date",
+    "n": "Total",
+    "usd": "Coût",
+    "input": "Entrée",
+    "output": "Sortie",
+    "cache": "Cache",
+    "reasoning": "Raisonnement",
+    "avg": "Moyenne par jour",
+    "avgCost": "Coût par jour",
+    "unknown": "Indisponible",
+    "empty": "Aucun usage sur cette période",
+    "more": "Voir plus",
+    "less": "Réduire",
+    "close": "Fermer",
+    "share": "Partager une image",
+    "todayUsage": "Utilisation du jour",
+    "peak": "Pic",
+    "sourceMix": "Utilisation par source",
+    "scanPlugin": "Scannez pour voir le plugin",
+    "warm": "Chaud",
+    "plain": "Clair",
+    "dark": "Sombre",
+    "saveImage": "Enregistrer",
+    "copyImage": "Copier l’image",
+    "zoomImage": "Agrandir",
+    "fitImage": "Ajuster",
+    "copy": "Copier le résumé",
+    "copied": "Copié",
+    "copyError": "Copiez manuellement",
+    "export": "Exporter CSV",
+    "saved": "Enregistré",
+    "exportError": "Échec de l’export",
+    "theme": "Changer de thème",
+    "wide": "Changer la largeur",
+    "details": "Sources",
+    "hideSync": "Masquer le panneau de synchronisation",
+    "showSync": "Afficher le panneau de synchronisation",
+    "refresh": "Actualiser",
+    "pause": "Pause",
+    "resume": "Reprendre",
+    "retry": "Réessayer",
+    "done": "À jour",
+    "paused": "En pause",
+    "find": "Recherche des journaux",
+    "finding": "Recherche",
+    "check": "Vérification…",
+    "save": "Calcul",
+    "read": "Synchronisation",
+    "waiting": "En attente",
+    "error": "Échec partiel",
+    "failed": "Échec",
+    "busy": "Synchronisation ailleurs",
+    "unreadable": "Lecture impossible",
+    "files": "{{n}} fichiers",
+    "last": "Mis à jour",
+    "local": "En local",
+    "first": "Création du premier rapport",
+    "credit": "Design inspiré du projet libre",
+    "stop": ".",
+    "privacy": "Le résumé contient les totaux. Le CSV quotidien exclut les noms de projet, chemins et conversations.",
+    "costHint": "Tarifs locaux en USD. — indique un tarif absent. La facture peut varier.",
+    "partialCost": "Minimum : les modèles sans tarif local ne sont pas inclus.",
+    "countsHint": "Chats compte les messages utilisateur. — indique une donnée absente. Le cache inclut lecture et écriture. La sortie peut inclure le raisonnement.",
+    "failureHint": "Certains journaux sont illisibles. Les résultats peuvent être incomplets.",
+    "firstHint": "Traitement local. La progression est enregistrée à la sortie."
   },
   "mcp": {
     "title": "Serveurs MCP",
@@ -1084,6 +1784,42 @@
     "manualConfig": "Configuration manuelle",
     "addFromMarket": "Ajouter depuis le marché MCP",
     "marketComingSoon": "La fonction de marché MCP n'est pas encore implémentée, bientôt disponible",
+    "import": {
+      "menuLabel": "Importer depuis GitHub Copilot",
+      "title": "Importer depuis GitHub Copilot",
+      "description": "Collez une configuration MCP GitHub Copilot (clé racine « servers ») pour importer ses serveurs.",
+      "placeholder": "{\n  \"servers\": {\n    \"my-server\": {\n      \"command\": \"npx\",\n      \"args\": [\"-y\", \"my-mcp-server\"]\n    }\n  }\n}",
+      "previewButton": "Aperçu",
+      "previewTitle": "Serveurs à importer",
+      "empty": "Collez une configuration et cliquez sur Aperçu.",
+      "footerHint": "Vérifiez les serveurs et les renommages avant d'importer.",
+      "renamedFrom": "renommé depuis {{id}}",
+      "renameSummary": "{{count}} renommés en raison de conflits de noms",
+      "confirm": "Importer {{count}} serveurs"
+    },
+    "market": {
+      "title": "Place de marché MCP",
+      "subtitle": "Parcourez les sources de registre et ajoutez des serveurs MCP installables.",
+      "searchPlaceholder": "Rechercher des serveurs, éditeurs ou tags",
+      "allSources": "Toutes les sources",
+      "refresh": "Actualiser la place de marché",
+      "loading": "Chargement des entrées de la place de marché…",
+      "empty": "Aucun serveur MCP trouvé.",
+      "selectServer": "Sélectionnez un serveur pour afficher les détails d'installation.",
+      "footerHint": "Vérifiez les commandes, URL, en-têtes et variables d'environnement avant d'ajouter un serveur.",
+      "addServer": "Ajouter le serveur",
+      "official": "officiel",
+      "installable": "installable",
+      "browseOnly": "consultation seule",
+      "repository": "Dépôt",
+      "docs": "Documentation",
+      "homepage": "Site web",
+      "installOption": "Option d'installation",
+      "riskWarning": "Cette option exécute une commande sur votre machine. Vérifiez-la avant de l'ajouter.",
+      "riskWarningUnverified": "Cette option exécute une commande non reconnue. Ne l'ajoutez que si vous faites confiance à la source.",
+      "noInstall": "Cette source n'expose que des métadonnées de découverte. Ajoutez ce serveur manuellement après avoir consulté les instructions de son dépôt.",
+      "configPreview": "Aperçu de la configuration"
+    },
     "description": "Description",
     "command": "Commande",
     "url": "URL",
@@ -1165,7 +1901,7 @@
         "title": "Caractéristiques principales",
         "toolExtension": {
           "label": "Extension d'outils",
-          "description": "Ajoutez des capacités comme l'accès au système de fichiers et au réseau à l'IA"
+          "description": "Ajoutez des capacités comme l'accès au système de fichiers et au réseau à Claude"
         },
         "dataConnection": {
           "label": "Connexion de données",
@@ -1225,11 +1961,32 @@
     "noParams": "No Parameters",
     "required": "Required",
     "optional": "Optional",
-    "refreshServer": "Refresh {{name}}"
+    "refreshServer": "Refresh {{name}}",
+    "nativeStatus": "Native Codex MCP status"
   },
   "tools": {
+    "overwriteFile": "Écraser le fichier",
+    "browserAccessHint": {
+      "title": "Cette erreur de navigateur s'est produite en dehors de CC GUI",
+      "description": "Un outil de navigation externe n'a pas pu accéder à la page. Il ne s'agit pas d'une erreur de CC GUI.",
+      "report": "Veuillez la signaler au fournisseur de cet outil."
+    },
     "toolCall": "Appel d'outil",
     "runCommand": "Exécuter commande",
+    "commandRead": "Lire {{path}}",
+    "commandList": "Lister {{path}}",
+    "commandSearch": "Rechercher {{query}} dans {{path}}",
+    "commandApprovalReason": "Motif de validation",
+    "patchToggleDiff": "Voir les modifications",
+    "errorOutput": "Détails de l’erreur",
+    "resultUnknown": "Résultat individuel de l’outil indisponible",
+    "patchNoDiff": "Différence indisponible",
+    "patchKind": {
+      "add": "Ajouté",
+      "delete": "Supprimé",
+      "update": "Modifié",
+      "move": "Déplacé"
+    },
     "contextEngine": "Moteur de contexte",
     "task": "Tâche",
     "promptLabel": "Prompt",
@@ -1250,6 +2007,7 @@
     "listFiles": "Lister fichiers",
     "findFile": "Trouver fichier",
     "todoList": "Liste de tâches",
+    "previewOnly": "Aperçu uniquement",
     "editFileTitle": "Modifier fichier",
     "clickToOpen": "Cliquez pour ouvrir {{filePath}}",
     "refreshFileInIdea": "Actualiser le fichier dans IDEA",
@@ -1257,17 +2015,44 @@
     "showDiffInIdea": "Afficher les modifications dans IDEA",
     "diffButton": "Diff",
     "editBatchTitle": "Modification de fichiers en masse",
+    "editGroupProgress": "{{completed}}/{{total}} terminées",
+    "editGroupAllCompleted": "Tout est terminé",
+    "editGroupFailed": "Échecs : {{count}}",
+    "editGroupEditCount": "{{count}} modifications",
     "searchBatchTitle": "Recherche en lot",
     "editPrefix": "Modifier : {{fileName}}",
     "lineRange": "Lignes {{start}}-{{end}}",
     "lineSingle": "Ligne {{line}}",
     "filePath": "Chemin du fichier :",
     "unknownTool": "Outil inconnu",
+    "activity": {
+      "imageUnavailable": "Aperçu indisponible. Vérifiez que l’image d’origine est toujours accessible.",
+      "command": "{{count}} commandes",
+      "search": "{{count}} recherches",
+      "read": "{{count}} lectures",
+      "write": "{{count}} écritures",
+      "image": "{{count}} captures",
+      "command_one": "{{count}} commande",
+      "search_one": "{{count}} recherche",
+      "read_one": "{{count}} lecture",
+      "write_one": "{{count}} écriture",
+      "image_one": "{{count}} capture",
+      "collapse": "Replier le groupe",
+      "expand": "Déplier et garder ouvert",
+      "pinned": "Ouvert",
+      "unknown": "Aucun résultat enregistré"
+    },
     "bashGroupBatchRun": "Batch Run Commands",
     "bashGroupBatchExecution": "Batch Execution",
     "bashGroupCompleted": "completed",
     "bashGroupAllCompleted": "All Completed",
     "bashGroupFailed": "failed",
+    "bashGroupCopyCommand": "Copier la commande",
+    "bashGroupCopyOutput": "Copier la sortie",
+    "bashGroupOutput": "Sortie",
+    "bashGroupOutputFailed": "Échec",
+    "bashGroupRunning": "En cours…",
+    "bashGroupNoOutput": "(aucune sortie)",
     "reportFindings": {
       "title": "Constats de la revue",
       "findingsCount_one": "{{count}} constat",
@@ -1300,7 +2085,28 @@
     "stopped": "Arrêté",
     "progress": "{{completed}} sur {{total}} tâches terminées"
   },
+  "subagent": {
+    "process": {
+      "title": "Processus de l'agent",
+      "prompt": "Invite",
+      "thought": "Raisonnement",
+      "filesRead_one": "Lire {{count}} fichier",
+      "filesRead_other": "Lire {{count}} fichiers",
+      "otherTools": "Autres outils",
+      "result": "Résultat",
+      "showFullOutput": "Afficher la sortie complète",
+      "loading": "Chargement du processus de l'agent…",
+      "unavailable": "Le journal du processus n'est pas disponible tant que la session n'a pas d'identifiant.",
+      "reportGenerated": "Rapport d'analyse structuré généré",
+      "historyTruncated": "Historique abrégé : {{count}} entrées omises. La tâche initiale et l’activité récente sont conservées.",
+      "unitMs": "ms",
+      "unitS": "s",
+      "unitTools": "outils",
+      "unitTokens": "tokens"
+    }
+  },
   "statusPanel": {
+    "reviewChanged": "Les modifications enregistrées ont changé. Vérifiez-les de nouveau avant de les annuler.",
     "todoTab": "Plan",
     "tasksTab": "Tâches",
     "subagentTab": "Sous-agent",
@@ -1315,7 +2121,7 @@
     "undoChanges": "Annuler les modifications",
     "undoConfirmTitle": "Annuler les modifications du fichier",
     "undoWillDelete": "Ce fichier a été nouvellement créé. L'annulation supprimera ce fichier.",
-    "undoWillRestore": "Cela restaurera le fichier à son état avant les modifications de l'IA.",
+    "undoWillRestore": "Cela restaurera le fichier à son état avant les modifications de Claude.",
     "undoCannotUndo": "Cette action ne peut pas être annulée.",
     "confirmUndo": "Confirmer l'annulation",
     "undoSuccess": "Modifications de {{fileName}} annulées",
@@ -1378,7 +2184,7 @@
       "title": "Que sont les Skills ?",
       "overview": {
         "title": "Aperçu",
-        "description": "Les Skills sont des ensembles d'instructions, des scripts et des dossiers de ressources chargés dynamiquement qui améliorent les performances de l'IA pour des tâches spécifiques. Les Skills enseignent à l'IA comment accomplir des tâches particulières de manière répétable, comme créer des documents en utilisant les directives de marque de l'entreprise, analyser des données en suivant des flux de travail spécifiques à l'organisation ou automatiser des tâches personnelles."
+        "description": "Les Skills sont des ensembles d'instructions, des scripts et des dossiers de ressources chargés dynamiquement qui améliorent les performances de Claude pour des tâches spécifiques. Les Skills enseignent à Claude comment accomplir des tâches particulières de manière répétable, comme créer des documents en utilisant les directives de marque de l'entreprise, analyser des données en suivant des flux de travail spécifiques à l'organisation ou automatiser des tâches personnelles."
       },
       "structure": {
         "title": "Structure de Skill",
@@ -1411,7 +2217,7 @@
         "title": "Conseils d'Utilisation",
         "item1": "Assurez-vous que le répertoire de Skill contient un fichier SKILL.md valide",
         "item2": "Les noms de Skill doivent utiliser des lettres minuscules, des chiffres et des tirets (hyphen-case)",
-        "item3": "Les Skills prennent automatiquement effet dans les sessions IA après le chargement",
+        "item3": "Les Skills prennent automatiquement effet dans les sessions Claude après le chargement",
         "item4": "Contrôlez le statut des Skills individuelles avec les bascules activer/désactiver",
         "item5": "Mentionnez le nom de la Skill dans le chat pour l'utiliser, par ex., \"Utilisez la skill pdf pour extraire les champs du formulaire\""
       },
@@ -1472,39 +2278,28 @@
     }
   },
   "models": {
+    "gemini": {
+      "vanishedSelection": "Le modèle {{model}} n'est plus disponible — retour au modèle par défaut de la CLI."
+    },
     "addModel": "Ajouter un modèle",
+    "searchPlaceholder": "Rechercher des modèles",
+    "clearSearch": "Effacer la recherche",
+    "noModelsFound": "Aucun modèle trouvé",
+    "noSearchMatches": "Aucun modèle ne correspond à « {{query}} »",
+    "hiddenModelCount": "+ {{count}} modèles supplémentaires. Tapez pour rechercher.",
+    "pinned": "Épinglés",
+    "pin": "Épingler",
+    "unpin": "Désépingler",
+    "retiredBadge": "Retiré",
+    "retiredCustomHint": "L'API ne propose plus cet identifiant de modèle. Il est envoyé tel quel car vous l'avez ajouté comme modèle personnalisé.",
     "claude": {
       "sonnet46": {
         "label": "Sonnet 4.6",
         "description": "Sonnet 4.6 · Modèle recommandé par défaut"
       },
-      "opus46": {
-        "label": "Opus 4.7",
-        "description": "Opus 4.7 · Modèle phare précédent"
-      },
-      "opus46_1m": {
-        "label": "Opus 4.6",
-        "description": "Opus 4.6 · Modèle de raisonnement haute performance"
-      },
-      "haiku45": {
-        "label": "Haiku 4.5",
-        "description": "Haiku 4.5 · Le plus rapide pour des réponses rapides"
-      },
-      "fable51": {
-        "label": "Fable 5.1",
-        "description": "Fable 5.1 · Génération Fable précédente"
-      },
-      "fable5": {
-        "label": "Fable 5",
-        "description": "Fable 5 · Génération Fable précédente"
-      },
       "sonnet5": {
         "label": "Sonnet 5",
         "description": "Sonnet 5 · Modèle recommandé par défaut"
-      },
-      "opus5": {
-        "label": "Opus 5",
-        "description": "Opus 5 · Génération Opus précédente"
       },
       "sonnet55": {
         "label": "Sonnet 5.5",
@@ -1514,9 +2309,25 @@
         "label": "Opus 5.5",
         "description": "Opus 5.5 · Dernière évolution d’Opus"
       },
+      "opus5": {
+        "label": "Opus 5",
+        "description": "Opus 5 · Génération Opus précédente"
+      },
+      "opus46_1m": {
+        "label": "Opus 4.6",
+        "description": "Opus 4.6 · Modèle de raisonnement haute performance"
+      },
+      "haiku45": {
+        "label": "Haiku 4.5",
+        "description": "Haiku 4.5 · Le plus rapide pour des réponses rapides"
+      },
       "fable52": {
         "label": "Fable 5.2",
         "description": "Fable 5.2 · Le plus puissant · classe Mythos"
+      },
+      "fable51": {
+        "label": "Fable 5.1",
+        "description": "Fable 5.1 · Génération Fable précédente"
       }
     },
     "longContext": {
@@ -1526,54 +2337,6 @@
       "tooltipDisabled": "1M contexte non disponible pour Haiku"
     },
     "codex": {
-      "gpt53codex": {
-        "label": "GPT-5.3-Codex",
-        "description": "Dernier modèle de codage agentique avec des capacités améliorées."
-      },
-      "gpt55": {
-        "label": "GPT-5.5",
-        "description": "Modèle frontier le plus récent aux capacités renforcées."
-      },
-      "gpt54": {
-        "label": "GPT-5.4",
-        "description": "Dernier modèle de pointe avec des capacités améliorées."
-      },
-      "gpt52codex": {
-        "label": "GPT-5.2-Codex",
-        "description": "Modèle de codage agentique de pointe."
-      },
-      "gpt51codexMax": {
-        "label": "GPT-5.1-Codex-Max",
-        "description": "Modèle phare optimisé pour Codex avec raisonnement profond et rapide."
-      },
-      "gpt54mini": {
-        "label": "GPT-5.4-Mini",
-        "description": "Modèle de codage agentique de pointe plus léger."
-      },
-      "gpt53codexSpark": {
-        "label": "GPT-5.3-Codex-Spark",
-        "description": "Modèle de codage ultra-rapide."
-      },
-      "gpt52": {
-        "label": "GPT-5.2",
-        "description": "Optimisé pour le travail professionnel et les agents longue durée."
-      },
-      "gpt51codexMini": {
-        "label": "GPT-5.1-Codex-Mini",
-        "description": "Optimisé pour Codex. Moins cher et plus rapide, mais moins performant."
-      },
-      "gpt56sol": {
-        "label": "GPT-5.6 Sol",
-        "description": "Modèle frontier pour les travaux professionnels complexes."
-      },
-      "gpt56terra": {
-        "label": "GPT-5.6 Terra",
-        "description": "Modèle GPT-5.6 qui équilibre intelligence et coût."
-      },
-      "gpt56luna": {
-        "label": "GPT-5.6 Luna",
-        "description": "Modèle GPT-5.6 optimisé pour les charges de travail sensibles aux coûts."
-      },
       "gpt6astra": {
         "label": "GPT-6 Astra",
         "description": "Vaisseau amiral de nouvelle génération pour l'utilisation autonome de l'ordinateur et les longues tâches agentiques."
@@ -1586,19 +2349,31 @@
         "label": "GPT-6 Sol",
         "description": "Modèle frontier GPT-6 pour les travaux professionnels complexes."
       },
+      "gpt56sol": {
+        "label": "GPT-5.6 Sol",
+        "description": "Modèle frontier pour les travaux professionnels complexes."
+      },
+      "gpt56terra": {
+        "label": "GPT-5.6 Terra",
+        "description": "Modèle GPT-5.6 qui équilibre intelligence et coût."
+      },
       "gpt6luna": {
         "label": "GPT-6 Luna",
         "description": "Modèle GPT-6 optimisé pour les charges de travail sensibles aux coûts."
       },
-      "gpt61terra": {
-        "label": "GPT-6.1 Terra",
-        "description": "Modèle GPT-6.1 qui équilibre intelligence et coût."
+      "gpt56luna": {
+        "label": "GPT-5.6 Luna",
+        "description": "Modèle GPT-5.6 optimisé pour les charges de travail sensibles aux coûts."
+      },
+      "gpt55": {
+        "label": "GPT-5.5",
+        "description": "Modèle frontier le plus récent aux capacités renforcées."
+      },
+      "gpt54": {
+        "label": "GPT-5.4",
+        "description": "Dernier modèle de pointe avec des capacités améliorées."
       }
-    },
-    "searchPlaceholder": "Rechercher des modèles",
-    "noModelsFound": "Aucun modèle trouvé",
-    "hiddenModelCount": "+ {{count}} modèles supplémentaires. Tapez pour rechercher.",
-    "cliLoadFailed": "Failed to load models. Click to retry."
+    }
   },
   "modes": {
     "default": {
@@ -1624,9 +2399,77 @@
     },
     "bypassPermissions": {
       "label": "Automatisation totale",
+      "shortLabel": "Totale",
       "tooltip": "Contourner toutes les vérifications d'autorisation",
-      "description": "Entièrement automatisé, contourne toutes les vérifications d'autorisation [À utiliser avec prudence]",
-      "shortLabel": "Totale"
+      "description": "Entièrement automatisé, contourne toutes les vérifications d'autorisation [À utiliser avec prudence]"
+    },
+    "sandbox": {
+      "label": "Mode Sandbox",
+      "shortLabel": "Sandbox",
+      "tooltip": "Exécution en sandbox (Gemini CLI uniquement)",
+      "description": "S'exécute dans un sandbox avec des restrictions de terminal activées (Gemini CLI)"
+    }
+  },
+  "workspaceDiff": {
+    "title": "Modifications de l'espace de travail",
+    "staged": "Indexées",
+    "unstaged": "Non indexées",
+    "untracked": "Non suivis",
+    "noChanges": "Aucune modification détectée",
+    "binary": "Binaire",
+    "truncated": "L'instantané de l'espace de travail était trop volumineux et a été tronqué",
+    "notGit": "Le répertoire courant n'est pas un arbre de travail Git",
+    "refresh": "Actualiser",
+    "fileCount": "{{count}} fichiers",
+    "fileCount_one": "{{count}} fichier",
+    "fileCount_many": "{{count}} fichiers",
+    "fileCount_other": "{{count}} fichiers"
+  },
+  "codexModes": {
+    "default": {
+      "label": "Suggest (approval)",
+      "tooltip": "Codex utilise un bac à sable en lecture seule avec approval_policy=on-request. Il demande votre accord avant de modifier des fichiers. Les commandes de lecture peuvent s’exécuter sans confirmation et certaines écritures du shell peuvent être bloquées directement.",
+      "description": "Demande votre accord avant de modifier les fichiers. Les commandes de lecture peuvent s’exécuter sans confirmation et certaines écritures du shell peuvent être bloquées directement."
+    },
+    "plan": {
+      "label": "Plan Mode",
+      "tooltip": "Mode plan natif en collaboration",
+      "description": "Génère un plan natif avant l'implémentation ; le sandbox et les approbations restent indépendants"
+    },
+    "acceptEdits": {
+      "label": "Auto Edit",
+      "tooltip": "Codex approval_policy=on-request – asks for approval when needed",
+      "description": "Balanced option. Allows normal editing flow while still requiring approvals when needed."
+    },
+    "auto": {
+      "label": "Approuver pour moi",
+      "shortLabel": "Auto",
+      "tooltip": "Codex approvals_reviewer=auto_review – un réviseur automatique traite les demandes admissibles.",
+      "description": "Conserve le bac à sable workspace-write et transmet les demandes que le réviseur ne peut pas approuver."
+    },
+    "bypassPermissions": {
+      "label": "Full Auto",
+      "tooltip": "Codex approval_policy=never – runs commands and writes files without prompting (workspace sandbox still enforced).",
+      "description": "Hands-off mode. Codex executes edits and shell commands immediately."
+    }
+  },
+  "ompApprovals": {
+    "title": "Choisir le mode d'approbation d'OMP",
+    "default": {
+      "label": "Par défaut",
+      "description": "Automatique total si tools.approvalMode est absent"
+    },
+    "alwaysAsk": {
+      "label": "Demander",
+      "description": "Demande avant les modifications et les commandes"
+    },
+    "write": {
+      "label": "Approuver les modifications",
+      "description": "Ne demande qu'avant les commandes"
+    },
+    "yolo": {
+      "label": "Automatique total",
+      "description": "Ne demande jamais"
     }
   },
   "ompModes": {
@@ -1651,34 +2494,6 @@
       "description": "Exécute cette conversation avec le modèle configuré pour le rôle plan d'omp. Remplace la liste déroulante de modèles."
     }
   },
-  "codexModes": {
-    "default": {
-      "label": "Suggest (approval)",
-      "tooltip": "Codex approval_policy=on-request – prompts before editing files or running shell commands.",
-      "description": "Safest option. Every write or command requires your approval."
-    },
-    "plan": {
-      "label": "Plan Mode",
-      "tooltip": "Plan mode - read-only analysis",
-      "description": "Uses only read-only tools, generates plan for user approval"
-    },
-    "acceptEdits": {
-      "label": "Auto Edit",
-      "tooltip": "Codex approval_policy=on-request – asks for approval when needed",
-      "description": "Balanced option. Allows normal editing flow while still requiring approvals when needed."
-    },
-    "auto": {
-      "label": "Approuver pour moi",
-      "shortLabel": "Auto",
-      "tooltip": "Codex approvals_reviewer=auto_review – un réviseur automatique traite les demandes admissibles.",
-      "description": "Conserve le bac à sable workspace-write et transmet les demandes que le réviseur ne peut pas approuver."
-    },
-    "bypassPermissions": {
-      "label": "Full Auto",
-      "tooltip": "Codex approval_policy=never – runs commands and writes files without prompting (workspace sandbox still enforced).",
-      "description": "Hands-off mode. Codex executes edits and shell commands immediately."
-    }
-  },
   "providers": {
     "claude": {
       "label": "Claude Code"
@@ -1686,35 +2501,23 @@
     "codex": {
       "label": "Codex"
     },
+    "minimax": {
+      "label": "MiniMax Code"
+    },
+    "zcode": {
+      "label": "ZCode"
+    },
     "gemini": {
-      "label": "Gemini Cli"
+      "label": "Antigravity CLI"
     },
     "opencode": {
       "label": "OpenCode"
-    },
-    "grok": {
-      "label": "Grok CLI"
-    },
-    "kimi": {
-      "label": "Kimi CLI"
     },
     "pi": {
       "label": "PI CLI"
     },
     "omp": {
       "label": "OMP CLI"
-    },
-    "beta": {
-      "badge": "Beta",
-      "title": "Beta Feature",
-      "message": "This feature is still in Beta. If you encounter any bugs, please report them to the author promptly."
-    },
-    "manageCli": "Paramètres CLI",
-    "minimax": {
-      "label": "MiniMax Code"
-    },
-    "zcode": {
-      "label": "ZCode"
     }
   },
   "promptEnhancer": {
@@ -1729,7 +2532,18 @@
     "keepOriginal": "Keep Original",
     "enhanceFailed": "Failed to enhance prompt",
     "emptyPrompt": "Please enter a prompt first",
-    "copyEnhanced": "Copy Enhanced"
+    "copyEnhanced": "Copy Enhanced",
+    "modeLabel": "Mode",
+    "modeAuto": "Auto",
+    "modeManual": "Manuel",
+    "modeUnavailable": "Indisponible",
+    "providerLabel": "CLI",
+    "providerUnresolved": "CLI non résolu",
+    "modelLabel": "Modèle",
+    "modelUnresolved": "Modèle par défaut",
+    "openSettings": "Configurer",
+    "openSettingsTooltip": "Ouvrir les paramètres d'amélioration de prompt",
+    "resolvingUsage": "Résolution de la configuration…"
   },
   "fileContext": {
     "placeholder": "Contexte de fichier",
@@ -1776,6 +2590,10 @@
     "xhigh": {
       "label": "Maximum",
       "description": "Profondeur de raisonnement maximale"
+    },
+    "ultra": {
+      "label": "Ultra",
+      "description": "Raisonnement maximal avec délégation automatique des tâches"
     }
   },
   "errorBoundary": {
@@ -1813,6 +2631,16 @@
     "codexNetworkErrorChecks": "Veuillez vérifier :\n1. La connexion réseau fonctionne-t-elle ?\n2. Si vous utilisez un proxy, veuillez confirmer la configuration du proxy\n3. Le pare-feu bloque-t-il la connexion ?",
     "codexError": "Erreur Codex :",
     "codexErrorCheck": "Veuillez vérifier la connexion réseau et la configuration Codex",
+    "geminiAuthRequired": "Authentification Gemini CLI requise :",
+    "geminiAuthCause": "- Cause : La CLI Gemini (agy) n'est pas connectée ou les identifiants ont expiré.",
+    "geminiAuthResolution": "- Résolution : Exécutez 'agy' dans un terminal externe et suivez le flux de connexion Google interactif.",
+    "geminiAuthNote": "- Remarque : Ce plugin ne gère pas les identifiants Google et n'effectue pas de connexion Google depuis le plugin.",
+    "geminiErrorDetails": "Détails de l'erreur",
+    "geminiIdleReapStopped": "Le tour Gemini a été arrêté automatiquement : aucune sortie de la CLI Gemini (agy) depuis {{window}}.",
+    "geminiIdleReapCauseAlive": "- Cause probable : le processus de la CLI était vivant mais silencieux — il est probablement bloqué sur une invite interactive (le plus souvent l'authentification) ou en attente côté backend/réseau.",
+    "geminiIdleReapCauseExited": "- Cause probable : le processus de la CLI s'était déjà terminé sans livrer de résultat.",
+    "geminiIdleReapWhatToDo": "- Que faire : exécutez 'agy' dans un terminal externe pour vérifier votre connexion, puis annulez et réessayez ; si le tour était légitimement silencieux (par ex. une longue compilation), augmentez la limite.",
+    "geminiIdleReapSetting": "- Cette limite est configurable : définissez gemini.idleReapMinutes dans les paramètres du plugin Gemini (0 désactive l'arrêt automatique).",
     "codexThinkingHint": "Codex n'a pas retourné d'éléments de raisonnement. Si vous ne pouvez toujours pas voir le processus de réflexion, veuillez consulter docs/codex/docs/config.md pour les paramètres hide_agent_reasoning/show_raw_agent_reasoning, et assurez-vous que votre compte OpenAI a été vérifié.",
     "userDeniedPermission": "L'utilisateur a refusé la permission pour l'outil {{toolName}}",
     "userDidNotProvideAnswers": "L'utilisateur n'a pas fourni de réponses",
@@ -1825,7 +2653,19 @@
     "uploadedImages": "{{count}} image(s) téléchargée(s)",
     "uploadedAttachments": "Pièce(s) jointe(s) téléchargée(s)",
     "emptyMessage": "Message vide",
-    "attachment": "Pièce jointe"
+    "attachment": "Pièce jointe",
+    "workspaceSubstituted": "[Avis] Répertoire de travail remplacé : \"{{requested}}\" demandé, utilisation de \"{{effective}}\" ({{reason}}).",
+    "workspaceReasonUnsafe": "répertoire de travail non sûr",
+    "workspaceReasonPluginInternal": "répertoire interne du plugin",
+    "workspaceReasonMissing": "le répertoire n'existe pas",
+    "workspaceReasonNotADirectory": "n'est pas un répertoire",
+    "workspaceReasonTemporary": "répertoire temporaire",
+    "attachmentNotDelivered": {
+      "notice": "[Avis] Pièce jointe non livrée : \"{{name}}\" ({{reason}}).",
+      "nonImage": "seules les pièces jointes de type image sont prises en charge",
+      "tooLarge": "l'image dépasse la limite de 2 Mo par image",
+      "invalid": "les données de l'image sont absentes ou illisibles"
+    }
   },
   "changelog": {
     "title": "Nouveautés",
@@ -1842,10 +2682,94 @@
     "copied": "Copié",
     "openDependencySettings": "Ouvrir la gestion des dépendances",
     "recommended": "Recommandé",
+    "updateClaudeSdk": "Mettre à jour le SDK",
+    "updatingClaudeSdk": "Mise à jour...",
+    "updateClaudeSdkSuccess": "Mis à jour vers {{version}}. Renvoyez votre message.",
+    "updateClaudeSdkFailed": "Échec de la mise à jour : {{error}}",
+    "updateClaudeSdkFailedUnknown": "Échec de la mise à jour. Ouvrez la gestion des dépendances pour plus de détails.",
+    "updateClaudeSdkTimedOut": "Aucun résultat après 15 minutes. Vérifiez l'état de la mise à jour dans la gestion des dépendances.",
+    "updateClaudeSdkCustomCli": "SDK mis à jour vers {{version}}, mais le plugin exécute votre CLI Claude personnalisé ({{path}}). Mettez-le à jour avec l'option 2.",
+    "updateClaudeSdkAlreadyLatest": "{{version}} est déjà le SDK le plus récent pris en charge par ce plugin, et ce modèle nécessite un Claude Code plus récent. Mettez à jour le plugin dès qu'une nouvelle version sort, ou choisissez un autre modèle.",
+    "codexWriterConflict": {
+      "title": "La conversation Codex est utilisée",
+      "intro": "Un autre client Codex ou une autre fenêtre détient le droit d’écriture sur cette conversation.",
+      "reason": "Cela ne signifie pas que la conversation a expiré. Le plugin ne supprime pas les verrous et n’arrête pas les autres clients automatiquement.",
+      "solutions": {
+        "releaseWriter": {
+          "title": "Libérer la conversation dans le client qui l’utilise",
+          "step0": "Arrêtez la tâche puis fermez ou libérez cette conversation dans le client Codex ou la fenêtre qui l’utilise.",
+          "step1": "Une fois la conversation libérée, revenez ici et renvoyez le message. Ne supprimez pas les fichiers de verrou pour forcer l’accès."
+        }
+      }
+    },
+    "codexThreadClosing": {
+      "title": "La conversation Codex se ferme encore",
+      "intro": "Codex n’a pas fini de fermer cette conversation et ne peut pas encore la restaurer.",
+      "reason": "Le plugin réessaie brièvement cet état de fermeture explicite avant de démarrer la tâche. Si le problème persiste, l’erreur d’origine reste visible.",
+      "solutions": {
+        "waitForClose": {
+          "title": "Attendre la fermeture précédente",
+          "step0": "Attendez que le client Codex ou la fenêtre précédente libère la conversation, puis réessayez.",
+          "step1": "Si cela se répète, rouvrez la conversation depuis l’historique après sa libération par le client précédent."
+        }
+      }
+    },
+    "codexThreadHistoryMissing": {
+      "title": "Historique Codex introuvable",
+      "intro": "L’environnement Codex actuel ne trouve pas l’historique natif de cette conversation.",
+      "reason": "Un autre dossier d’historique ou une première initialisation incomplète peut provoquer cette erreur. Elle ne prouve pas que l’historique a été supprimé.",
+      "solutions": {
+        "checkStorage": {
+          "title": "Vérifier l’emplacement d’origine de l’historique",
+          "step0": "Vérifiez que Codex utilise le CODEX_HOME d’origine et le même environnement hôte, notamment local ou WSL.",
+          "step1": "Après restauration du dossier d’historique ou de sa sauvegarde, rouvrez la conversation depuis l’historique."
+        },
+        "startNewIfMissing": {
+          "title": "Recommencer seulement si l’historique est irrécupérable",
+          "step0": "Créez une nouvelle conversation et redonnez le contexte nécessaire seulement si l’historique d’origine ne peut pas être récupéré. Les messages affichés ici ne restaurent pas automatiquement le contexte natif de Codex."
+        }
+      }
+    },
+    "codexThreadArchived": {
+      "title": "La conversation Codex est archivée",
+      "intro": "Codex indique que cette conversation est archivée et ne peut pas être reprise directement.",
+      "reason": "L’archivage n’est pas une expiration. Il n’est pas nécessaire de créer une nouvelle conversation pour la récupérer.",
+      "solutions": {
+        "unarchive": {
+          "title": "Désarchiver la conversation d’origine",
+          "step0": "Désarchivez-la dans le client Codex d’origine ou suivez la commande indiquée dans l’erreur d’origine.",
+          "step1": "Actualisez l’historique du plugin, rouvrez cette conversation et renvoyez le message."
+        }
+      }
+    },
+    "codexThreadResumeConfiguration": {
+      "title": "La configuration Codex bloque la restauration",
+      "intro": "Codex n’a pas pu charger sa configuration ou initialiser un serveur MCP requis.",
+      "reason": "Une nouvelle conversation ne réparera pas la même configuration. Le plugin ne désactive pas automatiquement les services requis.",
+      "solutions": {
+        "repairConfiguration": {
+          "title": "Corriger la configuration signalée par Codex",
+          "step0": "Consultez l’erreur d’origine pour identifier le paramètre ou le serveur MCP requis en échec.",
+          "step1": "Corrigez la configuration, les identifiants ou la connexion dans les paramètres Codex, fournisseur ou MCP, puis rouvrez la conversation et réessayez."
+        }
+      }
+    },
     "codexThreadResume": {
-      "title": "Le thread de session n'est plus valide",
-      "intro": "La création d'une nouvelle session résoudra ce problème. L'identifiant de thread de la session actuelle n'existe plus sur le serveur Codex.",
-      "reason": "Codex supprime les anciens threads après un certain temps, ce qui peut déclencher cette erreur lors de la reprise d'une session précédente."
+      "title": "Impossible de restaurer la conversation Codex",
+      "intro": "Codex n’a pas pu restaurer cette conversation. La cause n’a pas encore été identifiée.",
+      "reason": "Un échec de restauration ne prouve pas une expiration. Le plugin conserve la conversation d’origine sans la remplacer silencieusement par une conversation vide.",
+      "solutions": {
+        "inspectCause": {
+          "title": "Consulter l’erreur d’origine avant de réessayer",
+          "step0": "Examinez l’erreur d’origine et vérifiez le fournisseur, l’environnement Codex et le dossier d’historique de cette conversation.",
+          "step1": "Si une réponse ou une exécution d’outil est déjà apparue, vérifiez son résultat avant de renvoyer le message afin d’éviter de répéter la tâche."
+        },
+        "checkCli": {
+          "title": "Vérifier la compatibilité de Codex CLI",
+          "step0": "Comparez la version du terminal à celle de la page CLI du plugin. Pour un chemin personnalisé, lancez cet exécutable avec --version.",
+          "step1": "Si l’erreur indique une version CLI ou de protocole non prise en charge, mettez Codex à jour selon les instructions officielles, puis actualisez sa détection."
+        }
+      }
     },
     "sdkNativeBinaryMissing": {
       "title": "Installation du SDK incomplète — binaire natif manquant",
@@ -1864,6 +2788,40 @@
         }
       }
     },
+    "claudeCodeVersionTooOld": {
+      "title": "Le SDK Claude Code est trop ancien pour ce modèle",
+      "intro": "Le plugin exécute le Claude Code fourni avec son propre SDK, et non la commande claude de votre terminal. Cette version fournie est plus ancienne que celle requise par ce modèle.",
+      "reason": "Le SDK est installé séparément du plugin : mettre à jour le plugin ou la commande claude de votre terminal ne le met pas à jour.",
+      "solutions": {
+        "updateSdk": {
+          "title": "Option 1 : Mettre à jour le SDK Claude Code",
+          "step0": "Installe le dernier SDK pris en charge. Le plugin redémarre ensuite son processus Claude, vous pouvez donc renvoyer votre message immédiatement."
+        },
+        "updateCustomCli": {
+          "title": "Option 2 : Mettre à jour votre CLI Claude personnalisé",
+          "step0": "Si vous avez renseigné « Chemin du CLI Claude (remplacement) », le plugin exécute ce binaire au lieu du SDK. Mettez-le à jour dans un terminal :"
+        }
+      }
+    },
+    "claudeCodeWindowsTooOld": {
+      "title": "Claude Code ne peut pas démarrer sur cette version de Windows",
+      "intro": "Windows a empêché Claude Code de démarrer, car une fonction système nécessaire est introuvable (erreur 0xC0000139). Cela signifie généralement que Windows est trop ancien : Claude Code 2.1.118 et les versions ultérieures utilisent ClosePseudoConsole, qui nécessite Windows 10 version 1809 ou Windows Server 2019.",
+      "reason": "Windows rejette le programme dès son chargement, avant l’exécution de Claude Code : changer de modèle, de fournisseur ou de permissions n’y changera donc rien.",
+      "solutions": {
+        "updateWindows": {
+          "title": "Option 1 : Mettre à jour Windows",
+          "step0": "Passez à Windows 10 version 1809 ou ultérieure, ou à Windows Server 2019 ou ultérieur. Ces versions incluent la fonction manquante."
+        },
+        "useOlderSdk": {
+          "title": "Option 2 : Passer à un SDK plus ancien",
+          "step0": "Dans Gestion des dépendances, passez la version du SDK à v0.2.112 ou antérieure. Les modèles récents peuvent refuser cette version. Si un modèle demande un Claude Code plus récent, choisissez un autre modèle ou mettez à jour Windows : mettre à jour le SDK ferait réapparaître cette erreur."
+        },
+        "checkCustomCli": {
+          "title": "Option 3 : Vérifier votre CLI Claude personnalisé",
+          "step0": "Si vous avez renseigné « Chemin du CLI Claude (remplacement) », le plugin exécute ce binaire au lieu du SDK : changer de SDK n’a donc aucun effet. Effacez le chemin ou faites-le pointer vers un Claude Code plus ancien. Vérifiez ce point en premier si votre Windows est déjà à jour."
+        }
+      }
+    },
     "spawnEbusy": {
       "title": "spawn EBUSY — échec du lancement du processus enfant",
       "intro": "Cette erreur est généralement causée par une version de Node.js incompatible ou une installation incomplète du SDK. Essayez les deux options ci-dessous dans l'ordre :",
@@ -1879,6 +2837,69 @@
           "step1": "2. Ouvrez Gestion des dépendances et réinstallez le dernier SDK :"
         }
       }
+    },
+    "codexCliVersionTooOld": {
+      "title": "Codex CLI est trop ancien pour ce mode d'autorisation",
+      "intro": "Les modes Automatisation totale et Approbation automatique utilisent le paramètre du réviseur automatique. Ce Codex CLI ne le reconnaît pas et a rejeté la requête : votre message n'a donc pas été traité.",
+      "reason": "Le plugin exécute le Codex CLI trouvé sur votre machine : mettre à jour le plugin ne met donc pas à jour le CLI. Si l'erreur persiste après la mise à jour, un codex plus ancien se trouve peut-être en tête de votre PATH.",
+      "solutions": {
+        "updateCodexCli": {
+          "title": "Option 1 : installer ou mettre à jour le CLI en suivant les instructions officielles",
+          "step0": "1. Ouvrez les instructions officielles et choisissez l'installateur autonome, npm ou Homebrew selon votre environnement d'exécution. Mettez à jour par le canal d'installation d'origine ; n'exécutez pas npm uninstall sur une installation autonome :",
+          "step1": "2. Dans un nouveau terminal, vérifiez que la version a changé, puis redémarrez l'IDE pour que le plugin utilise le nouveau CLI :"
+        },
+        "useDefaultMode": {
+          "title": "Option 2 : changer de mode d'autorisation pour l'instant",
+          "step0": "Passez en Default Mode. Ce mode n'utilise pas le réviseur automatique : vous pouvez continuer à travailler en attendant de mettre à jour le CLI. Si l'erreur persiste, mettez à jour le CLI comme indiqué dans l'option 1."
+        }
+      }
+    },
+    "codexCliAppServerTooOld": {
+      "title": "Codex CLI est trop ancien pour démarrer",
+      "intro": "Le CLI Codex local affiche bien sa version, mais il est trop ancien pour accepter l'option --listen que le plugin passe à codex app-server, et il s'arrête donc immédiatement.",
+      "reason": "Le plugin exécute le Codex CLI trouvé sur votre machine : mettre à jour le plugin ne met donc pas à jour le CLI. Si l'erreur persiste après la mise à jour, un codex plus ancien se trouve peut-être en tête de votre PATH.",
+      "solutions": {
+        "updateCodexCli": {
+          "title": "Option 1 : installer ou mettre à jour le CLI en suivant les instructions officielles",
+          "step0": "1. Ouvrez les instructions officielles et choisissez l'installateur autonome, npm ou Homebrew selon votre environnement d'exécution. Mettez à jour par le canal d'installation d'origine ; n'exécutez pas npm uninstall sur une installation autonome :",
+          "step1": "2. Dans un nouveau terminal, vérifiez que la version a changé, puis redémarrez l'IDE pour que le plugin utilise le nouveau CLI :"
+        },
+        "pointCodexBin": {
+          "title": "Option 2 : pointer le plugin vers un binaire fonctionnel",
+          "step0": "Listez tous les codex de votre PATH (sous Windows : where codex). Si celui qui fonctionne n'est pas le premier, définissez la variable d'environnement CODEX_BIN avec son chemin complet, puis redémarrez l'IDE. Le plugin bascule aussi automatiquement vers les installations suivantes."
+        }
+      }
+    },
+    "codexCliUnavailable": {
+      "title": "Le CLI Codex n'a pas pu démarrer",
+      "intro": "Le runtime du CLI Codex s'est arrêté avant de pouvoir répondre. L'erreur ci-dessus indique le chemin du CLI qui a échoué et sa propre sortie. Il s'agit généralement d'une installation incomplète du CLI Codex, et non d'un bug du plugin.",
+      "reason": "Le plugin lance « codex app-server » depuis le CLI Codex détecté sur votre machine. Une copie à moitié installée - par exemple une installation globale npm dont le binaire de plateforme manque - se termine par le code 1 et fait échouer le tour.",
+      "solutions": {
+        "reinstallCodexCli": {
+          "title": "Option 1 : installer ou mettre à jour le CLI en suivant les instructions officielles",
+          "step0": "1. Ouvrez les instructions officielles et choisissez l'installateur autonome, npm ou Homebrew selon votre environnement d'exécution. Mettez à jour par le canal d'installation d'origine ; n'exécutez pas npm uninstall sur une installation autonome :",
+          "step1": "2. Vérifiez la version dans un nouveau terminal, actualisez Gestion des fournisseurs → CLI, puis renvoyez :"
+        },
+        "pointCodexBin": {
+          "title": "Option 2 : pointer le plugin vers un binaire fonctionnel",
+          "step0": "Listez tous les codex de votre PATH (sous Windows : where codex). Si celui qui fonctionne n'est pas le premier, définissez la variable d'environnement CODEX_BIN avec son chemin complet, puis redémarrez l'IDE. Le plugin bascule aussi automatiquement vers les installations suivantes."
+        }
+      }
     }
+  },
+  "codex": {
+    "plan": {
+      "title": "Codex plan",
+      "ready": "Plan ready",
+      "execute": "Execute plan",
+      "executing": "Executing…",
+      "adjust": "Continue adjusting"
+    }
+  },
+  "sessionSupplier": {
+    "label": "Fournisseur",
+    "choose": "Sélectionnez un fournisseur",
+    "nextTurn": "S'applique au prochain tour",
+    "unavailable": "Fournisseur indisponible. Rouvrez ce menu pour réessayer ou sélectionnez un autre fournisseur."
   }
 }

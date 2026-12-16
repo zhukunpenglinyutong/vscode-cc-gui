@@ -22,9 +22,11 @@ const TodoList = memo(({ todos, isStreaming = false }: TodoListProps) => {
         const statusClass = statusClassMap[status] ?? '';
         const iconClass = statusIconMap[status] ?? '';
         const hasBlockedBy = todo.blockedBy && todo.blockedBy.length > 0;
+        // Plan snapshots can repeat titles and omit task IDs.
+        const key = todo.id ? `id-${todo.id}` : `step-${index}`;
 
         return (
-          <div key={todo.id ?? index} className={`status-panel-todo-item ${statusClass}`}>
+          <div key={key} className={`status-panel-todo-item ${statusClass}`}>
             <div className={`status-panel-todo-icon ${statusClass}${status === 'in_progress' && isStreaming ? ' is-streaming' : ''}`}>
               <span className={`codicon ${iconClass}`} />
             </div>

@@ -4,15 +4,19 @@ import type { ClaudeMessage } from '../../../types';
 import {
   OPTIMISTIC_MESSAGE_TIME_WINDOW,
   appendOptimisticMessageIfMissing,
-  dedupeAdjacentUserMessages,
   ensureStreamingAssistantInList,
   getStreamEndHandlingMode,
   getRawUuid,
   getMessageTimestampMs,
+  chooseEndedStreamingContent,
+  ensureRawTextCovers,
+  mergeRawBlocksForFinalization,
+  STRUCTURAL_BLOCK_TYPES,
   preserveLastAssistantIdentity,
   preserveLatestMessagesOnShrink,
   preserveMessageIdentity,
   preserveStreamingAssistantContent,
+  sliceBackendPrefix,
   stripDuplicateTrailingToolMessages,
   stripUuidFromRaw,
 } from '../messageSync';
@@ -61,8 +65,9 @@ describe('getStreamEndHandlingMode', () => {
     expect(getStreamEndHandlingMode('codex', false, 7)).toBe('full');
   });
 
-  it('uses minimal finalize for Codex when stream start was lost', () => {
+  it('uses minimal finalize for Codex and CLI providers when stream start was lost', () => {
     expect(getStreamEndHandlingMode('codex', false, 0)).toBe('minimal');
+    expect(getStreamEndHandlingMode('gemini', false, 0)).toBe('minimal');
   });
 
   it('skips finalize for non-Codex providers when no stream is active', () => {
@@ -290,6 +295,30 @@ describe('appendOptimisticMessageIfMissing', () => {
     expect(appendOptimisticMessageIfMissing(prev, next)).toBe(next);
   });
 
+  it('never treats a local steer bubble as the backend copy of a send with the same text', () => {
+    const question = makeUserMsg('question', { timestamp: '2026-01-01T00:00:00Z' });
+    const bubble = makeUserMsg('continue', { steerId: 'steer-1', steered: true, timestamp: '2026-01-01T00:00:01Z' });
+    const sent = makeUserMsg('continue', { isOptimistic: true, timestamp: '2026-01-01T00:00:02Z' });
+    const snapshot = [{ ...question }];
+    const merged = appendOptimisticMessageIfMissing([question, bubble, sent], snapshot);
+    expect(merged).toEqual([snapshot[0], bubble, sent]);
+  });
+
+  it('never treats a persisted steer row as the backend copy of a send with the same text', () => {
+    const bubble = makeUserMsg('continue', { steerId: 'steer-1', steered: true });
+    const sent = makeUserMsg('continue', {
+      isOptimistic: true,
+      timestamp: new Date().toISOString(),
+      raw: { clientMessageId: 'client-1', message: { content: [{ type: 'text', text: 'continue' }] } },
+    });
+    const persisted = makeUserMsg('continue', {
+      raw: { uuid: 'row-steer', steerId: 'steer-1', steered: true, message: { content: [{ type: 'text', text: 'continue' }] } },
+    });
+    const snapshot = [makeUserMsg('question'), persisted];
+    const merged = appendOptimisticMessageIfMissing([makeUserMsg('question'), bubble, sent], snapshot);
+    expect(merged).toEqual([...snapshot, sent]);
+  });
+
   it('appends optimistic message when no match in nextList', () => {
     const ts = new Date().toISOString();
     const optimistic = makeUserMsg('hello', { isOptimistic: true, timestamp: ts });
@@ -311,38 +340,6 @@ describe('appendOptimisticMessageIfMissing', () => {
     const result = appendOptimisticMessageIfMissing(prev, next);
     expect(result).toHaveLength(1);
     expect(result[0]).toBe(backendMsg);
-  });
-
-  it('matches backend Codex image XML text to optimistic image messages and preserves the image block', () => {
-    const ts = new Date().toISOString();
-    const optimistic = makeUserMsg('图片里面有啥', {
-      isOptimistic: true,
-      timestamp: ts,
-      raw: {
-        message: {
-          content: [
-            { type: 'image', src: 'data:image/png;base64,aW1n', mediaType: 'image/png' },
-            { type: 'text', text: '图片里面有啥' },
-          ],
-        },
-      } as any,
-    });
-    const backendMsg = makeUserMsg('<image name=[Image #1] path="/tmp/shot.png"></image>\n图片里面有啥', {
-      timestamp: ts,
-      raw: {
-        message: {
-          content: [{ type: 'text', text: '<image name=[Image #1] path="/tmp/shot.png"></image>\n图片里面有啥' }],
-        },
-      } as any,
-    });
-
-    const result = appendOptimisticMessageIfMissing([optimistic], [backendMsg]);
-
-    expect(result).toHaveLength(1);
-    expect((result[0].raw as any).message.content).toEqual([
-      { type: 'image', src: 'data:image/png;base64,aW1n', mediaType: 'image/png' },
-      { type: 'text', text: '图片里面有啥' },
-    ]);
   });
 
   it('matches the latest backend user message by content even when confirmation is delayed', () => {
@@ -399,78 +396,12 @@ describe('appendOptimisticMessageIfMissing', () => {
     expect(hasAttachment).toBe(true);
   });
 
-  it('merges image blocks from optimistic message into matched backend message', () => {
-    const ts = new Date().toISOString();
-    const imageBlock = {
-      type: 'image',
-      src: 'data:image/png;base64,abc123',
-      mediaType: 'image/png',
-    };
-    const optimistic = makeUserMsg('look at this', {
-      isOptimistic: true,
-      timestamp: ts,
-      raw: {
-        message: {
-          content: [imageBlock, { type: 'text', text: 'look at this' }],
-        },
-      } as any,
-    });
-    const backendMsg = makeUserMsg('look at this', { timestamp: ts });
-    const prev = [optimistic];
-    const next = [backendMsg];
-
-    const result = appendOptimisticMessageIfMissing(prev, next);
-    expect(result).toHaveLength(1);
-    const raw = result[0].raw as any;
-    expect(Array.isArray(raw?.message?.content)).toBe(true);
-    const hasImage = raw.message.content.some((b: any) => b.type === 'image');
-    expect(hasImage).toBe(true);
-  });
-
-  it('does not duplicate the same image when optimistic and backend blocks both contain it', () => {
-    const ts = new Date().toISOString();
-    const optimisticImage = {
-      type: 'image',
-      src: 'data:image/png;base64,abc123',
-      mediaType: 'image/png',
-    };
-    const backendImage = {
-      type: 'image',
-      source: { type: 'base64', media_type: 'image/png', data: 'abc123' },
-    };
-    const optimistic = makeUserMsg('图上是啥?', {
-      isOptimistic: true,
-      timestamp: ts,
-      raw: {
-        message: {
-          content: [optimisticImage, { type: 'text', text: '图上是啥?' }],
-        },
-      } as any,
-    });
-    const backendMsg = makeUserMsg('图上是啥?', {
-      timestamp: ts,
-      raw: {
-        message: {
-          content: [backendImage, { type: 'text', text: '图上是啥?' }],
-        },
-      } as any,
-    });
-
-    const result = appendOptimisticMessageIfMissing([optimistic], [backendMsg]);
-    const raw = result[0].raw as any;
-    const images = raw.message.content.filter((b: any) => b.type === 'image');
-
-    expect(images).toHaveLength(1);
-    expect(raw.message.content).toEqual([
-      optimisticImage,
-      { type: 'text', text: '图上是啥?' },
-    ]);
-  });
-
-  it('does not append optimistic message when it is newer than everything in nextList (stale update)', () => {
-    // Simulates race condition: a stale backend update (from compaction)
-    // arrives after the user has already sent a new optimistic message.
-    // The stale update's newest timestamp is before the optimistic message.
+  it('keeps the optimistic user message when a lagging snapshot omits it entirely', () => {
+    // Regression for "my message disappears but the agent answers it": a snapshot
+    // (e.g. a background session_updated reload) arrives that does NOT yet contain
+    // the just-sent user message — every message in it predates the send. The
+    // optimistic bubble must be KEPT (not dropped) so the user still sees what
+    // they sent; a later snapshot containing the persisted message replaces it.
     const optimisticTime = Date.now();
     const staleTime = optimisticTime - 10000; // 10 seconds older
 
@@ -486,9 +417,10 @@ describe('appendOptimisticMessageIfMissing', () => {
     const next: ClaudeMessage[] = [staleAssistant];
 
     const result = appendOptimisticMessageIfMissing(prev, next);
-    // Stale update should NOT append the optimistic message
-    expect(result).toHaveLength(1);
+    // The snapshot has no user message with this text → keep the optimistic one.
+    expect(result).toHaveLength(2);
     expect(result[0]).toBe(staleAssistant);
+    expect(result[1]).toBe(optimistic);
   });
 
   it('matches backend user message when Java sends numeric timestamp (millis)', () => {
@@ -595,12 +527,12 @@ describe('appendOptimisticMessageIfMissing', () => {
     expect(result[0]).toBe(backendMsg);
   });
 
-  it('does not append optimistic when it is newer than all messages in nextList (stale update)', () => {
-    // When optimistic message timestamp is newer than the newest message in nextList,
-    // this indicates a stale update - the backend hasn't yet received the user message.
-    // Should NOT append to avoid showing duplicates.
+  it('does not append optimistic when a backend copy with the same text exists (timestamp skew)', () => {
+    // The snapshot DOES contain the backend copy of the just-sent message, but
+    // its timestamp skewed past the match window (clock skew / async delay). It
+    // must be recognized by CONTENT and NOT duplicated by appending the optimistic.
     const nowMs = Date.now();
-    const oldBackendTimestamp = nowMs - 10000; // 10 seconds older
+    const oldBackendTimestamp = nowMs - 10000; // 10 seconds older, outside window
 
     const optimistic = makeUserMsg('new message', {
       isOptimistic: true,
@@ -612,7 +544,6 @@ describe('appendOptimisticMessageIfMissing', () => {
       timestamp: '',
       raw: { timestamp: new Date(oldBackendTimestamp).toISOString() },
     };
-    // newerMsg is older than optimistic but newer than backendMsg
     const newerMsg: ClaudeMessage = {
       type: 'assistant',
       content: 'response',
@@ -622,7 +553,7 @@ describe('appendOptimisticMessageIfMissing', () => {
     const next = [newerMsg, backendMsg];
 
     const result = appendOptimisticMessageIfMissing(prev, next);
-    // Should NOT append because optimistic is newer than maxNextTime (stale update guard)
+    // Backend copy present by content → no duplicate appended.
     expect(result).toHaveLength(2);
     expect(result[0]).toBe(newerMsg);
     expect(result[1]).toBe(backendMsg);
@@ -696,101 +627,456 @@ describe('appendOptimisticMessageIfMissing', () => {
 });
 
 // ---------------------------------------------------------------------------
-// dedupeAdjacentUserMessages
+// sliceBackendPrefix — webview-only steer rows must not consume a Java index
+// (review round 2, blocker 1)
 // ---------------------------------------------------------------------------
 
-describe('dedupeAdjacentUserMessages', () => {
-  it('keeps adjacent identical prompts sent with different images or different native IDs', () => {
-    const photo = (src: string) => makeUserMsg('same', {
-      timestamp: '2026-01-01T00:00:00Z',
-      raw: { message: { content: [{ type: 'image', src }, { type: 'text', text: 'same' }] } },
-    });
-    const first = photo('data:image/png;base64,YQ==');
-    const second = photo('data:image/png;base64,Yg==');
-    expect(dedupeAdjacentUserMessages([first, second])).toEqual([first, second]);
-    const a = makeUserMsg('same', { raw: { uuid: 'A' } });
-    const b = makeUserMsg('same', { raw: { uuid: 'B' } });
-    expect(dedupeAdjacentUserMessages([a, b])).toEqual([a, b]);
-    const outgoing = { ...second, isOptimistic: true };
-    expect(appendOptimisticMessageIfMissing([outgoing], [first])).toEqual([first, outgoing]);
+describe('sliceBackendPrefix', () => {
+  const steerBubble = (steerId: string): ClaudeMessage => makeUserMsg('steered text', {
+    isOptimistic: true,
+    steered: true,
+    steerId,
+    steerPending: true,
+    raw: { steerId, steered: true } as any,
   });
 
-  it('collapses adjacent optimistic/backend duplicates for the same user text', () => {
-    const ts = new Date().toISOString();
-    const optimistic = makeUserMsg('你好吗?', {
+  it('keeps the next user message that a steer bubble shifted past the index', () => {
+    // The webview has [q1, A1, bubble, U2] but Java knows only [q1, A1, U2],
+    // so its tail [A2]@3 must splice after q1/A1/U2. Counting the bubble made
+    // the slice stop one row early and dropped "second question" entirely.
+    const q1 = makeUserMsg('q1');
+    const a1 = makeAssistantMsg('answer 1');
+    const bubble = steerBubble('steer-1');
+    const u2 = makeUserMsg('second question');
+
+    const prefix = sliceBackendPrefix([q1, a1, bubble, u2], 0, 3);
+
+    expect(prefix).toEqual([q1, a1, bubble, u2]);
+    expect(prefix?.map(m => m.content)).toContain('second question');
+  });
+
+  it('counts only backend rows, never webview-only steer bubbles', () => {
+    const q1 = makeUserMsg('q1');
+    const bubbleA = steerBubble('steer-1');
+    const bubbleB = steerBubble('steer-2');
+    const a1 = makeAssistantMsg('answer');
+
+    // backendIndex 2 = q1 + a1; both bubbles ride along without consuming one.
+    expect(sliceBackendPrefix([q1, bubbleA, bubbleB, a1], 0, 2))
+      .toEqual([q1, bubbleA, bubbleB, a1]);
+    // backendIndex 1 = q1 only; the bubbles after it still ride along.
+    expect(sliceBackendPrefix([q1, bubbleA, bubbleB, a1], 0, 1))
+      .toEqual([q1, bubbleA, bubbleB]);
+  });
+
+  it('keeps prepended history out of the backend index', () => {
+    const page = makeUserMsg('paged history');
+    const q1 = makeUserMsg('q1');
+    const bubble = steerBubble('steer-1');
+
+    // backendIndex 1 counts only q1; the bubble rides along uncounted.
+    const prefix = sliceBackendPrefix([page, q1, bubble], 1, 1);
+
+    expect(prefix).toEqual([page, q1, bubble]);
+  });
+
+  it('rejects a missing prefix even when the bubble fills the apparent gap', () => {
+    expect(sliceBackendPrefix([makeUserMsg('q'), steerBubble('s')], 0, 2)).toBeUndefined();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// appendOptimisticMessageIfMissing — pending steer bubbles (R1-5)
+// ---------------------------------------------------------------------------
+
+describe('appendOptimisticMessageIfMissing steer bubbles', () => {
+  const steerTime = '2026-04-26T10:00:01.000Z';
+  const makeSteerBubble = (content: string, steerId: string, timestamp = steerTime): ClaudeMessage =>
+    makeUserMsg(content, {
       isOptimistic: true,
-      timestamp: ts,
-      raw: { message: { content: [{ type: 'text', text: '你好吗?' }] } } as any,
-    });
-    const confirmed = makeUserMsg('你好吗?', {
-      timestamp: ts,
-      raw: { uuid: 'user-1', message: { content: [{ type: 'text', text: '你好吗?' }] } } as any,
-    });
-
-    const result = dedupeAdjacentUserMessages([optimistic, confirmed, makeAssistantMsg('我很好')]);
-
-    expect(result).toHaveLength(2);
-    expect(result[0]).toStrictEqual(confirmed);
-    expect(result[1].type).toBe('assistant');
-  });
-
-  it('collapses adjacent Codex image duplicates while preserving structural image blocks', () => {
-    const ts = new Date().toISOString();
-    const optimistic = makeUserMsg('图片里面有啥', {
-      isOptimistic: true,
-      timestamp: ts,
-      raw: {
-        message: {
-          content: [
-            { type: 'image', src: 'data:image/png;base64,aW1n', mediaType: 'image/png' },
-            { type: 'text', text: '图片里面有啥' },
-          ],
-        },
-      } as any,
-    });
-    const confirmed = makeUserMsg('<image name=[Image #1] path="/tmp/shot.png"></image>\n图片里面有啥', {
-      timestamp: ts,
-      raw: {
-        uuid: 'user-1',
-        message: {
-          content: [{ type: 'text', text: '<image name=[Image #1] path="/tmp/shot.png"></image>\n图片里面有啥' }],
-        },
-      } as any,
+      steered: true,
+      steerId,
+      steerPending: true,
+      timestamp,
+      raw: { steerId, steered: true } as any,
     });
 
-    const result = dedupeAdjacentUserMessages([optimistic, confirmed]);
+  it('keeps a pending steer whose text repeats an earlier user message', () => {
+    const earlier = makeUserMsg('continue', { timestamp: '2026-04-26T00:00:00.000Z' });
+    const steer = makeSteerBubble('continue', 'steer-1');
+    // The snapshot has the earlier copy of the same text but no steer row yet.
+    const next = [earlier, makeAssistantMsg('working on it', { timestamp: '2026-04-26T10:00:00.000Z' })];
 
-    expect(result).toHaveLength(1);
-    expect((result[0].raw as any).message.content).toEqual([
-      { type: 'image', src: 'data:image/png;base64,aW1n', mediaType: 'image/png' },
-      { type: 'text', text: '图片里面有啥' },
-    ]);
-  });
-
-  it('does not collapse repeated user messages separated by an assistant reply', () => {
-    const result = dedupeAdjacentUserMessages([
-      makeUserMsg('repeat'),
-      makeAssistantMsg('first answer'),
-      makeUserMsg('repeat'),
-    ]);
+    const result = appendOptimisticMessageIfMissing([earlier, steer], next);
 
     expect(result).toHaveLength(3);
-    expect(result[0].type).toBe('user');
-    expect(result[2].type).toBe('user');
+    expect(result[2]).toBe(steer);
   });
 
-  it('does not collapse adjacent identical user text when timestamps are far apart', () => {
-    const first = makeUserMsg('same text', {
-      timestamp: new Date('2026-07-02T10:00:00.000Z').toISOString(),
-    });
-    const second = makeUserMsg('same text', {
-      timestamp: new Date('2026-07-02T10:01:00.000Z').toISOString(),
-      raw: { uuid: 'user-2', message: { content: [{ type: 'text', text: 'same text' }] } } as any,
+  it('keeps two back-to-back pending steers that are not the tail', () => {
+    const first = makeSteerBubble('yes', 'steer-1');
+    const second = makeSteerBubble('yes', 'steer-2', '2026-04-26T10:00:02.000Z');
+    const tail = makeUserMsg('a normal message', { timestamp: '2026-04-26T10:00:03.000Z' });
+    // The tail is a non-optimistic row, so the old early return would have
+    // dropped both steers before this change.
+    const next = [makeAssistantMsg('answer', { timestamp: '2026-04-26T10:00:00.000Z' })];
+
+    const result = appendOptimisticMessageIfMissing([first, second, tail], next);
+
+    expect(result).toHaveLength(3);
+    expect(result[1]).toBe(first);
+    expect(result[2]).toBe(second);
+  });
+
+  it('does not duplicate a steer the snapshot already carries by id', () => {
+    const steer = makeSteerBubble('continue', 'steer-1');
+    const backendCopy = makeUserMsg('continue', {
+      timestamp: steer.timestamp,
+      raw: { steerId: 'steer-1' } as any,
     });
 
-    const result = dedupeAdjacentUserMessages([first, second]);
+    const result = appendOptimisticMessageIfMissing([steer], [backendCopy]);
+
+    expect(result).toHaveLength(1);
+    expect(result[0]).toBe(backendCopy);
+  });
+
+  it.each([
+    { answerTime: steerTime, steerIndex: 1 },
+    { answerTime: '2026-04-26T10:00:01.001Z', steerIndex: 0 },
+  ])('keeps a folded steer in order before persistence (answer at $answerTime)', ({ answerTime, steerIndex }) => {
+    // The daemon drops the queued_command attachment and Java inserts no live
+    // row, so after the fold the transcript copy is the only one until history
+    // is rewritten. A snapshot without it must not blank the bubble.
+    const settled = makeUserMsg('continue', {
+      steered: true,
+      steerId: 'steer-1',
+      steerPending: false,
+      timestamp: steerTime,
+    });
+
+    const answer = makeAssistantMsg('answer', { timestamp: answerTime });
+    const result = appendOptimisticMessageIfMissing([settled], [answer]);
 
     expect(result).toHaveLength(2);
+    expect(result[steerIndex]).toBe(settled);
+    expect(result[1 - steerIndex]).toBe(answer);
+  });
+
+  it('drops a folded steer bubble once the snapshot carries its persisted copy', () => {
+    const settled = makeUserMsg('continue', {
+      steered: true,
+      steerId: 'steer-1',
+      steerPending: false,
+      timestamp: new Date().toISOString(),
+    });
+    // The rewritten history row is a plain user row with the same text.
+    const persisted = makeUserMsg('continue', { timestamp: new Date().toISOString() });
+
+    const result = appendOptimisticMessageIfMissing([settled], [persisted]);
+
+    expect(result).toHaveLength(1);
+    expect(result[0]).toBe(persisted);
+  });
+
+  it('keeps a folded steer whose text repeats an earlier message until its own copy lands', () => {
+    // The earlier "continue" must not be mistaken for the folded steer's copy.
+    const earlier = makeUserMsg('continue', { timestamp: '2026-04-26T00:00:00.000Z' });
+    const settled = makeUserMsg('continue', {
+      steered: true,
+      steerId: 'steer-1',
+      steerPending: false,
+      timestamp: steerTime,
+    });
+
+    // Snapshot still has only the earlier copy (count 1, unchanged).
+    const result = appendOptimisticMessageIfMissing([earlier, settled], [earlier]);
+    expect(result).toHaveLength(2);
+    expect(result[1]).toBe(settled);
+
+    // Once a second copy arrives, the folded bubble is superseded.
+    const persisted = makeUserMsg('continue', { timestamp: new Date().toISOString() });
+    const superseded = appendOptimisticMessageIfMissing([earlier, settled], [earlier, persisted]);
+    expect(superseded).toHaveLength(2);
+    expect(superseded[1]).toBe(persisted);
+  });
+
+  it('R3: keeps two pending steers with identical text and distinct steerIds across a refresh', () => {
+    // The author reproduced this with two pending "continue" messages one
+    // second apart: different steerIds, but only the first bubble survived a
+    // snapshot refresh. The second bubble (the optimistic tail) was matched to
+    // the first by text+time and collapsed. Pending steers must be matched by
+    // steerId only.
+    const firstTs = '2026-04-26T10:00:01.000Z';
+    const secondTs = '2026-04-26T10:00:02.000Z';
+    const first = makeUserMsg('continue', {
+      isOptimistic: true, steered: true, steerId: 'steer-1', steerPending: true,
+      timestamp: firstTs, raw: { steerId: 'steer-1', steered: true } as any,
+    });
+    const second = makeUserMsg('continue', {
+      isOptimistic: true, steered: true, steerId: 'steer-2', steerPending: true,
+      timestamp: secondTs, raw: { steerId: 'steer-2', steered: true } as any,
+    });
+    // Snapshot knows neither pending steer yet.
+    const next = [makeAssistantMsg('working on it')];
+
+    const result = appendOptimisticMessageIfMissing([first, second], next);
+
+    expect(result.filter(m => m.content === 'continue')).toHaveLength(2);
+    expect(result.some(m => (m as any).steerId === 'steer-1')).toBe(true);
+    expect(result.some(m => (m as any).steerId === 'steer-2')).toBe(true);
+    // The second bubble stays where it happened, not folded into the first.
+    const idx1 = result.findIndex(m => (m as any).steerId === 'steer-1');
+    const idx2 = result.findIndex(m => (m as any).steerId === 'steer-2');
+    expect(idx2).toBeGreaterThan(idx1);
+  });
+
+  it('R3: a pending steer tail is kept when the snapshot row has no matching steerId', () => {
+    const ts = new Date().toISOString();
+    const steer = makeSteerBubble('continue', 'steer-1', ts);
+    // A backend row with the same text/time but NO steerId is not this steer's
+    // copy — it may be another "continue" steer (review item R3). Keep the
+    // pending bubble so it cannot be swallowed by a text-only match.
+    const unrelated = makeUserMsg('continue', { timestamp: ts });
+
+    const result = appendOptimisticMessageIfMissing([steer], [unrelated]);
+
+    expect(result).toHaveLength(2);
+    expect(result.some(m => (m as any).steerId === 'steer-1')).toBe(true);
+
+    // When the snapshot DOES carry the id, the bubble is deduplicated.
+    const withId = makeUserMsg('continue', {
+      timestamp: ts, raw: { steerId: 'steer-1' } as any,
+    });
+    const deduped = appendOptimisticMessageIfMissing([steer], [withId]);
+    expect(deduped).toHaveLength(1);
+    expect(deduped[0]).toBe(withId);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// appendOptimisticMessageIfMissing - steer bubble ordering
+//
+// A steer bubble is a frontend-only row the backend never carries while the
+// turn is live, so every snapshot re-attaches it. Appending it to the end of
+// the list sank it below every row the backend added since - which is what
+// made the "Inserted into this turn" rows pile up at the bottom of the
+// transcript while later normal messages floated above them.
+// ---------------------------------------------------------------------------
+
+describe('appendOptimisticMessageIfMissing steer bubble ordering', () => {
+  const makeSteerBubble = (content: string, steerId: string, timestamp: string): ClaudeMessage =>
+    makeUserMsg(content, {
+      isOptimistic: true,
+      steered: true,
+      steerId,
+      steerPending: true,
+      timestamp,
+      raw: { steerId, steered: true } as any,
+    });
+
+  const makeSettledSteer = (content: string, steerId: string, timestamp: string): ClaudeMessage =>
+    makeUserMsg(content, {
+      steered: true,
+      steerId,
+      steerPending: false,
+      timestamp,
+      raw: { steerId, steered: true } as any,
+    });
+
+  it('keeps a steer bubble above a normal message sent after it', () => {
+    // The user steered at 10:00:01, the CLI answered, then the user sent a
+    // new message at 10:00:03. The steer must stay above that later message.
+    const question = makeUserMsg('do it', { timestamp: '2026-04-26T10:00:00.000Z' });
+    const steer = makeSteerBubble('also check the logs', 'steer-1', '2026-04-26T10:00:01.000Z');
+    const answer = makeAssistantMsg('on it', { timestamp: '2026-04-26T10:00:02.000Z' });
+    const later = makeUserMsg('and now the summary', { timestamp: '2026-04-26T10:00:03.000Z' });
+
+    // The backend snapshot knows about the later message but not the steer.
+    const next = [question, answer, later];
+
+    const result = appendOptimisticMessageIfMissing([question, steer, answer, later], next);
+
+    expect(result).toHaveLength(4);
+    expect(result[1]).toBe(steer);
+    expect(result[2]).toBe(answer);
+    expect(result[3]).toBe(later);
+  });
+
+  it('keeps several steer bubbles in the order they were dispatched', () => {
+    const question = makeUserMsg('do it', { timestamp: '2026-04-26T10:00:00.000Z' });
+    const first = makeSteerBubble('first remark', 'steer-1', '2026-04-26T10:00:01.000Z');
+    const second = makeSteerBubble('second remark', 'steer-2', '2026-04-26T10:00:02.000Z');
+    const answer = makeAssistantMsg('on it', { timestamp: '2026-04-26T10:00:03.000Z' });
+    const later = makeUserMsg('next question', { timestamp: '2026-04-26T10:00:04.000Z' });
+
+    const next = [question, answer, later];
+
+    const result = appendOptimisticMessageIfMissing([question, first, second, answer, later], next);
+
+    expect(result).toHaveLength(5);
+    expect(result[1]).toBe(first);
+    expect(result[2]).toBe(second);
+    expect(result[3]).toBe(answer);
+    expect(result[4]).toBe(later);
+  });
+
+  it('keeps a folded steer bubble above a later normal message after a reload', () => {
+    // History reload: the backend persisted the steer as a plain user row, so
+    // the bubble is superseded. The surviving row must still not sink below
+    // the message the user sent afterwards.
+    const question = makeUserMsg('do it', { timestamp: '2026-04-26T10:00:00.000Z' });
+    const steer = makeSettledSteer('also check the logs', 'steer-1', '2026-04-26T10:00:01.000Z');
+    const answer = makeAssistantMsg('on it', { timestamp: '2026-04-26T10:00:02.000Z' });
+    const later = makeUserMsg('and now the summary', { timestamp: '2026-04-26T10:00:03.000Z' });
+
+    // The snapshot carries the persisted copy of the steer.
+    const persisted = makeUserMsg('also check the logs', { timestamp: '2026-04-26T10:00:01.000Z' });
+    const next = [question, persisted, answer, later];
+
+    const result = appendOptimisticMessageIfMissing([question, steer, answer, later], next);
+
+    expect(result).toHaveLength(4);
+    expect(result[1]).toBe(persisted);
+    expect(result[2]).toBe(answer);
+    expect(result[3]).toBe(later);
+  });
+
+  it('falls back to the end of the list when no row carries a timestamp', () => {
+    // Rows without a usable timestamp carry no ordering opinion, so the bubble
+    // falls back to the end of the list rather than to an arbitrary position.
+    const question = makeUserMsg('do it');
+    const steer = makeSteerBubble('also check the logs', 'steer-1', '2026-04-26T10:00:01.000Z');
+    const answer = makeAssistantMsg('on it');
+    const untimed = [question, answer].map((row) => ({ ...row, timestamp: undefined }));
+
+    const result = appendOptimisticMessageIfMissing([...untimed, steer], untimed);
+
+    expect(result).toHaveLength(3);
+    expect(result[2]).toBe(steer);
+  });
+
+  it('keeps a mid-turn steer below a streaming assistant whose raw.timestamp advanced', () => {
+    // A live assistant row starts before the steer and is updated in place for
+    // the whole turn, while Java keeps the SDK's per-frame raw.timestamp (the
+    // newest content block's finish time). That value is newer than the steer
+    // dispatch, but the bubble still belongs after the row it splits.
+    const question = makeUserMsg('do it', { timestamp: '2026-04-26T10:00:00.000Z' });
+    const steer = makeSteerBubble('also check the logs', 'steer-1', '2026-04-26T10:00:01.000Z');
+    const answer = makeAssistantMsg('on it', {
+      timestamp: '2026-04-26T10:00:00.500Z',
+      raw: {
+        type: 'assistant',
+        timestamp: '2026-04-26T10:00:02.000Z',
+        message: { content: [] },
+      } as any,
+    });
+
+    const result = appendOptimisticMessageIfMissing([question, answer, steer], [question, answer]);
+
+    expect(result.map(m => m.content)).toEqual(['do it', 'on it', 'also check the logs']);
+  });
+
+  it('keeps a steer below earlier replies recreated by a history reload', () => {
+    const old = makeAssistantMsg('old reply', {
+      timestamp: '2026-04-26T10:00:03Z',
+      raw: { timestamp: '2026-04-26T10:00:00Z' },
+    });
+    const question = makeUserMsg('new question', { timestamp: '2026-04-26T10:00:01Z' });
+    const steer = makeSteerBubble('use B', 'steer-1', '2026-04-26T10:00:02Z');
+    const answer = makeAssistantMsg('answer', { timestamp: '2026-04-26T10:00:04Z' });
+    expect(appendOptimisticMessageIfMissing([old, question, steer], [old, question, answer]))
+      .toEqual([old, question, steer, answer]);
+  });
+
+  it('keeps the visible prefix before a steer when the first Java row arrives later', () => {
+    const question = makeUserMsg('new question', { timestamp: '2026-04-26T10:00:00Z' });
+    const partial = makeAssistantMsg('before', { timestamp: '2026-04-26T10:00:01Z' });
+    const steer = {
+      ...makeSettledSteer('use B', 's', '2026-04-26T10:00:02Z'),
+      steerBoundary: { text: 'before', blockCount: 1 },
+    };
+    const combined = makeAssistantMsg('beforeafter', { timestamp: '2026-04-26T10:00:03Z' });
+    const actual = appendOptimisticMessageIfMissing([question, partial, steer], [question, combined]);
+    expect(actual).toEqual([question, combined, steer]);
+  });
+
+  it('reads the visible prefix from raw blocks when the assistant has no content string', () => {
+    const question = makeUserMsg('new question', { timestamp: '2026-04-26T10:00:00Z' });
+    const partial = makeAssistantMsg('before', { timestamp: '2026-04-26T10:00:01Z' });
+    const steer = {
+      ...makeSettledSteer('use B', 's', '2026-04-26T10:00:02Z'),
+      steerBoundary: { text: 'before', blockCount: 1 },
+    };
+    const combined = makeAssistantMsg('', {
+      timestamp: '2026-04-26T10:00:03Z',
+      raw: { type: 'assistant', message: { content: [{ type: 'text', text: 'beforeafter' }] } } as any,
+    });
+    const actual = appendOptimisticMessageIfMissing([question, partial, steer], [question, combined]);
+    expect(actual).toEqual([question, combined, steer]);
+  });
+
+  it('reads the visible prefix from raw JSON strings when the content string is empty', () => {
+    const question = makeUserMsg('new question', { timestamp: '2026-04-26T10:00:00Z' });
+    const partial = makeAssistantMsg('before', { timestamp: '2026-04-26T10:00:01Z' });
+    const steer = {
+      ...makeSettledSteer('use B', 's', '2026-04-26T10:00:02Z'),
+      steerBoundary: { text: 'before', blockCount: 1 },
+    };
+    const combined = makeAssistantMsg('', {
+      timestamp: '2026-04-26T10:00:03Z',
+      raw: JSON.stringify({ type: 'assistant', message: { content: [{ type: 'text', text: 'beforeafter' }] } }),
+    });
+    const actual = appendOptimisticMessageIfMissing([question, partial, steer], [question, combined]);
+    expect(actual).toEqual([question, combined, steer]);
+  });
+
+  it('does not pass a later reply that repeats the steered prefix', () => {
+    const question = makeUserMsg('new question', { timestamp: '2026-04-26T10:00:00Z' });
+    const partial = makeAssistantMsg('before', { timestamp: '2026-04-26T10:00:01Z' });
+    const steer = {
+      ...makeSettledSteer('use B', 's', '2026-04-26T10:00:02Z'),
+      steerBoundary: { text: 'before', blockCount: 1 },
+    };
+    const combined = makeAssistantMsg('beforeafter', { timestamp: '2026-04-26T10:00:03Z' });
+    const repeated = makeAssistantMsg('beforeafter', { timestamp: '2026-04-26T10:00:04Z' });
+    const actual = appendOptimisticMessageIfMissing(
+      [question, partial, steer],
+      [question, combined, repeated],
+    );
+    expect(actual).toEqual([question, combined, steer, repeated]);
+  });
+
+  it('keeps an earlier local cut before a later persisted steer row', () => {
+    const question = makeUserMsg('new question', { timestamp: '2026-04-26T10:00:00Z' });
+    const answer = makeAssistantMsg('beforebetween', { timestamp: '2026-04-26T10:00:00Z' });
+    const first = makeSettledSteer('use B', 'first', '2026-04-26T10:00:02Z');
+    const second = makeSettledSteer('use C', 'second', '2026-04-26T10:00:03Z');
+    const persistedSecond = makeUserMsg('use C', {
+      timestamp: '2026-04-26T10:00:00Z',
+      raw: { steered: true, steerId: 'second' } as any,
+    });
+    const after = makeAssistantMsg('after', { timestamp: '2026-04-26T10:00:00Z' });
+    const actual = appendOptimisticMessageIfMissing(
+      [question, answer, first, second],
+      [question, answer, persistedSecond, after],
+    );
+    expect(actual.map(m => m.content)).toEqual(['new question', 'beforebetween', 'use B', 'use C', 'after']);
+  });
+
+  it('keeps a pending steer tail above a row the backend added after it', () => {
+    // The steer bubble is the optimistic tail: the normal merge path owns it.
+    // It must still land above the later row instead of sinking to the bottom.
+    const steer = makeSteerBubble('also check the logs', 'steer-1', '2026-04-26T10:00:01.000Z');
+    const answer = makeAssistantMsg('on it', { timestamp: '2026-04-26T10:00:02.000Z' });
+    const later = makeUserMsg('and now the summary', { timestamp: '2026-04-26T10:00:03.000Z' });
+
+    const result = appendOptimisticMessageIfMissing([steer], [answer, later]);
+
+    expect(result).toHaveLength(3);
+    expect(result[0]).toBe(steer);
+    expect(result[1]).toBe(answer);
+    expect(result[2]).toBe(later);
   });
 });
 
@@ -799,6 +1085,14 @@ describe('dedupeAdjacentUserMessages', () => {
 // ---------------------------------------------------------------------------
 
 describe('preserveLastAssistantIdentity', () => {
+  it('keeps a new reply identity when the prompt and its answer arrive together', () => {
+    const prev = [makeAssistantMsg('old reply', { timestamp: '2026-04-26T10:00:00Z' })];
+    const next = [...prev, makeUserMsg('next question'), makeAssistantMsg('new reply', {
+      timestamp: '2026-04-26T10:00:02Z', raw: { uuid: 'new' },
+    })];
+    expect(preserveLastAssistantIdentity(prev, next, findLastAssistantIndex)).toBe(next);
+  });
+
   it('returns nextList unchanged when prevList has no assistant', () => {
     const prev = [makeUserMsg('hello')];
     const next = [makeAssistantMsg('response')];
@@ -1047,6 +1341,98 @@ describe('preserveLatestMessagesOnShrink', () => {
     expect(result[0]).toBe(compactSummary);
     expect(result[1]).toBe(historyUser);
   });
+
+  it('does NOT duplicate a confirmed user message that the positional shrink tail still holds', () => {
+    // The frontend has one more row before the new turn than the snapshot (split vs merged
+    // assistant), so the tail slice starts at the already-confirmed (non-optimistic) user row.
+    const hi = makeUserMsg('hi');
+    const question = makeUserMsg('merge to dev and push');
+    const streaming = makeAssistantMsg('', { isStreaming: true, __turnId: 7 });
+    const prev = [hi, makeAssistantMsg('part1'), makeAssistantMsg('part2'), question, streaming];
+
+    const backendQuestion = makeUserMsg('merge to dev and push');
+    const next = [hi, makeAssistantMsg('part1part2'), backendQuestion];
+
+    const result = preserveLatestMessagesOnShrink(prev, next, 'claude');
+    expect(result.filter((m) => m.content === 'merge to dev and push')).toHaveLength(1);
+    expect(result).toEqual([...next, streaming]);
+  });
+
+  it('does not repeat a merged fragment when the coalesced turn contains a tool call', () => {
+    const toolUse = () => makeAssistantMsg('', {
+      raw: { message: { content: [{ type: 'tool_use', id: 'cmd-1', name: 'shell_command', input: {} }] } } as any,
+    });
+    const toolResult = () => makeUserMsg('', {
+      raw: { message: { content: [{ type: 'tool_result', tool_use_id: 'cmd-1', content: 'ok' }] } } as any,
+    });
+    const start = makeUserMsg('start');
+    const followUp = makeUserMsg('continue', { isOptimistic: true });
+    const reply = makeAssistantMsg('OK', { isStreaming: true, __turnId: 2 });
+    const prev = [start, toolUse(), toolResult(), makeAssistantMsg('A'), makeAssistantMsg('B'), followUp, reply];
+    const next = [start, toolUse(), toolResult(), makeAssistantMsg('AB')];
+
+    const result = preserveLatestMessagesOnShrink(prev, next, 'claude');
+    expect(result.map(m => m.content)).toEqual(['start', '', '', 'AB', 'continue', 'OK']);
+  });
+
+  it('keeps a repeated user text from the new turn when the stale snapshot only has the older copy', () => {
+    const older = makeUserMsg('continue');
+    const newer = makeUserMsg('continue', { isOptimistic: true });
+    const prev = [older, makeAssistantMsg('a1'), makeAssistantMsg('a1 extra'), newer];
+    const next = [older, makeAssistantMsg('a1')];
+
+    const result = preserveLatestMessagesOnShrink(prev, next, 'claude');
+    expect(result.filter((m) => m.content === 'continue')).toHaveLength(2);
+    expect(result[result.length - 1]).toBe(newer);
+  });
+
+  it('does NOT re-append a finalized streaming assistant the snapshot already contains (turn-id match)', () => {
+    // Regression for duplicated response: after a turn ends, the finalized bubble
+    // keeps its __turnId for the merge-guard window. A background reload snapshot
+    // that is transiently shorter must not have that assistant preserved on top of
+    // its own copy of the same turn.
+    const user = makeUserMsg('question', { timestamp: '2024-01-01T00:00:00.000Z' });
+    const finalizedAssistant = makeAssistantMsg('THE ANSWER', { __turnId: 7, isStreaming: false });
+    const prev = [user, finalizedAssistant]; // length 2
+
+    // Snapshot from reload: same turn present (backend copy, no __turnId), but the
+    // list is momentarily shorter (e.g. tool_result tail not flushed yet).
+    const snapshotAssistant = makeAssistantMsg('THE ANSWER');
+    const next = [snapshotAssistant]; // length 1 < 2, triggers shrink
+
+    const result = preserveLatestMessagesOnShrink(prev, next, 'claude');
+    // Must NOT duplicate the answer.
+    expect(result).toHaveLength(1);
+    expect(result[0]).toBe(snapshotAssistant);
+  });
+
+  it('does NOT re-append a finalized assistant matched by text when turn ids differ', () => {
+    const user = makeUserMsg('question', { timestamp: '2024-01-01T00:00:00.000Z' });
+    const finalizedAssistant = makeAssistantMsg('duplicated answer', { __turnId: 12 });
+    const prev = [user, finalizedAssistant];
+
+    // Backend copy carries no __turnId; only the text identifies it.
+    const snapshotAssistant = makeAssistantMsg('duplicated answer');
+    const next = [snapshotAssistant];
+
+    const result = preserveLatestMessagesOnShrink(prev, next, 'claude');
+    expect(result).toHaveLength(1);
+    expect(result[0]).toBe(snapshotAssistant);
+  });
+
+  it('still preserves a tail assistant the snapshot does NOT contain', () => {
+    // Guard against over-dedup: a genuinely missing turn must still be preserved.
+    const user = makeUserMsg('question', { timestamp: '2024-01-01T00:00:00.000Z' });
+    const tailAssistant = makeAssistantMsg('unique tail answer', { __turnId: 9 });
+    const prev = [user, tailAssistant];
+
+    const unrelated = makeAssistantMsg('a completely different earlier answer');
+    const next = [unrelated]; // shorter, and does not contain the tail turn
+
+    const result = preserveLatestMessagesOnShrink(prev, next, 'claude');
+    expect(result).toHaveLength(2);
+    expect(result[1]).toBe(tailAssistant);
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -1108,6 +1494,20 @@ describe('preserveLastAssistantIdentity — turn ID guards', () => {
 // ---------------------------------------------------------------------------
 
 describe('stripDuplicateTrailingToolMessages', () => {
+  it('does not inspect historical raw blocks for a text-only tail', () => {
+    let reads = 0;
+    const earlier = {
+      ...makeAssistantMsg('earlier'),
+      get raw() {
+        reads++;
+        return { message: { content: [] } };
+      },
+    };
+    const list = [earlier, makeAssistantMsg('plain text')];
+    expect(stripDuplicateTrailingToolMessages(list, 'codex')).toBe(list);
+    expect(reads).toBe(0);
+  });
+
   it('removes duplicated trailing tool-only messages in Codex snapshots', () => {
     const list = [
       makeAssistantMsg('', {
@@ -1224,6 +1624,32 @@ describe('ensureStreamingAssistantInList', () => {
     expect(list).toBe(result);
     expect(streamingIndex).toBe(-1);
   });
+
+  it('does not duplicate when the snapshot copy matches by TEXT but lacks __turnId (primary path)', () => {
+    // Regression for duplicated response: the backend's persisted copy carries a
+    // fresh timestamp and no __turnId. A turn-id-only check would append the
+    // streaming bubble on top of it. Text match must recognize it as present.
+    const streamingMsg = makeAssistantMsg('THE ANSWER', { __turnId: 4, isStreaming: true });
+    const prev = [makeUserMsg('q'), streamingMsg];
+    const backendCopy = makeAssistantMsg('THE ANSWER', { timestamp: '2024-09-09T09:09:09.000Z' });
+    const result = [makeUserMsg('q'), backendCopy];
+
+    const { list, streamingIndex } = ensureStreamingAssistantInList(prev, result, true, 4);
+    expect(list).toBe(result);
+    expect(streamingIndex).toBe(1);
+  });
+
+  it('does not duplicate when the snapshot copy matches by TEXT but lacks __turnId (fallback path)', () => {
+    const streamingMsg = makeAssistantMsg('THE ANSWER', { __turnId: 8, isStreaming: true });
+    const prev = [makeUserMsg('q'), streamingMsg];
+    const backendCopy = makeAssistantMsg('THE ANSWER', { timestamp: '2024-09-09T09:09:09.000Z' });
+    const result = [makeUserMsg('q'), backendCopy];
+
+    // Refs cleared → fallback path.
+    const { list, streamingIndex } = ensureStreamingAssistantInList(prev, result, false, 0);
+    expect(list).toBe(result);
+    expect(streamingIndex).toBe(-1);
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -1240,6 +1666,26 @@ describe('ensureStreamingAssistantInList', () => {
 // ---------------------------------------------------------------------------
 
 describe('preserveStreamingAssistantContent — raw blocks protection', () => {
+  it('uses nested blocks on both sides, including thinking stored in the text field', () => {
+    const flat = [{ type: 'text' as const, text: 'flat snapshot' }];
+    const previous = makeAssistantMsg('', { raw: {
+      content: [{ type: 'text', text: 'stale flat text' }],
+      message: { content: [{ type: 'thinking', text: 'plan ahead' }, { type: 'text', text: 'full reply' }] },
+    } });
+    const incoming = makeAssistantMsg('', { raw: {
+      content: flat,
+      message: { content: [{ type: 'text', text: 'full' }, { type: 'thinking', thinking: 'plan' }] },
+    } });
+    const [merged] = preserveStreamingAssistantContent(
+      [previous], [incoming], ref(true), ref(''), findLastAssistantIndex, patchAssistantForStreaming,
+    );
+    expect(merged.raw).toEqual({
+      content: flat,
+      message: { content: [{ type: 'text', text: 'full reply' },
+        { type: 'thinking', thinking: 'plan ahead', text: 'plan ahead' }] },
+    });
+  });
+
   // Helper: extract text from raw blocks
   const getRawTextAt = (msg: ClaudeMessage, blockIdx = 0): string | undefined =>
     ((msg.raw as any)?.message?.content?.[blockIdx] as any)?.text;
@@ -1362,5 +1808,342 @@ describe('preserveStreamingAssistantContent — raw blocks protection', () => {
     expect(blocks[0].type).toBe('thinking');
     expect((blocks[0].thinking as string).length).toBe(longThinking.length);
     expect(blocks[1].text).toBe('answer');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// mergeRawBlocksForFinalization — structural survivors keep their position
+// ---------------------------------------------------------------------------
+
+const rawWithBlocks = (blocks: unknown[]): Record<string, unknown> => ({
+  message: { content: blocks },
+});
+
+const toolUse = (id: string): Record<string, unknown> => ({
+  type: 'tool_use', id, name: 'Bash', input: { command: 'ls' },
+});
+
+const textBlock = (text: string): Record<string, unknown> => ({ type: 'text', text });
+
+const blocksOf = (raw: unknown): unknown[] =>
+  ((raw as Record<string, unknown>)?.message as { content?: unknown[] })?.content ?? [];
+
+const typesOf = (raw: unknown): string[] =>
+  blocksOf(raw).map((block) => (block as { type?: string })?.type ?? '?');
+
+describe('mergeRawBlocksForFinalization', () => {
+  it('preserves nested block order and flat metadata on repeated serialized snapshots', () => {
+    const result = { type: 'tool_result', tool_use_id: 'a', content: 'done' };
+    const previous = rawWithBlocks([toolUse('a'), result, textBlock('答🧩')]);
+    const updatedTool = { ...toolUse('a'), input: { command: 'pwd' } };
+    const snapshot = {
+      uuid: 'backend',
+      content: [textBlock('flat')],
+      message: { stop_reason: 'end_turn', content: [updatedTool, textBlock('答')] },
+    };
+    const encoded = JSON.stringify(snapshot);
+    const merged = mergeRawBlocksForFinalization(JSON.stringify(previous), encoded);
+    expect(merged).toEqual({
+      ...snapshot,
+      message: { stop_reason: 'end_turn', content: [updatedTool, result, textBlock('答🧩')] },
+    });
+    expect(mergeRawBlocksForFinalization(merged, encoded)).toEqual(merged);
+  });
+
+  it('keeps distinct images with the same length and data URL prefix', () => {
+    const prefix = `data:image/png;base64,${'A'.repeat(100)}`;
+    const first = { type: 'image', src: `${prefix}B` };
+    const second = { type: 'image', src: `${prefix}C` };
+
+    expect(blocksOf(mergeRawBlocksForFinalization(rawWithBlocks([first]), rawWithBlocks([second]))))
+      .toEqual([first, second]);
+  });
+
+  it('keeps streamed text when the backend reorders thinking and text', () => {
+    const previous = rawWithBlocks([
+      { type: 'thinking', thinking: 'private reasoning' },
+      textBlock('answer with the final suffix'),
+    ]);
+    const backend = rawWithBlocks([
+      textBlock('answer'),
+      { type: 'thinking', thinking: 'private' },
+    ]);
+
+    expect(blocksOf(mergeRawBlocksForFinalization(previous, backend))).toEqual([
+      textBlock('answer with the final suffix'),
+      { type: 'thinking', thinking: 'private reasoning', text: 'private reasoning' },
+    ]);
+  });
+
+  it('does not fill empty visible text with reasoning', () => {
+    const previous = rawWithBlocks([{ type: 'thinking', thinking: 'private reasoning' }]);
+    const backend = rawWithBlocks([textBlock(''), { type: 'thinking', thinking: 'private' }]);
+
+    expect(blocksOf(mergeRawBlocksForFinalization(previous, backend))[0]).toEqual(textBlock(''));
+  });
+
+  it('recognises exactly the mirrored set of block types', () => {
+    // Java keeps its own copy of these rules in MessageStructure.structuralBlockKey
+    // and cannot share this code. This list is the contract between them: adding a
+    // block type on one side alone fails here (or in MessageStructureTest), which
+    // is the only warning available before the two silently disagree about which
+    // blocks are structural — Java's copy decides whether a history reload is
+    // dropped, this one whether a tool card survives a finalize merge.
+    expect([...STRUCTURAL_BLOCK_TYPES]).toEqual(['tool_use', 'tool_result', 'attachment', 'image']);
+
+    // Every advertised type must actually produce a key. The UI holds each
+    // candidate block and the backend omits it, so a type that stops being
+    // recognised shows up as a survivor the merge failed to keep.
+    for (const type of STRUCTURAL_BLOCK_TYPES) {
+      const block = {
+        type,
+        id: 'probe',
+        tool_use_id: 'probe',
+        fileName: 'probe',
+        src: 'probe',
+      };
+      const merged = mergeRawBlocksForFinalization(
+        rawWithBlocks([block]),
+        rawWithBlocks([{ type: 'text', text: 'final' }]),
+      );
+      expect(typesOf(merged), `type ${type} must be recognised`).toContain(type);
+    }
+  });
+
+  it('rejects empty and non-string identities like the Java mirror', () => {
+    // Pinned against MessageStructure.structuralBlockKey: an empty or non-string
+    // identity field yields no key on either side. Exercised through the merge:
+    // an unidentifiable block must NOT survive when the backend omits it.
+    const merged = mergeRawBlocksForFinalization(
+      rawWithBlocks([
+        { type: 'image', src: '' },
+        { type: 'tool_use', id: 123, name: 'Bash' },
+      ]),
+      rawWithBlocks([{ type: 'text', text: 'final' }]),
+    );
+    expect(typesOf(merged)).toEqual(['text']);
+  });
+
+  it('keeps a tool_use the backend snapshot dropped, above the final text', () => {
+    // The pending snapshot lags: it carries only the trailing text, while the UI
+    // already observed the tool call that preceded it. Appending the survivor
+    // would jump the tool card below the answer it produced.
+    const previous = rawWithBlocks([toolUse('tool-1'), textBlock('partial')]);
+    const backend = rawWithBlocks([textBlock('final answer')]);
+
+    const merged = mergeRawBlocksForFinalization(previous, backend);
+
+    expect(typesOf(merged)).toEqual(['tool_use', 'text']);
+    expect((blocksOf(merged)[0] as { id: string }).id).toBe('tool-1');
+    expect((blocksOf(merged)[1] as { text: string }).text).toBe('final answer');
+  });
+
+  it('anchors a survivor to the backend block it sat below', () => {
+    // Backend grew a tool_use the UI never saw. The survivor's position is defined
+    // by its anchor (tool-1), not by its old index, so it must stay directly after
+    // tool-1 rather than drifting a slot.
+    const previous = rawWithBlocks([toolUse('tool-1'), toolUse('tool-2')]);
+    const backend = rawWithBlocks([toolUse('tool-1'), toolUse('tool-3')]);
+
+    const merged = mergeRawBlocksForFinalization(previous, backend);
+
+    expect(typesOf(merged)).toEqual(['tool_use', 'tool_use', 'tool_use']);
+    const ids = blocksOf(merged).map((block) => (block as { id: string }).id);
+    expect(ids).toEqual(['tool-1', 'tool-2', 'tool-3']);
+  });
+
+  it('keeps a survivor that sat above every backend block at the front', () => {
+    const previous = rawWithBlocks([toolUse('tool-1'), textBlock('draft')]);
+    const backend = rawWithBlocks([textBlock('answer')]);
+
+    const merged = mergeRawBlocksForFinalization(previous, backend);
+
+    expect(typesOf(merged)).toEqual(['tool_use', 'text']);
+  });
+
+  it('falls back to the backend when the UI holds no structure to protect', () => {
+    const previous = rawWithBlocks([textBlock('draft')]);
+    const backend = rawWithBlocks([textBlock('answer')]);
+
+    const merged = mergeRawBlocksForFinalization(previous, backend);
+
+    expect(typesOf(merged)).toEqual(['text']);
+    expect((blocksOf(merged)[0] as { text: string }).text).toBe('answer');
+  });
+
+  it('accepts a JSON string on either side', () => {
+    const previous = JSON.stringify(rawWithBlocks([toolUse('tool-1')]));
+    const backend = rawWithBlocks([textBlock('answer')]);
+
+    const merged = mergeRawBlocksForFinalization(previous, backend);
+
+    expect(typesOf(merged)).toEqual(['tool_use', 'text']);
+  });
+
+  it('returns the previous raw when the backend raw cannot be parsed', () => {
+    const previous = rawWithBlocks([textBlock('kept')]);
+
+    expect(mergeRawBlocksForFinalization(previous, undefined)).toBe(previous);
+    expect(mergeRawBlocksForFinalization(previous, '{not json')).toBe(previous);
+  });
+
+  it('treats an image as structural identity, not as payload', () => {
+    const src = `data:image/png;base64,${'A'.repeat(4096)}`;
+    const previous = rawWithBlocks([{ type: 'image', src }]);
+    const backend = rawWithBlocks([textBlock('answer')]);
+
+    const merged = mergeRawBlocksForFinalization(previous, backend);
+
+    expect(typesOf(merged)).toEqual(['image', 'text']);
+  });
+
+  // A backend snapshot that carries no content array at all still parses — a
+  // metadata-only assistant row ({uuid, type, message:{stop_reason}}) is exactly
+  // that shape. Every block the UI holds is then unpartnered, and taking the
+  // backend as the result would erase the whole streamed turn.
+  it('keeps every block when the backend carries no content array', () => {
+    const previous = rawWithBlocks([
+      textBlock('let me check'),
+      toolUse('tool-1'),
+      textBlock('the answer'),
+    ]);
+    const backend = { uuid: 'u1', type: 'assistant', message: { stop_reason: 'end_turn' } };
+
+    const merged = mergeRawBlocksForFinalization(previous, backend);
+
+    expect(typesOf(merged)).toEqual(['text', 'tool_use', 'text']);
+    expect(merged).toMatchObject({ uuid: 'u1' });
+  });
+
+  it('keeps every block when the backend content array is empty', () => {
+    const previous = rawWithBlocks([textBlock('let me check'), toolUse('tool-1')]);
+    const backend = rawWithBlocks([]);
+
+    expect(typesOf(mergeRawBlocksForFinalization(previous, backend)))
+      .toEqual(['text', 'tool_use']);
+  });
+
+  // The backend dropped only the trailing text while keeping the tool card. The
+  // survivor's partner is absent, so it must be re-inserted after its anchor
+  // rather than at the front, which would render the answer above the tool call
+  // that produced it.
+  it('re-inserts a text block the backend dropped after its anchor', () => {
+    const previous = rawWithBlocks([
+      textBlock('let me check'),
+      toolUse('tool-1'),
+      textBlock('the answer'),
+    ]);
+    const backend = rawWithBlocks([textBlock('let me check'), toolUse('tool-1')]);
+
+    const merged = mergeRawBlocksForFinalization(previous, backend);
+
+    expect(typesOf(merged)).toEqual(['text', 'tool_use', 'text']);
+    expect((blocksOf(merged)[2] as { text: string }).text).toBe('the answer');
+  });
+
+  // Pairing is per type, so a thinking block never consumes a text block's
+  // partner. Counting the combined text-like sequence would leave the trailing
+  // text unpartnered here and emit it twice.
+  it('pairs thinking and text against their own type', () => {
+    const previous = rawWithBlocks([
+      { type: 'thinking', thinking: 'reasoning' },
+      textBlock('answer'),
+    ]);
+    const backend = rawWithBlocks([textBlock('answer')]);
+
+    const merged = mergeRawBlocksForFinalization(previous, backend);
+
+    expect(typesOf(merged)).toEqual(['thinking', 'text']);
+    expect(blocksOf(merged).filter((block) => (block as { type?: string }).type === 'text'))
+      .toHaveLength(1);
+  });
+
+  it('counts thinking blocks separately when choosing survivors', () => {
+    const previous = rawWithBlocks([
+      { type: 'thinking', thinking: 'first pass' },
+      { type: 'thinking', thinking: 'second pass' },
+    ]);
+    const backend = rawWithBlocks([{ type: 'thinking', thinking: 'first pass' }]);
+
+    const merged = mergeRawBlocksForFinalization(previous, backend);
+
+    expect(typesOf(merged)).toEqual(['thinking', 'thinking']);
+  });
+});
+
+describe('chooseEndedStreamingContent', () => {
+  it('keeps a snapshot that continues the streamed prefix', () => {
+    expect(chooseEndedStreamingContent('лайфхак св', 'лайфхак связки с Home Assistant.'))
+      .toBe('лайфхак связки с Home Assistant.');
+  });
+
+  it('keeps the streamed buffer when the snapshot is shorter or unrelated', () => {
+    expect(chooseEndedStreamingContent('полный ответ', 'полный')).toBe('полный ответ');
+    expect(chooseEndedStreamingContent('alpha', 'beta and more')).toBe('alpha');
+    expect(chooseEndedStreamingContent('', 'only snapshot')).toBe('only snapshot');
+  });
+});
+
+describe('ensureRawTextCovers', () => {
+  it('appends the missing tail onto the last text block', () => {
+    const raw = { message: { content: [{ type: 'tool_use', id: 't' }, { type: 'text', text: 'лайфхак св' }] } };
+    const covered = ensureRawTextCovers(raw, 'beforeлайфхак связки');
+    // joined text is only the text block; a full content that does not start with it is left alone
+    expect(covered).toBe(raw);
+    const extended = ensureRawTextCovers(raw, 'лайфхак связки с Home Assistant.');
+    expect((extended as { message: { content: Array<{ text?: string }> } }).message.content[1].text)
+      .toBe('лайфхак связки с Home Assistant.');
+  });
+
+  it('pushes a text block after a trailing non-text block or wraps unparseable raw', () => {
+    const toolOnlyRaw = { message: { content: [{ type: 'tool_use', id: 't' }] } };
+    const withPushedText = ensureRawTextCovers(toolOnlyRaw, 'Hello world') as {
+      message: { content: Array<{ type: string; text?: string }> };
+    };
+    expect(withPushedText.message.content).toEqual([
+      { type: 'tool_use', id: 't' },
+      { type: 'text', text: 'Hello world' },
+    ]);
+
+    const wrapped = ensureRawTextCovers(undefined, 'Hello world');
+    expect(wrapped).toEqual({
+      message: { content: [{ type: 'text', text: 'Hello world' }] },
+    });
+
+    const multiSegmentRaw = {
+      message: {
+        content: [
+          { type: 'text', text: 'Step 1. ' },
+          { type: 'tool_use', id: 't' },
+          { type: 'text', text: 'Step 2' },
+        ],
+      },
+    };
+    const extendedMulti = ensureRawTextCovers(multiSegmentRaw, 'Step 1. Step 2 done.') as {
+      message: { content: Array<{ type: string; id?: string; text?: string }> };
+    };
+    expect(extendedMulti.message.content).toEqual([
+      { type: 'text', text: 'Step 1. ' },
+      { type: 'tool_use', id: 't' },
+      { type: 'text', text: 'Step 2 done.' },
+    ]);
+
+    const preToolTextRaw = {
+      message: {
+        content: [
+          { type: 'text', text: 'Step 1. ' },
+          { type: 'tool_use', id: 't' },
+        ],
+      },
+    };
+    const pushedPostToolSuffix = ensureRawTextCovers(preToolTextRaw, 'Step 1. Step 2 done.') as {
+      message: { content: Array<{ type: string; id?: string; text?: string }> };
+    };
+    expect(pushedPostToolSuffix.message.content).toEqual([
+      { type: 'text', text: 'Step 1. ' },
+      { type: 'tool_use', id: 't' },
+      { type: 'text', text: 'Step 2 done.' },
+    ]);
+    expect(ensureRawTextCovers(preToolTextRaw, 'Step 1. ')).toBe(preToolTextRaw);
   });
 });

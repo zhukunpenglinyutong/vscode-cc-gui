@@ -8,7 +8,6 @@
     height: 100%;
 }
 
-/* Claude / Codex provider switch (v0.4.9 isolated MCP tabs) */
 .mcp-settings-shell {
     display: flex;
     flex-direction: column;
@@ -18,30 +17,28 @@
 
 .mcp-provider-tabs {
     display: flex;
-    gap: 4px;
-    padding: 3px;
-    width: fit-content;
+    gap: 0;
+    padding: 4px;
+    width: 100%;
     border: 1px solid var(--border-primary);
-    border-radius: 8px;
+    border-radius: 6px;
     background: var(--bg-secondary);
 }
 
 .mcp-provider-tabs button {
     display: inline-flex;
+    flex: 1;
     align-items: center;
+    justify-content: center;
     gap: 6px;
+    min-height: 30px;
     padding: 6px 12px;
     border: 0;
-    border-radius: 6px;
+    border-radius: 4px;
     background: transparent;
     color: var(--text-secondary);
     cursor: pointer;
     font-size: 13px;
-    line-height: 1.2;
-}
-
-.mcp-provider-tabs button .codicon {
-    font-size: 14px;
 }
 
 .mcp-provider-tabs button:hover {
@@ -50,7 +47,7 @@
 }
 
 .mcp-provider-tabs button.active {
-    background: var(--accent-primary);
+    background: var(--button-primary-background, var(--accent-primary));
     color: var(--text-white);
 }
 
@@ -294,22 +291,6 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-}
-
-.scope-badge {
-    flex-shrink: 0;
-    padding: 1px 6px;
-    border-radius: 4px;
-    font-size: 10px;
-    font-weight: 500;
-    line-height: 1.4;
-    border: 1px solid var(--vscode-widget-border, rgba(128, 128, 128, 0.35));
-    color: var(--text-secondary);
-
-    &.scope-local {
-        color: var(--vscode-charts-blue, #3794ff);
-        border-color: var(--vscode-charts-blue, #3794ff);
-    }
 }
 
 .status-indicator {
@@ -752,8 +733,8 @@
 
 /* 弹窗主体 */
 .dialog {
-    background: var(--bg-primary);
-    border: 1px solid var(--border-primary);
+    background: var(--vscode-editor-background, var(--bg-primary));
+    border: 1px solid var(--vscode-panel-border, var(--border-primary));
     border-radius: 8px;
     width: 90%;
     max-width: 700px;
@@ -781,14 +762,14 @@
     justify-content: space-between;
     align-items: center;
     padding: 16px 20px;
-    border-bottom: 1px solid var(--border-primary);
+    border-bottom: 1px solid var(--vscode-panel-border, var(--border-primary));
 }
 
 .dialog-header h3 {
     margin: 0;
     font-size: 16px;
     font-weight: 600;
-    color: var(--text-primary);
+    color: var(--vscode-foreground, var(--text-primary));
 }
 
 .header-actions {
@@ -799,18 +780,18 @@
 
 .mode-btn {
     padding: 6px 12px;
-    border: 1px solid var(--border-primary);
+    border: 1px solid var(--vscode-panel-border, var(--border-primary));
     border-radius: 4px;
-    background: var(--bg-secondary);
-    color: var(--text-primary);
+    background: var(--vscode-input-background, var(--bg-secondary));
+    color: var(--vscode-foreground, var(--text-primary));
     font-size: 12px;
     cursor: default;
 }
 
 .mode-btn.active {
-    background: var(--bg-active);
-    border-color: var(--bg-active);
-    color: var(--text-white);
+    background: var(--vscode-button-secondaryBackground, #5a5d5e);
+    border-color: var(--vscode-button-secondaryBackground, #5a5d5e);
+    color: var(--vscode-button-secondaryForeground, #ffffff);
 }
 
 [data-theme="light"] .mode-btn.active {
@@ -829,13 +810,13 @@
     border: none;
     border-radius: 4px;
     background: transparent;
-    color: var(--text-primary);
+    color: var(--vscode-foreground, var(--text-primary));
     cursor: pointer;
     transition: background-color 0.2s;
 }
 
 .close-btn:hover {
-    background: var(--bg-hover);
+    background: var(--vscode-toolbar-hoverBackground, rgba(255, 255, 255, 0.1));
 }
 
 /* 弹窗内容区 */
@@ -848,62 +829,16 @@
 .dialog-desc {
     margin: 0 0 16px 0;
     font-size: 13px;
-    color: var(--text-secondary);
+    color: var(--vscode-descriptionForeground, var(--text-secondary));
     line-height: 1.5;
-}
-
-/* 作用域选择行 */
-.mcp-scope-row {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    margin: 0 0 16px 0;
-    flex-wrap: wrap;
-}
-
-.mcp-scope-label {
-    font-size: 13px;
-    font-weight: 500;
-    color: var(--text-primary);
-    flex-shrink: 0;
-}
-
-.mcp-scope-select {
-    height: 28px;
-    padding: 0 28px 0 10px;
-    border: 1px solid var(--border-secondary);
-    border-radius: 6px;
-    background: var(--vscode-dropdown-background, var(--bg-secondary));
-    color: var(--text-primary);
-    font-size: 13px;
-    cursor: pointer;
-    appearance: none;
-    background-image: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 16 16' fill='none' stroke='%23888' stroke-width='1.5'%3E%3Cpath d='M4 6l4 4 4-4'/%3E%3C/svg%3E");
-    background-repeat: no-repeat;
-    background-position: right 8px center;
-
-    &:hover {
-        border-color: var(--vscode-focusBorder, var(--accent-color));
-    }
-
-    &:focus {
-        outline: none;
-        border-color: var(--vscode-focusBorder, var(--accent-color));
-    }
-}
-
-.mcp-scope-hint {
-    font-size: 12px;
-    color: var(--text-secondary);
-    line-height: 1.4;
 }
 
 /* JSON 编辑器 */
 .json-editor {
     display: flex;
-    border: 1px solid var(--border-secondary);
+    border: 1px solid var(--vscode-input-border, var(--border-secondary));
     border-radius: 6px;
-    background: var(--bg-secondary);
+    background: var(--vscode-input-background, var(--bg-secondary));
     overflow: hidden;
     min-height: 300px;
     max-height: 400px;
@@ -912,7 +847,7 @@
 .line-numbers {
     padding: 12px 8px;
     background: rgba(128, 128, 128, 0.1);
-    border-right: 1px solid var(--border-primary);
+    border-right: 1px solid var(--vscode-panel-border, var(--border-primary));
     user-select: none;
     overflow-y: hidden;
 }
@@ -921,7 +856,7 @@
     font-family: var(--idea-editor-font-family, monospace);
     font-size: 12px;
     line-height: 1.6;
-    color: var(--text-tertiary);
+    color: var(--vscode-editorLineNumber-foreground, var(--text-tertiary));
     text-align: right;
     min-width: 24px;
     padding-right: 4px;
@@ -932,7 +867,7 @@
     padding: 12px;
     border: none;
     background: transparent;
-    color: var(--text-primary);
+    color: var(--vscode-input-foreground, var(--text-primary));
     font-family: var(--idea-editor-font-family, monospace);
     font-size: 12px;
     line-height: 1.6;
@@ -945,7 +880,7 @@
 }
 
 .json-textarea::placeholder {
-    color: var(--text-placeholder);
+    color: var(--vscode-input-placeholderForeground, var(--text-placeholder));
 }
 
 /* 错误信息 */
@@ -956,8 +891,8 @@
     margin-top: 12px;
     padding: 8px 12px;
     border-radius: 4px;
-    background: rgba(229, 62, 62, 0.15);
-    color: var(--color-error);
+    background: var(--vscode-inputValidation-errorBackground, rgba(229, 62, 62, 0.15));
+    color: var(--vscode-inputValidation-errorForeground, #f56565);
     font-size: 12px;
 }
 
@@ -967,14 +902,14 @@
     justify-content: space-between;
     align-items: center;
     padding: 16px 20px;
-    border-top: 1px solid var(--border-primary);
+    border-top: 1px solid var(--vscode-panel-border, var(--border-primary));
 }
 
 .footer-hint {
     display: flex;
     align-items: center;
     font-size: 12px;
-    color: var(--text-secondary);
+    color: var(--vscode-descriptionForeground, var(--text-secondary));
     .flex-gap-horizontal(6px);
 }
 
@@ -996,12 +931,12 @@
 }
 
 .btn-primary {
-    background: var(--accent-primary);
-    color: var(--color-button-text);
+    background: var(--vscode-button-background, #0e639c);
+    color: var(--vscode-button-foreground, #ffffff);
 }
 
 .btn-primary:hover:not(:disabled) {
-    background: var(--accent-primary-hover);
+    background: var(--vscode-button-hoverBackground, #1177bb);
 }
 
 .btn-primary:disabled {
@@ -1011,12 +946,12 @@
 
 .btn-secondary {
     background: transparent;
-    color: var(--text-primary);
-    border: 1px solid var(--border-primary);
+    color: var(--vscode-foreground, var(--text-primary));
+    border: 1px solid var(--vscode-button-border, var(--border-primary));
 }
 
 .btn-secondary:hover {
-    background: var(--bg-hover);
+    background: var(--vscode-list-hoverBackground, rgba(255, 255, 255, 0.1));
 }
 
 /* 供应商弹窗样式 */
@@ -1056,17 +991,17 @@
     display: flex;
     align-items: center;
     padding: 12px 14px;
-    border: 1px solid var(--border-primary);
+    border: 1px solid var(--vscode-panel-border, var(--border-primary));
     border-radius: 8px;
-    background: var(--bg-secondary);
+    background: var(--vscode-sideBar-background, var(--bg-secondary));
     cursor: pointer;
     transition: all 0.15s ease;
     .flex-gap-horizontal(12px);
 }
 
 .preset-item:hover {
-    background: var(--bg-hover);
-    border-color: var(--accent-primary);
+    background: var(--vscode-list-hoverBackground, rgba(255, 255, 255, 0.1));
+    border-color: var(--vscode-focusBorder, #007acc);
 }
 
 .preset-item:hover .add-icon {
@@ -1095,13 +1030,13 @@
     margin: 0 0 4px 0;
     font-size: 14px;
     font-weight: 500;
-    color: var(--text-primary);
+    color: var(--vscode-foreground, var(--text-primary));
 }
 
 .preset-desc {
     margin: 0 0 8px 0;
     font-size: 12px;
-    color: var(--text-secondary);
+    color: var(--vscode-descriptionForeground, var(--text-secondary));
     line-height: 1.4;
 }
 
@@ -1144,13 +1079,13 @@
     font-size: 10px;
     padding: 2px 6px;
     border-radius: 4px;
-    background: var(--bg-active);
-    color: var(--text-white);
+    background: var(--vscode-badge-background, #4d4d4d);
+    color: var(--vscode-badge-foreground, #ffffff);
 }
 
 .add-icon {
     font-size: 18px;
-    color: var(--text-secondary);
+    color: var(--vscode-descriptionForeground, var(--text-secondary));
     opacity: 0;
     transition: opacity 0.15s ease;
     flex-shrink: 0;
@@ -1172,19 +1107,19 @@
 
 .confirm-icon {
     font-size: 48px;
-    color: var(--color-warning);
+    color: var(--vscode-notificationsWarningIcon-foreground, #f59e0b);
 }
 
 .confirm-message {
     margin: 0;
     font-size: 14px;
-    color: var(--text-primary);
+    color: var(--vscode-foreground, var(--text-primary));
     line-height: 1.6;
 }
 
 .btn-danger {
-    background: var(--color-danger);
-    color: var(--color-button-text);
+    background: var(--vscode-inputValidation-errorBackground, #d32f2f);
+    color: var(--vscode-button-foreground, #ffffff);
 }
 
 .btn-danger:hover:not(:disabled) {
@@ -1209,13 +1144,13 @@
     margin: 0 0 12px 0;
     font-size: 14px;
     font-weight: 600;
-    color: var(--text-primary);
+    color: var(--vscode-foreground, var(--text-primary));
 }
 
 .help-section p {
     margin: 0 0 8px 0;
     font-size: 13px;
-    color: var(--text-secondary);
+    color: var(--vscode-descriptionForeground, var(--text-secondary));
     line-height: 1.6;
 }
 
@@ -1228,36 +1163,36 @@
 .help-section li {
     margin: 6px 0;
     font-size: 13px;
-    color: var(--text-secondary);
+    color: var(--vscode-descriptionForeground, var(--text-secondary));
     line-height: 1.6;
 }
 
 .help-section li strong {
-    color: var(--text-primary);
+    color: var(--vscode-foreground, var(--text-primary));
 }
 
 .inline-code {
     display: inline-block;
     margin-left: 8px;
     padding: 2px 6px;
-    background: var(--color-code-bg);
+    background: var(--vscode-textCodeBlock-background, rgba(255, 255, 255, 0.1));
     border-radius: 3px;
     font-family: var(--idea-editor-font-family, monospace);
     font-size: 11px;
-    color: var(--text-primary);
+    color: var(--vscode-textPreformat-foreground, var(--text-primary));
 }
 
 .help-link {
     display: inline-flex;
     align-items: center;
     gap: 4px;
-    color: var(--color-link);
+    color: var(--vscode-textLink-foreground, #4a90e2);
     text-decoration: none;
     transition: color 0.2s;
 }
 
 .help-link:hover {
-    color: var(--color-info);
+    color: var(--vscode-textLink-activeForeground, #6bb6ff);
     text-decoration: underline;
 }
 
@@ -1324,521 +1259,6 @@
 
     .preset-desc {
         font-size: 11px;
-    }
-}
-
-/* ===== MCP 市场弹窗样式 ===== */
-.mcp-marketplace-dialog {
-    width: min(960px, 92vw);
-    height: min(720px, 88vh);
-}
-
-.mcp-marketplace-dialog .dialog-header h3 {
-    margin: 0;
-}
-
-.marketplace-subtitle {
-    margin-top: 4px;
-    font-size: 12px;
-    color: var(--text-secondary);
-    font-weight: 400;
-}
-
-.marketplace-body {
-    display: flex;
-    flex-direction: column;
-    min-height: 0;
-    height: 100%;
-}
-
-.marketplace-toolbar {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    margin-bottom: 12px;
-}
-
-.marketplace-search-box {
-    display: flex;
-    align-items: center;
-    flex: 1;
-    min-width: 0;
-    gap: 8px;
-    padding: 0 10px;
-    border: 1px solid var(--border-primary);
-    border-radius: 6px;
-    background: var(--bg-secondary);
-    color: var(--text-secondary);
-}
-
-.marketplace-search-box input {
-    flex: 1;
-    min-width: 0;
-    height: 34px;
-    border: none;
-    outline: none;
-    background: transparent;
-    color: var(--text-primary);
-    font-size: 13px;
-}
-
-.marketplace-source-select,
-.marketplace-install-select {
-    height: 36px;
-    border: 1px solid var(--border-primary);
-    border-radius: 6px;
-    background: var(--bg-secondary);
-    color: var(--text-primary);
-    font-size: 13px;
-    padding: 0 8px;
-}
-
-.marketplace-source-select {
-    max-width: 220px;
-}
-
-.marketplace-error,
-.mcp-import-error {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    margin-bottom: 10px;
-    padding: 8px 10px;
-    border: 1px solid var(--color-warning);
-    border-radius: 6px;
-    color: var(--color-warning);
-    background: var(--bg-secondary);
-    font-size: 12px;
-}
-
-.marketplace-content {
-    display: grid;
-    grid-template-columns: minmax(320px, 1fr) minmax(320px, 0.9fr);
-    gap: 12px;
-    min-height: 0;
-    flex: 1;
-}
-
-.marketplace-list,
-.marketplace-details {
-    min-height: 0;
-    overflow-y: auto;
-    border: 1px solid var(--border-primary);
-    border-radius: 8px;
-    background: var(--bg-secondary);
-}
-
-.marketplace-list {
-    display: flex;
-    flex-direction: column;
-    padding: 8px;
-    gap: 8px;
-}
-
-.marketplace-entry {
-    display: flex;
-    gap: 10px;
-    padding: 10px;
-    border: 1px solid transparent;
-    border-radius: 8px;
-    cursor: pointer;
-    background: var(--bg-primary);
-}
-
-.marketplace-entry:hover,
-.marketplace-entry.selected {
-    border-color: var(--accent-primary);
-    background: var(--bg-hover);
-}
-
-.marketplace-entry-icon {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    flex: 0 0 32px;
-    width: 32px;
-    height: 32px;
-    border-radius: 6px;
-    background: var(--accent-primary);
-    color: var(--text-white);
-    font-weight: 600;
-}
-
-.marketplace-entry-info {
-    min-width: 0;
-    flex: 1;
-}
-
-.marketplace-entry-title-row,
-.marketplace-details-title-row {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    min-width: 0;
-}
-
-.marketplace-entry-title {
-    font-size: 13px;
-    font-weight: 600;
-    color: var(--text-primary);
-    overflow: hidden;
-    white-space: nowrap;
-    text-overflow: ellipsis;
-}
-
-.marketplace-pill,
-.marketplace-source-badge,
-.marketplace-risk {
-    flex-shrink: 0;
-    padding: 2px 6px;
-    border-radius: 10px;
-    font-size: 10px;
-    line-height: 1.3;
-    border: 1px solid var(--border-primary);
-    color: var(--text-secondary);
-    background: var(--bg-secondary);
-}
-
-.marketplace-pill.official {
-    color: var(--accent-primary);
-    border-color: var(--accent-primary);
-}
-
-.marketplace-pill.installable {
-    color: var(--color-success);
-    border-color: var(--color-success);
-}
-
-.marketplace-entry-description {
-    margin-top: 4px;
-    color: var(--text-secondary);
-    font-size: 12px;
-    line-height: 1.4;
-    display: -webkit-box;
-    -webkit-line-clamp: 2;
-    -webkit-box-orient: vertical;
-    overflow: hidden;
-}
-
-.marketplace-entry-meta {
-    display: flex;
-    gap: 10px;
-    margin-top: 6px;
-    color: var(--text-tertiary);
-    font-size: 11px;
-}
-
-.marketplace-details {
-    padding: 14px;
-}
-
-.marketplace-details-card h4 {
-    margin: 0;
-    color: var(--text-primary);
-    font-size: 16px;
-}
-
-.marketplace-details-name {
-    margin-top: 4px;
-    color: var(--text-tertiary);
-    font-family: var(--font-mono);
-    font-size: 12px;
-    overflow-wrap: anywhere;
-}
-
-.marketplace-details-description {
-    color: var(--text-secondary);
-    font-size: 13px;
-    line-height: 1.5;
-}
-
-.marketplace-tags {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
-    margin: 10px 0;
-}
-
-.marketplace-link-grid {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px;
-    margin: 10px 0 14px;
-}
-
-.marketplace-link-grid a {
-    color: var(--accent-primary);
-    text-decoration: none;
-    font-size: 12px;
-}
-
-.marketplace-option-label {
-    display: block;
-    margin-bottom: 6px;
-    color: var(--text-primary);
-    font-size: 12px;
-    font-weight: 600;
-}
-
-.marketplace-install-select {
-    width: 100%;
-    margin-bottom: 10px;
-}
-
-.marketplace-install-preview {
-    border: 1px solid var(--border-primary);
-    border-radius: 8px;
-    overflow: hidden;
-    background: var(--bg-primary);
-}
-
-.marketplace-preview-header {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    padding: 8px 10px;
-    color: var(--text-primary);
-    border-bottom: 1px solid var(--border-primary);
-    font-size: 12px;
-    font-weight: 600;
-}
-
-.marketplace-preview-header .marketplace-risk {
-    margin-left: auto;
-}
-
-.marketplace-install-preview pre {
-    margin: 0;
-    padding: 10px;
-    max-height: 220px;
-    overflow: auto;
-    font-family: var(--font-mono);
-    font-size: 12px;
-    color: var(--text-primary);
-}
-
-.marketplace-no-install,
-.marketplace-details-empty,
-.marketplace-loading,
-.marketplace-empty {
-    padding: 24px;
-    text-align: center;
-    color: var(--text-secondary);
-    font-size: 13px;
-}
-
-.marketplace-footer {
-    align-items: center;
-}
-
-.marketplace-risk-warning {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    margin-bottom: 8px;
-    padding: 8px 10px;
-    border: 1px solid var(--color-warning);
-    border-radius: 6px;
-    background: color-mix(in srgb, var(--color-warning) 12%, transparent);
-    color: var(--color-warning);
-    font-size: 12px;
-    line-height: 1.4;
-}
-
-.marketplace-risk-warning.severe {
-    border-color: var(--color-error, #e5484d);
-    color: var(--color-error, #e5484d);
-    background: color-mix(in srgb, var(--color-error, #e5484d) 12%, transparent);
-    font-weight: 600;
-}
-
-@media (max-width: 760px) {
-    .marketplace-content {
-        grid-template-columns: 1fr;
-    }
-
-    .marketplace-toolbar {
-        flex-wrap: wrap;
-    }
-
-    .marketplace-source-select {
-        max-width: none;
-        flex: 1;
-    }
-}
-
-/* ===== GitHub Copilot 导入弹窗样式 ===== */
-.mcp-import-dialog {
-    width: min(680px, 92vw);
-    max-height: 85vh;
-}
-
-.mcp-import-subtitle {
-    margin-top: 4px;
-    font-size: 12px;
-    color: var(--text-secondary);
-    font-weight: 400;
-}
-
-.mcp-import-body {
-    display: flex;
-    flex-direction: column;
-    min-height: 0;
-    gap: 10px;
-}
-
-.mcp-import-textarea {
-    width: 100%;
-    min-height: 140px;
-    resize: vertical;
-    padding: 10px;
-    border: 1px solid var(--border-primary);
-    border-radius: 6px;
-    background: var(--bg-secondary);
-    color: var(--text-primary);
-    font-family: var(--idea-editor-font-family, monospace);
-    font-size: 12px;
-    line-height: 1.5;
-    outline: none;
-}
-
-.mcp-import-actions-row {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-}
-
-.mcp-import-rename-hint {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    font-size: 12px;
-    color: var(--text-secondary);
-}
-
-.mcp-import-preview {
-    flex: 1;
-    min-height: 0;
-    max-height: 320px;
-    overflow-y: auto;
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-    padding: 8px;
-    border: 1px solid var(--border-primary);
-    border-radius: 8px;
-    background: var(--bg-secondary);
-}
-
-.mcp-import-empty {
-    padding: 24px;
-    text-align: center;
-    color: var(--text-secondary);
-    font-size: 13px;
-}
-
-.mcp-import-preview-title {
-    font-size: 12px;
-    font-weight: 600;
-    color: var(--text-primary);
-    padding: 2px 4px;
-}
-
-.mcp-import-item {
-    display: flex;
-    gap: 10px;
-    padding: 10px;
-    border: 1px solid var(--border-primary);
-    border-radius: 8px;
-    background: var(--bg-primary);
-}
-
-.mcp-import-item-icon {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    flex: 0 0 32px;
-    width: 32px;
-    height: 32px;
-    border-radius: 6px;
-    background: var(--accent-primary);
-    color: var(--text-white);
-    font-weight: 600;
-}
-
-.mcp-import-item-info {
-    min-width: 0;
-    flex: 1;
-}
-
-.mcp-import-item-title-row {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    flex-wrap: wrap;
-}
-
-.mcp-import-item-name {
-    font-size: 13px;
-    font-weight: 600;
-    color: var(--text-primary);
-}
-
-.mcp-import-type-badge,
-.mcp-import-renamed {
-    flex-shrink: 0;
-    padding: 1px 8px;
-    border-radius: 10px;
-    font-size: 10px;
-    line-height: 1.5;
-    border: 1px solid var(--border-primary);
-    color: var(--text-secondary);
-    background: var(--bg-secondary);
-}
-
-.mcp-import-renamed {
-    color: var(--color-warning);
-    border-color: var(--color-warning);
-}
-
-.mcp-import-item-id {
-    margin-top: 4px;
-    color: var(--text-tertiary);
-    font-family: var(--idea-editor-font-family, monospace);
-    font-size: 12px;
-    overflow-wrap: anywhere;
-}
-
-.mcp-import-item-spec {
-    margin: 6px 0 0;
-    padding: 8px;
-    max-height: 160px;
-    overflow: auto;
-    border: 1px solid var(--border-primary);
-    border-radius: 6px;
-    background: var(--bg-secondary);
-    font-family: var(--idea-editor-font-family, monospace);
-    font-size: 11px;
-    line-height: 1.5;
-    color: var(--text-primary);
-}
-
-.mcp-import-footer {
-    align-items: center;
-}
-
-@media (max-width: 480px) {
-    .marketplace-toolbar {
-        flex-wrap: wrap;
-    }
-
-    .marketplace-source-select {
-        max-width: none;
-        flex: 1;
-    }
-
-    .mcp-import-preview {
-        max-height: 220px;
     }
 }
 
@@ -2375,16 +1795,6 @@
     background: var(--bg-secondary);
 }
 
-.sidebar-error-detail {
-    padding: 6px 12px 10px 12px;
-    font-size: 11px;
-    line-height: 1.5;
-    color: var(--color-warning);
-    white-space: pre-wrap;
-    word-break: break-word;
-    font-family: var(--vscode-editor-font-family, monospace);
-}
-
 .sidebar-tool-list {
     display: grid;
     grid-template-columns: 1fr;
@@ -2829,4 +2239,542 @@
 .mcp-tool-tooltip .tooltip-no-params {
     font-size: 11px;
     color: var(--text-tertiary);
+}
+
+/* MCP Marketplace Browser */
+.mcp-marketplace-dialog {
+    width: min(960px, 92vw);
+    height: min(720px, 88vh);
+}
+
+.mcp-marketplace-dialog .dialog-header h3 {
+    margin: 0;
+}
+
+.marketplace-subtitle {
+    margin-top: 4px;
+    font-size: 12px;
+    color: var(--text-secondary);
+    font-weight: 400;
+}
+
+.marketplace-body {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    height: 100%;
+}
+
+.marketplace-toolbar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 12px;
+}
+
+.marketplace-search-box {
+    display: flex;
+    align-items: center;
+    flex: 1;
+    min-width: 0;
+    gap: 8px;
+    padding: 0 10px;
+    border: 1px solid var(--border-primary);
+    border-radius: 6px;
+    background: var(--bg-secondary);
+    color: var(--text-secondary);
+}
+
+.marketplace-search-box input {
+    flex: 1;
+    min-width: 0;
+    height: 34px;
+    border: none;
+    outline: none;
+    background: transparent;
+    color: var(--text-primary);
+    font-size: 13px;
+}
+
+.marketplace-source-select,
+.marketplace-install-select {
+    height: 36px;
+    border: 1px solid var(--border-primary);
+    border-radius: 6px;
+    background: var(--bg-secondary);
+    color: var(--text-primary);
+    font-size: 13px;
+    padding: 0 8px;
+}
+
+.marketplace-source-select {
+    max-width: 220px;
+}
+
+.marketplace-error {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 10px;
+    padding: 8px 10px;
+    border: 1px solid var(--color-warning);
+    border-radius: 6px;
+    color: var(--color-warning);
+    background: var(--bg-secondary);
+    font-size: 12px;
+}
+
+.marketplace-content {
+    display: grid;
+    grid-template-columns: minmax(320px, 1fr) minmax(320px, 0.9fr);
+    gap: 12px;
+    min-height: 0;
+    flex: 1;
+}
+
+.marketplace-list,
+.marketplace-details {
+    min-height: 0;
+    overflow-y: auto;
+    border: 1px solid var(--border-primary);
+    border-radius: 8px;
+    background: var(--bg-secondary);
+}
+
+.marketplace-list {
+    display: flex;
+    flex-direction: column;
+    padding: 8px;
+    gap: 8px;
+}
+
+.marketplace-entry {
+    display: flex;
+    gap: 10px;
+    padding: 10px;
+    border: 1px solid transparent;
+    border-radius: 8px;
+    cursor: pointer;
+    background: var(--bg-primary);
+}
+
+.marketplace-entry:hover,
+.marketplace-entry.selected {
+    border-color: var(--accent-primary);
+    background: var(--bg-hover);
+}
+
+.marketplace-entry-icon {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 32px;
+    width: 32px;
+    height: 32px;
+    border-radius: 6px;
+    background: var(--accent-primary);
+    color: var(--text-white);
+    font-weight: 600;
+}
+
+.marketplace-entry-info {
+    min-width: 0;
+    flex: 1;
+}
+
+.marketplace-entry-title-row,
+.marketplace-details-title-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+}
+
+.marketplace-entry-title {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text-primary);
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+.marketplace-pill,
+.marketplace-source-badge,
+.marketplace-risk {
+    flex-shrink: 0;
+    padding: 2px 6px;
+    border-radius: 10px;
+    font-size: 10px;
+    line-height: 1.3;
+    border: 1px solid var(--border-primary);
+    color: var(--text-secondary);
+    background: var(--bg-secondary);
+}
+
+.marketplace-pill.official {
+    color: var(--accent-primary);
+    border-color: var(--accent-primary);
+}
+
+.marketplace-pill.installable {
+    color: var(--color-success);
+    border-color: var(--color-success);
+}
+
+.marketplace-entry-description {
+    margin-top: 4px;
+    color: var(--text-secondary);
+    font-size: 12px;
+    line-height: 1.4;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+}
+
+.marketplace-entry-meta {
+    display: flex;
+    gap: 10px;
+    margin-top: 6px;
+    color: var(--text-tertiary);
+    font-size: 11px;
+}
+
+.marketplace-details {
+    padding: 14px;
+}
+
+.marketplace-details-card h4 {
+    margin: 0;
+    color: var(--text-primary);
+    font-size: 16px;
+}
+
+.marketplace-details-name {
+    margin-top: 4px;
+    color: var(--text-tertiary);
+    font-family: var(--font-mono);
+    font-size: 12px;
+    overflow-wrap: anywhere;
+}
+
+.marketplace-details-description {
+    color: var(--text-secondary);
+    font-size: 13px;
+    line-height: 1.5;
+}
+
+.marketplace-tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin: 10px 0;
+}
+
+.marketplace-link-grid {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin: 10px 0 14px;
+}
+
+.marketplace-link-grid a {
+    color: var(--accent-primary);
+    text-decoration: none;
+    font-size: 12px;
+}
+
+.marketplace-option-label {
+    display: block;
+    margin-bottom: 6px;
+    color: var(--text-primary);
+    font-size: 12px;
+    font-weight: 600;
+}
+
+.marketplace-install-select {
+    width: 100%;
+    margin-bottom: 10px;
+}
+
+.marketplace-install-preview {
+    border: 1px solid var(--border-primary);
+    border-radius: 8px;
+    overflow: hidden;
+    background: var(--bg-primary);
+}
+
+.marketplace-preview-header {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 8px 10px;
+    color: var(--text-primary);
+    border-bottom: 1px solid var(--border-primary);
+    font-size: 12px;
+    font-weight: 600;
+}
+
+.marketplace-preview-header .marketplace-risk {
+    margin-left: auto;
+}
+
+.marketplace-install-preview pre {
+    margin: 0;
+    padding: 10px;
+    max-height: 220px;
+    overflow: auto;
+    font-family: var(--font-mono);
+    font-size: 12px;
+    color: var(--text-primary);
+}
+
+.marketplace-no-install,
+.marketplace-details-empty,
+.marketplace-loading,
+.marketplace-empty {
+    padding: 24px;
+    text-align: center;
+    color: var(--text-secondary);
+    font-size: 13px;
+}
+
+.marketplace-footer {
+    align-items: center;
+}
+
+@media (max-width: 760px) {
+    .marketplace-content {
+        grid-template-columns: 1fr;
+    }
+
+    .marketplace-toolbar {
+        flex-wrap: wrap;
+    }
+
+    .marketplace-source-select {
+        max-width: none;
+        flex: 1;
+    }
+}
+
+/* MCP Import (GitHub Copilot config) */
+.mcp-import-dialog {
+    width: min(720px, 92vw);
+    height: min(680px, 88vh);
+}
+
+.mcp-import-dialog .dialog-header h3 {
+    margin: 0;
+}
+
+.mcp-import-subtitle {
+    margin-top: 4px;
+    font-size: 12px;
+    color: var(--text-secondary);
+    font-weight: 400;
+}
+
+.mcp-import-body {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    height: 100%;
+    gap: 10px;
+}
+
+.mcp-import-textarea {
+    width: 100%;
+    min-height: 160px;
+    resize: vertical;
+    padding: 10px;
+    border: 1px solid var(--border-primary);
+    border-radius: 6px;
+    background: var(--bg-secondary);
+    color: var(--text-primary);
+    font-family: var(--font-mono);
+    font-size: 12px;
+    line-height: 1.5;
+    outline: none;
+}
+
+.mcp-import-actions-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.mcp-import-rename-hint {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    color: var(--text-secondary);
+}
+
+.mcp-import-error {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 10px;
+    border: 1px solid var(--color-warning);
+    border-radius: 6px;
+    color: var(--color-warning);
+    background: var(--bg-secondary);
+    font-size: 12px;
+}
+
+.mcp-import-preview {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 8px;
+    border: 1px solid var(--border-primary);
+    border-radius: 8px;
+    background: var(--bg-secondary);
+}
+
+.mcp-import-empty {
+    padding: 24px;
+    text-align: center;
+    color: var(--text-secondary);
+    font-size: 13px;
+}
+
+.mcp-import-preview-title {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-primary);
+    padding: 2px 4px;
+}
+
+.mcp-import-item {
+    display: flex;
+    gap: 10px;
+    padding: 10px;
+    border: 1px solid transparent;
+    border-radius: 8px;
+    background: var(--bg-primary);
+}
+
+.mcp-import-item-icon {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 32px;
+    width: 32px;
+    height: 32px;
+    border-radius: 6px;
+    background: var(--accent-primary);
+    color: var(--text-white);
+    font-weight: 600;
+}
+
+.mcp-import-item-info {
+    min-width: 0;
+    flex: 1;
+}
+
+.mcp-import-item-title-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+}
+
+.mcp-import-item-name {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text-primary);
+}
+
+.mcp-import-type-badge,
+.mcp-import-renamed {
+    flex-shrink: 0;
+    padding: 2px 6px;
+    border-radius: 10px;
+    font-size: 10px;
+    line-height: 1.3;
+    border: 1px solid var(--border-primary);
+    color: var(--text-secondary);
+    background: var(--bg-secondary);
+}
+
+.mcp-import-renamed {
+    color: var(--color-warning);
+    border-color: var(--color-warning);
+}
+
+.mcp-import-item-id {
+    margin-top: 4px;
+    color: var(--text-tertiary);
+    font-family: var(--font-mono);
+    font-size: 12px;
+    overflow-wrap: anywhere;
+}
+
+.mcp-import-item-cmd {
+    margin-top: 4px;
+    color: var(--text-secondary);
+    font-family: var(--font-mono);
+    font-size: 12px;
+    overflow-wrap: anywhere;
+}
+
+.mcp-import-footer {
+    align-items: center;
+}
+
+/* Prominent warning for marketplace options that run a local command/container */
+.marketplace-risk-warning {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 8px;
+    padding: 8px 10px;
+    border: 1px solid var(--color-warning);
+    border-radius: 6px;
+    background: color-mix(in srgb, var(--color-warning) 12%, transparent);
+    color: var(--color-warning);
+    font-size: 12px;
+    line-height: 1.4;
+}
+
+.marketplace-risk-warning.severe {
+    border-color: var(--color-error, #e5484d);
+    color: var(--color-error, #e5484d);
+    background: color-mix(in srgb, var(--color-error, #e5484d) 12%, transparent);
+    font-weight: 600;
+}
+
+/* Full server spec shown in the Copilot import preview (reveals env/headers) */
+.mcp-import-item-spec {
+    margin: 6px 0 0;
+    padding: 8px;
+    max-height: 200px;
+    overflow: auto;
+    border: 1px solid var(--border-primary);
+    border-radius: 6px;
+    background: var(--bg-primary);
+    font-family: var(--font-mono);
+    font-size: 11px;
+    line-height: 1.5;
+    color: var(--text-primary);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+/* Concrete tool-load failure reason under the "Load failed" header */
+.mcp-load-error-detail {
+    padding: 4px 12px 8px;
+    color: var(--text-secondary);
+    font-family: var(--font-mono);
+    font-size: 11px;
+    line-height: 1.5;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
 }

@@ -8,16 +8,112 @@
 
 import { sendBridgeEvent } from '../../utils/bridge';
 
-// The ready handshake already waits for the transport and installs every
-// callback. The settings queries belong to that same document, exactly once.
-export function requestInitialSettings() {
-  for (const event of [
-    'get_linkify_capabilities', 'get_ide_theme', 'get_streaming_enabled',
-    'get_send_shortcut', 'get_auto_open_file_enabled', 'get_permission_dialog_timeout',
-    'get_stream_stall_timeout', 'get_user_language', 'get_active_provider',
-    'get_mode', 'get_thinking_enabled', 'get_dependency_status',
-  ]) sendBridgeEvent(event);
-}
+const MAX_RETRIES = 30;
+
+/**
+ * Fire the three settings queries to the backend.  Retries up to MAX_RETRIES
+ * times (at 100 ms intervals) if window.sendToJava is not yet available.
+ */
+export const startInitialSettingsRequest = (): void => {
+  if (typeof window === 'undefined') {
+    return;
+  }
+
+  let settingsRetryCount = 0;
+  const requestInitialSettings = () => {
+    if (typeof window === 'undefined') {
+      return;
+    }
+    if (window.sendToJava) {
+      window.sendToJava('get_streaming_enabled:');
+      window.sendToJava('get_send_shortcut:');
+      window.sendToJava('get_auto_open_file_enabled:');
+      window.sendToJava('get_permission_dialog_timeout:');
+    } else {
+      settingsRetryCount++;
+      if (settingsRetryCount < MAX_RETRIES) {
+        setTimeout(requestInitialSettings, 100);
+      }
+    }
+  };
+  setTimeout(requestInitialSettings, 200);
+};
+
+/**
+ * Request the active provider configuration.  Retries until sendToJava is
+ * available.
+ */
+export const startActiveProviderRequest = (): void => {
+  if (typeof window === 'undefined') {
+    return;
+  }
+
+  let retryCount = 0;
+  const requestActiveProvider = () => {
+    if (typeof window === 'undefined') {
+      return;
+    }
+    if (window.sendToJava) {
+      sendBridgeEvent('get_active_provider');
+    } else {
+      retryCount++;
+      if (retryCount < MAX_RETRIES) {
+        setTimeout(requestActiveProvider, 100);
+      }
+    }
+  };
+  setTimeout(requestActiveProvider, 200);
+};
+
+/**
+ * Request the current permission mode from the backend.
+ */
+export const startModeRequest = (): void => {
+  if (typeof window === 'undefined') {
+    return;
+  }
+
+  let modeRetryCount = 0;
+  const requestMode = () => {
+    if (typeof window === 'undefined') {
+      return;
+    }
+    if (window.sendToJava) {
+      sendBridgeEvent('get_mode');
+    } else {
+      modeRetryCount++;
+      if (modeRetryCount < MAX_RETRIES) {
+        setTimeout(requestMode, 100);
+      }
+    }
+  };
+  setTimeout(requestMode, 200);
+};
+
+/**
+ * Request the thinking-enabled setting from the backend.
+ */
+export const startThinkingEnabledRequest = (): void => {
+  if (typeof window === 'undefined') {
+    return;
+  }
+
+  let thinkingRetryCount = 0;
+  const requestThinkingEnabled = () => {
+    if (typeof window === 'undefined') {
+      return;
+    }
+    if (window.sendToJava) {
+      sendBridgeEvent('get_thinking_enabled');
+    } else {
+      thinkingRetryCount++;
+      if (thinkingRetryCount < MAX_RETRIES) {
+        setTimeout(requestThinkingEnabled, 100);
+      }
+    }
+  };
+  setTimeout(requestThinkingEnabled, 200);
+};
 
 /**
  * Drain any pending window.__pending* values captured by main.tsx before
@@ -55,12 +151,6 @@ export const drainPendingSettings = (): void => {
     window.updatePermissionDialogTimeout?.(pending);
   }
 
-  if (w.__pendingStreamStallTimeout) {
-    const pending = w.__pendingStreamStallTimeout as string;
-    delete w.__pendingStreamStallTimeout;
-    window.updateStreamStallTimeout?.(pending);
-  }
-
   if (w.__pendingModeReceived) {
     const pending = w.__pendingModeReceived as string;
     delete w.__pendingModeReceived;
@@ -70,7 +160,8 @@ export const drainPendingSettings = (): void => {
 
 /**
  * Drain any dependency-status payload that arrived before the callback was
- * registered.
+ * registered. The startup poller in main.tsx owns the initial request so this
+ * callback registration cannot create a duplicate in-flight query.
  */
 export const drainPendingDependencyStatus = (): void => {
   if (typeof window === 'undefined') {

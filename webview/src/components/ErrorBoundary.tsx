@@ -21,7 +21,7 @@ const ROOT_STYLE: React.CSSProperties = {
   justifyContent: 'center',
   minHeight: '100vh',
   padding: '20px',
-  backgroundColor: 'var(--vscode-editor-background, #191a1a)',
+  backgroundColor: 'var(--vscode-editor-background, #1e1e1e)',
   color: 'var(--vscode-editor-foreground, #cccccc)',
 };
 
@@ -71,6 +71,25 @@ const CAUSES_TITLE_STYLE: React.CSSProperties = {
 };
 
 const CAUSES_LIST_STYLE: React.CSSProperties = {
+  margin: 0,
+  paddingLeft: '20px',
+  lineHeight: '1.6',
+};
+
+const HINTS_BOX_STYLE: React.CSSProperties = {
+  padding: '12px',
+  marginBottom: '16px',
+  backgroundColor: 'var(--vscode-textBlockQuote-background, rgba(127, 127, 127, 0.12))',
+  borderLeft: '3px solid var(--vscode-focusBorder, #4ea1ff)',
+  borderRadius: '4px',
+};
+
+const HINTS_TITLE_STYLE: React.CSSProperties = {
+  fontWeight: 600,
+  marginBottom: '8px',
+};
+
+const HINTS_LIST_STYLE: React.CSSProperties = {
   margin: 0,
   paddingLeft: '20px',
   lineHeight: '1.6',
@@ -186,23 +205,63 @@ function getSystemInfo(): string {
   return info.join('\n');
 }
 
+function extractComponentNames(componentStack?: string | null): string[] {
+  if (!componentStack) {
+    return [];
+  }
+
+  return componentStack
+    .split('\n')
+    .flatMap((line) => {
+      const trimmed = line.trim();
+      if (!trimmed) return [];
+      const match = trimmed.match(/^at\s+([^\s(]+)/);
+      return match?.[1] ? [match[1]] : [];
+    });
+}
+
+function getErrorHints(error?: Error): string[] {
+  const message = error?.message ?? '';
+  const hints: string[] = [];
+
+  if (/\.replace is not a function/i.test(message)) {
+    hints.push('A non-string value reached code that expects plain text and calls string.replace().');
+    hints.push('Check dialog/message payload fields such as command, content, text, or markdown props for arrays/objects.');
+  }
+
+  if (/Cannot read properties of undefined/i.test(message) || /Cannot read properties of null/i.test(message)) {
+    hints.push('A required object was missing at render time; inspect optional chaining and async data guards.');
+  }
+
+  return hints;
+}
+
 /**
  * Format error details for display and copy
  */
 function formatErrorDetails(error?: Error, errorInfo?: React.ErrorInfo): string {
   const parts: string[] = [];
+  const componentNames = extractComponentNames(errorInfo?.componentStack ?? undefined);
+  const hints = getErrorHints(error);
 
-  parts.push('=== Error Information ===');
+  parts.push('=== Error Summary ===');
   if (error) {
     parts.push(`Error: ${error.name}`);
     parts.push(`Message: ${error.message}`);
+    if (hints.length > 0) {
+      parts.push('Likely Cause(s):');
+      hints.forEach((hint) => parts.push(`- ${hint}`));
+    }
+    if (componentNames.length > 0) {
+      parts.push(`Component Chain: ${componentNames.join(' -> ')}`);
+    }
     if (error.stack) {
-      parts.push(`\nStack Trace:\n${error.stack}`);
+      parts.push(`\nRaw Stack Trace:\n${error.stack}`);
     }
   }
 
   if (errorInfo?.componentStack) {
-    parts.push(`\nComponent Stack:${errorInfo.componentStack}`);
+    parts.push(`\nRaw Component Stack:${errorInfo.componentStack}`);
   }
 
   parts.push('\n=== System Information ===');
@@ -307,6 +366,8 @@ class ErrorBoundary extends Component<Props, State> {
 
       const errorDetails = formatErrorDetails(this.state.error, this.state.errorInfo);
       const copyButtonStyle = getCopyButtonStyle(this.state.copied);
+      const errorHints = getErrorHints(this.state.error);
+      const componentNames = extractComponentNames(this.state.errorInfo?.componentStack ?? undefined);
 
       // Default fallback UI — role/aria-live announce the error to assistive
       // tech, otherwise screen-reader users have no signal that the surface
@@ -349,6 +410,24 @@ class ErrorBoundary extends Component<Props, State> {
               </ul>
             </div>
 
+            {(errorHints.length > 0 || componentNames.length > 0) && (
+              <div style={HINTS_BOX_STYLE}>
+                <div style={HINTS_TITLE_STYLE}>
+                  {t('errorBoundary.debugHints', 'Debug hints')}
+                </div>
+                <ul style={HINTS_LIST_STYLE}>
+                  {errorHints.map((hint) => (
+                    <li key={hint}>{hint}</li>
+                  ))}
+                  {componentNames.length > 0 && (
+                    <li>
+                      {t('errorBoundary.componentChain', 'Component chain')}: {componentNames.join(' → ')}
+                    </li>
+                  )}
+                </ul>
+              </div>
+            )}
+
             {/* Error Details */}
             {this.state.error && (
               <details style={DETAILS_STYLE} open>
@@ -380,6 +459,18 @@ class ErrorBoundary extends Component<Props, State> {
                       'var(--vscode-button-background, #0e639c)';
                   }
                 }}
+                onFocus={(e) => {
+                  if (!this.state.copied) {
+                    e.currentTarget.style.backgroundColor =
+                      'var(--vscode-button-hoverBackground, #1177bb)';
+                  }
+                }}
+                onBlur={(e) => {
+                  if (!this.state.copied) {
+                    e.currentTarget.style.backgroundColor =
+                      'var(--vscode-button-background, #0e639c)';
+                  }
+                }}
               >
                 <span
                   className={this.state.copied ? 'codicon codicon-check' : 'codicon codicon-copy'}
@@ -400,6 +491,14 @@ class ErrorBoundary extends Component<Props, State> {
                     'var(--vscode-button-secondaryHoverBackground, #45494e)';
                 }}
                 onMouseOut={(e) => {
+                  e.currentTarget.style.backgroundColor =
+                    'var(--vscode-button-secondaryBackground, #3a3d41)';
+                }}
+                onFocus={(e) => {
+                  e.currentTarget.style.backgroundColor =
+                    'var(--vscode-button-secondaryHoverBackground, #45494e)';
+                }}
+                onBlur={(e) => {
                   e.currentTarget.style.backgroundColor =
                     'var(--vscode-button-secondaryBackground, #3a3d41)';
                 }}

@@ -1,5 +1,5 @@
 // hooks/useSettingsPageState.ts
-import { useState, useCallback, useEffect, useMemo } from 'react';
+import { useState, useCallback, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { SettingsTab } from '../SettingsSidebar';
 import type { AlertType } from '../../AlertDialog';
@@ -10,6 +10,7 @@ export const AUTO_COLLAPSE_THRESHOLD = 900;
 
 export interface UseSettingsPageStateReturn {
   currentTab: SettingsTab;
+  usageReturnTab: SettingsTab;
   toasts: ToastMessage[];
   windowWidth: number;
   manualCollapsed: boolean | null;
@@ -48,6 +49,7 @@ export function useSettingsPageState({
     }
     return initial;
   });
+  const [usageReturnTab, setUsageReturnTab] = useState<SettingsTab>('basic');
 
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const [windowWidth, setWindowWidth] = useState(window.innerWidth);
@@ -61,10 +63,7 @@ export function useSettingsPageState({
   }>({ isOpen: false, type: 'info', title: '', message: '' });
 
   // Determine whether to collapse: prefer manual setting, otherwise auto-detect based on window width
-  const isCollapsed = useMemo(
-    () => (manualCollapsed !== null ? manualCollapsed : windowWidth < AUTO_COLLAPSE_THRESHOLD),
-    [manualCollapsed, windowWidth]
-  );
+  const isCollapsed = manualCollapsed !== null ? manualCollapsed : windowWidth < AUTO_COLLAPSE_THRESHOLD;
 
   // Listen for window resize events
   useEffect(() => {
@@ -105,9 +104,12 @@ export function useSettingsPageState({
         ]);
         return;
       }
+      if (tab === 'usage' && currentTab !== 'usage') {
+        setUsageReturnTab(currentTab);
+      }
       setCurrentTab(tab);
     },
-    [isCodexMode, disabledTabs, t]
+    [isCodexMode, disabledTabs, currentTab, t]
   );
 
   const toggleManualCollapse = useCallback(() => {
@@ -141,6 +143,7 @@ export function useSettingsPageState({
 
   return {
     currentTab,
+    usageReturnTab: isCodexMode && disabledTabs.includes(usageReturnTab) ? 'basic' : usageReturnTab,
     toasts,
     windowWidth,
     manualCollapsed,

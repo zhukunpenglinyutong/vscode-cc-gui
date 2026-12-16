@@ -1,12 +1,8 @@
-import { useState } from 'react';
-import { useTranslation } from 'react-i18next';
+import { memo, useState } from 'react';
 import type { ToolInput, ToolResultBlock } from '../../types';
-import { useIsToolDenied } from '../../hooks/useIsToolDenied';
-import { normalizeToolInput } from '../../utils/toolInputNormalization';
-
-const TASK_DETAILS_STYLE: React.CSSProperties = { padding: 0, border: 'none' };
-const TASK_CONTENT_WRAPPER_STYLE: React.CSSProperties = { paddingLeft: '40px', position: 'relative', zIndex: 1 };
-const ERROR_ICON_STYLE: React.CSSProperties = { fontSize: '14px', marginTop: '1px' };
+import BashToolHeader from './BashToolHeader';
+import BashToolDetails from './BashToolDetails';
+import { useBashToolState } from './useBashToolState';
 
 interface BashToolBlockProps {
   name?: string;
@@ -16,73 +12,31 @@ interface BashToolBlockProps {
   toolId?: string;
 }
 
-const BashToolBlock = ({ name, input, result, toolId }: BashToolBlockProps) => {
-  const { t } = useTranslation();
+const BashToolBlock = memo(function BashToolBlock({ name, input, result, toolId }: BashToolBlockProps) {
   const [expanded, setExpanded] = useState(false);
+  const { command, description, justification, isCompleted, isError, output } = useBashToolState({ name, input, result, toolId });
 
   if (!input) {
     return null;
   }
 
-  const normalizedInput = normalizeToolInput(name, input) ?? input;
-  const command = typeof normalizedInput.command === 'string' ? normalizedInput.command : '';
-  const description = typeof normalizedInput.description === 'string' ? normalizedInput.description : '';
-
-  const isDenied = useIsToolDenied(toolId);
-
-  // Determine tool call status based on result
-  // If denied, treat as completed (show error state)
-  const isCompleted = (result !== undefined && result !== null) || isDenied;
-  // If denied, show as error state
-  const isError = isDenied || (isCompleted && result?.is_error === true);
-
-  let output = '';
-
-  if (result) {
-    const content = result.content;
-    if (typeof content === 'string') {
-      output = content;
-    } else if (Array.isArray(content)) {
-      output = content.map((block) => block.text ?? '').join('\n');
-    }
-  }
+  if (!command.trim() && !description.trim()) return null;
 
   return (
     <div className="task-container">
-      <div
-        className={`task-header bash-tool-header ${expanded ? 'expanded' : ''}`}
-        onClick={() => setExpanded((prev) => !prev)}
-      >
-        <div className="task-title-section">
-          <span className="codicon codicon-terminal bash-tool-icon" />
-          <span className="bash-tool-title">{t('tools.runCommand')}</span>
-          <span className="bash-tool-description">{description || command || t('tools.runCommand')}</span>
-        </div>
-
-        <div className={`tool-status-indicator ${isError ? 'error' : isCompleted ? 'completed' : 'pending'}`} />
-      </div>
+      <BashToolHeader
+        expanded={expanded}
+        onToggle={() => setExpanded((prev) => !prev)}
+        description={description}
+        isError={isError}
+        isCompleted={isCompleted}
+      />
 
       {expanded && (
-        <div className="task-details" style={TASK_DETAILS_STYLE}>
-          <div className="bash-tool-content">
-            <div className="bash-tool-line" />
-            <div className="task-content-wrapper" style={TASK_CONTENT_WRAPPER_STYLE}>
-              <div className="bash-command-block">{command}</div>
-
-              {output && (
-                <div className={`bash-output-block ${isError ? 'error' : 'normal'}`}>
-                  {isError && (
-                    <span className="codicon codicon-error" style={ERROR_ICON_STYLE} />
-                  )}
-                  <span className="bash-output-text">{output}</span>
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
+        <BashToolDetails command={command} description={description} justification={justification} output={output} isError={isError} />
       )}
     </div>
   );
-};
+});
 
 export default BashToolBlock;

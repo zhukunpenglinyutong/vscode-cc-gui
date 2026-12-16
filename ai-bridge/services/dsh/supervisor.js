@@ -8,7 +8,7 @@
  * can stop it via the recorded pid.
  */
 
-import { existsSync, mkdirSync, readdirSync, readFileSync, openSync, closeSync, writeFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, openSync, writeFileSync, rmSync } from 'node:fs';
 import { spawn, spawnSync } from 'node:child_process';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -91,65 +91,6 @@ function writeStateFile(state) {
 function removeStateFile() {
   try {
     rmSync(stateFilePath(), { force: true });
-  } catch {
-    // ignore
-  }
-}
-
-/**
- * Cross-process mutex (mkdir is atomic) serializing the spawn segment of
- * ensureHost. Without it two bridge processes can both pass the "host not
- * running" checks and each spawn a host; the later state-file write then
- * overwrites the first host's pid, orphaning it. The lock records its owner
- * pid + timestamp so a dead holder's lock is reclaimed.
- */
-const SPAWN_LOCK_STALE_MS = 120_000;
-const SPAWN_LOCK_WAIT_MS = 60_000;
-const SPAWN_LOCK_POLL_MS = 200;
-
-function spawnLockDir() {
-  return join(dirname(stateFilePath()), 'dsh-host.spawn.lock');
-}
-
-function isSpawnLockStale(dir) {
-  try {
-    const owner = JSON.parse(readFileSync(join(dir, 'owner.json'), 'utf8'));
-    if (!isPidAlive(owner.pid)) return true;
-    return Date.now() - Number(owner.at) > SPAWN_LOCK_STALE_MS;
-  } catch {
-    // Owner record missing/unreadable (lock just created) — not stale yet.
-    return false;
-  }
-}
-
-async function acquireSpawnLock() {
-  const dir = spawnLockDir();
-  const deadline = Date.now() + SPAWN_LOCK_WAIT_MS;
-  for (;;) {
-    try {
-      mkdirSync(dirname(dir), { recursive: true });
-      mkdirSync(dir);
-      try {
-        writeFileSync(join(dir, 'owner.json'), JSON.stringify({ pid: process.pid, at: Date.now() }));
-      } catch {
-        // owner record is best-effort
-      }
-      return dir;
-    } catch {
-      if (isSpawnLockStale(dir) || Date.now() > deadline) {
-        // Reclaim a dead holder's lock (or break a wedged one rather than
-        // hang the bridge forever) and retry the atomic mkdir.
-        try { rmSync(dir, { recursive: true, force: true }); } catch { /* ignore */ }
-        continue;
-      }
-      await new Promise((resolve) => setTimeout(resolve, SPAWN_LOCK_POLL_MS));
-    }
-  }
-}
-
-function releaseSpawnLock(dir) {
-  try {
-    rmSync(dir, { recursive: true, force: true });
   } catch {
     // ignore
   }
@@ -376,27 +317,7 @@ function spawnDshWeb(bin, host, port, preset = '') {
     windowsHide: true,
     env,
   });
-  let child;
-  try {
-    child = spawn(invocation.file, invocation.args, invocation.options);
-  } catch (error) {
-    // spawn failed synchronously — close the parent's copy of the log fd.
-    if (typeof logFd === 'number') {
-      try { closeSync(logFd); } catch { /* ignore */ }
-    }
-    throw error;
-  }
-  // The child owns its stdio copies now; close the parent's copy so the fd
-  // does not leak for the lifetime of this bridge process.
-  if (typeof logFd === 'number') {
-    try { closeSync(logFd); } catch { /* ignore */ }
-  }
-  // Without an 'error' listener an async spawn failure (e.g. ENOENT from a
-  // stale bin path) would crash the whole daemon with an unhandled error
-  // event. Log it and let waitForDescribe settle the failure normally.
-  child.on('error', (error) => {
-    console.error(`[DSH] failed to spawn dsh host: ${error?.message || error}`);
-  });
+  const child = spawn(invocation.file, invocation.args, invocation.options);
   child.unref();
   return { child, logFile };
 }
@@ -534,46 +455,23 @@ export async function ensureHost(settings) {
     );
   }
 
-  const lockDir = await acquireSpawnLock();
-  let child;
-  let logFile;
-  try {
-    // Re-check under the lock: a concurrent bridge may have spawned the host
-    // while we waited — adopt it instead of spawning a duplicate.
-    const lockedRemembered = readStateFile();
-    if (lockedRemembered && lockedRemembered.origin === origin && isPidAlive(lockedRemembered.pid)) {
-      try {
-        const handle = await waitForDescribe(settings, lockedRemembered.logFile, SPAWN_READY_TIMEOUT_MS);
-        return { ...handle, ownership: 'spawned' };
-      } catch {
-        // recorded spawn never became healthy — respawn below
-      }
-    }
-
-    const bin = resolveDshBin(settings.binPath);
-    // Fail fast on a stale bin path instead of spawning into an async ENOENT.
-    if ((bin.includes('/') || bin.includes('\\')) && !existsSync(bin)) {
-      throw new DshTransportError(`dsh binary not found: ${bin}`);
-    }
-    ({ child, logFile } = spawnDshWeb(
-      bin,
-      settings.host,
-      settings.port,
-      settings.dshPreset || '',
-    ));
-    writeStateFile({
-      pid: child.pid,
-      origin,
-      host: settings.host,
-      port: settings.port,
-      bin,
-      logFile,
-      preset: normalizeDshPreset(settings.dshPreset),
-      startedAt: new Date().toISOString(),
-    });
-  } finally {
-    releaseSpawnLock(lockDir);
-  }
+  const bin = resolveDshBin(settings.binPath);
+  const { child, logFile } = spawnDshWeb(
+    bin,
+    settings.host,
+    settings.port,
+    settings.dshPreset || '',
+  );
+  writeStateFile({
+    pid: child.pid,
+    origin,
+    host: settings.host,
+    port: settings.port,
+    bin,
+    logFile,
+    preset: normalizeDshPreset(settings.dshPreset),
+    startedAt: new Date().toISOString(),
+  });
 
   try {
     const handle = await waitForDescribe(settings, logFile, SPAWN_READY_TIMEOUT_MS);
@@ -668,14 +566,10 @@ export async function stopSpawnedHost(settings) {
     await new Promise((resolve) => setTimeout(resolve, 100));
   }
   if (isPidAlive(remembered.pid)) {
-    // Re-validate before SIGKILL: during the SIGTERM grace the original host
-    // may have exited and the pid been reused by an unrelated process.
-    if (isDshHostProcess(remembered.pid, remembered.bin)) {
-      try {
-        process.kill(remembered.pid, 'SIGKILL');
-      } catch {
-        // ignore
-      }
+    try {
+      process.kill(remembered.pid, 'SIGKILL');
+    } catch {
+      // ignore
     }
   }
   removeStateFile();

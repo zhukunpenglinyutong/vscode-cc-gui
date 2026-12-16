@@ -1,6 +1,5 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { requestContext } from './utils/request-context.js';
 
 import {
   DEFAULT_PERMISSION_DIALOG_TIMEOUT_SECONDS,
@@ -12,25 +11,8 @@ import {
   describeContentForLog,
   describeInputForLog,
   parsePermissionAllowResponse,
-  resolveBridgeRequestId,
   resolvePermissionRequestSafetyNetMs,
 } from './permission-ipc.js';
-import {
-  clearActiveTurnRuntime,
-  setActiveTurnRuntime,
-} from './services/claude/runtime-registry.js';
-
-test('resolveBridgeRequestId prefers explicit id then the originating asynchronous context', () => {
-  clearActiveTurnRuntime();
-  assert.equal(resolveBridgeRequestId('explicit-1'), 'explicit-1');
-  assert.equal(resolveBridgeRequestId('  '), undefined);
-
-  requestContext.run({ id: 'runtime-turn-9' }, () => {
-    assert.equal(resolveBridgeRequestId(undefined), 'runtime-turn-9');
-    assert.equal(resolveBridgeRequestId('explicit-wins'), 'explicit-wins');
-  });
-  assert.equal(resolveBridgeRequestId(undefined), undefined);
-});
 
 test('default safety net is derived from the default user-facing timeout plus buffer', () => {
   assert.equal(MAX_PERMISSION_DIALOG_TIMEOUT_SECONDS, 3600);
@@ -120,11 +102,21 @@ test('parsePermissionAllowResponse rejects malformed and empty payloads', () => 
   assert.equal(parsePermissionAllowResponse('null'), false);
 });
 
-test('unbound permission callbacks never inherit another runtime’s active turn', () => {
-  setActiveTurnRuntime({ activeBridgeRequestId: 'other' });
-  try {
-    assert.equal(resolveBridgeRequestId(), undefined);
-  } finally {
-    clearActiveTurnRuntime();
-  }
+// Regression: AskUserQuestion / permission IPC routes by the stable tab routing
+// key in CLAUDE_SESSION_ID (set when the daemon is launched). The real Claude
+// SDK conversation sessionId must never overwrite that env for a single request
+// — otherwise Node writes ask-user-question-<sdkId>-*.json while Java watches
+// ask-user-question-<routingId>-*.json and the dialog never appears.
+test('daemon must not overwrite CLAUDE_SESSION_ID with params.sessionId', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const { fileURLToPath } = await import('node:url');
+  const { dirname, join } = await import('node:path');
+  const daemonSource = await readFile(
+    join(dirname(fileURLToPath(import.meta.url)), 'daemon.js'),
+    'utf8'
+  );
+  assert.doesNotMatch(
+    daemonSource,
+    /process\.env\.CLAUDE_SESSION_ID\s*=\s*params\.sessionId/
+  );
 });

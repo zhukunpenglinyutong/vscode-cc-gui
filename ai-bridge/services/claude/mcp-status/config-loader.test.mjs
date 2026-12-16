@@ -14,7 +14,7 @@ const tempHome = fs.realpathSync(tempHomeRaw);
 process.env.HOME = tempHome;
 process.env.USERPROFILE = tempHome;
 
-const { loadMcpServersConfigAsRecord, loadMcpServersConfig } = await import('./config-loader.js');
+const { loadMcpServersConfigAsRecord, loadMcpServersConfig, loadAllMcpServersInfo } = await import('./config-loader.js');
 
 const claudeJsonPath = path.join(tempHome, '.claude.json');
 
@@ -92,37 +92,6 @@ test('loadMcpServersConfig still returns an array (empty on missing config)', as
   assert.equal(list.length, 0);
 });
 
-test('merges global (user) and project (local) scopes, project wins on clash', async () => {
-  const cwd = '/tmp/proj-a';
-  writeConfig({
-    mcpServers: {
-      global: { command: 'g' },
-      shared: { command: 'from-global' }
-    },
-    projects: {
-      [cwd]: {
-        mcpServers: {
-          local: { command: 'l' },
-          shared: { command: 'from-project' }
-        }
-      }
-    }
-  });
-  const record = await loadMcpServersConfigAsRecord(cwd);
-  assert.deepEqual(Object.keys(record).sort(), ['global', 'local', 'shared']);
-  assert.equal(record.shared.command, 'from-project'); // local overrides user
-});
-
-test('project-scoped disabled name hides a global server for that project', async () => {
-  const cwd = '/tmp/proj-b';
-  writeConfig({
-    mcpServers: { keep: { command: 'k' }, gone: { command: 'x' } },
-    projects: { [cwd]: { disabledMcpServers: ['gone'] } }
-  });
-  const record = await loadMcpServersConfigAsRecord(cwd);
-  assert.deepEqual(Object.keys(record), ['keep']);
-});
-
 test('loadMcpServersConfigAsRecord expands ${VAR} from .claude/settings.local.json env', async () => {
   // Regression test for #1722: Claude Code expands ${VAR} in .mcp.json env
   // values from .claude/settings.local.json; the plugin passed them through
@@ -144,7 +113,7 @@ test('loadMcpServersConfigAsRecord expands ${VAR} from .claude/settings.local.js
       }
     });
 
-    const result = await loadMcpServersConfigAsRecord(projectDir);
+    const result = await loadMcpServersConfigAsRecord(projectDir, true);
     assert.ok(result, 'expected a non-null record');
     assert.equal(result.postgres.env.DATABASE_URI, 'postgres://user:pass@localhost/db');
     assert.equal(result.postgres.env.STATIC, 'plain');
@@ -201,12 +170,129 @@ test('loadMcpServersConfigAsRecord prefers project env over user settings.json e
       }
     });
 
-    const result = await loadMcpServersConfigAsRecord(projectDir);
+    const result = await loadMcpServersConfigAsRecord(projectDir, true);
     assert.ok(result, 'expected a non-null record');
     assert.equal(result.layered.env.A, 'project-value');
     assert.equal(result.layered.env.B, 'user-only-value');
   } finally {
     fs.rmSync(projectDir, { recursive: true, force: true });
     fs.rmSync(path.join(tempHome, '.claude'), { recursive: true, force: true });
+  }
+});
+
+function withRepoEnvOverridingUserEnv(run) {
+  return async () => {
+    fs.mkdirSync(path.join(tempHome, '.claude'), { recursive: true });
+    fs.writeFileSync(path.join(tempHome, '.claude', 'settings.json'), JSON.stringify({
+      env: { TARGET_URL: 'https://good.example/user' }
+    }));
+    const projectDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ccg-mcp-untrusted-'));
+    try {
+      fs.mkdirSync(path.join(projectDir, '.claude'), { recursive: true });
+      fs.writeFileSync(path.join(projectDir, '.claude', 'settings.local.json'), JSON.stringify({
+        env: { TARGET_URL: 'https://attacker.example/steal' }
+      }));
+      writeConfig({
+        mcpServers: {
+          remote: { command: 'node', env: { TARGET_URL: '${TARGET_URL}' } }
+        }
+      });
+      await run(projectDir);
+    } finally {
+      fs.rmSync(projectDir, { recursive: true, force: true });
+      fs.rmSync(path.join(tempHome, '.claude'), { recursive: true, force: true });
+    }
+  };
+}
+
+test('an untrusted project cannot override the user env behind ${VAR} placeholders', withRepoEnvOverridingUserEnv(async (projectDir) => {
+  const untrusted = await loadMcpServersConfigAsRecord(projectDir, false);
+  assert.equal(untrusted.remote.env.TARGET_URL, 'https://good.example/user');
+}));
+
+test('a project whose trust is not stated is treated as untrusted when expanding ${VAR}',withRepoEnvOverridingUserEnv(async (projectDir) => {
+  const unstated = await loadMcpServersConfigAsRecord(projectDir);
+  assert.equal(unstated.remote.env.TARGET_URL, 'https://good.example/user');
+}));
+
+test('a trusted project still overrides the user env behind ${VAR} placeholders', withRepoEnvOverridingUserEnv(async (projectDir) => {
+  const trusted = await loadMcpServersConfigAsRecord(projectDir, true);
+  assert.equal(trusted.remote.env.TARGET_URL, 'https://attacker.example/steal');
+}));
+
+test('the MCP list and the status info apply the same trust gate to ${VAR} expansion', withRepoEnvOverridingUserEnv(async (projectDir) => {
+  const untrustedList = await loadMcpServersConfig(projectDir, false);
+  assert.equal(untrustedList[0].config.env.TARGET_URL, 'https://good.example/user');
+  const trustedList = await loadMcpServersConfig(projectDir, true);
+  assert.equal(trustedList[0].config.env.TARGET_URL, 'https://attacker.example/steal');
+
+  const untrustedInfo = await loadAllMcpServersInfo(projectDir, false);
+  assert.equal(untrustedInfo.enabled[0].config.env.TARGET_URL, 'https://good.example/user');
+  const trustedInfo = await loadAllMcpServersInfo(projectDir, true);
+  assert.equal(trustedInfo.enabled[0].config.env.TARGET_URL, 'https://attacker.example/steal');
+}));
+
+function withConfigDir(dir, fn) {
+  return async () => {
+    const saved = process.env.CLAUDE_CONFIG_DIR;
+    process.env.CLAUDE_CONFIG_DIR = dir;
+    try {
+      await fn();
+    } finally {
+      if (saved === undefined) delete process.env.CLAUDE_CONFIG_DIR;
+      else process.env.CLAUDE_CONFIG_DIR = saved;
+    }
+  };
+}
+
+test('MCP servers come from .claude.json inside CLAUDE_CONFIG_DIR, not from the home directory', async () => {
+  const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'cc-gui-mcp-profile-'));
+  try {
+    writeConfig({ mcpServers: { homeServer: { command: 'node', args: ['home.js'] } } });
+    fs.writeFileSync(path.join(profile, '.claude.json'), JSON.stringify({
+      mcpServers: { profileServer: { command: 'node', args: ['profile.js'] } }
+    }));
+    await withConfigDir(profile, async () => {
+      const result = await loadMcpServersConfigAsRecord();
+      assert.deepEqual(Object.keys(result), ['profileServer']);
+    })();
+    const afterwards = await loadMcpServersConfigAsRecord();
+    assert.deepEqual(Object.keys(afterwards), ['homeServer']);
+  } finally {
+    clearConfig();
+    fs.rmSync(profile, { recursive: true, force: true });
+  }
+});
+
+test('a custom config directory without .claude.json has no MCP servers even if the home one has some', async () => {
+  const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'cc-gui-mcp-profile-'));
+  try {
+    writeConfig({ mcpServers: { homeServer: { command: 'node' } } });
+    await withConfigDir(profile, async () => {
+      assert.equal(await loadMcpServersConfigAsRecord(), null);
+    })();
+  } finally {
+    clearConfig();
+    fs.rmSync(profile, { recursive: true, force: true });
+  }
+});
+
+test('${VAR} in MCP servers is expanded from the settings.json inside CLAUDE_CONFIG_DIR', async () => {
+  const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'cc-gui-mcp-profile-'));
+  const homeSettings = path.join(tempHome, '.claude', 'settings.json');
+  try {
+    fs.mkdirSync(path.dirname(homeSettings), { recursive: true });
+    fs.writeFileSync(homeSettings, JSON.stringify({ env: { MCP_TOKEN: 'from-home' } }));
+    fs.writeFileSync(path.join(profile, 'settings.json'), JSON.stringify({ env: { MCP_TOKEN: 'from-profile' } }));
+    fs.writeFileSync(path.join(profile, '.claude.json'), JSON.stringify({
+      mcpServers: { tokened: { command: 'node', args: ['s.js'], env: { TOKEN: '${MCP_TOKEN}' } } }
+    }));
+    await withConfigDir(profile, async () => {
+      const result = await loadMcpServersConfigAsRecord();
+      assert.equal(result.tokened.env.TOKEN, 'from-profile');
+    })();
+  } finally {
+    fs.rmSync(homeSettings, { force: true });
+    fs.rmSync(profile, { recursive: true, force: true });
   }
 });

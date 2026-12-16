@@ -1,7 +1,7 @@
-import { useEffect, useRef } from 'react';
+import { useEffect } from 'react';
 import { createTextFragment } from '../utils/selectionUtils.js';
+import { makeQuoteToken, registerQuote } from '../utils/quoteRegistry.js';
 import {
-  parseExplicitFileReferences,
   registerAbsoluteFileReference,
   registerLineFileReference,
 } from '../utils/fileReferences.js';
@@ -12,6 +12,7 @@ interface UseGlobalCallbacksOptions {
   getTextContent: () => string;
   adjustHeight: () => void;
   renderFileTags: () => void;
+  renderQuoteTags: () => void;
   setHasContent: (hasContent: boolean) => void;
   onInput?: (content: string) => void;
   closeAllCompletions: () => void;
@@ -31,13 +32,12 @@ export function useGlobalCallbacks({
   getTextContent,
   adjustHeight,
   renderFileTags,
+  renderQuoteTags,
   setHasContent,
   onInput,
   closeAllCompletions,
   focusInput,
 }: UseGlobalCallbacksOptions): void {
-  const hasUserCaretInsideEditableRef = useRef(false);
-
   // Register global function to receive file path from Java
   useEffect(() => {
     /**
@@ -55,10 +55,10 @@ export function useGlobalCallbacks({
       ) {
         // Cursor inside input box, insert at cursor position
         const range = selection.getRangeAt(0);
-        // External content arrives from IDE actions, not from typing. A stale
-        // non-collapsed selection must not be replaced by deleteContents() -
-        // that wiped the existing content (#1700). Only a collapsed caret is
-        // a real insertion point; otherwise append at end.
+        // File paths arrive from IDE actions (project tree / right-click), not
+        // from typing. A stale non-collapsed selection must not be replaced by
+        // deleteContents() - that wiped the existing content (#1700). Only a
+        // collapsed caret is a real insertion point; otherwise append at end.
         if (!range.collapsed) {
           const textNode = document.createTextNode(textToInsert);
           editableRef.current.appendChild(textNode);
@@ -107,40 +107,45 @@ export function useGlobalCallbacks({
       return true;
     };
 
-    window.handleFilePathFromJava = (filePathInput: string | string[]) => {
+    const normalizeFilePathInput = (
+      filePathInput: string | string[],
+      allowJsonArrayString: boolean,
+    ): string[] => {
+      if (Array.isArray(filePathInput)) {
+        return filePathInput.filter((filePath): filePath is string => typeof filePath === 'string');
+      }
+      if (typeof filePathInput !== 'string') return [];
+
+      if (allowJsonArrayString) {
+        try {
+          const parsed: unknown = JSON.parse(filePathInput);
+          if (Array.isArray(parsed)) {
+            return parsed.filter((filePath): filePath is string => typeof filePath === 'string');
+          }
+        } catch {
+          // Treat the legacy string as one path below.
+        }
+      }
+      return [filePathInput];
+    };
+
+    const insertFileReferences = (
+      filePathInput: string | string[],
+      allowJsonArrayString = false,
+    ) => {
       try {
         if (!editableRef.current) return;
 
-        // Normalize input to string array.
-        // Java side (v0.1.9+) passes a JS array directly via executeJavaScript,
-        // so Array.isArray branch is the primary path.
-        // The string branch is kept for backward compatibility with older Java
-        // versions that passed a single string. It can be removed once v0.1.8
-        // support is no longer needed.
-        let filePaths: string[];
-        if (Array.isArray(filePathInput)) {
-          filePaths = filePathInput;
-        } else if (typeof filePathInput === 'string') {
-          try {
-            const parsed: unknown = JSON.parse(filePathInput);
-            filePaths = Array.isArray(parsed) ? parsed : [filePathInput];
-          } catch {
-            filePaths = [filePathInput];
-          }
-        } else {
-          return;
-        }
-
-        // Insert all file paths. Never silently drop content from the host
-        // bridge: a payload that fails strict registration (e.g. a legacy
-        // relative path) is kept as ordinary text instead of becoming an
-        // unrenderable file tag.
+        const filePaths = normalizeFilePathInput(filePathInput, allowJsonArrayString);
         let handledCount = 0;
         for (const filePath of filePaths) {
           if (insertSingleFilePath(filePath)) {
             handledCount++;
             continue;
           }
+          // Never silently drop content from a Java bridge: a payload that
+          // fails strict registration (e.g. a legacy relative path) is kept
+          // as ordinary text instead of becoming an unrenderable file tag.
           const plainText = filePath?.trim();
           if (plainText) {
             console.warn(
@@ -169,46 +174,33 @@ export function useGlobalCallbacks({
           renderFileTags();
         });
       } catch (error) {
-        console.error('[useGlobalCallbacks] handleFilePathFromJava failed:', error);
+        console.error('[useGlobalCallbacks] insertFileReferencesAtCursor failed:', error);
       }
+    };
+
+    // Dedicated structured bridge used by the project-tree action. The Java
+    // side passes an actual array literal, while the string form supports one
+    // legacy path without guessing where spaces should split.
+    window.insertFileReferencesAtCursor = (filePathInput: string | string[]) => {
+      insertFileReferences(filePathInput);
+    };
+
+    // Keep the older callback for compatibility with existing integrations.
+    window.handleFilePathFromJava = (filePathInput: string | string[]) => {
+      insertFileReferences(filePathInput, true);
     };
 
     // Initial focus — but only if no other input/editable element is focused (B-013)
     const active = document.activeElement;
-    const selection = window.getSelection();
-    const hasCaretInsideEditable = !!(
-      editableRef.current &&
-      selection &&
-      selection.rangeCount > 0 &&
-      editableRef.current.contains(selection.anchorNode)
-    );
-    hasUserCaretInsideEditableRef.current = hasCaretInsideEditable;
     const isOtherInputFocused = active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement ||
       (active instanceof HTMLElement && active.isContentEditable && active !== editableRef.current);
-    if (!isOtherInputFocused && !hasCaretInsideEditable) {
+    if (!isOtherInputFocused) {
       focusInput();
     }
 
-    const markUserCaretInsideEditable = () => {
-      const currentSelection = window.getSelection();
-      hasUserCaretInsideEditableRef.current = !!(
-        editableRef.current &&
-        currentSelection &&
-        currentSelection.rangeCount > 0 &&
-        editableRef.current.contains(currentSelection.anchorNode)
-      );
-    };
-
-    const editable = editableRef.current;
-    editable?.addEventListener('pointerup', markUserCaretInsideEditable);
-    editable?.addEventListener('keyup', markUserCaretInsideEditable);
-    editable?.addEventListener('input', markUserCaretInsideEditable);
-
     // Cleanup function
     return () => {
-      editable?.removeEventListener('pointerup', markUserCaretInsideEditable);
-      editable?.removeEventListener('keyup', markUserCaretInsideEditable);
-      editable?.removeEventListener('input', markUserCaretInsideEditable);
+      delete window.insertFileReferencesAtCursor;
       delete window.handleFilePathFromJava;
     };
   }, [
@@ -260,8 +252,7 @@ export function useGlobalCallbacks({
       if (
         !selection ||
         selection.rangeCount === 0 ||
-        !editableRef.current.contains(selection.anchorNode) ||
-        !hasUserCaretInsideEditableRef.current
+        !editableRef.current.contains(selection.anchorNode)
       ) {
         return false;
       }
@@ -294,24 +285,13 @@ export function useGlobalCallbacks({
       try {
         if (!editableRef.current) return;
 
-        // The generic bridge remains for selected code, but in the VS Code
-        // port it also carries file references (sendSelectionReference sends
-        // `@path#L10-20`, sendFilePath sends `@path1 @path2`). Only strict
-        // reference forms are registered as file tags; ordinary code and
-        // arbitrary @ text are inserted byte-for-byte as snippets.
+        // The generic bridge remains for selected code. Only the strict
+        // single line-number form is registered as a file reference; ordinary
+        // code and arbitrary @ text are inserted byte-for-byte as snippets.
         const lineReference = registerLineFileReference(pathMappingRef.current, selectionInfo);
-        const explicitPaths = lineReference
-          ? null
-          : parseExplicitFileReferences(selectionInfo);
-        let normalizedSelectionInfo = selectionInfo;
-        if (lineReference) {
-          normalizedSelectionInfo = `@${lineReference}`;
-        } else if (explicitPaths) {
-          for (const explicitPath of explicitPaths) {
-            registerAbsoluteFileReference(pathMappingRef.current, explicitPath);
-          }
-          normalizedSelectionInfo = explicitPaths.map((filePath) => `@${filePath}`).join(' ');
-        }
+        const normalizedSelectionInfo = lineReference
+          ? `@${lineReference}`
+          : selectionInfo;
 
         // Read caret BEFORE focus() to avoid focus side-effects on selection.
         // If caret is inside the editable, insert at caret. Otherwise (e.g. window
@@ -345,9 +325,85 @@ export function useGlobalCallbacks({
       focusInput();
     };
 
+    // Insert an inline quote chip. Payload: JSON { text }.
+    // The chip renders a compact preview; the full Markdown blockquote is
+    // expanded from the registry only when the message is sent.
+    window.addQuotedSnippet = (payload: string) => {
+      try {
+        if (!editableRef.current) return;
+
+        let quoteText = '';
+        try {
+          const parsed = JSON.parse(payload) as { text?: unknown };
+          quoteText = typeof parsed.text === 'string' ? parsed.text : '';
+        } catch {
+          quoteText = payload;
+        }
+        if (!quoteText.trim()) return;
+
+        const token = makeQuoteToken(registerQuote(quoteText));
+
+        const selection = window.getSelection();
+        const insertAtCaret =
+          selection &&
+          selection.rangeCount > 0 &&
+          editableRef.current.contains(selection.anchorNode);
+
+        if (insertAtCaret) {
+          const range = selection.getRangeAt(0);
+          // Quote chips arrive from external actions, not from typing. A stale
+          // non-collapsed selection must not be replaced by deleteContents() -
+          // that wiped the existing content (#1700). Fall back to appending.
+          if (!range.collapsed) {
+            editableRef.current.focus();
+            const tokenNode = document.createTextNode(token);
+            editableRef.current.appendChild(tokenNode);
+            const appendRange = document.createRange();
+            appendRange.setStartAfter(tokenNode);
+            appendRange.collapse(true);
+            selection?.removeAllRanges();
+            selection?.addRange(appendRange);
+          } else {
+            range.deleteContents();
+            const tokenNode = document.createTextNode(token);
+            range.insertNode(tokenNode);
+            range.setStartAfter(tokenNode);
+            range.collapse(true);
+            selection.removeAllRanges();
+            selection.addRange(range);
+          }
+        } else {
+          editableRef.current.focus();
+          const tokenNode = document.createTextNode(token);
+          editableRef.current.appendChild(tokenNode);
+          const range = document.createRange();
+          range.setStartAfter(tokenNode);
+          range.collapse(true);
+          const endSelection = window.getSelection();
+          endSelection?.removeAllRanges();
+          endSelection?.addRange(range);
+        }
+
+        // Turn the freshly inserted token into a chip, then sync input state.
+        renderQuoteTags();
+
+        const newText = getTextContent();
+        setHasContent(!!newText.trim());
+        adjustHeight();
+        onInput?.(newText);
+
+        requestAnimationFrame(() => {
+          editableRef.current?.focus();
+        });
+      } catch (error) {
+        console.error('[useGlobalCallbacks] addQuotedSnippet failed:', error);
+      }
+    };
+
     return () => {
       delete window.insertCodeSnippetAtCursor;
       delete window.focusChatInput;
+      delete window.addQuotedSnippet;
     };
-  }, [editableRef, pathMappingRef, getTextContent, renderFileTags, adjustHeight, onInput, setHasContent, focusInput]);
+  }, [editableRef, pathMappingRef, getTextContent, renderFileTags, renderQuoteTags, adjustHeight, onInput, setHasContent, focusInput]);
 }

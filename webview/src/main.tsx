@@ -2,19 +2,38 @@ import ReactDOM from 'react-dom/client';
 import App from './App';
 import ErrorBoundary from './components/ErrorBoundary';
 import { MessagesProvider } from './contexts/MessagesContext';
-import { TaskEventProvider } from './contexts/SubagentContext';
 import { SessionProvider } from './contexts/SessionContext';
-import { UIStateProvider } from './contexts/UIStateContext';
+import { chatMounted, UIStateProvider } from './contexts/UIStateContext';
+import { pruneClosedDrafts } from './contexts/draftStorage';
 import { DialogProvider } from './contexts/DialogContext';
+import { TaskEventProvider } from './contexts/SubagentContext';
 import './codicon.css';
 import './styles/app.less';
 import './i18n/config';
 import i18n from './i18n/config';
+import { setupSlashCommandsCallback } from './components/ChatInputBox/providers/slashCommandProvider';
+import { setupDollarCommandsCallback } from './components/ChatInputBox/providers/dollarCommandProvider';
 import { applyLinkifyCapabilitiesPayload } from './utils/linkifyCapabilities';
 import { installRuntimeProviderDispatchers } from './utils/runtimeProviderCapabilities';
 import { sendBridgeEvent } from './utils/bridge';
+import { installSessionSupplierCallbacks } from './utils/sessionSupplierEvents';
+import { isOlderSequence, parseSequence } from './hooks/windowCallbacks/parseSequence';
 import { debugLog } from './utils/debug';
+import { forceWebviewRepaint, repaintRemoteWebview } from './utils/forceWebviewRepaint';
+import { fontSizeLevelToScale } from './utils/fontScale';
+import {
+  advanceSurfaceDamagePulse,
+  beginSurfaceDamagePulse,
+  cancelSurfaceDamagePulse,
+  finishSurfaceDamagePulse,
+  replaceSurfaceDamagePulse,
+  runAfterSurfaceDamagePulse,
+} from './utils/surfaceDamagePulse';
+import { requestDependencyStatusUntilSettled, waitForBridge } from './utils/bridgeStartup';
 import type { UiFontConfig, CodeFontConfig } from './types/uiFontConfig';
+import { getFontSizeLevel, restoreFontSizeLevel } from './utils/fontSizePreference';
+import { handlePageZoomReset, installChatZoomPageGuard } from './utils/chatZoomPageGuard';
+import { restoreChatZoom } from './utils/chatZoomPreference';
 
 // Silence noisy console output in production (including third-party libs).
 // console.error is preserved so ErrorBoundary and unhandled exceptions still
@@ -28,10 +47,11 @@ if (!import.meta.env.DEV) {
 }
 
 // Install the runtime provider dispatcher exactly once so that every
-// consumer (Settings, RuntimeProviderSelect, …) receives provider events
+// consumer (Settings, provider state, …) receives provider events
 // through a deterministic subscriber registry instead of overriding
 // `window.update*Provider*` callbacks ad-hoc.
 installRuntimeProviderDispatchers();
+installSessionSupplierCallbacks();
 
 function createBridgeHeartbeatStarter() {
   let started = false;
@@ -89,6 +109,8 @@ function createBridgeHeartbeatStarter() {
 }
 
 const startBridgeHeartbeat = createBridgeHeartbeatStarter();
+/** Upper bound on waiting for the chat tree; the draft restore itself gives up after 1 s. */
+const FRONTEND_READY_FALLBACK_MS = 5000;
 // vConsole debugging tool
 const enableVConsole =
   import.meta.env.DEV || import.meta.env.VITE_ENABLE_VCONSOLE === 'true';
@@ -123,24 +145,11 @@ if (enableVConsole) {
  * a resize recalculation for components relying on window size.
  */
 function setupScaleRecovery() {
-  type CSSStyleDeclarationWithZoom = CSSStyleDeclaration & { zoom: string };
-
   const getExpectedScale = (): string => {
     const fromCss = getComputedStyle(document.documentElement).getPropertyValue('--font-scale').trim();
     if (fromCss) return fromCss;
 
-    const savedLevel = localStorage.getItem('fontSizeLevel');
-    const level = savedLevel ? parseInt(savedLevel, 10) : 3;
-    const fontSizeLevel = level >= 1 && level <= 6 ? level : 3;
-    const fontSizeMap: Record<number, number> = {
-      1: 0.8,
-      2: 0.9,
-      3: 1.0,
-      4: 1.1,
-      5: 1.2,
-      6: 1.4,
-    };
-    return String(fontSizeMap[fontSizeLevel] || 1.0);
+    return String(fontSizeLevelToScale(getFontSizeLevel()));
   };
 
   let hiddenAt: number | null = null;
@@ -149,41 +158,20 @@ function setupScaleRecovery() {
   const RECOVERY_COOLDOWN_MS = 1500;
 
   const forceReapply = (reason: string) => {
-    const app = document.getElementById('app') as HTMLElement | null;
     const expected = getExpectedScale();
+    const app = document.getElementById('app');
+    const computedZoom = app
+      ? (getComputedStyle(app) as CSSStyleDeclaration & { zoom?: string }).zoom
+      : '';
+    const expectedNumber = Number.parseFloat(expected);
+    const computedNumber = Number.parseFloat(computedZoom || '');
+    const needsZoomNudge = !!app
+      && Number.isFinite(expectedNumber)
+      && (!Number.isFinite(computedNumber) || Math.abs(computedNumber - expectedNumber) > 0.01);
 
     // Re-set the CSS variable to ensure width/height calc(100vw/scale) is refreshed.
     document.documentElement.style.setProperty('--font-scale', expected);
-
-    const computedZoom = app
-      ? (getComputedStyle(app) as unknown as CSSStyleDeclarationWithZoom).zoom
-      : null;
-    const computedZoomNumber = typeof computedZoom === 'string' ? parseFloat(computedZoom) : Number.NaN;
-    const expectedNumber = parseFloat(expected);
-
-    const needsZoomNudge =
-      !!app &&
-      Number.isFinite(expectedNumber) &&
-      (!Number.isFinite(computedZoomNumber) || Math.abs(computedZoomNumber - expectedNumber) > 0.01);
-
-    if (app && needsZoomNudge) {
-      const appStyle = app.style as unknown as CSSStyleDeclarationWithZoom;
-      // Toggle inline zoom to ensure Chromium/JCEF re-applies scaling after resume.
-      // Keep the final value aligned with the CSS variable.
-      appStyle.zoom = '1';
-      // Force a sync layout.
-      void app.offsetHeight;
-      appStyle.zoom = expected;
-    }
-
-    // Let components recompute layout (some rely on window resize).
-    requestAnimationFrame(() => {
-      window.dispatchEvent(new Event('resize'));
-      if (app && needsZoomNudge) {
-        const appStyle = app.style as unknown as CSSStyleDeclarationWithZoom;
-        // One more tick to reduce flakiness on macOS/JCEF.
-        appStyle.zoom = expected;
-      }
+    const completeRecovery = () => {
       debugLog('[ScaleRecovery] Applied scale recovery:', {
         reason,
         expected,
@@ -191,7 +179,19 @@ function setupScaleRecovery() {
         needsZoomNudge,
       });
       lastRecoveryAt = Date.now();
-    });
+    };
+    if (needsZoomNudge) {
+      // The shared coordinator is the sole inline-zoom writer. If an OSR pulse is
+      // active this request remains coalesced until that exact token settles.
+      forceWebviewRepaint(`scale-recovery:${reason}`, completeRecovery);
+      return;
+    }
+    const resizeOnly = () => {
+      if (runAfterSurfaceDamagePulse(resizeOnly)) return;
+      window.dispatchEvent(new Event('resize'));
+      completeRecovery();
+    };
+    requestAnimationFrame(resizeOnly);
   };
 
   const schedule = (reason: string) => {
@@ -404,11 +404,13 @@ function applyEditorTypographyConfig(config: {
   syncFontFamilies();
 }
 
-function applyUiFontConfig(config: UiFontConfig | string) {
+function applyUiFontConfig(config: UiFontConfig | string, isStartup = false) {
   const normalizedConfig: UiFontConfig =
     typeof config === 'string' ? JSON.parse(config) as UiFontConfig : config;
 
   latestUiFontConfig = normalizedConfig;
+  restoreFontSizeLevel(normalizedConfig.fontSizeLevel, isStartup, normalizedConfig.fontSizeRequestId);
+  restoreChatZoom(normalizedConfig.chatZoom, isStartup, normalizedConfig.chatZoomRequestId);
   setUiFontFaceStyle(normalizedConfig);
   syncFontFamilies();
 }
@@ -436,7 +438,7 @@ if (window.__pendingFontConfig) {
 
 if (window.__pendingUiFontConfig) {
   debugLog('[Main] Found pending UI font config, applying...');
-  applyUiFontConfig(window.__pendingUiFontConfig);
+  applyUiFontConfig(window.__pendingUiFontConfig, true);
   delete window.__pendingUiFontConfig;
 }
 
@@ -449,23 +451,13 @@ if (window.__pendingCodeFontConfig) {
 /**
  * Apply language configuration to i18n
  * Supports both direct objects (startup injection) and JSON strings (bridge callbacks).
- * Accepts legacy { language, manuallySet } payloads from older hosts.
  */
-function applyLanguageConfig(
-  rawConfig:
-    | { language?: string; source?: string; ideaLocale?: string; manuallySet?: boolean }
-    | string
-) {
-  let config: { language?: string; source?: string; ideaLocale?: string; manuallySet?: boolean };
+function applyLanguageConfig(rawConfig: { language: string; source?: string; ideaLocale?: string } | string) {
+  let config: { language: string; source?: string; ideaLocale?: string };
 
   if (typeof rawConfig === 'string') {
     try {
-      config = JSON.parse(rawConfig) as {
-        language?: string;
-        source?: string;
-        ideaLocale?: string;
-        manuallySet?: boolean;
-      };
+      config = JSON.parse(rawConfig) as { language: string; source?: string; ideaLocale?: string };
     } catch (error) {
       console.error('[Main] Failed to parse language config:', error, rawConfig);
       return;
@@ -474,24 +466,13 @@ function applyLanguageConfig(
     config = rawConfig;
   }
 
-  const { language, ideaLocale, manuallySet } = config;
-  // Prefer explicit source; fall back to legacy manuallySet boolean.
-  const source = config.source ?? (manuallySet ? 'user' : 'idea');
+  const { language, source } = config;
 
-  // Validate that the language code is supported; empty/unknown → Chinese default
+  // Validate that the language code is supported
   const supportedLanguages = ['zh', 'en', 'zh-TW', 'hi', 'es', 'fr', 'ja', 'ru', 'ko', 'pt-BR'];
-  const targetLanguage = language && supportedLanguages.includes(language) ? language : 'zh';
+  const targetLanguage = supportedLanguages.includes(language) ? language : 'en';
 
-  debugLog(
-    '[Main] Applying language config:',
-    config,
-    'target language:',
-    targetLanguage,
-    'source:',
-    source,
-    'ideaLocale:',
-    ideaLocale
-  );
+  debugLog('[Main] Applying language config:', config, 'target language:', targetLanguage, 'source:', source);
 
   const selectionMode = source === 'user' ? 'manual' : 'followIdea';
 
@@ -526,17 +507,21 @@ if (window.__pendingLanguageConfig) {
 // Pre-register updateMessages to handle backend message snapshots that arrive before React initializes
 if (typeof window !== 'undefined' && !window.updateMessages) {
   debugLog('[Main] Pre-registering updateMessages placeholder');
-  window.updateMessages = (json: string, sequence?: string | number) => {
-    const parsedSequence =
-      typeof sequence === 'number'
-        ? sequence
-        : typeof sequence === 'string' && sequence.trim().length > 0
-          ? Number.parseInt(sequence, 10)
-          : null;
-    window.__pendingUpdateMessages = {
-      json,
-      sequence: Number.isFinite(parsedSequence) ? parsedSequence : null,
-    };
+  window.updateMessages = (json, sequenceArg) => {
+    const sequence = parseSequence(sequenceArg);
+    const pending = window.__pendingUpdateMessages;
+    if (typeof pending === 'object' && isOlderSequence(sequence, pending?.sequence)) return;
+    window.__pendingUpdateMessages = { json, sequence };
+  };
+}
+
+// Pre-register historyLoadComplete for fast history restores that finish before
+// React installs the real callback. Keep an object wrapper so an explicit zero
+// message count is distinguishable from no pending callback.
+if (typeof window !== 'undefined' && !window.historyLoadComplete) {
+  debugLog('[Main] Pre-registering historyLoadComplete placeholder');
+  window.historyLoadComplete = (expectedMessageCount?: string | number, transitionToken?: string) => {
+    window.__pendingHistoryLoadComplete = { expectedMessageCount, transitionToken };
   };
 }
 
@@ -600,6 +585,7 @@ if (typeof window !== 'undefined' && !window.setSessionId) {
 
 // Pre-register updateDependencyStatus to handle backend status responses that arrive before React initializes
 if (typeof window !== 'undefined' && !window.updateDependencyStatus) {
+  window.__dependencyStatusState = 'pending';
   debugLog('[Main] Pre-registering updateDependencyStatus placeholder');
   window.updateDependencyStatus = (json: string) => {
     debugLog('[Main] Storing pending dependency status, length=' + (json ? json.length : 0));
@@ -613,14 +599,6 @@ if (typeof window !== 'undefined' && !window.dependencyUpdateAvailable) {
   window.dependencyUpdateAvailable = (json: string) => {
     debugLog('[Main] Storing pending dependency updates, length=' + (json ? json.length : 0));
     window.__pendingDependencyUpdates = json;
-  };
-}
-
-if (typeof window !== 'undefined' && !window.dependencyVersionsLoaded) {
-  debugLog('[Main] Pre-registering dependencyVersionsLoaded placeholder');
-  window.dependencyVersionsLoaded = (json: string) => {
-    debugLog('[Main] Storing pending dependency versions, length=' + (json ? json.length : 0));
-    window.__pendingDependencyVersions = json;
   };
 }
 
@@ -642,29 +620,12 @@ if (typeof window !== 'undefined' && !window.updateSendShortcut) {
   };
 }
 
-// Pre-register updateAutoOpenFileEnabled to handle backend status responses that arrive before React initializes
-if (typeof window !== 'undefined' && !window.updateAutoOpenFileEnabled) {
-  debugLog('[Main] Pre-registering updateAutoOpenFileEnabled placeholder');
-  window.updateAutoOpenFileEnabled = (json: string) => {
-    debugLog('[Main] Storing pending auto open file enabled status, length=' + (json ? json.length : 0));
-    window.__pendingAutoOpenFileEnabled = json;
-  };
-}
-
 // Pre-register updatePermissionDialogTimeout to handle backend responses that arrive before React initializes
 if (typeof window !== 'undefined' && !window.updatePermissionDialogTimeout) {
   debugLog('[Main] Pre-registering updatePermissionDialogTimeout placeholder');
   window.updatePermissionDialogTimeout = (json: string) => {
     debugLog('[Main] Storing pending permission dialog timeout, length=' + (json ? json.length : 0));
     window.__pendingPermissionDialogTimeout = json;
-  };
-}
-
-if (typeof window !== 'undefined' && !window.updateStreamStallTimeout) {
-  debugLog('[Main] Pre-registering updateStreamStallTimeout placeholder');
-  window.updateStreamStallTimeout = (json: string) => {
-    debugLog('[Main] Storing pending stream stall timeout, length=' + (json ? json.length : 0));
-    window.__pendingStreamStallTimeout = json;
   };
 }
 
@@ -677,9 +638,49 @@ if (typeof window !== 'undefined' && !window.onModeReceived) {
   };
 }
 
+// Java may refresh recovery usage immediately after frontend_ready, before
+// React's callback effect mounts. Retain the latest snapshot until registration.
+if (typeof window !== 'undefined' && !window.onUsageUpdate) {
+  window.onUsageUpdate = (json: string) => {
+    window.__pendingUsageUpdate = json;
+  };
+}
+
+// Java restores a session's persisted custom title right after frontend_ready.
+// Keep it until React's callback effect mounts.
+if (typeof window !== 'undefined' && !window.restoreSessionTitle) {
+  window.restoreSessionTitle = (sessionId: string, title: string) => {
+    window.__pendingRestoreSessionTitle = { sessionId, title };
+  };
+}
+
+// Java can answer frontend_ready before React's callback effect mounts. Keep
+// the authoritative recovery snapshot until the real callback is registered.
+if (typeof window !== 'undefined' && !window.applyBackendTabState) {
+  window.applyBackendTabState = (json: string) => {
+    window.__pendingBackendTabState = json;
+  };
+}
+
+// Java puts the tab's OMP approval mode back right after frontend_ready. A page
+// that missed it would stay on "Default", so keep it until the provider hook mounts.
+if (typeof window !== 'undefined' && !window.onOmpApprovalModeReceived) {
+  window.onOmpApprovalModeReceived = (mode: string) => {
+    window.__pendingOmpApprovalMode = mode;
+  };
+}
+
+// Restored-history state can be pushed immediately after frontend_ready. Buffer
+// the latest generation until the React callback is mounted so manual loading
+// remains available when automatic startup loading is disabled.
+if (typeof window !== 'undefined' && !window.updateStartupHistoryLoadState) {
+  window.updateStartupHistoryLoadState = (json: string) => {
+    window.__pendingStartupHistoryLoadState = json;
+  };
+}
+
 // Show and close share a FIFO so bootstrap replay preserves the original request order.
 if (typeof window !== 'undefined' && !window.showPermissionDialog) {
-  debugLog('[Main] Pre-registering showPermissionDialog placeholder');
   window.showPermissionDialog = (payload) => {
     (window.__pendingDialogEvents ??= []).push({ kind: 'permission', type: 'show', payload });
   };
@@ -691,7 +692,6 @@ if (typeof window !== 'undefined' && !window.forceClosePermissionDialog) {
 }
 
 if (typeof window !== 'undefined' && !window.showAskUserQuestionDialog) {
-  debugLog('[Main] Pre-registering showAskUserQuestionDialog placeholder');
   window.showAskUserQuestionDialog = (payload) => {
     (window.__pendingDialogEvents ??= []).push({ kind: 'askUserQuestion', type: 'show', payload });
   };
@@ -703,7 +703,6 @@ if (typeof window !== 'undefined' && !window.forceCloseAskUserQuestionDialog) {
 }
 
 if (typeof window !== 'undefined' && !window.showPlanApprovalDialog) {
-  debugLog('[Main] Pre-registering showPlanApprovalDialog placeholder');
   window.showPlanApprovalDialog = (payload) => {
     (window.__pendingDialogEvents ??= []).push({ kind: 'planApproval', type: 'show', payload });
   };
@@ -714,29 +713,90 @@ if (typeof window !== 'undefined' && !window.forceClosePlanApprovalDialog) {
   };
 }
 
+// Buffer native Codex interactions until React installs its typed router.
+if (typeof window !== 'undefined' && !window.onCodexRuntimeEvent) {
+  window.onCodexRuntimeEvent = (eventJson) => {
+    (window.__pendingCodexRuntimeEvents ??= []).push(eventJson);
+  };
+}
+if (typeof window !== 'undefined' && !window.onCodexWorkspaceDiff) {
+  window.onCodexWorkspaceDiff = (json) => {
+    window.__pendingCodexWorkspaceDiff = json;
+  };
+}
+if (typeof window !== 'undefined' && !window.onCodexInteractionResponse) {
+  window.onCodexInteractionResponse = (json) => {
+    window.dispatchEvent(new CustomEvent('codex-interaction-response', { detail: json }));
+  };
+}
+
 if (typeof window !== 'undefined') {
+  window.__ccguiSurfaceDamagePhaseA = beginSurfaceDamagePulse;
+  window.__ccguiSurfaceDamagePhaseB = advanceSurfaceDamagePulse;
+  window.__ccguiSurfaceDamageReplace = replaceSurfaceDamagePulse;
+  window.__ccguiSurfaceDamageFinish = finishSurfaceDamagePulse;
+  window.__ccguiSurfaceDamageCancel = cancelSurfaceDamagePulse;
   window.updateLinkifyCapabilities = (json: string) => {
     applyLinkifyCapabilitiesPayload(json);
   };
+  window.pruneClosedDrafts = pruneClosedDrafts;
+  window.onTabActivated = (remote) => {
+    if (remote === true || remote === 'true') repaintRemoteWebview();
+    else forceWebviewRepaint('tab-activated');
+  };
 }
+
+// If a gesture still changes the page zoom, Java resets it and the change becomes a zoom step.
+window.onPageZoomReset = handlePageZoomReset;
+installChatZoomPageGuard();
 
 // Render the React application
 ReactDOM.createRoot(document.getElementById('app') as HTMLElement).render(
   <ErrorBoundary>
     <UIStateProvider>
       <SessionProvider>
-        <TaskEventProvider>
-          <MessagesProvider>
-          <DialogProvider>
-            <App />
-          </DialogProvider>
-        </MessagesProvider>
+        <MessagesProvider>
+          <TaskEventProvider>
+            <DialogProvider>
+              <App />
+            </DialogProvider>
           </TaskEventProvider>
+        </MessagesProvider>
       </SessionProvider>
     </UIStateProvider>
   </ErrorBoundary>,
 );
 
-// The heartbeat is independent of React's callback registration and runtime readiness.
+/**
+ * Wait for the sendToJava bridge function to become available
+ */
 setupScaleRecovery();
-startBridgeHeartbeat();
+
+// Once the bridge is available, initialize slash commands
+waitForBridge(() => {
+  debugLog('[Main] Bridge ready, setting up slash commands');
+  setupSlashCommandsCallback();
+  setupDollarCommandsCallback();
+  startBridgeHeartbeat();
+
+  // Java replays the session on frontend_ready, so wait for the chat callbacks to mount. A tree
+  // that failed to render must still report readiness, as it did before the draft restore.
+  let frontendReadySent = false;
+  const sendFrontendReady = () => {
+    if (frontendReadySent) return;
+    frontendReadySent = true;
+    debugLog('[Main] Sending frontend_ready signal');
+    sendBridgeEvent('frontend_ready');
+  };
+  void chatMounted.then(sendFrontendReady);
+  window.setTimeout(sendFrontendReady, FRONTEND_READY_FALLBACK_MS);
+
+  debugLog('[Main] Sending refresh_slash_commands request');
+  sendBridgeEvent('refresh_slash_commands');
+
+  // Ensure SDK dependency status is fetched on initial load (not only after opening Settings).
+  debugLog('[Main] Requesting dependency status');
+  requestDependencyStatusUntilSettled();
+
+  sendBridgeEvent('get_linkify_capabilities');
+});

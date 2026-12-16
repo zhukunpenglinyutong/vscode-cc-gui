@@ -1,5 +1,7 @@
 // Isolate credentials before the runtime caches the user's home directory.
 import './testing/cli-login-home.js';
+import fs from 'node:fs';
+import path from 'node:path';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -69,6 +71,7 @@ test.beforeEach(async () => {
 test('buildRequestContext preserves resolved model mapping for context usage runtimes', async () => {
   const previousAnthropicModel = process.env.ANTHROPIC_MODEL;
   const previousSonnetModel = process.env.ANTHROPIC_DEFAULT_SONNET_MODEL;
+  const previousOpusModel = process.env.ANTHROPIC_DEFAULT_OPUS_MODEL;
 
   try {
     const requestContext = await __testing.buildRequestContext(
@@ -81,6 +84,11 @@ test('buildRequestContext preserves resolved model mapping for context usage run
         settings: {
           env: {
             ANTHROPIC_DEFAULT_SONNET_MODEL: 'custom-sonnet-model',
+            // A tier other than the current one: before the fix it existed only in
+            // settings.json and never reached process.env, so a subagent declaring
+            // `model: opus` could not find it, fell back to the CLI's built-in model
+            // name, and was silently absorbed by the third-party endpoint.
+            ANTHROPIC_DEFAULT_OPUS_MODEL: 'glm-5.3-flash',
           },
         },
       },
@@ -93,24 +101,30 @@ test('buildRequestContext preserves resolved model mapping for context usage run
         ANTHROPIC_DEFAULT_SONNET_MODEL: 'custom-sonnet-model',
       }),
       {
-        sdkModelName: 'sonnet',
+        // The exact resolved id is handed to the SDK. The 'sonnet' alias would
+        // resolve through ANTHROPIC_DEFAULT_SONNET_MODEL in whichever layer the CLI
+        // honors, so the exact id keeps the main model independent of env precedence.
+        sdkModelName: 'custom-sonnet-model',
         resolvedModelId: 'custom-sonnet-model',
       },
-      'resolved model state should honor mapped sonnet model settings',
+      'resolved model state should hand the exact mapped model to the SDK',
     );
     assert.equal(requestContext.resolvedModelId, 'custom-sonnet-model');
     assert.equal(requestContext.options.env.ANTHROPIC_MODEL, 'custom-sonnet-model');
     assert.equal(requestContext.options.env.ANTHROPIC_DEFAULT_SONNET_MODEL, 'custom-sonnet-model');
+    // The inline settings override carries the request-resolved model for ANTHROPIC_MODEL and
+    // for the tier the request owns, so on the non-managed path (CLI login, cloud providers),
+    // where the CLI honors this layer, it agrees with the child env snapshot written by
+    // setModelEnvironmentVariables(). Other tiers echo the user's settings.json mapping; the
+    // tier asserted here as 'glm-5.3-flash' is such an echo.
     assert.deepEqual(requestContext.options.settings, {
       env: {
         CLAUDE_CODE_EFFORT_LEVEL: '',
         MAX_THINKING_TOKENS: '',
-        // Model routing vars are cleared so stale settings.json values cannot
-        // override the per-request model selection (#1509).
-        ANTHROPIC_MODEL: '',
+        ANTHROPIC_MODEL: 'custom-sonnet-model',
         ANTHROPIC_DEFAULT_FABLE_MODEL: '',
-        ANTHROPIC_DEFAULT_OPUS_MODEL: '',
-        ANTHROPIC_DEFAULT_SONNET_MODEL: '',
+        ANTHROPIC_DEFAULT_OPUS_MODEL: 'glm-5.3-flash',
+        ANTHROPIC_DEFAULT_SONNET_MODEL: 'custom-sonnet-model',
         ANTHROPIC_DEFAULT_HAIKU_MODEL: '',
         ANTHROPIC_SMALL_FAST_MODEL: '',
         CLAUDE_CODE_SUBAGENT_MODEL: '',
@@ -119,6 +133,8 @@ test('buildRequestContext preserves resolved model mapping for context usage run
     });
     assert.equal(process.env.ANTHROPIC_MODEL, 'custom-sonnet-model');
     assert.equal(process.env.ANTHROPIC_DEFAULT_SONNET_MODEL, 'custom-sonnet-model');
+    assert.equal(process.env.ANTHROPIC_DEFAULT_OPUS_MODEL, 'glm-5.3-flash',
+      'settings.json tiers other than the current one must also reach process.env');
     assert.equal(exactContext.options.model, 'custom-sonnet-model');
     assert.equal(exactContext.sdkModelName, 'custom-sonnet-model');
     assert.equal(exactContext.modelId, 'claude-sonnet-4-6');
@@ -133,6 +149,12 @@ test('buildRequestContext preserves resolved model mapping for context usage run
       delete process.env.ANTHROPIC_DEFAULT_SONNET_MODEL;
     } else {
       process.env.ANTHROPIC_DEFAULT_SONNET_MODEL = previousSonnetModel;
+    }
+
+    if (previousOpusModel === undefined) {
+      delete process.env.ANTHROPIC_DEFAULT_OPUS_MODEL;
+    } else {
+      process.env.ANTHROPIC_DEFAULT_OPUS_MODEL = previousOpusModel;
     }
   }
 });
@@ -176,7 +198,7 @@ test('getContextUsagePersistent reuses runtime and calls setModel when model cha
   const factory = createContextAwareQueryFactory({ totalTokens: 5000 });
   __testing.setQueryFn(factory.queryFn);
 
-  // Pre-acquire a runtime for session 'sess-2' with model 'opus'
+  // Pre-acquire a runtime for session 'sess-2' with an exact Opus id
   const requestContext = await __testing.buildRequestContext({
     sessionId: 'sess-2',
     model: 'claude-opus-4-7',
@@ -185,7 +207,9 @@ test('getContextUsagePersistent reuses runtime and calls setModel when model cha
   await __testing.acquireRuntime(requestContext);
 
   assert.equal(factory.runtimes.length, 1, 'should have 1 runtime initially');
-  assert.equal(factory.runtimes[0].currentModel, 'opus', 'runtime should have opus model');
+  // The SDK receives the exact id, not the 'opus' family alias, so the main model
+  // does not depend on how ANTHROPIC_DEFAULT_OPUS_MODEL resolves in the CLI.
+  assert.equal(factory.runtimes[0].currentModel, 'claude-opus-4-7', 'runtime should carry the exact model id');
 
   // Request context usage with a DIFFERENT model (sonnet instead of opus)
   // The runtime should be reused and setModel called to update the model
@@ -461,5 +485,79 @@ test('getContextUsagePersistent temporarily clears 1M disable override for expli
     } else {
       process.env.CLAUDE_CODE_DISABLE_1M_CONTEXT = previousValue;
     }
+  }
+});
+
+test('settings override keeps the [1m] suffix on the tier the request resolved', async () => {
+  // End-to-end counterpart of the api-config contract test: the tier value
+  // written by setModelEnvironmentVariables() (with its [1m] suffix) must also
+  // reach the inline settings, or the non-managed path would shadow it with a
+  // blank or settings.json entry.
+  const previousAnthropicModel = process.env.ANTHROPIC_MODEL;
+  const previousSonnetModel = process.env.ANTHROPIC_DEFAULT_SONNET_MODEL;
+
+  try {
+    const requestContext = await __testing.buildRequestContext(
+      { model: 'claude-sonnet-4-6[1m]', cwd: process.cwd() },
+      false,
+      { settings: { env: {} } },
+    );
+
+    assert.equal(process.env.ANTHROPIC_DEFAULT_SONNET_MODEL, 'claude-sonnet-4-6[1m]',
+      'the request-resolved tier carries the suffix in process.env');
+    assert.equal(requestContext.options.settings.env.ANTHROPIC_DEFAULT_SONNET_MODEL, 'claude-sonnet-4-6[1m]',
+      'the settings layer must mirror the suffix instead of a bare model name');
+    assert.equal(requestContext.options.settings.env.ANTHROPIC_MODEL, 'claude-sonnet-4-6[1m]');
+  } finally {
+    if (previousAnthropicModel === undefined) {
+      delete process.env.ANTHROPIC_MODEL;
+    } else {
+      process.env.ANTHROPIC_MODEL = previousAnthropicModel;
+    }
+
+    if (previousSonnetModel === undefined) {
+      delete process.env.ANTHROPIC_DEFAULT_SONNET_MODEL;
+    } else {
+      process.env.ANTHROPIC_DEFAULT_SONNET_MODEL = previousSonnetModel;
+    }
+  }
+});
+
+test('getContextUsagePersistent reuses an idle runtime built for the same supplier', async () => {
+  const { testHomeDir } = await import('./testing/cli-login-home.js');
+  const { createScriptedQuery, RESULT_OK, settleReader } = await import('./testing/scripted-query.js');
+  const { sendMessagePersistent } = await import('./persistent-query-service.js');
+  const configPath = path.join(testHomeDir, '.codemoss', 'config.json');
+  const original = fs.readFileSync(configPath, 'utf8');
+  fs.writeFileSync(configPath, JSON.stringify({ claude: { current: '__cli_login__', providers: {
+    p1: { settingsConfig: { env: { ANTHROPIC_API_KEY: 'sk-test', ANTHROPIC_BASE_URL: 'http://127.0.0.1:9',
+      ANTHROPIC_DEFAULT_OPUS_MODEL: 'supplier-only-opus' } } },
+  } } }));
+  const daemonOpus = process.env.ANTHROPIC_DEFAULT_OPUS_MODEL;
+  const queries = [];
+  __testing.setQueryFn(args => {
+    const query = createScriptedQuery(args, [[RESULT_OK], [RESULT_OK]]);
+    query.getContextUsage = async () => ({ totalTokens: 1 });
+    query.interrupt = async () => {};
+    queries.push(query);
+    return query;
+  });
+  try {
+    const params = { sessionId: 'supplier-ctx', runtimeSessionEpoch: 'e1', message: 'hi', cwd: process.cwd(),
+      supplierId: 'p1', permissionMode: 'acceptEdits', model: 'claude-opus-4-6' };
+    assert.deepEqual(await sendMessagePersistent(params), { outcome: 'completed' });
+    await settleReader();
+    const before = __testing.getRuntimeForSession('supplier-ctx');
+    // Java's get_context_usage carries only the supplier, session, cwd and model.
+    await getContextUsagePersistent({ sessionId: 'supplier-ctx', cwd: process.cwd(), supplierId: 'p1', model: 'claude-opus-4-6' });
+    assert.equal(__testing.getRuntimeForSession('supplier-ctx'), before);
+    // The supplier's model routing stays in its child env, never the shared daemon env.
+    assert.equal(process.env.ANTHROPIC_DEFAULT_OPUS_MODEL, daemonOpus);
+    assert.equal(before.closed, false);
+    assert.deepEqual(await sendMessagePersistent({ ...params, message: 'next' }), { outcome: 'completed' });
+    assert.equal(queries.length, 1);
+  } finally {
+    fs.writeFileSync(configPath, original);
+    await __testing.resetState();
   }
 });

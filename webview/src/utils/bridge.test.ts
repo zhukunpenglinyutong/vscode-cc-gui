@@ -1,17 +1,28 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  sendBridgeEvent,
   openBrowser,
   openClass,
   openFile,
   showEditableDiff,
   showInteractiveDiff,
   undoFileChanges,
-  undoAllFileChanges,
 } from './bridge';
 
 describe('bridge navigation helpers', () => {
   beforeEach(() => {
     window.sendToJava = vi.fn();
+  });
+
+  it('reports refused, absent, and throwing delivery while accepting legacy void bridges', () => {
+    window.sendToJava = vi.fn(() => false);
+    expect(sendBridgeEvent('get_hooks')).toBe(false);
+    window.sendToJava = undefined;
+    expect(sendBridgeEvent('get_hooks')).toBe(false);
+    window.sendToJava = vi.fn(() => { throw new Error('page replaced'); });
+    expect(sendBridgeEvent('get_hooks')).toBe(false);
+    window.sendToJava = vi.fn();
+    expect(sendBridgeEvent('get_hooks')).toBe(true);
   });
 
   it('decodes percent-encoded navigation paths for openFile', () => {
@@ -28,6 +39,16 @@ describe('bridge navigation helpers', () => {
     openFile('/Users/demo/my%20file.ts:42');
 
     expect(window.sendToJava).toHaveBeenCalledWith('open_file:/Users/demo/my file.ts:42');
+  });
+
+  it('preserves literal and percent-encoded plus signs for openFile', () => {
+    openFile('src/routes/+page.svelte:12');
+    openFile('src/c++/main.cpp');
+    openFile('file:///Users/demo/c%2B%2B/main.cpp');
+
+    expect(window.sendToJava).toHaveBeenNthCalledWith(1, 'open_file:src/routes/+page.svelte:12');
+    expect(window.sendToJava).toHaveBeenNthCalledWith(2, 'open_file:src/c++/main.cpp');
+    expect(window.sendToJava).toHaveBeenNthCalledWith(3, 'open_file:/Users/demo/c++/main.cpp');
   });
 
   it('allows relative navigation paths for openFile', () => {
@@ -61,21 +82,9 @@ describe('bridge navigation helpers', () => {
   it('keeps traversal guards for mutating file APIs', () => {
     showEditableDiff('../shared/utils.ts', [], 'M');
     showInteractiveDiff('../shared/utils.ts', 'next');
-    undoFileChanges('../shared/utils.ts', 'M', [], {
-      requestId: 'r1', provider: 'claude', sessionId: 's1',
-    });
+    undoFileChanges('../shared/utils.ts', 'M', []);
 
     expect(window.sendToJava).not.toHaveBeenCalled();
-  });
-
-  it('passes the entire batch to the host for individual validation and results', () => {
-    const files = [
-      { filePath: '../outside.ts', status: 'M', operations: [] },
-      { filePath: 'valid.ts', status: 'M', operations: [] },
-    ] satisfies Parameters<typeof undoAllFileChanges>[0];
-    const scope = { requestId: 'req', provider: 'claude', sessionId: 'session' };
-    expect(undoAllFileChanges(files, scope)).toBe(true);
-    expect(window.sendToJava).toHaveBeenCalledWith('undo_all_file_changes:' + JSON.stringify({ files, ...scope }));
   });
 
   it('allows http, https, and mailto protocols for openBrowser', () => {

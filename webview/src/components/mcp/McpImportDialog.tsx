@@ -1,8 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import type { McpImportPreviewPayload, McpImportPreviewServer, McpServer, McpServerSpec } from '../../types/mcp';
+import type { McpImportPreviewResponse, McpServer } from '../../types/mcp';
 import { sendToJava } from '../../utils/bridge';
-import { createUniqueServerId } from './utils';
 
 interface McpImportDialogProps {
   currentProvider?: 'claude' | 'codex' | string;
@@ -12,61 +11,73 @@ interface McpImportDialogProps {
 }
 
 interface PreviewItem {
+  server: McpServer;
   originalId: string;
   finalId: string;
   renamed: boolean;
-  name: string;
-  server: Record<string, unknown>;
-  apps: McpImportPreviewServer['apps'];
-  enabled: boolean;
 }
 
 /**
- * Import MCP servers from a GitHub Copilot / VS Code mcp.json style configuration
- * (root key "servers"). The backend parses the format; this dialog previews and
- * confirms the import, persisting each server via the same add_mcp_server event
- * used by the manual-add dialog.
+ * Picks an id that does not collide with existing servers or ids already claimed in this batch.
  */
-export function McpImportDialog({ currentProvider = 'claude', existingIds = [], onClose, onImport }: McpImportDialogProps) {
+function uniqueId(baseId: string, taken: Set<string>): string {
+  if (!taken.has(baseId)) {
+    return baseId;
+  }
+  let counter = 2;
+  while (taken.has(`${baseId}-${counter}`)) {
+    counter++;
+  }
+  return `${baseId}-${counter}`;
+}
+
+/**
+ * Import MCP servers from a GitHub Copilot configuration (root key `servers`).
+ * The Java backend does the format mapping; this dialog only pastes, previews and saves.
+ */
+const EMPTY_EXISTING_IDS: string[] = [];
+
+export function McpImportDialog({ currentProvider = 'claude', existingIds = EMPTY_EXISTING_IDS, onClose, onImport }: McpImportDialogProps) {
   const { t } = useTranslation();
   const isCodexMode = currentProvider === 'codex';
-
   const [jsonContent, setJsonContent] = useState('');
   const [preview, setPreview] = useState<PreviewItem[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
-  const buildPreview = useCallback((servers: McpImportPreviewServer[]): PreviewItem[] => {
-    const taken = new Set(existingIds);
-    return servers.map((server) => {
+  const buildPreview = useCallback((servers: McpServer[]): PreviewItem[] => {
+    const taken = new Set<string>(existingIds);
+    return servers.map(server => {
       const originalId = server.id;
-      const finalId = createUniqueServerId(originalId, taken);
+      const finalId = uniqueId(originalId, taken);
       taken.add(finalId);
-      return {
-        originalId,
-        finalId,
-        renamed: finalId !== originalId,
-        name: server.name || finalId,
-        server: server.server || {},
-        apps: server.apps,
-        enabled: server.enabled,
-      };
+      return { server, originalId, finalId, renamed: finalId !== originalId };
     });
   }, [existingIds]);
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [onClose]);
 
   useEffect(() => {
     const previousHandler = window.updateCopilotImportPreview;
     window.updateCopilotImportPreview = (json: string) => {
       setLoading(false);
       try {
-        const payload: McpImportPreviewPayload = JSON.parse(json);
-        if (payload.error) {
-          setError(payload.error);
+        const response = JSON.parse(json) as McpImportPreviewResponse;
+        if (response.error) {
+          setError(response.error);
           setPreview([]);
           return;
         }
         setError(null);
-        setPreview(buildPreview(payload.servers || []));
+        setPreview(buildPreview(response.servers || []));
       } catch (parseError) {
         setError(String(parseError));
         setPreview([]);
@@ -83,8 +94,8 @@ export function McpImportDialog({ currentProvider = 'claude', existingIds = [], 
     }
     setLoading(true);
     setError(null);
-    sendToJava('parse_copilot_mcp_config', { json: jsonContent, isCodexMode: false });
-  }, [jsonContent]);
+    sendToJava('parse_copilot_mcp_config', { json: jsonContent, isCodexMode });
+  }, [jsonContent, isCodexMode]);
 
   const handleContentChange = (value: string) => {
     setJsonContent(value);
@@ -97,14 +108,7 @@ export function McpImportDialog({ currentProvider = 'claude', existingIds = [], 
     if (preview.length === 0) {
       return;
     }
-    const servers: McpServer[] = preview.map((item) => ({
-      id: item.finalId,
-      name: item.name,
-      server: item.server as McpServerSpec,
-      apps: item.apps ?? { claude: !isCodexMode, codex: isCodexMode, gemini: false },
-      enabled: item.enabled ?? true,
-    }));
-    onImport(servers);
+    onImport(preview.map(item => ({ ...item.server, id: item.finalId })));
     onClose();
   };
 
@@ -114,7 +118,7 @@ export function McpImportDialog({ currentProvider = 'claude', existingIds = [], 
     }
   };
 
-  const renamedCount = useMemo(() => preview.filter((item) => item.renamed).length, [preview]);
+  const renamedCount = useMemo(() => preview.filter(item => item.renamed).length, [preview]);
 
   return (
     <div className="dialog-overlay" onClick={handleOverlayClick}>
@@ -135,7 +139,7 @@ export function McpImportDialog({ currentProvider = 'claude', existingIds = [], 
             value={jsonContent}
             placeholder={t('mcp.import.placeholder')}
             spellCheck={false}
-            onChange={(event) => handleContentChange(event.target.value)}
+            onChange={event => handleContentChange(event.target.value)}
           />
 
           <div className="mcp-import-actions-row">
@@ -164,19 +168,20 @@ export function McpImportDialog({ currentProvider = 'claude', existingIds = [], 
             ) : (
               <>
                 {preview.length > 0 && <div className="mcp-import-preview-title">{t('mcp.import.previewTitle')}</div>}
-                {preview.map((item) => (
+                {preview.map(item => (
                   <div key={item.finalId} className="mcp-import-item">
-                    <div className="mcp-import-item-icon">{item.name.charAt(0).toUpperCase()}</div>
+                    <div className="mcp-import-item-icon">{(item.server.name || item.finalId).charAt(0).toUpperCase()}</div>
                     <div className="mcp-import-item-info">
                       <div className="mcp-import-item-title-row">
-                        <span className="mcp-import-item-name">{item.name}</span>
-                        <span className="mcp-import-type-badge">{String(item.server.type || 'stdio')}</span>
+                        <span className="mcp-import-item-name">{item.server.name || item.finalId}</span>
+                        <span className="mcp-import-type-badge">{item.server.server?.type || 'stdio'}</span>
                         {item.renamed && (
                           <span className="mcp-import-renamed">{t('mcp.import.renamedFrom', { id: item.originalId })}</span>
                         )}
                       </div>
                       <div className="mcp-import-item-id">{item.finalId}</div>
-                      <pre className="mcp-import-item-spec">{JSON.stringify(item.server, null, 2)}</pre>
+                      {/* Full spec so env/headers are visible before the user confirms the import. */}
+                      <pre className="mcp-import-item-spec">{JSON.stringify(item.server.server, null, 2)}</pre>
                     </div>
                   </div>
                 ))}

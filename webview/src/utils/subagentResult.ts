@@ -1,4 +1,4 @@
-import type { SubagentHistoryResponse, ToolResultBlock } from '../types';
+import type { SubagentHistoryResponse, SubagentInfo, ToolResultBlock } from '../types';
 import type { GetToolResultRawFn } from '../contexts/SubagentContext';
 
 /**
@@ -13,12 +13,54 @@ export function extractResultText(result?: ToolResultBlock | null): string | und
   if (typeof result.content === 'string') return result.content;
   if (Array.isArray(result.content)) {
     const text = result.content
-      .map((item) => (item && typeof item.text === 'string' ? item.text : ''))
-      .filter(Boolean)
+      .flatMap((item) => (item && typeof item.text === 'string' && item.text ? [item.text] : []))
       .join('\n');
     return text || undefined;
   }
   return undefined;
+}
+
+/** Keep structured MCP receipts alongside their text and separate image previews. */
+export function extractToolDetailText(result?: ToolResultBlock | null): string {
+  const resources = Array.isArray(result?.content)
+    ? result.content.filter(block => block && block.type !== 'image' && typeof block.text !== 'string') : [];
+  return [extractResultText(result), resources.length ? JSON.stringify(resources, null, 2) : undefined]
+    .filter(Boolean).join('\n');
+}
+
+/** A spawn receipt names the child; only its later report belongs in the result panel. */
+export function extractAgentResultText(result?: ToolResultBlock | null, toolName?: string): string | undefined {
+  const text = extractResultText(result);
+  if (!text || !text.trim()) return undefined;
+  const baseName = toolName?.split('.').at(-1);
+  if (baseName === 'spawn_agent') {
+    try {
+      const value = JSON.parse(text) as Record<string, unknown>;
+      const identityKeys = ['task_name', 'taskName', 'agent_id', 'agentId', 'agent_path', 'agentPath'];
+      const metadataKeys = [...identityKeys, 'nickname', 'name', 'model', 'reasoning_effort', 'reasoningEffort', 'description'];
+      if (value && !Array.isArray(value) && typeof value === 'object'
+        && identityKeys.some(key => typeof value[key] === 'string')
+        && Object.keys(value).every(key => metadataKeys.includes(key))) return undefined;
+    } catch {
+      // Plain text and structured reports remain available unchanged.
+    }
+  }
+  if (baseName === 'invoke_subagent') {
+    if (/Created the following subagents?\b/i.test(text)) return undefined;
+  }
+  return text;
+}
+
+/** Inline cards and the StatusPanel share the same observed child lifecycle. */
+export function resolveSubagentGroupOutcome(states: SubagentInfo[]): { isCompleted: boolean; isError: boolean } | undefined {
+  if (states.length === 0) return undefined;
+  return { isCompleted: states.every(agent => agent.status === 'completed'),
+    isError: states.every(agent => agent.status !== 'running') && states.some(agent => agent.status === 'error') };
+}
+
+/** A resumed child owns a new report; its previous completed transcript is not current. */
+export function isSubagentHistoryCurrent(history: SubagentHistoryResponse | undefined, nativeTaskId?: string): boolean {
+  return !nativeTaskId || history?.nativeTaskId === nativeTaskId;
 }
 
 // Claude Code's async-launch ack is a fixed, hard-coded tool_result text. It is
@@ -55,7 +97,8 @@ export function isAsyncAgentInput(
   result?: ToolResultBlock | null,
   toolUseStatus?: unknown,
 ): boolean {
-  if (normalizedToolName?.split('.').at(-1) === 'spawn_agent') return true;
+  const baseName = normalizedToolName?.split('.').at(-1);
+  if (baseName === 'spawn_agent' || baseName === 'invoke_subagent') return true;
   if (!input || typeof input !== 'object') {
     // Even a stripped input still betrays an async launch via its ack text or
     // tool-use status, so do not fall through to "sync" just because input is
@@ -97,6 +140,7 @@ export interface SpawnAgentMeta {
   agentId?: string;
   agentPath?: string;
   description?: string;
+  prompt?: string;
   identityLabel?: string;
   nickname?: string;
   model?: string;
@@ -133,9 +177,7 @@ export function parseSpawnAgentMeta(
     }
     return undefined;
   };
-  // Reuse a single regex match for both model and reasoningEffort instead of
-  // running the same pattern twice over the text.
-  const modelMatch = text?.match(/\(([A-Za-z0-9._:-]+)(?:\s+(low|medium|high|xhigh))?\)/i);
+  const modelMatch = text?.match(/\(([A-Za-z0-9._:-]+)(?:\s+(low|medium|high|xhigh|max|ultra))?\)/i);
   const agentId = getString(parsed?.agent_id, parsed?.agentId, input.agent_id, input.agentId)
     ?? text?.match(/\b([0-9a-f]{8}-[0-9a-f-]{27})\b/i)?.[1];
   const agentPath = getString(
@@ -154,6 +196,9 @@ export function parseSpawnAgentMeta(
     parsed?.description,
     inputDescription !== inputMessage ? inputDescription : undefined,
   );
+  // Native collab items supply readable task text; wrapper messages may be opaque transport data.
+  const prompt = input.native === true && typeof input.prompt === 'string' && input.prompt.trim()
+    ? input.prompt : undefined;
   const nickname = getString(parsed?.nickname, parsed?.name, input.nickname);
   const identityLabel = nickname ?? getAgentPathName(agentPath);
   const model = getString(parsed?.model, input.model) ?? modelMatch?.[1];
@@ -167,11 +212,80 @@ export function parseSpawnAgentMeta(
     ...(agentId && { agentId }),
     ...(agentPath && { agentPath }),
     ...(description && { description }),
+    ...(prompt && { prompt }),
     ...(identityLabel && { identityLabel }),
     ...(nickname && { nickname }),
     ...(model && { model }),
     ...(reasoningEffort && { reasoningEffort }),
   };
+}
+
+export interface InvokeSubagentChild {
+  label: string;
+  prompt?: string;
+}
+
+const CONVERSATION_ID_RE = /(?:conversationId|conversation_id)["']?\s*[:=]\s*["']?([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})/gi;
+
+/** Extract all Gemini subagent conversationId UUIDs from a launch receipt string. */
+export function extractConversationIds(text?: string): string[] {
+  if (!text) return [];
+  return [...text.matchAll(CONVERSATION_ID_RE)].map((m) => m[1]);
+}
+
+function normalizeInvokeSubagentChild(item: Record<string, unknown> | undefined): InvokeSubagentChild {
+  const rawLabel = item?.Role ?? item?.role ?? item?.TypeName ?? item?.typeName;
+  const label = typeof rawLabel === 'string' && rawLabel.trim()
+    ? rawLabel
+    : rawLabel != null ? String(rawLabel) : 'Unknown';
+  const prompt = typeof item?.Prompt === 'string'
+    ? item.Prompt
+    : typeof item?.prompt === 'string'
+      ? item.prompt
+      : undefined;
+  return { label, ...(prompt !== undefined ? { prompt } : {}) };
+}
+
+/** Normalize Gemini invoke_subagent children from either Subagents[] or flat { Role, TypeName, Prompt }. */
+export function parseInvokeSubagentChildren(
+  input?: Record<string, unknown>,
+): InvokeSubagentChild[] {
+  if (!input || typeof input !== 'object') return [];
+  if (Array.isArray(input.Subagents) && input.Subagents.length > 0) {
+    return (input.Subagents as Array<Record<string, unknown>>).map(normalizeInvokeSubagentChild);
+  }
+  if (Array.isArray(input.subagents) && input.subagents.length > 0) {
+    return (input.subagents as Array<Record<string, unknown>>).map(normalizeInvokeSubagentChild);
+  }
+  const hasFlatChildFields = [
+    input.Role,
+    input.role,
+    input.TypeName,
+    input.typeName,
+    input.Prompt,
+    input.prompt,
+  ].some((value) => typeof value === 'string' && value.trim().length > 0);
+  return hasFlatChildFields ? [normalizeInvokeSubagentChild(input)] : [];
+}
+
+export interface GeminiSubagentState {
+  conversationId: string;
+  state: string;
+  role?: string;
+}
+
+/** manage_subagents lists each child as one flat JSON object with conversationId and state. */
+export function parseGeminiSubagentStates(text: string | undefined): GeminiSubagentState[] {
+  if (!text) return [];
+  const states: GeminiSubagentState[] = [];
+  for (const match of text.matchAll(/\{[^{}]*"conversationId"\s*:\s*"([0-9a-fA-F-]{36})"[^{}]*\}/g)) {
+    const body = match[0];
+    const state = body.match(/"state"\s*:\s*"([^"]+)"/)?.[1];
+    if (!state) continue;
+    const role = body.match(/"role"\s*:\s*"([^"]+)"/)?.[1];
+    states.push({ conversationId: match[1], state, ...(role ? { role } : {}) });
+  }
+  return states;
 }
 
 /** True only when a full sidechain transcript has been loaded. */

@@ -27,6 +27,16 @@ function renderBehaviorTab(overrides: Partial<ComponentProps<typeof BehaviorTab>
     onCommitGenerationEnabledChange: vi.fn(),
     aiTitleGenerationEnabled: true,
     onAiTitleGenerationEnabledChange: vi.fn(),
+    taskCompletionNotificationEnabled: false,
+    onTaskCompletionNotificationEnabledChange: vi.fn(),
+    askUserQuestionNotificationEnabled: false,
+    onAskUserQuestionNotificationEnabledChange: vi.fn(),
+    detailedOutputEnabled: false,
+    onDetailedOutputEnabledChange: vi.fn(),
+    systemNotificationOnlyWhenUnfocused: false,
+    onSystemNotificationOnlyWhenUnfocusedChange: vi.fn(),
+    askUserQuestionSoundNotificationEnabled: false,
+    onAskUserQuestionSoundNotificationEnabledChange: vi.fn(),
     permissionDialogTimeoutSeconds: 300,
     onPermissionDialogTimeoutChange: vi.fn(),
     ...overrides,
@@ -35,6 +45,201 @@ function renderBehaviorTab(overrides: Partial<ComponentProps<typeof BehaviorTab>
   render(<BehaviorTab {...props} />);
   return props;
 }
+
+describe('BehaviorTab ask user question notification toggle', () => {
+  it('renders unchecked by default and fires the change callback with true on click', () => {
+    const onAskUserQuestionNotificationEnabledChange = vi.fn();
+    renderBehaviorTab({ onAskUserQuestionNotificationEnabledChange });
+
+    const checkbox = screen.getByRole('checkbox', {
+      name: /settings.basic.askUserQuestionNotification.disabled/i,
+    }) as HTMLInputElement;
+    expect(checkbox.checked).toBe(false);
+
+    fireEvent.click(checkbox);
+    expect(onAskUserQuestionNotificationEnabledChange).toHaveBeenCalledWith(true);
+  });
+
+  it('renders checked when enabled and fires the change callback with false on click', () => {
+    const onAskUserQuestionNotificationEnabledChange = vi.fn();
+    renderBehaviorTab({
+      askUserQuestionNotificationEnabled: true,
+      onAskUserQuestionNotificationEnabledChange,
+    });
+
+    const checkbox = screen.getByRole('checkbox', {
+      name: /settings.basic.askUserQuestionNotification.enabled/i,
+    }) as HTMLInputElement;
+    expect(checkbox.checked).toBe(true);
+
+    fireEvent.click(checkbox);
+    expect(onAskUserQuestionNotificationEnabledChange).toHaveBeenCalledWith(false);
+  });
+});
+
+describe('BehaviorTab detailed output toggle', () => {
+  it('renders unchecked by default and fires the change callback with true on click', () => {
+    const onDetailedOutputEnabledChange = vi.fn();
+    renderBehaviorTab({ onDetailedOutputEnabledChange });
+
+    const checkbox = screen.getByRole('checkbox', {
+      name: /settings.basic.detailedOutput.disabled/i,
+    }) as HTMLInputElement;
+    expect(checkbox.checked).toBe(false);
+
+    fireEvent.click(checkbox);
+    expect(onDetailedOutputEnabledChange).toHaveBeenCalledWith(true);
+  });
+
+  it('renders checked when enabled and fires the change callback with false on click', () => {
+    const onDetailedOutputEnabledChange = vi.fn();
+    renderBehaviorTab({
+      detailedOutputEnabled: true,
+      onDetailedOutputEnabledChange,
+    });
+
+    const checkbox = screen.getByRole('checkbox', {
+      name: /settings.basic.detailedOutput.enabled/i,
+    }) as HTMLInputElement;
+    expect(checkbox.checked).toBe(true);
+
+    fireEvent.click(checkbox);
+    expect(onDetailedOutputEnabledChange).toHaveBeenCalledWith(false);
+  });
+});
+
+describe('BehaviorTab batch command collapse toggle', () => {
+  it('defaults to off and allows enabling collapsed groups', () => {
+    const onBashGroupCollapsedByDefaultChange = vi.fn();
+    renderBehaviorTab({ onBashGroupCollapsedByDefaultChange });
+
+    const checkbox = screen.getByRole('checkbox', {
+      name: 'settings.basic.bashGroupCollapsed.disabled',
+    }) as HTMLInputElement;
+    expect(checkbox.checked).toBe(false);
+
+    fireEvent.click(checkbox);
+    expect(onBashGroupCollapsedByDefaultChange).toHaveBeenCalledWith(true);
+  });
+
+  it('reflects the saved preference and allows restoring expanded groups', () => {
+    const onBashGroupCollapsedByDefaultChange = vi.fn();
+    renderBehaviorTab({
+      bashGroupCollapsedByDefault: true,
+      onBashGroupCollapsedByDefaultChange,
+    });
+
+    const checkbox = screen.getByRole('checkbox', {
+      name: 'settings.basic.bashGroupCollapsed.enabled',
+    }) as HTMLInputElement;
+    expect(checkbox.checked).toBe(true);
+
+    fireEvent.click(checkbox);
+    expect(onBashGroupCollapsedByDefaultChange).toHaveBeenCalledWith(false);
+  });
+});
+
+describe('BehaviorTab batch edit collapse toggle', () => {
+  it('defaults to off and changes independently of command and diff settings', () => {
+    const onEditGroupCollapsedByDefaultChange = vi.fn();
+    const onBashGroupCollapsedByDefaultChange = vi.fn();
+    const onDiffExpandedByDefaultChange = vi.fn();
+    renderBehaviorTab({
+      onEditGroupCollapsedByDefaultChange,
+      onBashGroupCollapsedByDefaultChange,
+      onDiffExpandedByDefaultChange,
+    });
+
+    const checkbox = screen.getByRole('checkbox', {
+      name: 'settings.basic.editGroupCollapsed.disabled',
+    }) as HTMLInputElement;
+    expect(checkbox.checked).toBe(false);
+
+    fireEvent.click(checkbox);
+    expect(onEditGroupCollapsedByDefaultChange).toHaveBeenCalledWith(true);
+    expect(onBashGroupCollapsedByDefaultChange).not.toHaveBeenCalled();
+    expect(onDiffExpandedByDefaultChange).not.toHaveBeenCalled();
+  });
+
+  it('reflects the saved preference and allows restoring expanded file lists', () => {
+    const onEditGroupCollapsedByDefaultChange = vi.fn();
+    renderBehaviorTab({ editGroupCollapsedByDefault: true, onEditGroupCollapsedByDefaultChange });
+
+    const checkbox = screen.getByRole('checkbox', {
+      name: 'settings.basic.editGroupCollapsed.enabled',
+    }) as HTMLInputElement;
+    expect(checkbox.checked).toBe(true);
+
+    fireEvent.click(checkbox);
+    expect(onEditGroupCollapsedByDefaultChange).toHaveBeenCalledWith(false);
+  });
+});
+
+describe('BehaviorTab ask user question sound notification toggle', () => {
+  it('fires the sound callback independently from the visual notification callback', () => {
+    const onAskUserQuestionNotificationEnabledChange = vi.fn();
+    const onAskUserQuestionSoundNotificationEnabledChange = vi.fn();
+    renderBehaviorTab({
+      onAskUserQuestionNotificationEnabledChange,
+      onAskUserQuestionSoundNotificationEnabledChange,
+    });
+
+    const checkbox = screen.getByRole('checkbox', {
+      name: /settings.basic.askUserQuestionSoundNotification.disabled/i,
+    }) as HTMLInputElement;
+
+    fireEvent.click(checkbox);
+
+    expect(onAskUserQuestionSoundNotificationEnabledChange).toHaveBeenCalledWith(true);
+    expect(onAskUserQuestionNotificationEnabledChange).not.toHaveBeenCalled();
+  });
+
+  it('shows shared sound settings when only ask user question sound is enabled', () => {
+    renderBehaviorTab({
+      soundNotificationEnabled: false,
+      askUserQuestionSoundNotificationEnabled: true,
+    });
+
+    expect(screen.getByText('settings.basic.soundNotification.onlyWhenUnfocused')).toBeTruthy();
+  });
+});
+
+describe('BehaviorTab system notification focus gate toggle', () => {
+  it('fires the focus gate callback when clicked', () => {
+    const onSystemNotificationOnlyWhenUnfocusedChange = vi.fn();
+    renderBehaviorTab({
+      taskCompletionNotificationEnabled: true,
+      onSystemNotificationOnlyWhenUnfocusedChange,
+    });
+
+    const checkbox = screen.getByRole('checkbox', {
+      name: /settings.basic.systemNotificationOnlyWhenUnfocused.disabled/i,
+    }) as HTMLInputElement;
+    expect(checkbox.checked).toBe(false);
+
+    fireEvent.click(checkbox);
+
+    expect(onSystemNotificationOnlyWhenUnfocusedChange).toHaveBeenCalledWith(true);
+  });
+
+  it('is hidden when all system notifications are disabled', () => {
+    renderBehaviorTab({
+      taskCompletionNotificationEnabled: false,
+      askUserQuestionNotificationEnabled: false,
+    });
+
+    expect(screen.queryByText('settings.basic.systemNotificationOnlyWhenUnfocused.label')).toBeNull();
+  });
+
+  it('is shown when only ask user question system notification is enabled', () => {
+    renderBehaviorTab({
+      taskCompletionNotificationEnabled: false,
+      askUserQuestionNotificationEnabled: true,
+    });
+
+    expect(screen.getByText('settings.basic.systemNotificationOnlyWhenUnfocused.label')).toBeTruthy();
+  });
+});
 
 describe('BehaviorTab permission dialog timeout', () => {
   it('exposes the timeout number input with an accessible label', () => {
@@ -79,5 +284,26 @@ describe('BehaviorTab permission dialog timeout', () => {
     fireEvent.keyDown(input, { key: 'Enter' });
 
     expect(onPermissionDialogTimeoutChange).toHaveBeenCalledWith(3600);
+  });
+});
+
+
+describe('BehaviorTab Git repository history matching', () => {
+  it('defaults to disabled and lets the user enable repository-name matching', () => {
+    const onSessionGitRepositoryMatchingEnabledChange = vi.fn();
+    renderBehaviorTab({ onSessionGitRepositoryMatchingEnabledChange });
+    const toggle = screen.getByRole('checkbox', { name: 'settings.basic.sessionGitRepositoryMatching.disabled' });
+    expect((toggle as HTMLInputElement).checked).toBe(false);
+    fireEvent.click(toggle);
+    expect(onSessionGitRepositoryMatchingEnabledChange).toHaveBeenCalledWith(true);
+  });
+
+  it('reflects a saved enabled preference and allows disabling it', () => {
+    const onSessionGitRepositoryMatchingEnabledChange = vi.fn();
+    renderBehaviorTab({ sessionGitRepositoryMatchingEnabled: true, onSessionGitRepositoryMatchingEnabledChange });
+    const toggle = screen.getByRole('checkbox', { name: 'settings.basic.sessionGitRepositoryMatching.enabled' });
+    expect((toggle as HTMLInputElement).checked).toBe(true);
+    fireEvent.click(toggle);
+    expect(onSessionGitRepositoryMatchingEnabledChange).toHaveBeenCalledWith(false);
   });
 });

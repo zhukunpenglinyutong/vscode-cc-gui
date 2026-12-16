@@ -79,10 +79,12 @@ export const EDIT_TOOLS = new Set([
   'Rename',         // Rename files
 ]);
 
-// EXECUTION tools: always require permission (except bypassPermissions mode)
+// EXECUTION tools: acceptEdits mode always asks for these (see permission-mode.js). In default
+// mode they follow the SDK's own rules unless the project ships rules that could approve them:
+// the CLI launches a sub-agent without asking, and the sub-agent's tools still ask.
 export const EXECUTION_TOOLS = new Set([
   'Bash',           // Execute shell commands
-  'Agent',          // Launch sub-agents (agent has own permission checks but launch needs approval)
+  'Agent',          // Launch sub-agents
 ]);
 
 // Re-export IPC functions for consumers that import from permission-handler
@@ -106,10 +108,10 @@ export async function canUseTool(toolName, input, options = {}) {
   if (toolName === 'AskUserQuestion') {
     debugLog('ASK_USER_QUESTION', 'Handling AskUserQuestion tool', describeInputForLog(input));
 
-    const answers = await requestAskUserQuestionAnswers(input, options?.bridgeRequestId);
+    const answers = await requestAskUserQuestionAnswers(input);
     const elapsed = Date.now() - callStartTime;
 
-    if (answers !== null && Object.keys(answers).length > 0) {
+    if (answers !== null) {
       debugLog('ASK_USER_QUESTION_SUCCESS', 'User provided answers', {
         ...describeAnswersForLog(answers),
         elapsed: `${elapsed}ms`
@@ -176,17 +178,14 @@ export async function canUseTool(toolName, input, options = {}) {
 
   // All other tools require explicit permission
   debugLog('PERMISSION_NEEDED', `Tool ${toolName} requires permission, calling requestPermissionFromJava`);
-  const allowed = await requestPermissionFromJava(toolName, input, options?.bridgeRequestId);
+  const allowed = await requestPermissionFromJava(toolName, input);
   const elapsed = Date.now() - callStartTime;
-
-  // Never forward the internal routing marker to the tool itself.
-  const sanitizedInput = stripInternalPermissionFields(input);
 
   if (allowed) {
     debugLog('PERMISSION_GRANTED', `User allowed ${toolName}`, { elapsed: `${elapsed}ms` });
     return {
       behavior: 'allow',
-      updatedInput: sanitizedInput
+      updatedInput: input
     };
   } else {
     debugLog('PERMISSION_DENIED', `User denied ${toolName}`, { elapsed: `${elapsed}ms` });
@@ -195,15 +194,4 @@ export async function canUseTool(toolName, input, options = {}) {
       message: `User denied permission for ${toolName} tool`
     };
   }
-}
-
-function stripInternalPermissionFields(input) {
-  if (!input || typeof input !== 'object' || Array.isArray(input)) {
-    return input;
-  }
-  if (!Object.prototype.hasOwnProperty.call(input, '__bridgeRequestId')) {
-    return input;
-  }
-  const { __bridgeRequestId: _ignored, ...rest } = input;
-  return rest;
 }

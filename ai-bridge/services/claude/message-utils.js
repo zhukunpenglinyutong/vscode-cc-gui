@@ -5,13 +5,31 @@
 
 import { isClaudeSdkAvailable, loadAnthropicSdk, loadBedrockSdk, loadClaudeSdk } from '../../utils/sdk-loader.js';
 import { existsSync } from 'fs';
-import { getClaudeProjectSessionFilePath as resolveClaudeProjectSessionFilePath } from '../../utils/path-utils.js';
-import { loadClaudeSettings } from '../../config/api-config.js';
+import {
+  getClaudeProjectSessionFilePath as resolveClaudeProjectSessionFilePath,
+  getClaudeSettingsDisplayPath,
+  getExistingClaudeProjectSessionFilePath
+} from '../../utils/path-utils.js';
+import { buildCliEnv, loadClaudeSettings } from '../../config/api-config.js';
 
 // SDK cache (module-internal, accessed via ensure* functions)
 let claudeSdk = null;
 let anthropicSdk = null;
 let bedrockSdk = null;
+
+/**
+ * A cold or resumed CLI can hold the first prompt until the slowest MCP
+ * server connects (30s by default). Limit only the initial wait so pending
+ * servers can still connect in the background under their own MCP_TIMEOUT.
+ */
+export function buildClaudeChatEnv(childEnv, settingsEnv) {
+  const env = childEnv ?? buildCliEnv();
+  return {
+    ...env,
+    CLAUDE_CODE_MCP_STARTUP_WAIT_MS: settingsEnv?.CLAUDE_CODE_MCP_STARTUP_WAIT_MS
+      ?? env.CLAUDE_CODE_MCP_STARTUP_WAIT_MS ?? '1000',
+  };
+}
 
 /**
  * Ensure Claude SDK is loaded
@@ -97,6 +115,25 @@ export function isNoConversationFoundError(error) {
 }
 
 /**
+ * Restore the transcript flag omitted from synthetic summary rows by the SDK.
+ * Do this before routing user messages because summaries can quote protocol tags.
+ */
+export function normalizeSdkCompactSummary(msg) {
+  if (msg?.type !== 'user' || msg.isCompactSummary === true
+    || (msg.isSynthetic !== true && msg.isVisibleInTranscriptOnly !== true)) {
+    return msg;
+  }
+  const content = msg.message?.content ?? msg.content;
+  const text = Array.isArray(content)
+    ? content.find(block => block?.type === 'text' && typeof block.text === 'string' && block.text.trim())?.text
+    : content;
+  if (typeof text === 'string' && text.trimStart().startsWith('This session is being continued from a previous conversation')) {
+    return { ...msg, isCompactSummary: true };
+  }
+  return msg;
+}
+
+/**
  * Sleep utility for retry delays
  * @param {number} ms - Milliseconds to sleep
  * @returns {Promise<void>}
@@ -118,7 +155,7 @@ export function hasClaudeProjectSessionFile(sessionId, cwd) {
   try {
     if (!sessionId || typeof sessionId !== 'string') return false;
     if (sessionId.includes('/') || sessionId.includes('\\')) return false;
-    const sessionFile = getClaudeProjectSessionFilePath(sessionId, cwd);
+    const sessionFile = getExistingClaudeProjectSessionFilePath(sessionId, cwd);
     return existsSync(sessionFile);
   } catch {
     return false;
@@ -291,17 +328,18 @@ export function buildConfigErrorPayload(error) {
         : null;
 
     // Note: Configuration is only read from settings.json; shell environment variables are no longer checked
+    const settingsPath = getClaudeSettingsDisplayPath();
     let keySource = 'Not configured';
     let rawKey = null;
 
     if (settingsApiKey !== null) {
       rawKey = String(settingsApiKey);
       if (env.ANTHROPIC_AUTH_TOKEN !== undefined && env.ANTHROPIC_AUTH_TOKEN !== null) {
-        keySource = '~/.claude/settings.json: ANTHROPIC_AUTH_TOKEN';
+        keySource = `${settingsPath}: ANTHROPIC_AUTH_TOKEN`;
       } else if (env.ANTHROPIC_API_KEY !== undefined && env.ANTHROPIC_API_KEY !== null) {
-        keySource = '~/.claude/settings.json: ANTHROPIC_API_KEY';
+        keySource = `${settingsPath}: ANTHROPIC_API_KEY`;
       } else {
-        keySource = '~/.claude/settings.json';
+        keySource = settingsPath;
       }
     }
 
@@ -312,7 +350,7 @@ export function buildConfigErrorPayload(error) {
     let baseUrl = settingsBaseUrl || 'https://api.anthropic.com';
     let baseUrlSource;
     if (settingsBaseUrl) {
-      baseUrlSource = '~/.claude/settings.json: ANTHROPIC_BASE_URL';
+      baseUrlSource = `${settingsPath}: ANTHROPIC_BASE_URL`;
     } else {
       baseUrlSource = 'Default (https://api.anthropic.com)';
     }

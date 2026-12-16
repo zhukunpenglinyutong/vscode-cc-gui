@@ -19,6 +19,7 @@ const LOGO_WRAPPER_STYLE: React.CSSProperties = { position: 'relative', display:
 const VERSION_TAG_STYLE: React.CSSProperties = { cursor: 'pointer' };
 
 export interface WelcomeScreenProps {
+  /** Runtime CLI provider (claude / codex / opencode / …); welcome logo follows CLI only */
   currentProvider: string;
   t: TFunction;
   onProviderChange: (provider: string) => void;
@@ -34,8 +35,10 @@ export const WelcomeScreen = memo(function WelcomeScreen({
   const providerLabels: Record<string, string> = {
     claude: t('providers.claude.label'),
     codex: t('providers.codex.label'),
-    gemini: t('providers.gemini.label'),
+    grok: t('providers.grok.label'),
+    kimi: t('providers.kimi.label'),
     opencode: t('providers.opencode.label'),
+    pi: t('providers.pi.label'),
     dsh: t('providers.dsh.label'),
   };
 

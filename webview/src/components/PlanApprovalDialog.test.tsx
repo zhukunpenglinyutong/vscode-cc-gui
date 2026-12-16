@@ -3,11 +3,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import PlanApprovalDialog, { type PlanApprovalRequest } from './PlanApprovalDialog';
 import { resetLinkifyCapabilities, setLinkifyCapabilities } from '../utils/linkifyCapabilities';
 
+const { setDialogHeightMock } = vi.hoisted(() => ({
+  setDialogHeightMock: vi.fn(),
+}));
+
 vi.mock('../hooks/useDialogResize', () => ({
   useDialogResize: () => ({
     dialogRef: { current: null },
     dialogHeight: null,
-    setDialogHeight: vi.fn(),
+    setDialogHeight: setDialogHeightMock,
     handleResizeStart: vi.fn(),
   }),
 }));
@@ -28,6 +32,20 @@ describe('PlanApprovalDialog', () => {
   beforeEach(() => {
     resetLinkifyCapabilities();
     setLinkifyCapabilities({ classNavigationEnabled: true });
+  });
+
+  it('returns a revision as feedback, never an approval, and retains the draft when folded', () => {
+    const onApprove = vi.fn(), onReject = vi.fn();
+    render(<PlanApprovalDialog isOpen request={{ requestId: 'rev', toolName: 'plan', plan: 'Plan' }}
+      onApprove={onApprove} onReject={onReject} />);
+    fireEvent.click(screen.getByText('提出修改'));
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: ' Add tests ' } });
+    fireEvent.click(screen.getByTitle('收起'));
+    fireEvent.keyDown(window, { key: 'Enter' });
+    fireEvent.click(screen.getByTitle('展开'));
+    fireEvent.click(screen.getByText('提交修改意见'));
+    expect(onReject).toHaveBeenCalledWith('rev', 'Add tests');
+    expect(onApprove).not.toHaveBeenCalled();
   });
 
   it('reuses MarkdownBlock linkify inside the dialog content', () => {
@@ -86,6 +104,25 @@ describe('PlanApprovalDialog countdown', () => {
   // When the user does not respond, the dialog must auto-reject — leaving the
   // Java pending future hanging would block the agent until the safety-net
   // timeout (much later). Auto-reject mirrors what onCancel does for AskUser.
+
+  it('passes native auto as the selected execution mode', () => {
+    const onApprove = vi.fn();
+    const onReject = vi.fn();
+
+    render(
+      <PlanApprovalDialog
+        isOpen
+        request={buildRequest()}
+        onApprove={onApprove}
+        onReject={onReject}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'auto' }));
+    fireEvent.click(screen.getByText('批准并执行'));
+
+    expect(onApprove).toHaveBeenCalledWith('plan-test-1', 'auto');
+  });
 
   it('auto-rejects with the original requestId after timeoutSeconds elapses', () => {
     const onApprove = vi.fn();

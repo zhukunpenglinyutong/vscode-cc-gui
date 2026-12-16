@@ -1,45 +1,58 @@
-import { useState, useMemo, useEffect, useRef, useCallback } from 'react';
+import { useState, useMemo, useEffect, useLayoutEffect, useRef, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { FileChangeSummary } from '../../types';
-import { sendBridgeEvent } from '../../utils/bridge';
-import { useUndoRequests } from './useUndoRequests';
 import TodoList from './TodoList';
 import SubagentList from './SubagentList';
 import FileChangesList from './FileChangesList';
 import UndoConfirmDialog from './UndoConfirmDialog';
 import DiscardAllDialog from './DiscardAllDialog';
 import type { TabType, StatusPanelProps } from './types';
+import { isSettledTodoStatus } from './types';
 import './StatusPanel.less';
 
-const StatusPanel = ({ todos, fileChanges, subagents, subagentHistories, currentSessionId, currentProvider, expanded = true, isStreaming = false, onUndoFile, onDiscardAll, onKeepAll }: StatusPanelProps) => {
+type UndoConfirmation = { sessionId: string | null; provider: string; transcriptIdentity: string } & (
+  { kind: 'file'; file: FileChangeSummary } | { kind: 'batch'; files: FileChangeSummary[] }
+);
+
+function hasSameReviewedEdits(submitted: FileChangeSummary, current?: FileChangeSummary): boolean {
+  if (!current || submitted.status !== current.status || submitted.operations.length !== current.operations.length) return false;
+  // A later edit to this file can move the text an earlier operation would reverse.
+  return submitted.operations.every((operation, index) => {
+    const latest = current.operations[index];
+    return operation === latest || (
+      operation.editKey === latest.editKey && operation.ledgerKey === latest.ledgerKey
+      && operation.oldString === latest.oldString && operation.newString === latest.newString
+      && operation.fileChangeKind === latest.fileChangeKind && operation.oldStringKnown === latest.oldStringKnown
+      && operation.creationPath === latest.creationPath
+      && operation.moveFrom === latest.moveFrom && operation.patch === latest.patch && operation.replaceAll === latest.replaceAll
+    );
+  });
+}
+
+const StatusPanel = ({ todos, fileChanges, subagents, subagentHistories, currentSessionId = null, currentProvider, expanded = true, isStreaming = false, fileUndo, onKeepAll }: StatusPanelProps) => {
   const { t } = useTranslation();
   const [openPopover, setOpenPopover] = useState<TabType | null>(null);
   const popoverRef = useRef<HTMLDivElement>(null);
-  const subagentsRef = useRef(subagents);
-  useEffect(() => { subagentsRef.current = subagents; }, [subagents]);
 
-  // Undo related state
-  const { undoingFile, isDiscardingAll, requestUndo } = useUndoRequests({
-    currentSessionId, currentProvider, fileChanges, onUndoFile, onDiscardAll,
-  });
-  const [confirmUndoFile, setConfirmUndoFile] = useState<FileChangeSummary | null>(null);
-
-  // Discard All confirmation state
-  const [confirmDiscardAll, setConfirmDiscardAll] = useState(false);
-  useEffect(() => {
-    setConfirmUndoFile(null);
-    setConfirmDiscardAll(false);
-  }, [currentSessionId, currentProvider]);
+  const { undoingFiles, isDiscardingAll, openDiff, undoFile, discardFiles, transcriptIdentity } = fileUndo;
+  const [confirmation, setConfirmation] = useState<UndoConfirmation | null>(null);
+  // Clear the open dialog before committing a different transcript so it cannot reappear on return.
+  if (confirmation && (confirmation.sessionId !== currentSessionId || confirmation.provider !== currentProvider
+    || confirmation.transcriptIdentity !== transcriptIdentity)) {
+    setConfirmation(null);
+  }
+  const confirmUndoFile = confirmation?.kind === 'file' ? confirmation.file : null;
+  const confirmDiscardFiles = confirmation?.kind === 'batch' ? confirmation.files : null;
 
   const hasTodos = todos.length > 0;
   const hasFileChanges = fileChanges.length > 0;
   const hasSubagents = subagents.length > 0;
 
   // Calculate todo stats
-  const { completedCount, totalCount, hasInProgressTodo } = useMemo(() => {
-    const completed = todos.filter((todo) => todo.status === 'completed').length;
+  const { settledCount, totalCount, hasInProgressTodo } = useMemo(() => {
+    const settled = todos.filter((todo) => isSettledTodoStatus(todo.status)).length;
     const inProgress = todos.some((todo) => todo.status === 'in_progress');
-    return { completedCount: completed, totalCount: todos.length, hasInProgressTodo: inProgress };
+    return { settledCount: settled, totalCount: todos.length, hasInProgressTodo: inProgress };
   }, [todos]);
 
   // Calculate subagent stats
@@ -48,65 +61,6 @@ const StatusPanel = ({ todos, fileChanges, subagents, subagentHistories, current
     const running = subagents.some((s) => s.status === 'running');
     return { subagentCompletedCount: completed, subagentTotalCount: subagents.length, hasRunningSubagent: running };
   }, [subagents]);
-
-  // Load / poll sidechain transcripts for async agents:
-  // - running: poll until terminal so StatusPanel progress flips
-  // - completed/error without history yet: fetch once so Write/Edit ops surface
-  //   in the "编辑" tab (file changes live only on the sidechain)
-  const asyncHistoryKey = useMemo(() => {
-    const histories = subagentHistories ?? {};
-    return subagents
-      .filter((item) => item.isAsync)
-      .map((item) => {
-        const hasHistory = Boolean(
-          histories[item.id]
-          || (item.agentId ? histories[item.agentId] : undefined),
-        );
-        // Keep polling while running; re-fetch completed agents that still lack history.
-        if (item.status === 'running' || !hasHistory) {
-          return `${item.id}:${item.status}:${item.agentId ?? ''}:${hasHistory ? '1' : '0'}`;
-        }
-        return null;
-      })
-      .filter((key): key is string => Boolean(key))
-      .sort()
-      .join('|');
-  }, [subagents, subagentHistories]);
-
-  useEffect(() => {
-    if (!expanded || !currentSessionId || !asyncHistoryKey) return;
-
-    const requestHistory = (item: typeof subagents[number]) => {
-      sendBridgeEvent('load_subagent_session', JSON.stringify({
-        sessionId: currentSessionId,
-        agentId: item.agentId,
-        description: item.description,
-        toolUseId: item.id,
-      }));
-    };
-
-    const pollNeeded = () => {
-      const histories = subagentHistories ?? {};
-      for (const item of subagentsRef.current) {
-        if (!item.isAsync) continue;
-        const hasHistory = Boolean(
-          histories[item.id]
-          || (item.agentId ? histories[item.agentId] : undefined),
-        );
-        if (item.status === 'running' || !hasHistory) {
-          requestHistory(item);
-        }
-      }
-    };
-
-    pollNeeded();
-    const needsInterval = subagentsRef.current.some(
-      (item) => item.isAsync && item.status === 'running',
-    );
-    if (!needsInterval) return undefined;
-    const timer = window.setInterval(pollNeeded, 2_000);
-    return () => window.clearInterval(timer);
-  }, [expanded, currentSessionId, asyncHistoryKey, subagentHistories]);
 
   // Calculate total file changes stats
   const { totalAdditions, totalDeletions } = useMemo(() => {
@@ -119,12 +73,11 @@ const StatusPanel = ({ todos, fileChanges, subagents, subagentHistories, current
     );
   }, [fileChanges]);
 
-  // Close popover when collapsed
-  useEffect(() => {
-    if (!expanded) {
-      setOpenPopover(null);
-    }
-  }, [expanded]);
+  // Close popover when collapsed — render-time adjustment (self-bounding
+  // condition, so no prev-prop tracking is needed).
+  if (!expanded && openPopover !== null) {
+    setOpenPopover(null);
+  }
 
   // Close popover when clicking outside
   useEffect(() => {
@@ -144,47 +97,69 @@ const StatusPanel = ({ todos, fileChanges, subagents, subagentHistories, current
     setOpenPopover((prev) => (prev === tab ? null : tab));
   }, []);
 
+  useLayoutEffect(() => {
+    const panel = popoverRef.current;
+    if (!openPopover || !panel) return;
+    const fitToWindow = () => {
+      const rect = panel.getBoundingClientRect();
+      const headerBottom = document.querySelector('.header')?.getBoundingClientRect().bottom ?? 0;
+      const above = Math.max(0, rect.top - headerBottom - 8);
+      const below = Math.max(0, window.innerHeight - rect.bottom - 8);
+      const opensAbove = above >= 240 || above >= below;
+      panel.style.setProperty('--status-panel-available-height', `${opensAbove ? above : below}px`);
+      panel.style.setProperty('--status-panel-popover-top', opensAbove ? 'auto' : '100%');
+      panel.style.setProperty('--status-panel-popover-bottom', opensAbove ? '100%' : 'auto');
+      panel.style.setProperty('--status-panel-popover-margin-top', opensAbove ? '0' : '4px');
+    };
+    fitToWindow();
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(fitToWindow);
+    if (panel.parentElement) observer?.observe(panel.parentElement);
+    // Input resizing moves the panel without changing its own dimensions.
+    const input = panel.parentElement?.querySelector('.input-area');
+    if (input) observer?.observe(input);
+    window.addEventListener('resize', fitToWindow);
+    return () => { observer?.disconnect(); window.removeEventListener('resize', fitToWindow); };
+  }, [openPopover]);
+
   // Undo handlers
   const handleUndoClick = useCallback((fileChange: FileChangeSummary) => {
-    setConfirmUndoFile(fileChange);
-  }, []);
+    setConfirmation({ kind: 'file', file: fileChange, sessionId: currentSessionId, provider: currentProvider, transcriptIdentity });
+  }, [currentSessionId, currentProvider, transcriptIdentity]);
 
   const handleConfirmUndo = useCallback(() => {
     if (!confirmUndoFile) return;
+    setConfirmation(null);
+    if (!hasSameReviewedEdits(confirmUndoFile, fileChanges.find(file => file.filePath === confirmUndoFile.filePath))) {
+      window.addToast?.(t('statusPanel.reviewChanged'), 'warning');
+      return;
+    }
+    undoFile(confirmUndoFile);
+  }, [confirmUndoFile, fileChanges, undoFile, t]);
 
-    setConfirmUndoFile(null);
-    requestUndo(confirmUndoFile);
-  }, [confirmUndoFile, requestUndo]);
-
-  const handleCancelUndo = useCallback(() => {
-    setConfirmUndoFile(null);
+  const closeConfirmation = useCallback(() => {
+    setConfirmation(null);
   }, []);
 
   // Discard All handlers
   const handleDiscardAllClick = useCallback(() => {
-    setConfirmDiscardAll(true);
-  }, []);
+    setConfirmation({ kind: 'batch', files: fileChanges, sessionId: currentSessionId, provider: currentProvider, transcriptIdentity });
+  }, [fileChanges, currentSessionId, currentProvider, transcriptIdentity]);
 
   const handleConfirmDiscardAll = useCallback(() => {
-    if (fileChanges.length === 0) return;
-
-    setConfirmDiscardAll(false);
-    requestUndo();
-  }, [fileChanges, requestUndo]);
-
-  const handleCancelDiscardAll = useCallback(() => {
-    setConfirmDiscardAll(false);
-  }, []);
+    if (!confirmDiscardFiles) return;
+    setConfirmation(null);
+    const currentByPath = new Map(fileChanges.map(file => [file.filePath, file]));
+    if (!confirmDiscardFiles.every(file => hasSameReviewedEdits(file, currentByPath.get(file.filePath)))) {
+      window.addToast?.(t('statusPanel.reviewChanged'), 'warning');
+      return;
+    }
+    discardFiles(confirmDiscardFiles);
+  }, [confirmDiscardFiles, fileChanges, discardFiles, t]);
 
   // Keep All handler
   const handleKeepAllClick = useCallback(() => {
-    onKeepAll?.();
-    window.addToast?.(t('statusPanel.keepAllSuccess'), 'success');
+    if (onKeepAll?.()) window.addToast?.(t('statusPanel.keepAllSuccess'), 'success');
   }, [onKeepAll, t]);
-
-  if (!expanded) {
-    return null;
-  }
 
   const renderPopoverContent = () => {
     switch (openPopover) {
@@ -196,8 +171,9 @@ const StatusPanel = ({ todos, fileChanges, subagents, subagentHistories, current
         return (
           <FileChangesList
             fileChanges={fileChanges}
-            undoingFile={undoingFile}
+            undoingFiles={undoingFiles}
             isDiscardingAll={isDiscardingAll}
+            onShowDiff={openDiff}
             onUndoClick={handleUndoClick}
             onDiscardAllClick={handleDiscardAllClick}
             onKeepAllClick={handleKeepAllClick}
@@ -209,62 +185,89 @@ const StatusPanel = ({ todos, fileChanges, subagents, subagentHistories, current
   };
 
   return (
-    <div className="status-panel" ref={popoverRef}>
-      {/* Tab Header */}
-      <div className="status-panel-tabs">
-        {/* Todo Tab */}
-        <div
-          className={`status-panel-tab ${openPopover === 'todo' ? 'active' : ''}`}
-          onClick={() => handleTabClick('todo')}
-        >
-          <span className="codicon codicon-checklist" />
-          <span className="tab-label">
-            {t(currentProvider === 'codex' ? 'statusPanel.todoTab' : 'statusPanel.tasksTab')}
-          </span>
-          {hasTodos && (
-            <span className="tab-progress">
-              {completedCount}/{totalCount}
-            </span>
-          )}
-          {/* Todos can stay in_progress only while the parent turn streams
-              (finalizeTodos promotes them once settled), so gate on isStreaming. */}
-          {isStreaming && hasInProgressTodo && (
-            <span className="codicon codicon-loading status-panel-tab-loading" />
-          )}
-        </div>
+    <div className={`status-panel ${expanded ? 'expanded' : 'collapsed'}`} ref={popoverRef}>
+      {/* Collapsing wrapper: the tab header is the panel's only in-flow
+          content, so the grid row tracks its height while the popover stays
+          absolutely positioned (and unclipped) outside it. */}
+      <div className="status-panel-collapse" inert={!expanded} aria-hidden={!expanded}>
+        <div className="status-panel-collapse-inner">
+          {/* Tab Header */}
+          <div className="status-panel-tabs">
+            {/* Todo Tab */}
+            <div
+              className={`status-panel-tab ${openPopover === 'todo' ? 'active' : ''}`}
+              onClick={() => handleTabClick('todo')}
+              role="button"
+              tabIndex={0}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  handleTabClick('todo');
+                }
+              }}
+            >
+              <span className="codicon codicon-checklist" />
+              <span className="tab-label">
+                {t(currentProvider === 'codex' ? 'statusPanel.todoTab' : 'statusPanel.tasksTab')}
+              </span>
+              {hasTodos && (
+                <span className="tab-progress">
+                  {settledCount}/{totalCount}
+                </span>
+              )}
+              {isStreaming && hasInProgressTodo && (
+                <span className="codicon codicon-loading status-panel-tab-loading" />
+              )}
+            </div>
 
-        {/* Subagent Tab */}
-        <div
-          className={`status-panel-tab ${openPopover === 'subagent' ? 'active' : ''}`}
-          onClick={() => handleTabClick('subagent')}
-        >
-          <span className="codicon codicon-hubot" />
-          <span className="tab-label">{t('statusPanel.subagentTab')}</span>
-          {hasSubagents && (
-            <span className="tab-progress">
-              {subagentCompletedCount}/{subagentTotalCount}
-            </span>
-          )}
-          {/* Async agents outlive the parent stream — keep the spinner as long
-              as any subagent is still running, not only while isStreaming. */}
-          {hasRunningSubagent && (
-            <span className="codicon codicon-loading status-panel-tab-loading" />
-          )}
-        </div>
+            {/* Subagent Tab */}
+            <div
+              className={`status-panel-tab ${openPopover === 'subagent' ? 'active' : ''}`}
+              onClick={() => handleTabClick('subagent')}
+              role="button"
+              tabIndex={0}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  handleTabClick('subagent');
+                }
+              }}
+            >
+              <span className="codicon codicon-hubot" />
+              <span className="tab-label">{t('statusPanel.subagentTab')}</span>
+              {hasSubagents && (
+                <span className="tab-progress">
+                  {subagentCompletedCount}/{subagentTotalCount}
+                </span>
+              )}
+              {isStreaming && hasRunningSubagent && (
+                <span className="codicon codicon-loading status-panel-tab-loading" />
+              )}
+            </div>
 
-        {/* File Changes Tab */}
-        <div
-          className={`status-panel-tab ${openPopover === 'files' ? 'active' : ''}`}
-          onClick={() => handleTabClick('files')}
-        >
-          <span className="codicon codicon-edit" />
-          <span className="tab-label">{t('statusPanel.editsTab')}</span>
-          {hasFileChanges && (
-            <span className="tab-stats">
-              <span className="stat-additions">+{totalAdditions}</span>
-              <span className="stat-deletions">-{totalDeletions}</span>
-            </span>
-          )}
+            {/* File Changes Tab */}
+            <div
+              className={`status-panel-tab ${openPopover === 'files' ? 'active' : ''}`}
+              onClick={() => handleTabClick('files')}
+              role="button"
+              tabIndex={0}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  handleTabClick('files');
+                }
+              }}
+            >
+              <span className="codicon codicon-edit" />
+              <span className="tab-label">{t('statusPanel.editsTab')}</span>
+              {hasFileChanges && (
+                <span className="tab-stats">
+                  <span className="stat-additions">+{totalAdditions}</span>
+                  <span className="stat-deletions">-{totalDeletions}</span>
+                </span>
+              )}
+            </div>
+          </div>
         </div>
       </div>
 
@@ -279,12 +282,12 @@ const StatusPanel = ({ todos, fileChanges, subagents, subagentHistories, current
       <UndoConfirmDialog
         fileChange={confirmUndoFile}
         onConfirm={handleConfirmUndo}
-        onCancel={handleCancelUndo}
+        onCancel={closeConfirmation}
       />
       <DiscardAllDialog
-        visible={confirmDiscardAll}
+        visible={confirmDiscardFiles !== null}
         onConfirm={handleConfirmDiscardAll}
-        onCancel={handleCancelDiscardAll}
+        onCancel={closeConfirmation}
       />
     </div>
   );

@@ -1,8 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { TFunction } from 'i18next';
 import { sendBridgeEvent } from '../../utils/bridge';
-import { syncActiveProviderModelMapping } from '../../utils/claudeModelMapping';
-import { setAutoOpenFileGateEnabled } from '../../utils/autoOpenFileGate';
+import { parseClaudeModelMappingEnv, writeClaudeModelMapping } from '../../utils/claudeModelMapping';
 import type { ProviderConfig } from '../../types/provider';
 import type { SelectedAgent } from '../../components/ChatInputBox/types';
 
@@ -25,6 +24,14 @@ export function useProviderSettings({ addToast, t }: UseProviderSettingsOptions)
   const [selectedAgent, setSelectedAgent] = useState<SelectedAgent | null>(null);
   const [activeProviderConfig, setActiveProviderConfig] = useState<ProviderConfig | null>(null);
   const [, setProviderConfigVersion] = useState(0);
+
+  const syncActiveProviderModelMapping = useCallback((provider?: ProviderConfig | null) => {
+    if (!provider || !provider.settingsConfig || !provider.settingsConfig.env) {
+      writeClaudeModelMapping({});
+      return;
+    }
+    writeClaudeModelMapping(parseClaudeModelMappingEnv(provider.settingsConfig.env));
+  }, []);
 
   // Load previously-selected agent on mount, retrying until JCEF bridge is ready.
   useEffect(() => {
@@ -77,14 +84,7 @@ export function useProviderSettings({ addToast, t }: UseProviderSettingsOptions)
   }, []);
 
   const handleAutoOpenFileEnabledChange = useCallback((enabled: boolean) => {
-    // Update the bridge callback gate immediately so late add_selection_info
-    // messages cannot re-select a file while the settings round-trip is in flight.
-    setAutoOpenFileGateEnabled(enabled);
     setAutoOpenFileEnabled(enabled);
-    if (!enabled) {
-      // Optimistically clear ContextBar chip; echo path also clears as backup.
-      window.clearSelectionInfo?.();
-    }
     sendBridgeEvent('set_auto_open_file_enabled', JSON.stringify({ autoOpenFileEnabled: enabled }));
     addToast(
       enabled ? t('settings.basic.autoOpenFile.enabled') : t('settings.basic.autoOpenFile.disabled'),

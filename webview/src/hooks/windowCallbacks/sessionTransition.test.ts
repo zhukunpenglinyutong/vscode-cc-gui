@@ -13,7 +13,6 @@ describe('buildResetTransientUiState', () => {
     setIsThinking: vi.fn(),
     setStreamingActive: vi.fn(),
     isStreamingRef: { current: true },
-    useBackendStreamingRenderRef: { current: true },
     streamingMessageIndexRef: { current: 3 },
     streamingContentRef: { current: 'partial' },
     streamingThinkingRef: { current: 'thinking' },
@@ -26,6 +25,7 @@ describe('buildResetTransientUiState', () => {
 
   beforeEach(() => {
     window.__streamEndProcessedTurnId = undefined;
+    window.__deferredTransitionUpdateMessages = null;
     window.__cancelPendingUpdateMessages = undefined;
   });
 
@@ -41,7 +41,25 @@ describe('buildResetTransientUiState', () => {
     expect(clearQueuedMessages).toHaveBeenCalledTimes(1);
   });
 
-  it('resets without a queue clearer when the option is absent', () => {
+  it('drops the restored-history banner because a session reset retires that restore', () => {
+    const setStartupHistoryLoadState = vi.fn();
+    const reset = buildResetTransientUiState(buildOptions({ setStartupHistoryLoadState }));
+
+    reset();
+
+    expect(setStartupHistoryLoadState).toHaveBeenCalledWith(null);
+  });
+
+  it('releases steer attempts as part of the reset', () => {
+    const resetSteerState = vi.fn();
+    const reset = buildResetTransientUiState(buildOptions({ resetSteerState }));
+
+    reset();
+
+    expect(resetSteerState).toHaveBeenCalledTimes(1);
+  });
+
+  it('resets without steer cleanup when the option is absent', () => {
     const reset = buildResetTransientUiState(buildOptions());
 
     expect(() => {

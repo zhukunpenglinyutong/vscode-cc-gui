@@ -1,15 +1,11 @@
+import { withExecutionScope } from '../utils/execution-scope.js';
+
 /**
  * Codex channel command handler – keeps Codex specific logic separated.
  */
-import { sendMessage as codexSendMessage } from '../services/codex/message-service.js';
 import { getMcpServerTools as codexGetMcpServerTools } from '../services/codex/message-service.js';
-import {
-  listCodexMcpServers,
-  addCodexMcpServer,
-  removeCodexMcpServer,
-  renameCodexMcpServer,
-  setCodexMcpServerEnabled
-} from '../services/codex/codex-mcp-admin.js';
+import { listModels as codexListModels } from '../services/codex/models-service.js';
+import { codexSendPersistent, codexShutdownPersistentRuntimes } from '../services/codex/persistent-codex-service.js';
 
 /**
  * Execute a Codex command.
@@ -17,47 +13,26 @@ import {
  * @param {string[]} args
  * @param {object|null} stdinData
  */
-export async function handleCodexCommand(command, args, stdinData) {
+export function handleCodexCommand(command, args, stdinData) {
+  return withExecutionScope(stdinData?.executionScope, () => handleScopedCodexCommand(command, args, stdinData));
+}
+
+async function handleScopedCodexCommand(command, args, stdinData) {
   switch (command) {
     case 'send': {
-      if (stdinData && stdinData.message !== undefined) {
-        const {
-          message,
-          threadId,
-          cwd,
-          permissionMode,
-          model,
-          baseUrl,
-          apiKey,
-          reasoningEffort,
-          serviceTier,
-          codexSandboxMode,
-          sandboxMode,
-          openedFiles,
-          fileTags,
-          agentPrompt,
-          attachments,  // Image attachments (local_image format)
-          streaming,    // UI streaming toggle (same field as Claude)
-        } = stdinData;
-        await codexSendMessage(
-          message,
-          threadId || '',
-          cwd || '',
-          permissionMode || '',
-          model || '',
-          baseUrl || '',
-          apiKey || '',
-          (reasoningEffort === 'max' ? 'xhigh' : (reasoningEffort || 'medium')),
-          serviceTier || '',
-          attachments || [],  // Pass attachments to message service
-          openedFiles || null,
-          fileTags || null,
-          agentPrompt || null,
-          codexSandboxMode || sandboxMode || null,
-          streaming
-        );
-      } else {
-        await codexSendMessage(args[0], args[1], args[2], args[3], args[4]);
+      try {
+        const result = await codexSendPersistent(stdinData && stdinData.message !== undefined ? stdinData : {
+          message: args[0] || '',
+          threadId: args[1] || null,
+          cwd: args[2] || null,
+          permissionMode: args[3] || null,
+          model: args[4] || null,
+        });
+        if (result.outcome !== 'completed') throw new Error(result.error || `Codex turn ${result.outcome}`);
+      } finally {
+        // channel-manager owns one command; its native child must not keep
+        // the probe alive after completion. Daemon sends use a separate route.
+        await codexShutdownPersistentRuntimes();
       }
       break;
     }
@@ -69,25 +44,10 @@ export async function handleCodexCommand(command, args, stdinData) {
       break;
     }
 
-    case 'mcpList':
-      await listCodexMcpServers();
+    case 'listModels': {
+      codexListModels();
       break;
-
-    case 'mcpAdd':
-      await addCodexMcpServer(stdinData?.name || args[0], stdinData?.config || null, stdinData?.op || 'add');
-      break;
-
-    case 'mcpRemove':
-      await removeCodexMcpServer(stdinData?.name || args[0], stdinData?.op || 'remove');
-      break;
-
-    case 'mcpRename':
-      await renameCodexMcpServer(stdinData?.oldName, stdinData?.name || args[0], stdinData?.config || null);
-      break;
-
-    case 'mcpSetEnabled':
-      await setCodexMcpServerEnabled(stdinData?.name || args[0], stdinData?.enabled !== false, stdinData?.op || 'toggle');
-      break;
+    }
 
     default:
       throw new Error(`Unknown Codex command: ${command}`);
@@ -95,5 +55,5 @@ export async function handleCodexCommand(command, args, stdinData) {
 }
 
 export function getCodexCommandList() {
-  return ['send', 'getMcpServerTools', 'mcpList', 'mcpAdd', 'mcpRemove', 'mcpRename', 'mcpSetEnabled'];
+  return ['send', 'getMcpServerTools', 'listModels'];
 }

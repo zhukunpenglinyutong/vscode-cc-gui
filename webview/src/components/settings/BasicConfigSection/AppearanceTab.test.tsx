@@ -19,7 +19,7 @@ describe('AppearanceTab ui font selector', () => {
     localStorage.clear();
   });
 
-  const renderAppearanceTab = () => render(
+  const renderAppearanceTab = (overrides: Record<string, unknown> = {}) => render(
     <AppearanceTab
       {...({
         theme: 'dark',
@@ -52,6 +52,7 @@ describe('AppearanceTab ui font selector', () => {
         onCodeFontSelectionChange: vi.fn(),
         onSaveCodeFontCustomPath: vi.fn(),
         onBrowseCodeFontFile: vi.fn(),
+        ...overrides,
       } as any)}
     />
   );
@@ -63,9 +64,9 @@ describe('AppearanceTab ui font selector', () => {
 
     renderAppearanceTab();
 
-    fireEvent.change(screen.getAllByRole('combobox')[0], {
-      target: { value: '__follow_idea__' },
-    });
+    // The appearance dropdowns are DOM listboxes (native <select> is unusable in JCEF).
+    fireEvent.click(screen.getAllByRole('combobox')[0]);
+    fireEvent.click(screen.getByRole('option', { name: 'settings.basic.language.followIde' }));
 
     expect(sendToJava).toHaveBeenCalledWith('clear_user_language:');
     expect(changeLanguageMock).not.toHaveBeenCalled();
@@ -81,9 +82,8 @@ describe('AppearanceTab ui font selector', () => {
 
     renderAppearanceTab();
 
-    fireEvent.change(screen.getAllByRole('combobox')[0], {
-      target: { value: 'en' },
-    });
+    fireEvent.click(screen.getAllByRole('combobox')[0]);
+    fireEvent.click(screen.getByRole('option', { name: 'settings.basic.language.english' }));
 
     expect(sendToJava).toHaveBeenCalledWith(
       'set_user_language:' + JSON.stringify({ language: 'en' })
@@ -98,8 +98,8 @@ describe('AppearanceTab ui font selector', () => {
     localStorage.setItem('languageSelectionMode', 'manual');
 
     renderAppearanceTab();
-    const select = screen.getAllByRole('combobox')[0] as HTMLSelectElement;
-    expect(select.value).toBe('zh');
+    const select = screen.getAllByRole('combobox')[0];
+    expect(select.textContent).toBe('settings.basic.language.simplifiedChinese');
 
     // Simulate Java pushing the authoritative followIdea state after a failure
     // or external config edit.
@@ -110,7 +110,7 @@ describe('AppearanceTab ui font selector', () => {
       }));
     });
 
-    expect(select.value).toBe('__follow_idea__');
+    expect(select.textContent).toBe('settings.basic.language.followIde');
   });
 
   it('renders only follow-editor and custom options, plus custom path controls for custom mode', () => {
@@ -152,9 +152,10 @@ describe('AppearanceTab ui font selector', () => {
     render(<AppearanceTab {...props} />);
 
     const select = screen.getByRole('combobox', { name: /settings.basic.editorFont.label/i });
-    const options = within(select).getAllByRole('option');
 
     expect(select).toBeTruthy();
+    fireEvent.click(select);
+    const options = screen.getAllByRole('option');
     expect(options).toHaveLength(2);
     expect(screen.getByRole('option', { name: /settings.basic.editorFont.followOption/i })).toBeTruthy();
     expect(screen.getByRole('option', { name: /settings.basic.editorFont.customOption/i })).toBeTruthy();
@@ -204,11 +205,67 @@ describe('AppearanceTab ui font selector', () => {
       />
     );
 
-    fireEvent.change(screen.getByRole('combobox', { name: /settings.basic.editorFont.label/i }), {
-      target: { value: 'customFile' },
-    });
+    fireEvent.click(screen.getByRole('combobox', { name: /settings.basic.editorFont.label/i }));
+    fireEvent.click(screen.getByRole('option', { name: /settings.basic.editorFont.customOption/i }));
 
     expect(onUiFontSelectionChange).toHaveBeenCalledTimes(1);
     expect(onUiFontSelectionChange).toHaveBeenCalledWith('customFile');
+  });
+
+  it('keeps the IDE background opt-in and preserves the custom chat color', () => {
+    const onChatBgColorChange = vi.fn();
+    const props = { chatBgColor: '#122334', onChatBgColorChange };
+    const toggle = () => screen.getByRole('checkbox', {
+      name: 'settings.basic.ideBackground.label',
+    }) as HTMLInputElement;
+    const { unmount } = renderAppearanceTab(props);
+    expect(toggle().checked).toBe(false);
+    fireEvent.click(toggle());
+    expect(toggle().checked).toBe(true);
+
+    unmount();
+    renderAppearanceTab(props);
+    expect(toggle().checked).toBe(true);
+    fireEvent.click(toggle());
+    expect(toggle().checked).toBe(false);
+    expect(onChatBgColorChange).not.toHaveBeenCalled();
+  });
+
+  it('applies a shared chat bar preset immediately', () => {
+    const onChatBarColorChange = vi.fn();
+    renderAppearanceTab({ onChatBarColorChange });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Midnight Blue' }));
+
+    expect(onChatBarColorChange).toHaveBeenCalledWith('#1e3a5f');
+  });
+
+  it('accepts only complete hex values for the shared chat bar color', () => {
+    const onChatBarColorChange = vi.fn();
+    renderAppearanceTab({ onChatBarColorChange });
+    const label = screen.getByText('settings.basic.chatBarColor.label');
+    const section = label.closest('div[class]')?.parentElement;
+    expect(section).toBeTruthy();
+    const input = within(section as HTMLElement).getByPlaceholderText('#000000');
+
+    fireEvent.change(input, { target: { value: '#123' } });
+    expect(onChatBarColorChange).not.toHaveBeenCalled();
+
+    fireEvent.change(input, { target: { value: '#123456' } });
+    expect(onChatBarColorChange).toHaveBeenCalledWith('#123456');
+  });
+
+  it('resets the shared chat bar color to theme defaults', () => {
+    const onChatBarColorChange = vi.fn();
+    renderAppearanceTab({ chatBarColor: '#1e3a5f', onChatBarColorChange });
+    const label = screen.getByText('settings.basic.chatBarColor.label');
+    const section = label.closest('div[class]')?.parentElement;
+    expect(section).toBeTruthy();
+
+    fireEvent.click(within(section as HTMLElement).getByRole('button', {
+      name: 'settings.basic.chatBarColor.reset',
+    }));
+
+    expect(onChatBarColorChange).toHaveBeenCalledWith('');
   });
 });

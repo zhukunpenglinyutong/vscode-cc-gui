@@ -13,6 +13,7 @@ import path from 'node:path';
 import { homedir } from 'node:os';
 import {
   resolveGrokBinary,
+  resolveGrokAgentLaunch,
   selectGrokAuthMethodId,
   normalizeAuthMethod,
   applyGrokBaseUrlEnv,
@@ -25,17 +26,22 @@ import {
   buildGrokImageBlocks,
   GROK_IMAGE_ONLY_FALLBACK_TEXT,
 } from '../../utils/cli-image-input.js';
+import {
+  isAskUserQuestionRequestMethod,
+  handleAskUserQuestionServerRequest,
+} from './grok-question-bridge.js';
 
 const DEFAULT_TIMEOUT_MS = 120_000;
 
 /**
- * User-turn session/prompt budget. Long agentic runs (tools + terminal) routinely
- * exceed 5 minutes; 300s was killing healthy turns with ACP timeout.
+ * User-turn session/prompt silence window (sliding on ACP stdout/stderr activity).
+ * Long agentic runs (tools + terminal) routinely exceed 5 minutes; 300s was killing
+ * healthy turns with ACP timeout. Total request duration is capped at MAX_TURN_PROMPT_TIMEOUT_MS.
  * Override: GROK_ACP_TURN_TIMEOUT_MS (clamped 5m … 4h).
  */
 const DEFAULT_TURN_PROMPT_TIMEOUT_MS = 60 * 60 * 1000; // 60 minutes
 const MIN_TURN_PROMPT_TIMEOUT_MS = 5 * 60 * 1000;
-const MAX_TURN_PROMPT_TIMEOUT_MS = 4 * 60 * 60 * 1000;
+export const MAX_TURN_PROMPT_TIMEOUT_MS = 4 * 60 * 60 * 1000;
 
 export function resolveTurnPromptTimeoutMs(env = process.env) {
   const raw = env?.GROK_ACP_TURN_TIMEOUT_MS;
@@ -52,11 +58,34 @@ export function resolveTurnPromptTimeoutMs(env = process.env) {
 export const TURN_PROMPT_TIMEOUT_MS = resolveTurnPromptTimeoutMs();
 
 /**
+ * Grok's leader owns session settings; process environment variables cannot
+ * update them. Use the CLI's typed ACP option and verify the persisted value.
+ * Apply before each user prompt so resumed and warm sessions follow the UI.
+ */
+export async function applyReasoningEffortToSession(client, sessionId, reasoningEffort) {
+  const effort = String(reasoningEffort || '').trim();
+  if (!effort) return;
+
+  const result = await client.request('session/set_config_option', {
+    sessionId,
+    configId: 'reasoning_effort',
+    value: effort,
+  });
+  const option = result?.configOptions?.find((item) => item.id === 'reasoning_effort');
+  const current = option?.currentValue;
+  const actual = typeof current === 'string' ? current : current?.value;
+  if (actual !== effort) {
+    throw new Error(`Grok CLI did not apply reasoning effort "${effort}" (actual: ${actual ?? 'unavailable'}).`);
+  }
+}
+
+/**
  * Reusable helpers for both one-shot (runAcpTurn) and persistent runtime paths.
  * These allow init+auth+session to be done once, then prompt() reused.
  */
 
-export async function initializeAndAuthenticate(client, { apiKey = '', baseUrl = '', hasApiKeyFromEnv = false, authMethod = '' } = {}) {
+export async function initializeAndAuthenticate(client, { apiKey = '', baseUrl = '', hasApiKeyFromEnv = false, authMethod = '', timeoutMs = DEFAULT_TIMEOUT_MS, quiet = false } = {}) {
+  const effectiveTimeout = typeof timeoutMs === 'number' && timeoutMs > 0 ? timeoutMs : DEFAULT_TIMEOUT_MS;
   const init = await client.request('initialize', {
     protocolVersion: 1,
     clientCapabilities: {
@@ -68,7 +97,7 @@ export async function initializeAndAuthenticate(client, { apiKey = '', baseUrl =
       name: 'codemoss-jetbrains',
       version: '0.4.6',
     },
-  });
+  }, effectiveTimeout);
 
   const authMethodList = init.authMethods ?? [];
   const authMethods = new Set(authMethodList.map((m) => m.id));
@@ -103,21 +132,28 @@ export async function initializeAndAuthenticate(client, { apiKey = '', baseUrl =
     );
   }
 
-  console.error(
-    '[GROK-ACP] authenticate methodId=' +
+  if (!quiet) {
+    const logLine =
+      '[GROK-ACP] authenticate methodId=' +
       methodId +
       ' preferred=' +
       preferred +
       ' hasApiKey=' +
       hasApiKey +
       ' authReason=' +
-      resolved.reason
-  );
+      resolved.reason +
+      '\n';
+    if (process.stderr && typeof process.stderr._originalStderrWrite === 'function') {
+      process.stderr._originalStderrWrite(logLine, 'utf8');
+    } else {
+      console.error(logLine.trimEnd());
+    }
+  }
 
   await client.request('authenticate', {
     methodId,
     _meta: { headless: true },
-  });
+  }, effectiveTimeout);
 
   client.initResult = init;
   return { init, methodId, resolvedAuth: resolved };
@@ -127,6 +163,7 @@ export async function ensureSession(client, { sessionId = '', cwd = '', model = 
   const workCwd = cwd && cwd.trim() ? cwd.trim() : process.cwd();
   let activeSessionId = sessionId && String(sessionId).trim() ? String(sessionId).trim() : '';
   let sessionMeta = null;
+  let resumed = false;
 
   const canLoad = !!activeSessionId && client && true; // assume capability check if exposed
 
@@ -137,6 +174,7 @@ export async function ensureSession(client, { sessionId = '', cwd = '', model = 
         cwd: workCwd,
         mcpServers: [],
       });
+      resumed = true;
     } catch (e) {
       // fall through to new
       activeSessionId = '';
@@ -175,7 +213,7 @@ export async function ensureSession(client, { sessionId = '', cwd = '', model = 
     }
   }
 
-  return { sessionId: activeSessionId, sessionMeta };
+  return { sessionId: activeSessionId, sessionMeta, resumed };
 }
 
 /**
@@ -214,7 +252,22 @@ export async function applyPermissionModeToSession(client, sessionId, permission
   }
 }
 
+/**
+ * JSON-RPC client for Grok ACP (`grok agent stdio`) with sliding activity timeouts.
+ */
 export class GrokAcpClient {
+  /**
+   * Creates a Grok ACP client instance.
+   *
+   * @param {object} [options] Client configuration options
+   * @param {NodeJS.ProcessEnv} [options.env] Environment variables for the ACP process
+   * @param {string} [options.cwd] Working directory for the ACP process
+   * @param {(method: string, params: object) => void} [options.onNotification] Notification handler
+   * @param {(method: string, params: object, id: number|string, client: GrokAcpClient) => Promise<boolean>|boolean} [options.onServerRequest] Server request handler
+   * @param {((payload: {path: string, content: string}) => void)|null} [options.onFsWrite] Callback invoked after fs/write_text_file
+   * @param {(chunk: string) => void} [options.onStderr] Stderr chunk listener
+   * @param {AcpTerminalHost|null} [options.terminalHost] Optional ACP terminal host instance
+   */
   constructor({
     env = process.env,
     cwd = process.cwd(),
@@ -238,20 +291,54 @@ export class GrokAcpClient {
     this.pending = new Map();
     this.closed = false;
     this.stderrBuf = '';
+    this.activeServerRequests = 0;
   }
 
+  /**
+   * Checks whether a server-to-client request (such as permission/question UI or
+   * `terminal/wait_for_exit`) is currently active.
+   *
+   * @return {boolean} true if a server request is in flight
+   */
+  hasActiveWork() {
+    return this.activeServerRequests > 0;
+  }
+
+  /**
+   * Records live ACP activity and refreshes the inactivity deadline for pending
+   * requests that allow sliding timeouts.
+   */
+  touchActivity() {
+    for (const [, p] of this.pending) {
+      p.refreshTimeout?.();
+    }
+  }
+
+  /**
+   * Returns the trailing stderr buffer collected from the ACP child process.
+   *
+   * @return {string} last 4000 characters of stderr output
+   */
   getLastStderr() {
     return this.stderrBuf.slice(-4000);
   }
 
+  /**
+   * Spawns the `grok agent stdio` child process and attaches stdio listeners.
+   */
   start() {
     if (this.proc) return;
 
     const bin = resolveGrokBinary();
-    this.proc = spawn(bin, ['agent', 'stdio'], {
+    const launch = resolveGrokAgentLaunch(bin, process.platform, this.env);
+    this.proc = spawn(launch.file, launch.args, {
       cwd: this.cwd,
       env: this.env,
       stdio: ['pipe', 'pipe', 'pipe'],
+      ...(launch.windowsHide ? { windowsHide: true } : {}),
+      // `.cmd`/`.bat` shims carry their own spawn contract (shell: false,
+      // windowsVerbatimArguments, PATH-prepended env) from resolveCliSpawn.
+      ...(launch.options || {}),
     });
 
     this.activeSessionId = null;
@@ -260,6 +347,7 @@ export class GrokAcpClient {
     this.rl.on('line', (line) => this.#handleLine(line));
 
     this.proc.stderr.on('data', (chunk) => {
+      this.touchActivity();
       const s = chunk.toString();
       this.stderrBuf = (this.stderrBuf + s).slice(-8000);
       try {
@@ -269,76 +357,119 @@ export class GrokAcpClient {
       }
     });
 
+    const failPending = (err) => {
+      this.closed = true;
+      for (const [, p] of this.pending) {
+        p.reject(err);
+      }
+      this.pending.clear();
+    };
+
     this.proc.on('exit', (code, signal) => {
-      this.closed = true;
-      const err = new Error(`grok agent stdio exited (code=${code}, signal=${signal || 'none'})`);
-      for (const [, p] of this.pending) {
-        p.reject(err);
-      }
-      this.pending.clear();
+      failPending(new Error(`grok agent stdio exited (code=${code}, signal=${signal || 'none'})`));
     });
 
-    this.proc.on('error', (err) => {
-      this.closed = true;
-      for (const [, p] of this.pending) {
-        p.reject(err);
-      }
-      this.pending.clear();
-    });
+    this.proc.on('error', failPending);
 
-    // Writes to a dead child's stdin raise EPIPE on the stream, not on the
-    // process — without a listener that is an uncaught exception, and pending
-    // requests would otherwise wait out the full timeout. Fail them fast.
+    // Without a listener, EPIPE from a dead agent becomes an uncaught exception
+    // that the daemon blames on whichever request is active.
     this.proc.stdin.on('error', (err) => {
-      this.closed = true;
-      for (const [, p] of this.pending) {
-        p.reject(err);
-      }
-      this.pending.clear();
+      failPending(new Error(`grok agent stdin write failed: ${err?.message || err}`));
     });
   }
 
   /**
-   * @param {string} method
-   * @param {object} [params]
-   * @param {number} [timeoutMs]
-   * @param {{ recycleOnTimeout?: boolean }} [options]
-   *   recycleOnTimeout (default true): on timeout, mark unhealthy + kill process
-   *   so the next user turn recovers. Set false for best-effort control prompts
-   *   (/always-approve) that must not abort an in-flight user turn.
+   * Sends a JSON-RPC request over ACP stdio with an activity-sliding timeout
+   * (bounded by a hard cap on total duration) or a fixed deadline when
+   * `recycleOnTimeout` is false.
+   *
+   * @param {string} method JSON-RPC method name
+   * @param {object} [params] JSON-RPC request parameters
+   * @param {number} [timeoutMs] Inactivity timeout window in milliseconds (or fixed deadline when recycleOnTimeout is false)
+   * @param {{ recycleOnTimeout?: boolean, maxTimeoutMs?: number, maxDurationMs?: number }} [options] Request timeout options
+   * @return {Promise<any>} resolved JSON-RPC result payload
    */
   async request(method, params = {}, timeoutMs = DEFAULT_TIMEOUT_MS, options = {}) {
     if (!this.proc || this.closed) {
       throw new Error('ACP client is not running');
     }
     const recycleOnTimeout = options.recycleOnTimeout !== false;
+    // Only the user turn may outlive its window; control RPCs keep their fixed deadline.
+    const isTurn = method === 'session/prompt';
+    const rawMaxTimeout =
+      options.maxTimeoutMs ??
+      options.maxDurationMs ??
+      (isTurn
+        ? this.env?.GROK_ACP_MAX_TURN_TIMEOUT_MS ?? process.env?.GROK_ACP_MAX_TURN_TIMEOUT_MS
+        : undefined);
+    const parsedMaxTimeout = Number(rawMaxTimeout);
+    const maxTimeoutMs =
+      Number.isFinite(parsedMaxTimeout) && parsedMaxTimeout > 0
+        ? Math.floor(parsedMaxTimeout)
+        : isTurn
+          ? Math.max(timeoutMs, MAX_TURN_PROMPT_TIMEOUT_MS)
+          : timeoutMs;
+    const deadlineAt = Date.now() + (recycleOnTimeout ? maxTimeoutMs : timeoutMs);
+
     const id = this.nextId++;
     const payload = { jsonrpc: '2.0', id, method, params };
 
     return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => {
+      let timer = null;
+      const onTimeout = () => {
+        if (!this.pending.has(id)) return;
+        const hardExpired = Date.now() >= deadlineAt;
+        if (recycleOnTimeout && !hardExpired && this.hasActiveWork()) {
+          armTimer();
+          return;
+        }
+        if (timer) {
+          clearTimeout(timer);
+          timer = null;
+        }
         const err = new Error(`ACP timeout waiting for ${method}`);
         err.code = 'ACP_TIMEOUT';
         err.method = method;
+        err.stderr = this.getLastStderr();
         this.pending.delete(id);
         if (recycleOnTimeout) {
           // Abandoning a user-turn RPC leaves the agent busy → recycle.
           this.markUnhealthy(err.message, { killProcess: true });
         }
-        // Soft timeout: leave client alive (control-plane /always-approve).
+        // Soft timeout: leave client alive (control-plane /always-approve, _x.ai/billing).
         reject(err);
-      }, timeoutMs);
+      };
+      const armTimer = () => {
+        if (!this.pending.has(id) && timer !== null) return;
+        if (!recycleOnTimeout) {
+          if (timer) clearTimeout(timer);
+          timer = setTimeout(onTimeout, timeoutMs);
+          return;
+        }
+        const remainingHardMs = deadlineAt - Date.now();
+        if (remainingHardMs <= 0) {
+          onTimeout();
+          return;
+        }
+        const delayMs = Math.min(timeoutMs, remainingHardMs);
+        if (timer) clearTimeout(timer);
+        timer = setTimeout(onTimeout, delayMs);
+      };
 
       this.pending.set(id, {
+        refreshTimeout: recycleOnTimeout ? armTimer : null,
         resolve: (result) => {
-          clearTimeout(timer);
+          if (timer) clearTimeout(timer);
+          this.pending.delete(id);
           resolve(result);
         },
         reject: (error) => {
-          clearTimeout(timer);
+          if (timer) clearTimeout(timer);
+          this.pending.delete(id);
           reject(error);
         },
       });
+      armTimer();
 
       this.proc.stdin.write(JSON.stringify(payload) + '\n');
     });
@@ -388,13 +519,28 @@ export class GrokAcpClient {
     return !!(this.unhealthy || this.closed);
   }
 
+  /**
+   * Sends a JSON-RPC success response to a server-initiated request.
+   *
+   * @param {number|string} id Request identifier
+   * @param {any} result Result payload
+   */
   respond(id, result) {
     if (!this.proc || this.closed) return;
+    this.touchActivity();
     this.proc.stdin.write(JSON.stringify({ jsonrpc: '2.0', id, result }) + '\n');
   }
 
+  /**
+   * Sends a JSON-RPC error response to a server-initiated request.
+   *
+   * @param {number|string} id Request identifier
+   * @param {number} code JSON-RPC error code
+   * @param {string} message Error description
+   */
   respondError(id, code, message) {
     if (!this.proc || this.closed) return;
+    this.touchActivity();
     this.proc.stdin.write(
       JSON.stringify({
         jsonrpc: '2.0',
@@ -475,6 +621,7 @@ export class GrokAcpClient {
   #handleLine(line) {
     const trimmed = (line || '').trim();
     if (!trimmed) return;
+    this.touchActivity();
 
     let message;
     try {
@@ -583,6 +730,7 @@ export class GrokAcpClient {
 
     // ACP terminal host (clientCapabilities.terminal === true)
     if (this.terminalHost && isTerminalMethod(method)) {
+      this.activeServerRequests += 1;
       Promise.resolve(this.terminalHost.handle(method, params))
         .then((result) => {
           this.respond(id, result ?? {});
@@ -590,12 +738,17 @@ export class GrokAcpClient {
         .catch((e) => {
           const code = typeof e?.code === 'number' ? e.code : -32000;
           this.respondError(id, code, e?.message || String(e));
+        })
+        .finally(() => {
+          this.activeServerRequests = Math.max(0, this.activeServerRequests - 1);
+          this.touchActivity();
         });
       return;
     }
 
     // Custom handler (permissions, etc.)
     if (typeof this.onServerRequest === 'function') {
+      this.activeServerRequests += 1;
       Promise.resolve(this.onServerRequest(method, params, id, this))
         .then((handled) => {
           if (!handled) {
@@ -605,6 +758,10 @@ export class GrokAcpClient {
         })
         .catch((e) => {
           this.respondError(id, -32000, e.message || String(e));
+        })
+        .finally(() => {
+          this.activeServerRequests = Math.max(0, this.activeServerRequests - 1);
+          this.touchActivity();
         });
       return;
     }
@@ -627,6 +784,7 @@ export async function runAcpTurn({
   apiKey = '',
   baseUrl = '',
   permissionMode = '',
+  reasoningEffort = '',
   agentPrompt = '',
   openedFiles = null,
   attachments = [],
@@ -737,6 +895,16 @@ export async function runAcpTurn({
         return true;
       }
 
+      if (isAskUserQuestionRequestMethod(method, params)) {
+        return await handleAskUserQuestionServerRequest({
+          method,
+          params,
+          id,
+          acp,
+          emit,
+        });
+      }
+
       return false;
     },
   });
@@ -767,12 +935,14 @@ export async function runAcpTurn({
     // keeps requesting session/request_permission instead of silent auto-run).
     // Keep liveStreaming=false: this control prompt must not enter the UI stream.
     await applyPermissionModeToSession(client, activeSessionId, effectiveMode);
+    await applyReasoningEffortToSession(client, activeSessionId, reasoningEffort);
 
     const promptBlocks = buildPromptBlocks({
       message,
       agentPrompt,
       openedFiles,
       attachments,
+      includeGlobalRules: !sessionInfo.resumed,
     });
 
     // Signal the normalizer to open [STREAM_START] only for the user turn.
@@ -1081,41 +1251,15 @@ export function isAutoApproveMode(permissionMode) {
  * When the user only attaches images with empty text, inject
  * GROK_IMAGE_ONLY_FALLBACK_TEXT so the payload stays valid.
  */
-export function buildPromptBlocks({ message, agentPrompt, openedFiles, attachments }) {
+export function buildPromptBlocks({
+  message,
+  agentPrompt,
+  openedFiles,
+  attachments,
+  includeGlobalRules = true,
+}) {
   const blocks = [];
   let text = message || '';
-
-  if (agentPrompt && String(agentPrompt).trim()) {
-    text =
-      `${text}\n\n## Agent Role and Instructions\n\n${String(agentPrompt).trim()}`;
-  }
-
-  // Load user-global rules for Grok from ~/.grok/grok-rules.md (if exists).
-  // This allows persistent, user-level instructions without hardcoding in the plugin.
-  try {
-    const rulesPath = path.join(homedir(), '.grok', 'grok-rules.md');
-    if (fs.existsSync(rulesPath)) {
-      const rulesContent = fs.readFileSync(rulesPath, 'utf8').trim();
-      if (rulesContent) {
-        console.log('[Grok] Loaded global rules from ~/.grok/grok-rules.md (' + rulesContent.length + ' chars)');
-        text += `\n\n## Global Grok Rules (~/.grok/grok-rules.md)\n\n${rulesContent}`;
-      }
-    }
-  } catch (err) {
-    // Non-fatal: don't break prompt building if the file is unreadable
-    console.error('[Grok] Failed to read ~/.grok/grok-rules.md:', err?.message || err);
-  }
-
-  if (openedFiles && typeof openedFiles === 'object') {
-    try {
-      const serialized = JSON.stringify(openedFiles, null, 2);
-      if (serialized && serialized !== '{}' && serialized !== 'null') {
-        text += `\n\n## IDE Context (opened files)\n\`\`\`json\n${serialized}\n\`\`\``;
-      }
-    } catch {
-      // ignore
-    }
-  }
 
   const { blocks: imageBlocks, loaded, errors } = buildGrokImageBlocks(
     Array.isArray(attachments) ? attachments : []
@@ -1127,6 +1271,47 @@ export function buildPromptBlocks({ message, agentPrompt, openedFiles, attachmen
   }
   if (loaded > 0) {
     console.error(`[Grok] embedding ${loaded} image block(s) into ACP prompt`);
+  }
+  // Decide the image-only fallback before agent instructions, rules, and IDE
+  // context are appended so injected sections do not hide the request to look
+  // at the attached images.
+  if (!String(text).trim() && loaded > 0) {
+    text = GROK_IMAGE_ONLY_FALLBACK_TEXT;
+  }
+
+  if (agentPrompt && String(agentPrompt).trim()) {
+    text =
+      `${text}\n\n## Agent Role and Instructions\n\n${String(agentPrompt).trim()}`;
+  }
+
+  // Load user-global rules for Grok from ~/.grok/grok-rules.md (if exists).
+  // Inject once on the first turn of a new session so multi-turn transcripts
+  // do not repeat the global rules block in every subsequent prompt.
+  if (includeGlobalRules !== false) {
+    try {
+      const rulesPath = path.join(homedir(), '.grok', 'grok-rules.md');
+      if (fs.existsSync(rulesPath)) {
+        const rulesContent = fs.readFileSync(rulesPath, 'utf8').trim();
+        if (rulesContent) {
+          console.log('[Grok] Loaded global rules from ~/.grok/grok-rules.md (' + rulesContent.length + ' chars)');
+          text += `\n\n## Global Grok Rules (~/.grok/grok-rules.md)\n\n${rulesContent}`;
+        }
+      }
+    } catch (err) {
+      // Non-fatal: don't break prompt building if the file is unreadable
+      console.error('[Grok] Failed to read ~/.grok/grok-rules.md:', err?.message || err);
+    }
+  }
+
+  if (openedFiles && typeof openedFiles === 'object') {
+    try {
+      const serialized = JSON.stringify(openedFiles, null, 2);
+      if (serialized && serialized !== '{}' && serialized !== 'null') {
+        text += `\n\n## IDE Context (opened files)\n\`\`\`json\n${serialized}\n\`\`\``;
+      }
+    } catch {
+      // ignore
+    }
   }
 
   // Non-image attachments (or failed images): keep a text note so the agent

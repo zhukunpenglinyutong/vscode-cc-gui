@@ -68,12 +68,6 @@ export interface McpServer {
   docs?: string;
   /** Whether enabled (legacy format compatibility) */
   enabled?: boolean;
-  /**
-   * Claude config scope: `user` = global (~/.claude.json mcpServers),
-   * `local` = this project only (projects[cwd].mcpServers). Codex is global-only
-   * and ignores this field.
-   */
-  scope?: 'user' | 'local';
   /** Allow extension fields */
   [key: string]: any;
 }
@@ -261,7 +255,7 @@ export interface CodexConfig {
 // ==================== MCP Marketplace Types ====================
 
 /**
- * MCP marketplace source returned by the backend (built-in list, registries, GitHub orgs, ...).
+ * MCP marketplace source returned by the backend.
  */
 export interface McpMarketplaceSource {
   id: string;
@@ -272,8 +266,7 @@ export interface McpMarketplaceSource {
 }
 
 /**
- * A single install option for a marketplace entry (a server can expose several,
- * e.g. stdio via npx and a hosted http/sse endpoint).
+ * Install option for a marketplace entry.
  */
 export interface McpInstallOption {
   label: string;
@@ -284,12 +277,11 @@ export interface McpInstallOption {
   env?: Record<string, string>;
   headers?: Record<string, string>;
   source?: string;
-  /** Risk classification surfaced to the user before installing */
-  riskLevel?: 'local-command' | 'container-command' | 'verified' | 'unverified-command' | 'remote' | string;
+  riskLevel?: string;
 }
 
 /**
- * Normalized MCP marketplace entry as returned by search_mcp_marketplace.
+ * Normalized MCP marketplace entry.
  */
 export interface McpMarketplaceEntry {
   id: string;
@@ -299,20 +291,19 @@ export interface McpMarketplaceEntry {
   status?: string;
   sourceId: string;
   sourceName: string;
-  sourceType: 'BUILT_IN' | 'REGISTRY' | 'GITHUB_ORG' | string;
+  sourceType: string;
   homepage?: string;
   repositoryUrl?: string;
   docsUrl?: string;
   official: boolean;
   tags: string[];
-  /** Empty when the source only exposes discovery metadata (e.g. GitHub org browsing) */
   installOptions: McpInstallOption[];
 }
 
 /**
- * Response payload for search_mcp_marketplace, delivered via updateMcpMarketplaceEntries.
+ * MCP marketplace search response.
  */
-export interface McpMarketplaceEntriesPayload {
+export interface McpMarketplaceSearchResponse {
   query: string;
   sourceId: string;
   entries: McpMarketplaceEntry[];
@@ -320,30 +311,10 @@ export interface McpMarketplaceEntriesPayload {
 }
 
 /**
- * A single server parsed from an imported external configuration (e.g. GitHub Copilot's
- * .vscode/mcp.json), returned by parse_copilot_mcp_config via updateCopilotImportPreview.
+ * Response for an external MCP configuration import (e.g. GitHub Copilot format).
+ * The servers are already mapped to internal entries by the Java backend.
  */
-export interface McpImportPreviewServer {
-  id: string;
-  name: string;
-  server: Record<string, unknown>;
-  apps: { claude: boolean; codex: boolean; gemini: boolean };
-  enabled: boolean;
-}
-
-/**
- * Response payload for parse_copilot_mcp_config, delivered via updateCopilotImportPreview.
- */
-export interface McpImportPreviewPayload {
-  servers: McpImportPreviewServer[];
-  error?: string;
-}
-
-
-/** Response from search_mcp_marketplace. */
-export interface McpMarketplaceSearchResponse {
-  sourceId?: string;
-  query?: string;
-  entries?: McpMarketplaceEntry[];
+export interface McpImportPreviewResponse {
+  servers: McpServer[];
   error?: string;
 }

@@ -92,7 +92,7 @@ export class DshRemoteMux {
       this.#resubscribe();
       const listeners = this.#openListeners.splice(0);
       for (const listener of listeners) {
-        listener(true);
+        listener();
       }
     });
     ws.on('message', (text) => this.#onMessage(text));
@@ -115,13 +115,10 @@ export class DshRemoteMux {
     ws.connect(this.#url, { headers: this.#headers });
   }
 
-  /** Resolve true once the socket is open, false if closed before that. */
+  /** Resolve once the socket is open (immediately when already open). */
   whenOpen() {
     if (this.#open) {
-      return Promise.resolve(true);
-    }
-    if (this.#stopped) {
-      return Promise.resolve(false);
+      return Promise.resolve();
     }
     return new Promise((resolve) => {
       this.#openListeners.push(resolve);
@@ -167,9 +164,7 @@ export class DshRemoteMux {
       clearTimeout(this.#retryTimer);
       this.#retryTimer = null;
     }
-    // Settle waiters as NOT connected — resolving them bare would report a
-    // closed socket as "open" to awaitMuxOpen.
-    this.#openListeners.splice(0).forEach((resolve) => resolve(false));
+    this.#openListeners.splice(0).forEach((resolve) => resolve());
     const streams = [...this.#streams.values()];
     this.#streams.clear();
     for (const entry of streams) {

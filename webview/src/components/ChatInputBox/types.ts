@@ -6,6 +6,7 @@
 // ============================================================
 // Core Entity Types
 // ============================================================
+import { pickerModelSupports1MContext } from '../../utils/claudeModelCapabilities';
 
 /**
  * File tag information for backend context injection (Codex mode)
@@ -16,8 +17,6 @@ export interface FileTagInfo {
   /** Absolute path (for file reading) */
   absolutePath: string;
 }
-
-export type SubmitChatMessage = (content: string, attachments?: Attachment[]) => boolean | Promise<boolean> | void;
 
 /**
  * File attachment
@@ -96,10 +95,14 @@ export interface DropdownItemData {
   label: string;
   /** Description text */
   description?: string;
+  /** Native catalog effort metadata when the provider exposes it. */
+  supportedReasoningEfforts?: string[];
   /** Icon class name */
   icon?: string;
   /** Item type */
   type: CompletionType;
+  /** Semantic command content type, used by the Codex picker */
+  contentType?: 'command' | 'skill';
   /** Whether selected (for selectors) */
   checked?: boolean;
   /** Associated data */
@@ -126,6 +129,8 @@ export interface FileItem {
  * Command item (returned from Java)
  */
 export interface CommandItem {
+  /** Original path from the native Codex skill catalog. */
+  nativeSkillPath?: string;
   /** Command identifier */
   id: string;
   /** Display name */
@@ -134,6 +139,8 @@ export interface CommandItem {
   description?: string;
   /** Category */
   category?: string;
+  /** Semantic content type used to choose the invocation prefix */
+  contentType?: 'command' | 'skill';
 }
 
 /**
@@ -154,7 +161,7 @@ export interface DropdownPosition {
  * Trigger query information
  */
 export interface TriggerQuery {
-  /** Trigger symbol ('@' or '/' or '#' or '!') */
+  /** Trigger symbol ('@', '/', '#', '!' or '$') */
   trigger: string;
   /** Search keyword */
   query: string;
@@ -180,11 +187,12 @@ export interface SelectedAgent {
 /**
  * Permission mode for conversations.
  *
- * The union literals are the static modes known to the backend. The
- * `(string & {})` tail keeps literal autocomplete while allowing dynamic OMP
- * model-role ids (e.g. 'designer') discovered at runtime via the listModels
- * payload — those are NEVER sent as `set_mode` (use isValidPermissionMode to
- * gate that); the role travels via `set_model` instead.
+ * The union literals are the static modes known to the Java backend
+ * (SessionState.VALID_PERMISSION_MODES). The `(string & {})` tail keeps
+ * literal autocomplete while allowing dynamic OMP model-role ids (e.g.
+ * 'designer') discovered at runtime via the listModels payload — those are
+ * NEVER sent as `set_mode` (use isValidPermissionMode to gate that); the
+ * role travels via `set_model` instead.
  */
 export type PermissionMode =
   | 'default'
@@ -194,6 +202,7 @@ export type PermissionMode =
   | 'bypassPermissions'
   | 'smol'
   | 'slow'
+  | 'sandbox'
   | (string & {});
 
 /**
@@ -248,6 +257,13 @@ export const AVAILABLE_MODES: ModeInfo[] = [
     description: 'Fully automated, bypasses all permission checks [use with caution]',
   },
   {
+    id: 'sandbox',
+    label: 'Sandbox Mode',
+    icon: 'codicon-shield',
+    tooltip: 'Sandboxed execution (Gemini CLI only)',
+    description: 'Runs in a sandbox with terminal restrictions enabled (Gemini CLI)',
+  },
+  {
     id: 'smol',
     label: 'Smol Mode',
     icon: 'codicon-zap',
@@ -285,16 +301,23 @@ export interface ModelInfo {
   id: string;
   label: string;
   description?: string;
+  /** Native Codex reasoning efforts advertised by model/list. */
+  supportedReasoningEfforts?: string[];
+  /** Explicit context capability advertised by the Claude settings picker. */
+  supports1MContext?: boolean;
+  /** True for user-defined models (Settings → custom models). */
+  isCustom?: boolean;
 }
 
 /**
  * Check if a model supports 1M context window.
- * All models support 1M except Haiku (matched by name substring).
+ * Gateway routes require an explicit picker capability; built-ins retain their defaults.
  */
 export function modelSupports1MContext(modelId: string | undefined | null): boolean {
   if (!modelId) {
     return false;
   }
+  if (modelId.startsWith('ccs-claude-')) return pickerModelSupports1MContext(modelId);
   return !modelId.replace(/\[1m\]$/i, '').toLowerCase().includes('haiku');
 }
 
@@ -341,28 +364,67 @@ export function strip1MContextSuffix(modelId: string | undefined | null): string
 export const DEFAULT_CLAUDE_MODEL_ID = 'claude-sonnet-5';
 
 /**
- * Retired model IDs → their current-generation replacement. Lookup happens after
+ * Retired model IDs -> their current-generation replacement. Lookup happens after
  * the [1m] suffix is stripped, so keys must be base IDs. Without an entry here a
  * saved retired model fails validation and silently resets to the fallback.
- * Retired ids must always map to a LIVE model — mapping one retired id to another
- * (sonnet-4-6 → sonnet-4-7) kept restoring tabs pinned to a dead model (#1678).
+ * Retired ids must always map to a LIVE model - mapping one retired id to another
+ * (sonnet-4-6 -> sonnet-4-7) kept restoring tabs pinned to a dead model (#1678).
+ * Only list ids that actually fail at the API: claude-opus-4-6 is still served
+ * (verified with `claude -p --model claude-opus-4-6[1m]`) and users add it as a
+ * custom model, so it must NOT be here or it gets rewritten to opus-5.
  */
 const LEGACY_CLAUDE_MODEL_ID_ALIASES: Record<string, string> = {
   'claude-sonnet-4-6': 'claude-sonnet-5',
   'claude-sonnet-4-7': 'claude-sonnet-5',
-  'claude-opus-4-6': 'claude-opus-5',
   'claude-opus-4-8': 'claude-opus-5',
-  // Delisted from CLAUDE_MODELS (still served); migrate saved selections to the new top Fable.
+};
+
+/**
+ * Ids dropped from CLAUDE_MODELS that the API still serves -> the built-in entry
+ * that replaces them. A saved built-in selection is migrated (otherwise it fails
+ * validation and resets to the Sonnet fallback), but unlike the retired table a
+ * custom model with one of these ids is not labelled "Retired".
+ */
+const DELISTED_CLAUDE_MODEL_ID_ALIASES: Record<string, string> = {
   'claude-fable-5': 'claude-fable-5-2',
 };
 
-export function normalizeClaudeModelId(modelId: string | undefined | null): string {
+/**
+ * Map a saved/restored Claude model id to the id that should be used now.
+ *
+ * Retired ids are migrated to their live replacement. Ids listed in
+ * `customModelIds` (the user's own custom models) are returned unchanged even
+ * when retired: the user typed that id on purpose, so the plugin must send it
+ * as-is and let the API report an error rather than silently substitute
+ * another model. Callers on restore paths pass the custom set; a caller that
+ * omits it gets the plain migration.
+ */
+export function normalizeClaudeModelId(
+  modelId: string | undefined | null,
+  customModelIds?: ReadonlySet<string>,
+): string {
   if (!modelId) {
     return DEFAULT_CLAUDE_MODEL_ID;
   }
   // First strip any [1m] suffix
   const stripped = strip1MContextSuffix(modelId);
-  return LEGACY_CLAUDE_MODEL_ID_ALIASES[stripped] ?? stripped;
+  if (customModelIds?.has(stripped)) {
+    return stripped;
+  }
+  return LEGACY_CLAUDE_MODEL_ID_ALIASES[stripped]
+    ?? DELISTED_CLAUDE_MODEL_ID_ALIASES[stripped]
+    ?? stripped;
+}
+
+/**
+ * Whether the id is in the retired-model migration table, i.e. the API no
+ * longer serves it. Used to label custom models that point at a dead id.
+ */
+export function isRetiredClaudeModelId(modelId: string | undefined | null): boolean {
+  if (!modelId) {
+    return false;
+  }
+  return strip1MContextSuffix(modelId) in LEGACY_CLAUDE_MODEL_ID_ALIASES;
 }
 
 /**
@@ -412,14 +474,14 @@ export const CLAUDE_MODELS: ModelInfo[] = [
  */
 export const CODEX_MODELS: ModelInfo[] = [
   {
-    id: 'gpt-6.1-sol',
-    label: 'GPT-6.1 Sol',
-    description: 'GPT-6.1 frontier model for complex professional work.',
-  },
-  {
     id: 'gpt-6-astra',
     label: 'GPT-6 Astra',
     description: 'New-generation flagship for autonomous computer use and long agentic tasks.',
+  },
+  {
+    id: 'gpt-6.1-sol',
+    label: 'GPT-6.1 Sol',
+    description: 'GPT-6.1 frontier model for complex professional work.',
   },
   {
     id: 'gpt-6-sol',
@@ -427,24 +489,19 @@ export const CODEX_MODELS: ModelInfo[] = [
     description: 'GPT-6 frontier model for complex professional work.',
   },
   {
-    id: 'gpt-6-luna',
-    label: 'GPT-6 Luna',
-    description: 'GPT-6 model optimized for cost-sensitive workloads.',
-  },
-  {
     id: 'gpt-5.6-sol',
     label: 'GPT-5.6 Sol',
     description: 'Frontier model for complex professional work.',
   },
   {
-    id: 'gpt-6.1-terra',
-    label: 'GPT-6.1 Terra',
-    description: 'GPT-6.1 model that balances intelligence and cost.',
-  },
-  {
     id: 'gpt-5.6-terra',
     label: 'GPT-5.6 Terra',
     description: 'GPT-5.6 model that balances intelligence and cost.',
+  },
+  {
+    id: 'gpt-6-luna',
+    label: 'GPT-6 Luna',
+    description: 'GPT-6 model optimized for cost-sensitive workloads.',
   },
   {
     id: 'gpt-5.6-luna',
@@ -462,8 +519,8 @@ export const CODEX_MODELS: ModelInfo[] = [
  * Default model id sent to the Grok ACP CLI via `session/set_model` /
  * `_meta.modelId`. The ACP CLI only accepts real upstream model ids —
  * sentinel values like `grok` / `default` / `(default)` are rejected with
- * "unknown model id", so the bridge (`normalizeGrokModelId`) normalizes
- * them to this value.
+ * "unknown model id", so the bridge (`normalizeGrokModelId`) and the Java
+ * side (`normalizeCliModelForProvider`) normalize them to this value.
  *
  * Note: this id goes straight to the upstream API; it does NOT resolve
  * `~/.grok/config.toml` `[model."name"]` profiles the way the legacy
@@ -555,8 +612,8 @@ export const OMP_MODELS: ModelInfo[] = [
 
 /**
  * OMP model roles — `omp --model <role>` resolves role names natively.
- * They appear in the omp mode selector, which sets the model to the same
- * role id; the model dropdown itself only lists 'auto' + the runtime catalog.
+ * Shown in the mode selector (ModeSelect); selecting a role sets the model
+ * to the role id. They deliberately do NOT appear in the model dropdown.
  */
 export const OMP_ROLE_MODELS: ModelInfo[] = [
   {
@@ -588,6 +645,22 @@ export const DSH_MODELS: ModelInfo[] = [
     id: DSH_DEFAULT_MODEL_ID,
     label: 'DSH Auto',
     description: 'Use the model configured in the DSH Web UI',
+  },
+];
+
+/**
+ * Gemini default: omit `--model` so the Antigravity CLI resolves its own
+ * default. There is no advertised default slug to hardcode — and a fabricated
+ * one could send a wrong-vendor model — so 'auto' is the offline fallback's
+ * single entry (the real catalog is fetched live from `agy models`).
+ */
+export const GEMINI_DEFAULT_MODEL_ID = 'auto';
+
+export const GEMINI_MODELS: ModelInfo[] = [
+  {
+    id: GEMINI_DEFAULT_MODEL_ID,
+    label: 'Default (CLI)',
+    description: 'Use the Antigravity CLI default model',
   },
 ];
 
@@ -624,6 +697,58 @@ export const isValidDshPreset = (value: unknown): value is DshPreset =>
   typeof value === 'string'
   && (DSH_PRESETS.some((preset) => preset.id === value)
     || getUserDshPresetOptions().some((preset) => preset.id === value));
+
+/** OMP approval mode: `default` defers to OMP's own `tools.approvalMode` setting. */
+export type OmpApprovalMode = 'default' | 'always-ask' | 'write' | 'yolo';
+
+export const OMP_APPROVAL_DEFAULT: OmpApprovalMode = 'default';
+
+export interface OmpApprovalOption {
+  id: OmpApprovalMode;
+  labelKey: string;
+  descriptionKey: string;
+  label: string;
+  description: string;
+  icon: string;
+}
+
+export const OMP_APPROVAL_OPTIONS: OmpApprovalOption[] = [
+  {
+    id: 'default',
+    labelKey: 'ompApprovals.default.label',
+    descriptionKey: 'ompApprovals.default.description',
+    label: 'Default',
+    description: "Full auto unless OMP's tools.approvalMode is set",
+    icon: 'codicon-circle-outline',
+  },
+  {
+    id: 'always-ask',
+    labelKey: 'ompApprovals.alwaysAsk.label',
+    descriptionKey: 'ompApprovals.alwaysAsk.description',
+    label: 'Ask',
+    description: 'Asks before edits and commands',
+    icon: 'codicon-shield',
+  },
+  {
+    id: 'write',
+    labelKey: 'ompApprovals.write.label',
+    descriptionKey: 'ompApprovals.write.description',
+    label: 'Auto-approve edits',
+    description: 'Asks only before commands',
+    icon: 'codicon-edit',
+  },
+  {
+    id: 'yolo',
+    labelKey: 'ompApprovals.yolo.label',
+    descriptionKey: 'ompApprovals.yolo.description',
+    label: 'Full auto',
+    description: 'Never asks',
+    icon: 'codicon-rocket',
+  },
+];
+
+export const isValidOmpApprovalMode = (value: unknown): value is OmpApprovalMode =>
+  OMP_APPROVAL_OPTIONS.some((option) => option.id === value);
 
 /** MiniMax Code default: omit `--model` so the CLI resolves its own default. */
 export const MINIMAX_DEFAULT_MODEL_ID = 'auto';
@@ -685,8 +810,6 @@ export interface ProviderInfo {
   label: string;
   icon: string;
   enabled: boolean;
-  /** When true, show a Beta badge and first-click notice dialog. */
-  beta?: boolean;
 }
 
 /**
@@ -695,14 +818,15 @@ export interface ProviderInfo {
 export const AVAILABLE_PROVIDERS: ProviderInfo[] = [
   { id: 'claude', label: 'Claude Code', icon: 'codicon-terminal', enabled: true },
   { id: 'codex', label: 'Codex', icon: 'codicon-terminal', enabled: true },
-  { id: 'grok', label: 'Grok CLI', icon: 'codicon-terminal', enabled: true, beta: true },
-  { id: 'kimi', label: 'Kimi CLI', icon: 'codicon-terminal', enabled: true, beta: true },
-  { id: 'opencode', label: 'OpenCode', icon: 'codicon-terminal', enabled: true, beta: true },
-  { id: 'pi', label: 'PI CLI', icon: 'codicon-terminal', enabled: true, beta: true },
-  { id: 'omp', label: 'OMP CLI', icon: 'codicon-terminal', enabled: true, beta: true },
-  { id: 'dsh', label: 'DeepSeek Harness', icon: 'codicon-terminal', enabled: true, beta: true },
-  { id: 'minimax', label: 'MiniMax Code', icon: 'codicon-terminal', enabled: true, beta: true },
-  { id: 'zcode', label: 'ZCode', icon: 'codicon-terminal', enabled: true, beta: true },
+  { id: 'grok', label: 'Grok CLI', icon: 'codicon-terminal', enabled: true },
+  { id: 'kimi', label: 'Kimi CLI', icon: 'codicon-terminal', enabled: true },
+  { id: 'opencode', label: 'OpenCode', icon: 'codicon-terminal', enabled: true },
+  { id: 'pi', label: 'PI CLI', icon: 'codicon-terminal', enabled: true },
+  { id: 'omp', label: 'OMP CLI', icon: 'codicon-terminal', enabled: true },
+  { id: 'dsh', label: 'DeepSeek Harness', icon: 'codicon-terminal', enabled: true },
+  { id: 'gemini', label: 'Antigravity CLI', icon: 'codicon-terminal', enabled: true },
+  { id: 'minimax', label: 'MiniMax Code', icon: 'codicon-terminal', enabled: true },
+  { id: 'zcode', label: 'ZCode', icon: 'codicon-terminal', enabled: true },
 ];
 
 /**
@@ -758,13 +882,23 @@ export function codexModelSupportsMaxEffort(modelId: string): boolean {
   return modelId.trim().toLowerCase().includes('gpt-5.6') || modelId.trim().toLowerCase().includes('gpt-6');
 }
 
-export type ReasoningEffort = 'low' | 'medium' | 'high' | 'xhigh' | 'max';
+/**
+ * Reasoning Effort (thinking depth)
+ * Controls the depth of reasoning for AI models
+ * Claude API values: low, medium, high, xhigh, max
+ * Codex values follow model/list capabilities, including native Ultra delegation.
+ * Grok CLI values: low, medium, high, xhigh
+ */
+export type ReasoningEffort = 'low' | 'medium' | 'high' | 'xhigh' | 'max' | 'ultra';
 
 /**
  * Codex execution speed mode.
  * Standard uses Codex defaults; Fast maps to service_tier=fast at send time.
  */
 export type CodexFastMode = 'normal' | 'fast';
+
+/** Which key combination sends the message: plain Enter, or Cmd/Ctrl+Enter. */
+export type SendShortcut = 'enter' | 'cmdEnter';
 
 /**
  * Reasoning level information
@@ -810,6 +944,12 @@ export const REASONING_LEVELS: ReasoningInfo[] = [
     icon: 'codicon-rocket',
     description: 'Maximum reasoning depth',
   },
+  {
+    id: 'ultra',
+    label: 'Ultra',
+    icon: 'codicon-organization',
+    description: 'Maximum reasoning with automatic task delegation',
+  },
 ];
 
 // ============================================================
@@ -849,6 +989,24 @@ export interface ChatInputBoxHandle {
   hasContent: () => boolean;
   /** Get file tags from input (for Codex context injection) */
   getFileTags: () => FileTagInfo[];
+  /** Get the draft attachments currently staged on the input */
+  getAttachments: () => Attachment[];
+  /**
+   * Replace the draft attachments (used to restore a queued message for
+   * editing). Returns false when attachments are externally controlled, so the
+   * caller can tell the user that nothing was restored.
+   */
+  setAttachments: (attachments: Attachment[]) => boolean;
+  /**
+   * Whether `setAttachments` can take attachments at all — false when the
+   * parent owns them. Lets a caller vet a restore before it removes anything.
+   */
+  canApplyAttachments: () => boolean;
+  /**
+   * Whether a pasted image is still on its way into the draft. `setValue`
+   * cancels such a paste, so a caller that merges into the draft waits first.
+   */
+  hasPendingImagePastes: () => boolean;
 }
 
 // ============================================================
@@ -861,14 +1019,16 @@ export interface ChatInputBoxHandle {
 export interface ChatInputBoxProps {
   /** Whether loading */
   isLoading?: boolean;
-  /** Whether the installed Codex SDK supports native auto review */
-  codexNativeAutoReviewAvailable?: boolean;
+  /** Tasks that remain stoppable between replies while sending is available. */
+  backgroundTaskCount?: number;
   /** Current model */
   selectedModel?: string;
   /** Current permission mode */
   permissionMode?: PermissionMode;
   /** Current provider */
   currentProvider?: string;
+  /** Whether the installed Codex SDK supports native auto review */
+  codexNativeAutoReviewAvailable?: boolean;
   /** Usage percentage */
   usagePercentage?: number;
   /** Used context tokens */
@@ -899,8 +1059,8 @@ export interface ChatInputBoxProps {
   onRemoveCodeSnippet?: (id: string) => void;
 
   // Event callbacks
-  /** Submit message */
-  onSubmit?: SubmitChatMessage;
+  /** An outgoing draft was submitted before the pending switch began. */
+  onSubmit?: (content: string, attachments?: Attachment[], target?: 'outgoing') => void;
   /** Stop generation */
   onStop?: () => void;
   /** Input change */
@@ -919,14 +1079,21 @@ export interface ChatInputBoxProps {
   reasoningEffort?: ReasoningEffort;
   /** Switch reasoning effort callback */
   onReasoningChange?: (effort: ReasoningEffort) => void;
+  /** Claude native workflow mode, independent of reasoning effort. */
+  claudeUltracode?: boolean;
+  onClaudeUltracodeChange?: (enabled: boolean) => void;
   /** Codex speed mode */
   codexFastMode?: CodexFastMode;
-  /** Switch Codex speed mode callback */
-  onCodexFastModeChange?: (mode: CodexFastMode) => void;
   /** DSH agent preset */
   dshPreset?: string;
+  /** Switch Codex speed mode callback */
+  onCodexFastModeChange?: (mode: CodexFastMode) => void;
   /** Switch DSH agent preset callback */
   onDshPresetChange?: (preset: string) => void;
+  /** OMP approval mode */
+  ompApprovalMode?: OmpApprovalMode;
+  /** Switch OMP approval mode callback */
+  onOmpApprovalModeChange?: (mode: OmpApprovalMode) => void;
   /** Toggle thinking mode */
   onToggleThinking?: (enabled: boolean) => void;
   /** Whether streaming is enabled */
@@ -935,7 +1102,7 @@ export interface ChatInputBoxProps {
   onStreamingEnabledChange?: (enabled: boolean) => void;
 
   /** Send shortcut setting: 'enter' = Enter sends | 'cmdEnter' = Cmd/Ctrl+Enter sends */
-  sendShortcut?: 'enter' | 'cmdEnter';
+  sendShortcut?: SendShortcut;
 
   /** Currently selected agent */
   selectedAgent?: SelectedAgent | null;
@@ -966,6 +1133,10 @@ export interface ChatInputBoxProps {
   sdkInstalled?: boolean;
   /** SDK status loading state */
   sdkStatusLoading?: boolean;
+  /** SDK status query failed; chat remains available until the user retries */
+  sdkStatusError?: boolean;
+  /** Retry SDK status query callback */
+  onRetrySdkStatus?: () => void;
   /** Go to install SDK callback */
   onInstallSdk?: () => void;
   /** Show toast message */
@@ -975,6 +1146,21 @@ export interface ChatInputBoxProps {
   messageQueue?: QueuedMessage[];
   /** Remove message from queue callback */
   onRemoveFromQueue?: (id: string) => void;
+  /** Send the selected message now, interrupting any active turn. */
+  onSendFromQueue?: (id: string) => void;
+  /**
+   * Edit queued message callback: removes the message from the queue and
+   * restores its content and attachments into the input draft.
+   */
+  onEditFromQueue?: (id: string) => void;
+  /** Reorder message queue callback (orderedIds[0] executes first) */
+  onReorderQueue?: (orderedIds: string[]) => void;
+  /** Put a `steered-failed` row back in the queue as `queued` (in place) */
+  onRequeue?: (id: string) => void;
+  /** Inject a queued row into the running turn */
+  onSteer?: (id: string) => void;
+  /** Whether the live runtime accepts steers (capability gate, design §2.1) */
+  canSteer?: boolean;
 
   /** Whether auto open file is enabled */
   autoOpenFileEnabled?: boolean;
@@ -990,14 +1176,14 @@ export interface ChatInputBoxProps {
  * ButtonArea component props
  */
 export interface ButtonAreaProps {
-  /** Whether the installed Codex SDK supports native auto review */
-  codexNativeAutoReviewAvailable?: boolean;
   /** Whether submit disabled */
   disabled?: boolean;
   /** Whether has input content */
   hasInputContent?: boolean;
   /** Whether in conversation */
   isLoading?: boolean;
+  /** Stop action offered in place of the disabled Send button between replies. */
+  backgroundStopLabel?: string;
   /** Whether enhancing prompt */
   isEnhancing?: boolean;
   /** Current model */
@@ -1006,12 +1192,19 @@ export interface ButtonAreaProps {
   permissionMode?: PermissionMode;
   /** Current provider */
   currentProvider?: string;
+  /** Whether the installed Codex SDK supports native auto review */
+  codexNativeAutoReviewAvailable?: boolean;
   /** Current reasoning effort */
   reasoningEffort?: ReasoningEffort;
+  /** Claude native workflow mode, independent of reasoning effort. */
+  claudeUltracode?: boolean;
+  onClaudeUltracodeChange?: (enabled: boolean) => void;
   /** Codex speed mode */
   codexFastMode?: CodexFastMode;
   /** DSH agent preset */
   dshPreset?: string;
+  /** OMP approval mode */
+  ompApprovalMode?: OmpApprovalMode;
 
   // Event callbacks
   onSubmit?: () => void;
@@ -1025,6 +1218,8 @@ export interface ButtonAreaProps {
   onCodexFastModeChange?: (mode: CodexFastMode) => void;
   /** Switch DSH agent preset callback */
   onDshPresetChange?: (preset: string) => void;
+  /** Switch OMP approval mode callback */
+  onOmpApprovalModeChange?: (mode: OmpApprovalMode) => void;
   /** Enhance prompt callback */
   onEnhancePrompt?: () => void;
   /** Whether always thinking enabled */
@@ -1051,6 +1246,8 @@ export interface ButtonAreaProps {
   longContextEnabled?: boolean;
   /** Toggle long context callback */
   onLongContextChange?: (enabled: boolean) => void;
+  /** Surface transient notices (e.g. a vanished model selection) as toasts. */
+  addToast?: (message: string, type: 'info' | 'success' | 'warning' | 'error') => void;
 }
 
 /**
@@ -1132,5 +1329,4 @@ export interface QueuedMessage {
   attachments?: Attachment[];
   /** Timestamp when queued */
   queuedAt: number;
-  unconfirmed?: boolean;
 }

@@ -80,7 +80,6 @@ describe('toolPresentation', () => {
       cleanFileName: 'main.ts',
     });
   });
-
   it('truncates long display paths from the start with an ellipsis prefix', () => {
     const target = resolveToolTarget({
       file_path: '/repo/webview/src/components/ChatInputBox/selectors/useFileTagExtraction.ts',
