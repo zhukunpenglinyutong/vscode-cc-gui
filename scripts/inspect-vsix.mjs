@@ -18,6 +18,7 @@ async function inspectWebview(cwd) {
   await init;
   const base = 'extension/webview/dist/';
   const files = new Set(entries.filter(file => file.startsWith(base)).map(file => file.slice(base.length)));
+  const center = new Set(['basic_settings','provider_settings','advanced_settings','managed_sdk','ecosystem_settings']);
   let worker = false;
   let report = false;
   for (const file of files) {
@@ -28,6 +29,9 @@ async function inspectWebview(cwd) {
     }
     if (file === 'index.html' && !/<script type="module"[^>]+src="\.\/assets\/index\.js"/.test(text)) {
       throw new Error('Expected a local ESM entry');
+    }
+    if (file.endsWith('.js')) {
+      for (const event of center) if (text.includes(event + '_result')) center.delete(event);
     }
     if (file.endsWith('.js') && text.includes('new Worker(') && text.includes('new Blob(') && text.includes('createObjectURL')) worker = true;
     if (file.endsWith('.js') && text.includes('usage_sync') && text.includes('new Worker(')) report = true;
@@ -42,6 +46,7 @@ async function inspectWebview(cwd) {
       if (!files.has(ref)) throw new Error('Unresolved resource ' + ref + ' from ' + file);
     }
   }
+  if (center.size) throw new Error('Missing settings receivers: ' + [...center].join(', '));
   if (!report || !worker || ![...files].some(f => f.endsWith('.png')) || ![...files].some(f => f.endsWith('.ttf'))) {
     throw new Error('Missing inline worker, local image or font');
   }

@@ -21,6 +21,8 @@ if (!process.argv.includes('--prepare')) {
   await build({
     root,
     base: './',
+    // Settings adapters outside webview/ must use the same React and translation contexts.
+    resolve: { dedupe: ['react', 'react-dom', 'react-i18next'] },
     // Upstream debugging calls include the current prompt and file names.
     esbuild: { pure: ['console.debug', 'console.log', 'console.info'] },
     plugins: [{
