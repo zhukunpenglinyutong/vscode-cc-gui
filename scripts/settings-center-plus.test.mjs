@@ -14,6 +14,7 @@ test('G+ settings sections reply only to the initiating page and reject expired 
   await b.reload();
   const catalog=[
     ['basic_settings',{key:'read'}],
+    ['managed_sdk',{action:'read'}],
     ['advanced_settings',{key:'read',tab:'commit'}],
     ['provider_settings',{engine:'claude',action:'read'}],
     ['ecosystem_settings',{tab:'prompts',scope:'project',engine:'claude',action:'list'}],
@@ -26,6 +27,12 @@ test('G+ settings sections reply only to the initiating page and reject expired 
     assert.ok(result,event);
     assert.ok(result.ok===true || result.success===true || result.status==='success',event+' '+(result.code || result.status));
     assert.doesNotMatch(JSON.stringify(result),/demo-only|OPENAI_API_KEY|ANTHROPIC_AUTH_TOKEN/);
+    if(event==='managed_sdk'){
+      assert.equal(result.offline,true);
+      assert.equal(result.version,'0.3.311');
+      await a.send(event,{action:'remove',requestId:'remove',revision:result.revision});
+      assert.equal(a.messages.findLast(m=>m.type==='managed_sdk_result').status,'offline');
+    }
     assert.ok(!b.messages.some(matched));
   }
   const before=a.messages.findLast(m=>m.type==='basic_settings_result');

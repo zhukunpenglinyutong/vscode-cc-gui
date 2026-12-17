@@ -11,7 +11,7 @@ const Usage = lazy(() => import('../webview/src/components/UsageStatistics/Usage
 const Hooks = lazy(() => import('../webview/src/components/settings/HooksSection'));
 const Basic = lazy(() => import('./BasicSettings'));
 const Providers = lazy(() => import('./ProviderSettings'));
-const Dependencies = lazy(() => import('./DependenciesSettings'));
+const ManagedSdk = lazy(() => import('./ManagedSdk'));
 const Ecosystem = lazy(() => import('./EcosystemSettings'));
 const Advanced = lazy(() => import('./AdvancedSettings'));
 
@@ -37,7 +37,7 @@ export default function SettingsCenter(props: AppSettingsOverlayProps) {
         <Suspense fallback={null}>
           {currentTab === 'basic' && <Basic {...props} />}
           {currentTab === 'providers' && <Providers currentProvider={props.currentProvider} initialSubTab={settingsProviderSubTab} />}
-          {currentTab === 'dependencies' && <Dependencies currentProvider={props.currentProvider} />}
+          {currentTab === 'dependencies' && <ManagedSdk />}
           {(currentTab === 'agents' || currentTab === 'prompts' || currentTab === 'mcp' || currentTab === 'skills') &&
             <Ecosystem currentProvider={props.currentProvider} tab={currentTab} />}
           {(currentTab === 'commit' || currentTab === 'promptEnhancer' || currentTab === 'permissions'
