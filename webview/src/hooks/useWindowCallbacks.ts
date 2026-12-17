@@ -203,6 +203,8 @@ export function useWindowCallbacks(options: UseWindowCallbacksOptions): void {
   // This signal means only that React committed the restored message tree. Native OSR
   // publication is fenced separately by Java using real OnPaint callbacks.
   useLayoutEffect(() => {
+    // VS Code's MessageList acknowledges its specific page ID after commit.
+    if (window.__ccguiPageState) return;
     if (
       historyRenderCommitEpoch > 0
       && window.__historySurfaceRefreshEpoch === historyRenderCommitEpoch

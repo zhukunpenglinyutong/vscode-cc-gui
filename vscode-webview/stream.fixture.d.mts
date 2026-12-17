@@ -1,5 +1,11 @@
-export function mountHost(window: Window): {
+import type { ClaudeMessage } from '../webview/src/types';
+
+export function mountHost(window: Window, history?: { sessionId: string; title: string; rows: ClaudeMessage[] }): {
   events: string[];
+  readonly presentation: 'rendered' | 'committed' | undefined;
+  readonly heldParts: number;
+  holdParts(): void;
+  deliverParts(options?: { dropFirst?: boolean }): void;
   writes: { id: string; method: string; params: Record<string, unknown> }[];
   reply(id: string, result: Record<string, unknown>): void;
   receipt(details: Record<string, unknown>): void;
