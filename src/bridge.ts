@@ -928,6 +928,7 @@ export class BridgeServer {
       return;
     }
     const providerLabels: Record<RuntimeProviderId, string> = {
+      gemini: 'Antigravity',
       claude: 'Claude',
       codex: 'Codex',
       grok: 'Grok',

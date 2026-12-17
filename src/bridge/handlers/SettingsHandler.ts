@@ -85,7 +85,7 @@ export class SettingsHandler implements BridgeHandler {
    * Normalize a permission mode against the current provider (upstream
    * PermissionModeHandler.normalizeModeForCurrentProvider): the legacy autoEdit
    * alias migrates to acceptEdits (or default on omp), and native auto review is
-   * limited to claude/codex — every other provider falls back to default.
+   * limited to supported runtimes — every other provider falls back to default.
    */
   private normalizeModeForCurrentProvider(webview: vscode.Webview, mode: string | null | undefined): string {
     let normalized = (mode ?? '').trim() || 'default';
@@ -93,7 +93,7 @@ export class SettingsHandler implements BridgeHandler {
     if (normalized === 'autoEdit') {
       normalized = provider === 'omp' ? 'default' : 'acceptEdits';
     }
-    if (normalized === 'auto' && provider !== 'claude' && provider !== 'codex') {
+    if (normalized === 'auto' && provider !== 'claude' && provider !== 'codex' && provider !== 'gemini') {
       return 'default';
     }
     return normalized;
@@ -263,7 +263,7 @@ export class SettingsHandler implements BridgeHandler {
         // Normalize per provider so read and write paths map the same stored
         // value to the same effective mode (upstream ae562df8/1bd55ef1):
         // legacy autoEdit → acceptEdits (omp → default), native auto only for
-        // claude/codex — headless CLI providers degrade to default.
+        // Claude, Codex and Antigravity.
         const parsed = parseJson<{ mode?: string } | null>(content, null);
         const effectiveMode = this.normalizeModeForCurrentProvider(webview, parsed?.mode ?? content);
         await this.store.setPermissionMode(effectiveMode);

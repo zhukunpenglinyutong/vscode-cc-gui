@@ -4,7 +4,6 @@
  * get a sparse PATH, so npm CLIs installed under version-manager dirs or tool
  * shims are invisible unless these locations are scanned directly.
  *
- * Shared by CliStatusDetector (binary probing) and bridge.ts (daemon env PATH).
  */
 
 import * as fs from 'fs';

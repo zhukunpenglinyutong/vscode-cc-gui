@@ -55,7 +55,7 @@ interface Connection {
 
 // These out-of-band commands have their own lifetimes on the owning turn.
 // A dropped probe must not keep an otherwise idle SDK alive indefinitely.
-const outOfBand = new Set(['claude.getCapabilities', 'claude.steer', 'claude.abortTurn', 'claude.setPermissionMode']);
+const outOfBand = new Set(['cli.abortTurn', 'claude.getCapabilities', 'claude.steer', 'claude.abortTurn', 'claude.setPermissionMode']);
 
 function busy(connection: Connection) {
   return connection.pending.size || connection.controls.size || connection.owner?.followUpId;
@@ -113,6 +113,8 @@ export class DaemonPool {
    * the control's own done envelope, even if the send has already ended. */
   control(owner: ChatBinding, request: {
     id: string; method: 'claude.abortTurn'; params: { runtimeSessionEpoch: string; sessionId: string };
+  } | {
+    id: string; method: 'cli.abortTurn'; params: { provider: ChatBinding['provider']; turnId: string };
   }): Promise<boolean> {
     const connection = this.current.get(owner);
     const { id } = request;

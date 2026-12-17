@@ -1,169 +1,72 @@
-import * as cp from 'child_process';
-import * as fs from 'fs';
-import * as path from 'path';
-import * as vscode from 'vscode';
-import { BridgeContext, BridgeHandler, BridgeMessage } from '../types';
+import { execFile } from 'child_process';
+import { join } from 'path';
+import type { BridgeContext, BridgeHandler, BridgeMessage } from '../types';
 import { callWindowFunction } from './helpers';
 import { NodeDetector } from '../../nodeDetector';
 import { isCliOnlyProvider } from '../../cli/cliTools';
-import { getDshSettings } from '../services/DshSettingsStore';
+import { probeCli, cliEnvironment } from '../../cli/cliProbe';
+import { dshEnvironment, extractJsonObject } from '../services/DshBridgeCommand';
+import { isRecord } from '../services/fileUndoPlan';
 
-const CHANNEL_SCRIPT = 'channel-manager.js';
-const TIMEOUT_MS = 50_000;
-const MAX_OUTPUT_CHARS = 64_000;
-const LIST_MODEL_PROVIDERS = new Set(['grok', 'kimi', 'opencode', 'pi', 'omp', 'dsh', 'zcode', 'minimax']);
+export function validCliModel(value: unknown): value is string {
+  return typeof value === 'string' && /^[^\s\x00-\x1f]{1,256}$/.test(value)
+    && !value.startsWith('-') && !/\[1m\]$/i.test(value);
+}
 
-/**
- * Lists models for headless CLI providers (Kimi / OpenCode / PI / OMP / DSH) via channel-manager.
- * Frontend: sendBridgeEvent('get_cli_models', provider) → window.setCliModels(...)
- *
- * DSH differs: its catalog is runtime-only (Host RPC `llm.models` against the
- * persistent `dsh web`), so the saved connection settings are passed on stdin
- * and the env key enables stdin mode.
- */
+function entries(raw: unknown) {
+  if (!Array.isArray(raw)) return [];
+  return raw.flatMap((row: unknown) => {
+    if (!isRecord(row) || !validCliModel(row.id)) return [];
+    const label = typeof row.label === 'string' ? row.label.slice(0, 256) : row.id;
+    const description = typeof row.description === 'string' ? row.description.slice(0, 512) : undefined;
+    const supportedReasoningEfforts = Array.isArray(row.supportedReasoningEfforts)
+      ? row.supportedReasoningEfforts.filter(validCliModel) : undefined;
+    return [{ id: row.id, label, description, supportedReasoningEfforts }];
+  });
+}
+
+export function cliCatalog(provider: string, stdout: string) {
+  const data = extractJsonObject(stdout);
+  if (!data || data.success !== true || (data.provider !== undefined && data.provider !== provider)
+    || !Array.isArray(data.models)) return;
+  const models = entries(data.models);
+  if (data.models.length && !models.length) return;
+  return { provider, success: true, models, roles: entries(data.roles),
+    defaultModel: validCliModel(data.defaultModel) ? data.defaultModel : undefined };
+}
+
 export class CliModelsHandler implements BridgeHandler {
   readonly supportedEvents = ['get_cli_models'] as const;
-
   constructor(private readonly context: BridgeContext) {}
 
-  async handle({ event, content, webview }: BridgeMessage): Promise<boolean> {
-    if (event !== 'get_cli_models') return false;
-
-    const provider = (content || '').trim().toLowerCase();
-    if (!LIST_MODEL_PROVIDERS.has(provider) || !isCliOnlyProvider(provider)) {
-      this.pushError(webview, provider, `Unsupported CLI provider for model list: ${provider}`);
+  async handle({ event, content: provider, webview }: BridgeMessage): Promise<boolean> {
+    if (event !== 'get_cli_models' || !isCliOnlyProvider(provider)
+      || provider !== this.context.callbacks.getActiveProvider(webview)) return false;
+    const context = this.context.extensionContext;
+    const node = NodeDetector.find(context);
+    const fail = () => callWindowFunction(webview, 'setCliModels',
+      { success: false, provider, error: 'CLI catalog unavailable. Check installation and login.', models: [] });
+    try {
+      const status = node && await probeCli(provider, node, context.extensionPath);
+      if (!node || !status || !status.path) { fail(); return false; }
+      if (provider !== this.context.callbacks.getActiveProvider(webview)) return false;
+      const cwd = join(context.extensionPath, 'ai-bridge');
+      const env = { ...process.env, ...(provider === 'dsh' && dshEnvironment({})), ...cliEnvironment(provider, status.path) };
+      if (provider === 'omp') {
+        delete env.PI_CODING_AGENT_DIR;
+        delete env.PI_CODING_AGENT_SESSION_DIR;
+      }
+      const child = execFile(node, [join(cwd, 'channel-manager.js'), provider, 'listModels'],
+        { cwd, env, timeout: 45000, windowsHide: true, maxBuffer: 4_000_000 }, (error, stdout) => {
+          const catalog = !error && cliCatalog(provider, stdout);
+          if (catalog) callWindowFunction(webview, 'setCliModels', catalog);
+          else fail();
+        });
+      child.stdin?.end();
       return true;
-    }
-
-    // Run off the message loop so detection timeouts don't block other events.
-    void this.listModels(provider, webview);
-    return true;
-  }
-
-  private async listModels(provider: string, webview: vscode.Webview): Promise<void> {
-    try {
-      const node = NodeDetector.find(this.context.extensionContext);
-      if (!node) {
-        this.pushError(webview, provider, 'Node.js executable not found');
-        return;
-      }
-
-      const bridgeDir = path.join(this.context.extensionContext.extensionPath, 'ai-bridge');
-      const script = path.join(bridgeDir, CHANNEL_SCRIPT);
-      if (!fs.existsSync(script)) {
-        this.pushError(webview, provider, 'channel-manager.js not found');
-        return;
-      }
-
-      const args = [script, provider, 'listModels'];
-      this.context.log.appendLine(`[CliModels] Listing models for ${provider}: ${node} ${args.join(' ')}`);
-
-      const output = await this.runProcess(node, args, bridgeDir, provider);
-      const payload = this.extractJsonObject(output);
-      if (!payload) {
-        this.pushError(webview, provider, `No model list JSON in ${provider} listModels output`);
-        return;
-      }
-      if (!payload.provider) {
-        payload.provider = provider;
-      }
-      callWindowFunction(webview, 'setCliModels', payload);
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      this.context.log.appendLine(`[CliModels] Failed for ${provider}: ${message}`);
-      this.pushError(webview, provider, message);
-    }
-  }
-
-  private runProcess(node: string, args: string[], cwd: string, provider: string): Promise<string> {
-    return new Promise((resolve, reject) => {
-      let settled = false;
-      let output = '';
-      // DSH reads its connection settings from a stdin JSON payload.
-      const isDsh = provider === 'dsh';
-      const child = cp.spawn(node, args, {
-        cwd,
-        env: isDsh ? { ...process.env, DSH_USE_STDIN: 'true' } : process.env,
-        stdio: isDsh ? ['pipe', 'pipe', 'pipe'] : ['ignore', 'pipe', 'pipe'],
-      });
-
-      if (isDsh && child.stdin) {
-        const settings = getDshSettings();
-        child.stdin.on('error', () => { /* child gone before stdin flush */ });
-        child.stdin.write(JSON.stringify({
-          dshBin: settings.bin,
-          dshHost: settings.host,
-          dshPort: settings.port,
-          dshAutoStart: settings.autoStart,
-        }) + '\n');
-        child.stdin.end();
-      }
-
-      const timer = setTimeout(() => {
-        if (settled) return;
-        settled = true;
-        child.kill('SIGTERM');
-        reject(new Error(`Timed out listing models`));
-      }, TIMEOUT_MS);
-
-      const append = (chunk: Buffer | string) => {
-        if (output.length >= MAX_OUTPUT_CHARS) return;
-        output += chunk.toString();
-        if (output.length > MAX_OUTPUT_CHARS) {
-          output = output.slice(0, MAX_OUTPUT_CHARS);
-        }
-      };
-
-      child.stdout?.on('data', append);
-      child.stderr?.on('data', append);
-      child.on('error', (error) => {
-        if (settled) return;
-        settled = true;
-        clearTimeout(timer);
-        reject(error);
-      });
-      child.on('close', () => {
-        if (settled) return;
-        settled = true;
-        clearTimeout(timer);
-        resolve(output);
-      });
-    });
-  }
-
-  private extractJsonObject(raw: string): Record<string, unknown> | null {
-    if (!raw) return null;
-    const lines = raw.split(/\r?\n/);
-    for (let i = lines.length - 1; i >= 0; i--) {
-      const line = lines[i].trim();
-      if (!line.startsWith('{') || !line.endsWith('}')) continue;
-      try {
-        const obj = JSON.parse(line) as Record<string, unknown>;
-        if (obj && (obj.models !== undefined || obj.success !== undefined)) {
-          return obj;
-        }
-      } catch {
-        // continue
-      }
-    }
-    try {
-      const start = raw.lastIndexOf('{');
-      const end = raw.lastIndexOf('}');
-      if (start >= 0 && end > start) {
-        return JSON.parse(raw.slice(start, end + 1)) as Record<string, unknown>;
-      }
     } catch {
-      // ignore
+      fail();
+      return false;
     }
-    return null;
-  }
-
-  private pushError(webview: vscode.Webview, provider: string, message: string): void {
-    callWindowFunction(webview, 'setCliModels', {
-      success: false,
-      provider: provider || '',
-      error: message || 'unknown error',
-      models: [],
-    });
   }
 }

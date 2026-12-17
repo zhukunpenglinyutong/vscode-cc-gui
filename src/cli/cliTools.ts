@@ -3,33 +3,9 @@
  * Detection only — the plugin never auto-installs these binaries.
  */
 
-export type CliToolId = 'grok' | 'kimi' | 'opencode' | 'pi' | 'omp' | 'dsh' | 'zcode' | 'minimax';
+export type CliToolId = 'grok' | 'kimi' | 'opencode' | 'pi' | 'omp' | 'dsh' | 'zcode' | 'minimax' | 'gemini';
 
 export type RuntimeProviderId = 'claude' | 'codex' | CliToolId;
-
-export const CLI_ONLY_PROVIDERS = new Set<string>(['grok', 'kimi', 'opencode', 'pi', 'omp', 'dsh', 'zcode', 'minimax']);
-
-export function isCliOnlyProvider(providerId: string | null | undefined): boolean {
-  return !!providerId && CLI_ONLY_PROVIDERS.has(providerId);
-}
-
-export function isRuntimeProvider(providerId: string | null | undefined): providerId is RuntimeProviderId {
-  return providerId === 'claude' || providerId === 'codex' || isCliOnlyProvider(providerId);
-}
-
-/** Providers with a first-class history reader (local files or, for DSH, host RPC; ZCode queries its app-server live). */
-export const HISTORY_SUPPORTED_PROVIDERS = new Set<string>(['claude', 'codex', 'grok', 'omp', 'dsh', 'zcode', 'minimax']);
-
-/**
- * True when the history panel can list/load sessions for this runtime.
- * Kimi / OpenCode / PI chat works, but they have no local history index yet —
- * they must not fall through to Claude/Codex session stores. DSH history is
- * served by the persistent `dsh web` host over RPC (never local files); OMP
- * history is read from `~/.omp/agent/sessions/` (PI-fork jsonl layout).
- */
-export function hasLocalHistorySupport(providerId: string | null | undefined): boolean {
-  return !!providerId && HISTORY_SUPPORTED_PROVIDERS.has(providerId);
-}
 
 export interface CliToolStatus {
   id: CliToolId;
@@ -49,8 +25,15 @@ export interface CliToolDefinition {
    *  (e.g. MiniMax Code: `minimax` from the official installer, `mcode` from npm). */
   altBinaryName?: string;
   envKeys: string[];
-  homeBinDirs: string[];
+  runtime: 'daemon' | 'once';
+  history: 'files' | 'rpc' | 'sqlite' | 'mixed';
+  approval: 'interactive' | 'policy' | 'native' | 'omp';
+  modes: readonly string[];
+  attachments: 'images';
+  quota: boolean;
 }
+
+const interactive = ['default', 'acceptEdits', 'bypassPermissions'];
 
 export const CLI_TOOL_DEFINITIONS: CliToolDefinition[] = [
   {
@@ -58,52 +41,58 @@ export const CLI_TOOL_DEFINITIONS: CliToolDefinition[] = [
     displayName: 'Grok CLI',
     binaryName: 'grok',
     envKeys: ['GROK_BIN', 'GROK_PATH', 'GROK_CLI_PATH'],
-    homeBinDirs: ['.grok/bin', '.local/bin'],
+    runtime: 'daemon', history: 'files', approval: 'interactive', modes: interactive,
+    attachments: 'images', quota: true,
   },
   {
     id: 'kimi',
     displayName: 'Kimi CLI',
     binaryName: 'kimi',
     envKeys: ['KIMI_BIN', 'KIMI_PATH', 'KIMI_CLI_PATH', 'KIMI_CODE_BIN'],
-    homeBinDirs: ['.kimi-code/bin', '.kimi/bin', '.moonshot/bin', '.local/bin'],
+    runtime: 'once', history: 'files', approval: 'native', modes: ['default'],
+    attachments: 'images', quota: false,
   },
   {
     id: 'opencode',
     displayName: 'OpenCode',
-    binaryName: 'opencode',
+    binaryName: 'opencode', altBinaryName: 'opencode-cli',
     envKeys: ['OPENCODE_BIN', 'OPENCODE_PATH', 'OPENCODE_CLI_PATH'],
-    homeBinDirs: ['.opencode/bin', '.local/share/opencode/bin', '.local/bin'],
+    runtime: 'once', history: 'mixed', approval: 'policy', modes: ['default', 'bypassPermissions'],
+    attachments: 'images', quota: false,
   },
   {
     id: 'pi',
     displayName: 'PI CLI',
     binaryName: 'pi',
     envKeys: ['PI_BIN', 'PI_PATH', 'PI_CLI_PATH'],
-    homeBinDirs: ['.pi/bin', '.local/bin'],
+    runtime: 'once', history: 'files', approval: 'native', modes: ['default'],
+    attachments: 'images', quota: false,
   },
   {
     id: 'omp',
     displayName: 'OMP CLI',
     binaryName: 'omp',
     envKeys: ['OMP_BIN', 'OMP_PATH', 'OMP_CLI_PATH'],
-    homeBinDirs: ['.omp/bin', '.local/bin'],
+    runtime: 'once', history: 'files', approval: 'omp', modes: ['default'],
+    attachments: 'images', quota: true,
   },
   {
     id: 'dsh',
     displayName: 'DeepSeek Harness',
     binaryName: 'dsh',
     envKeys: ['DSH_BIN', 'DSH_PATH', 'DSH_CLI_PATH'],
-    // Hermes (the DSH-native installer) keeps node + dsh together.
-    homeBinDirs: ['.hermes/node/bin', '.dsh/bin', '.local/bin'],
+    runtime: 'once', history: 'rpc', approval: 'interactive', modes: ['default'],
+    attachments: 'images', quota: false,
   },
   {
     id: 'zcode',
     displayName: 'ZCode',
     // No PATH binary: the app-server entry (zcode.cjs) lives inside the
-    // desktop app bundle; CliStatusDetector probes the bundle locations.
+    // desktop app bundle; the upstream resolver probes the bundle locations.
     binaryName: 'zcode',
     envKeys: ['ZCODE_CLI_PATH', 'ZCODE_PATH'],
-    homeBinDirs: [],
+    runtime: 'daemon', history: 'rpc', approval: 'interactive', modes: interactive,
+    attachments: 'images', quota: false,
   },
   {
     id: 'minimax',
@@ -112,9 +101,28 @@ export const CLI_TOOL_DEFINITIONS: CliToolDefinition[] = [
     // Official installer exposes `minimax`; npm global installs expose `mcode`.
     altBinaryName: 'mcode',
     envKeys: ['MINIMAX_BIN', 'MINIMAX_PATH', 'MINIMAX_CLI_PATH', 'MCODE_BIN'],
-    homeBinDirs: ['.minimax/bin', '.minimax-code', '.local/bin'],
+    runtime: 'once', history: 'mixed', approval: 'policy', modes: interactive,
+    attachments: 'images', quota: false,
+  },
+  {
+    id: 'gemini', displayName: 'Antigravity', binaryName: 'agy',
+    envKeys: ['GEMINI_BIN', 'GEMINI_PATH', 'GEMINI_CLI_PATH'],
+    runtime: 'daemon', history: 'sqlite', approval: 'interactive',
+    modes: [...interactive, 'auto', 'plan'], attachments: 'images', quota: true,
   },
 ];
+
+export function isCliOnlyProvider(id: string | null | undefined): id is CliToolId {
+  return !!id && !!getCliToolDefinition(id);
+}
+
+export function isRuntimeProvider(id: string | null | undefined): id is RuntimeProviderId {
+  return id === 'claude' || id === 'codex' || isCliOnlyProvider(id);
+}
+
+export function hasLocalHistorySupport(id: string | null | undefined): boolean {
+  return id === 'claude' || id === 'codex' || (!!id && !!getCliToolDefinition(id)?.history);
+}
 
 export function getCliToolDefinition(id: string): CliToolDefinition | undefined {
   return CLI_TOOL_DEFINITIONS.find((tool) => tool.id === id);
