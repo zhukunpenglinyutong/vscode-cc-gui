@@ -65,9 +65,8 @@ export const ContextToolsRight: React.FC<ContextToolsRightProps> = memo(({
           status={claudePlanUsage.status}
         />
       )}
-      {currentProvider === 'codex' && (window.__ccguiPageState
-        ? <><CodexPlanUsage /><CodexMcpMenu /></>
-        : <SessionCodexPlanUsage />)}
+      {currentProvider === 'codex' && <SessionCodexPlanUsage />}
+      {currentProvider === 'codex' && window.__ccguiPageState && <CodexMcpMenu />}
       {isGemini && (
         <PlanUsageIndicator
           snapshot={geminiPlanUsage.snapshot}

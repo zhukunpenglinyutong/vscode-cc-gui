@@ -23,6 +23,8 @@ export interface ChatBinding {
   status: string;
   titleRequest?: string;
   followUpId?: string;
+  supplierId?: string;
+  activeSupplier?: Readonly<import('./sessionSupplierCatalog').SupplierRoute>;
   geminiSandbox?: boolean;
   sandboxRejected?: boolean;
   ompApprovalMode?: string;
@@ -54,7 +56,7 @@ interface Request {
   timer?: ReturnType<typeof setTimeout>;
   failure?: string;
   contextUsage?: ContextUsage;
-  readonly sent: Readonly<{ sessionId: string; model: string; permissionMode: string }>;
+  readonly sent: Readonly<{ sessionId: string; model: string; permissionMode: string; supplierId?: string }>;
   sessionId: string;
   model: string;
 }
@@ -132,11 +134,16 @@ export class ChatSessions {
     const model = typeof params.model === 'string' ? params.model : binding.model;
     const permissionMode = typeof params.permissionMode === 'string' ? params.permissionMode : binding.mode;
     const sessionId = binding.sessionId;
-    const sent = Object.freeze({ sessionId, model, permissionMode });
+    const supplierId = typeof params.supplierId === 'string' ? params.supplierId : undefined;
+    const sent = Object.freeze({ sessionId, model, permissionMode, supplierId });
     const chat = isSend(event);
     const request: Request = { binding, event, chat, sent, sessionId, model, phase: confirm ? 'pending' : 'running' };
     this.requests.set(id, request);
     if (chat) {
+      if (binding.provider === 'claude' || binding.provider === 'codex') {
+        binding.activeSupplier = Object.freeze({ supplierId,
+          supplierRevision: typeof params.supplierRevision === 'string' ? params.supplierRevision : undefined });
+      }
       binding.titleRequest = id;
       binding.page.beginTurn(id);
     }

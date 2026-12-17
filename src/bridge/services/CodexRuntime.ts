@@ -1,3 +1,4 @@
+import { supplierForTurn } from './SessionSuppliers';
 import { codexUpgradeRunning } from './CodexHomebrew';
 import { notifyChat } from './ChatNotifications';
 import { randomUUID } from 'crypto';
@@ -102,6 +103,10 @@ export class CodexRuntime {
     this.catalog = new CodexCatalog(this.call, authorized);
   }
 
+  supplierChanged(binding: ChatBinding) {
+    this.catalog.invalidate(binding);
+  }
+
   transcript(binding: ChatBinding) {
     let transcript = this.transcripts.get(binding);
     if (!transcript) {
@@ -137,7 +142,13 @@ export class CodexRuntime {
     if (codexUpgradeRunning()) throw new Error('runtime_unavailable');
     if (binding.provider !== 'codex' || this.sessions.get(binding.webview) !== binding) throw new Error('stale_binding');
     const state = this.state(binding);
+    // Controls must still reach a running child after its supplier is deleted.
+    const control = ['codex.releaseThread','codex.abortTurn','codex.respondInteraction','codex.respondInteractionError'].includes(method);
+    const route = control ? {} : state.active ? binding.activeSupplier : supplierForTurn(binding);
     const launch = await this.launch(binding, state);
+    if (route && !control && route.supplierId !== (state.active ? binding.activeSupplier?.supplierId : binding.supplierId || undefined)) {
+      throw new Error('supplier_changed');
+    }
     if (codexUpgradeRunning() || !launch || (state.releasing && method !== 'codex.releaseThread')) throw new Error('runtime_unavailable');
     const id = randomUUID();
     return new Promise((resolve, reject) => {
@@ -150,7 +161,7 @@ export class CodexRuntime {
       };
       const timer = setTimeout(complete, method === 'codex.abortTurn' ? 10000 : 20000);
       state.pending.set(id, complete);
-      const payload = { threadId: binding.sessionId || undefined, ...params, ...launch };
+      const payload = { threadId: binding.sessionId || undefined, ...params, ...launch, ...route };
       if (!this.pool.write(binding, {id, method, params: payload})) complete();
     });
   };
@@ -270,7 +281,9 @@ export class CodexRuntime {
     if (!skills || !this.catalog.allowsEffort(binding, model, effort)) {
       return warn(binding, 'Refresh the Codex catalog and check the selected model and skills.');
     }
+    const selected = binding.supplierId;
     await this.modes.ready(binding);
+    if (selected !== binding.supplierId) return warn(binding, 'Supplier changed. Verify the selection and retry.');
     const options = this.modes.params(binding);
     if (this.sessions.get(message.webview) !== binding) return false;
     if (!options || (params.permissionMode && params.permissionMode !== options.permissionMode)) {
@@ -291,6 +304,8 @@ export class CodexRuntime {
       || this.busy(binding) || this.sessions.hasWriter(binding) || binding.codexArchived) {
       return warn(binding, 'Codex thread is busy or read-only. Check the original tab.');
     }
+    try { Object.assign(params,supplierForTurn(binding)); }
+    catch { return warn(binding, 'Supplier unavailable. Select a configured supplier and retry.'); }
     if (!this.reserve(binding)) return false;
     const state = this.state(binding);
     const id = randomUUID();
@@ -350,6 +365,7 @@ export class CodexRuntime {
   private finish(binding: ChatBinding, state: Runtime, result: Outcome) {
     const op = state.active;
     if (!op) return;
+    if (binding.activeSupplier?.supplierId !== binding.supplierId) this.catalog.invalidate(binding);
     state.active = undefined;
     state.dialogs.finish(result === true);
     clearTimeout(op.timeout);

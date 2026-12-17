@@ -44,6 +44,8 @@ export const callbackNames = [
   'onIdeThemeChanged',
   'onRewindResult',
   'onSdkLoaded',
+  'onSessionSuppliers',
+  'onHookResult',
   'onSelectedAgentChanged',
   'onSelectedAgentReceived',
   'onStreamStart',

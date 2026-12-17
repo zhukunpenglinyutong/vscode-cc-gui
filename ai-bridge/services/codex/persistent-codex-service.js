@@ -173,7 +173,9 @@ function ensureSessionService(stdinData, { nativeEnvironmentDependencies = {} } 
   // Controls and catalog reads carry only routing data. Preserve the launch
   // configuration captured by send until an explicit field replaces it.
   stdinData = { ...(existing?.launchData ?? {}), ...stdinData };
-  const supplier = buildSessionCodexConfig(stdinData.supplierId, { baseEnv: pristineBaseEnv ?? process.env });
+  const supplier = buildSessionCodexConfig(stdinData.supplierId, {
+    baseEnv: pristineBaseEnv ?? process.env, expectedRevision: stdinData.supplierRevision,
+  });
   if (supplier) {
     stdinData = { ...stdinData, apiKey: null, baseUrl: null, providerLabel: null, httpHeaders: null, ...supplier };
   }
@@ -387,6 +389,10 @@ function recordBaseAccessSettings(entry, source, selectedSandbox) {
   if (source.approvalsReviewer !== undefined) entry.baseAccessSettings.approvalsReviewer = source.approvalsReviewer;
 }
 
+function boundModel(input, model) {
+  return resolveSessionCodexModel(input.supplierId, model, { expectedRevision: input.supplierRevision });
+}
+
 /**
  * Translate one turn's stdin payload into native app-server settings.
  *
@@ -398,7 +404,7 @@ function recordBaseAccessSettings(entry, source, selectedSandbox) {
 export function buildTurnSettings(stdinData, { enforceManualReview = true } = {}) {
   const settings = {};
   const model = stdinData?.supplierId
-    ? resolveSessionCodexModel(stdinData.supplierId, stdinData.model) : stdinData?.model;
+    ? boundModel(stdinData, stdinData.model) : stdinData?.model;
   const permissionMode = normalizePermissionMode(stdinData?.permissionMode);
   if (permissionMode) {
     if (!stdinData?.approvalPolicy) {
@@ -466,7 +472,7 @@ export function buildTurnSettings(stdinData, { enforceManualReview = true } = {}
         && typeof stdinData.collaborationMode?.settings?.model === 'string') {
       settings.collaborationMode = { ...stdinData.collaborationMode, settings: {
         ...stdinData.collaborationMode.settings,
-        model: resolveSessionCodexModel(stdinData.supplierId, stdinData.collaborationMode.settings.model),
+        model: boundModel(stdinData, stdinData.collaborationMode.settings.model),
       } };
     }
   }
@@ -990,9 +996,9 @@ export async function codexUpdateSettingsPersistent(stdinData) {
   const entry = sessionServices.get(sessionKey);
   const overrides = stdinData?.settings && typeof stdinData.settings === 'object' ? structuredClone(stdinData.settings) : {};
   if (stdinData?.supplierId) {
-    if (typeof overrides.model === 'string') overrides.model = resolveSessionCodexModel(stdinData.supplierId, overrides.model);
+    if (typeof overrides.model === 'string') overrides.model = boundModel(stdinData, overrides.model);
     if (typeof overrides.collaborationMode?.settings?.model === 'string') {
-      overrides.collaborationMode.settings.model = resolveSessionCodexModel(stdinData.supplierId, overrides.collaborationMode.settings.model);
+      overrides.collaborationMode.settings.model = boundModel(stdinData, overrides.collaborationMode.settings.model);
     }
   }
   const explicitPermissionMode = normalizePermissionMode(overrides.permissionMode ?? stdinData?.permissionMode);

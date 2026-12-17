@@ -319,7 +319,7 @@ export const ButtonArea = ({
     >
       {/* Left side: selectors */}
       <div ref={buttonAreaLeftRef} className="button-area-left">
-        {!window.__ccguiPageState && <>
+        {(!window.__ccguiPageState || currentProvider === 'claude' || currentProvider === 'codex') && <>
         <ConfigSelect
           alwaysThinkingEnabled={alwaysThinkingEnabled}
           onToggleThinking={onToggleThinking}

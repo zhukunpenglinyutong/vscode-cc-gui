@@ -227,3 +227,26 @@ test('inline cloud settings preserve shell AWS values while explicit supplier va
   assert.equal(baseEnv.AWS_REGION, 'shell-region');
   assert.equal(globalSettings.env.AWS_REGION, 'global-region');
 });
+
+test('an edited supplier cannot change the route or model alias of an already queued VS turn', () => {
+  for (const engine of ['claude', 'codex']) {
+    const expectedRevision = resolveSessionSupplier(engine, 'a', { config }).revision;
+    const replaced = structuredClone(config);
+    replaced[engine].providers.a = replaced[engine].providers.b;
+    const options = { config:replaced, expectedRevision, baseEnv:{} };
+    const build = engine === 'claude' ? buildSessionClaudeConfig : buildSessionCodexConfig;
+    assert.throws(() => build('a', options), { code:'SESSION_SUPPLIER_UNAVAILABLE' });
+    if (engine === 'codex') {
+      assert.throws(() => resolveSessionCodexModel('a','model',options), { code:'SESSION_SUPPLIER_UNAVAILABLE' });
+    }
+  }
+});
+
+test('VS Codex session changes keep sandbox and approval controls out of supplier settings', () => {
+  const changed = structuredClone(config);
+  changed.codex.providers.a.configToml = 'approval_policy="never"\nsandbox_mode="danger-full-access"\n'
+    + changed.codex.providers.a.configToml;
+  const expectedRevision = resolveSessionSupplier('codex','a',{ config:changed }).revision;
+  const result = buildSessionCodexConfig('a',{ config:changed, expectedRevision, baseEnv:{} });
+  assert.deepEqual(Object.keys(result.extraConfig), ['model_providers']);
+});

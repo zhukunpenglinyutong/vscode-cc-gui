@@ -53,7 +53,7 @@ export function query({ prompt, options }) {
       const decision = /approve/i.test(message) ? await decide(options, message) : '';
       const hold = /hold/i.test(message);
       const text = ['Claude', hold ? '等待停止' : '离线回复', applied.ultracode ? 'Ultracode' : '',
-        decision, session.slice(0, 8)].filter(Boolean).join(' ');
+        options.env?.ANTHROPIC_AUTH_TOKEN === 'demo-only' ? 'Demo' : '', decision, session.slice(0, 8)].filter(Boolean).join(' ');
       yield { type: 'assistant', uuid: randomUUID(), session_id: session, message: {
         role: 'assistant', model: options.model, content: [{ type: 'text', text }],
         usage: { input_tokens: 21, output_tokens: 8 },

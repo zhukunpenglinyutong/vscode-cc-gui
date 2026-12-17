@@ -17,6 +17,7 @@ import { CodexHistory } from './bridge/services/CodexHistory';
 import { ClaudeStream } from './bridge/services/ClaudeStream';
 import { DaemonPool, type DaemonPacket } from './bridge/services/DaemonPool';
 import { chatRequest, transitionTarget } from './bridge/services/chatRequest';
+import { SessionSuppliers, supplierForTurn } from './bridge/services/SessionSuppliers';
 import { ProviderHandler } from './bridge/handlers/ProviderHandler';
 import { SettingsHandler } from './bridge/handlers/SettingsHandler';
 import { AgentHandler } from './bridge/handlers/AgentHandler';
@@ -177,7 +178,15 @@ export class BridgeServer {
   /** All live CC GUI webviews (sidebar + editor tabs) for multi-window routing. */
   private _recovery?: HistoryRecovery;
   private get recovery() { return this._recovery ??= new HistoryRecovery(this.context); }
+  private _supplierService?: SessionSuppliers;
+  private get suppliers() {
+    return this._supplierService ??= new SessionSuppliers(this.context);
+  }
   private readonly _sessions = new ChatSessions(binding => {
+    if (this._preview && binding.supplierId) {
+      try { this.suppliers.claimed(binding); }
+      catch { callWindowArgs(binding.page.view,'addToast',['Could not save the supplier. Verify it before reopening this chat.', 'error']); }
+    }
     if (this._preview && binding.provider === 'dsh') void this._cliSession.savePreset(binding, binding.dshPreset ?? '');
     if (this._preview) void this.recovery.remember(binding);
   });
@@ -692,6 +701,12 @@ export class BridgeServer {
         return incoming.reply?.(false, 'missing_identity');
       }
       try {
+        if (incoming.event === 'get_session_suppliers' || incoming.event === 'set_session_supplier') {
+          const busy = !!binding.followUpId || this._sessions.ids(binding, true).length > 0;
+          const ok = ProviderHandler.session(incoming,binding,this.suppliers,busy);
+          if (ok && incoming.event === 'set_session_supplier' && binding.provider === 'codex') this._native?.supplierChanged(binding);
+          return incoming.reply?.(ok);
+        }
         const updates = this._cliUpdates ??= new CliUpdateHandler(this.context, this._sessions, owner => !!this._native?.busy(owner));
         const update = updates.handle(incoming, binding);
         if (update !== undefined) return incoming.reply?.(await update);
@@ -852,6 +867,7 @@ export class BridgeServer {
 
   private _displayHistory(next: ChatBinding, history: HistorySnapshot, load: boolean, token?: string, startup = false) {
     if (load) {
+      this.suppliers.restore(next);
       if (isCliOnlyProvider(next.provider) && history.model) next.model = history.model;
       this._historyFor(next.page.view).recordSessionId(next.sessionId, next.page.view, next.provider);
       next.turns = new HistoryTurns(history.rows);
@@ -1301,6 +1317,14 @@ export class BridgeServer {
     }
     if (this._preview && isSend(event) && this._claudeStream.hasPrompt(binding, params.clientMessageId)) return false;
     if (isSend(event) && (binding.cancelTransition || this._sessions.hasWriter(binding))) return false;
+    if (this._preview && provider === 'claude') {
+      const running = binding.followUpId || this._sessions.ids(binding,true).length;
+      try { Object.assign(params, running && !isSend(event) ? binding.activeSupplier : supplierForTurn(binding)); }
+      catch {
+        callWindowArgs(webview,'addToast',['Supplier unavailable. Select a configured supplier and retry.', 'error']);
+        return false;
+      }
+    }
     if (event === 'reset_runtime' && this._sessions.ids(binding, true).length) this._interrupt(binding);
     const id = String(++this._reqId);
     params.runtimeSessionEpoch = binding.panelId + '-' + binding.generation;

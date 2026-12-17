@@ -4,6 +4,10 @@ import * as path from 'path';
 import { homedir } from 'os';
 import * as cp from 'child_process';
 import { BridgeContext, BridgeHandler, BridgeMessage } from '../types';
+import type { ChatBinding } from '../services/ChatSessions';
+import type { SessionSuppliers } from '../services/SessionSuppliers';
+import { requestObject } from '../services/chatRequest';
+import { trustedClaudeDirectory } from '../services/ClaudeRuntime';
 import { ProviderStore } from '../services/ProviderStore';
 import { ConfigError } from '../services/configTransaction';
 import { isRecord, jsonObject } from '../services/codemossJsonStore';
@@ -42,6 +46,33 @@ function parseChange(event: string, data: Record<string, unknown>): ProviderChan
 }
 
 export class ProviderHandler implements BridgeHandler {
+  // Separate entry point: no legacy global mutations or complete provider
+  // records are reachable from the preview's conversation picker.
+  static session(message: BridgeMessage, binding: ChatBinding, service: SessionSuppliers, busy: boolean) {
+    const { event, content, webview } = message;
+    const data = requestObject(content);
+    if (!data || typeof data.requestId !== 'string' || !/^[a-zA-Z0-9_.-]{1,128}$/.test(data.requestId)) return false;
+    const { requestId, provider, supplierId, sessionId, bindingToken } = data;
+    if (provider !== 'claude' && provider !== 'codex') return false;
+    const respond = (result: object) => callWindowFunction(webview, 'onSessionSuppliers', { requestId, provider, ...result });
+    try {
+      if (provider !== binding.provider || webview !== binding.page.view
+        || !trustedClaudeDirectory(binding.workspace,binding.cwd,vscode.workspace.isTrusted)) throw new Error('invalid_owner');
+      if (event === 'get_session_suppliers') respond(service.menu(binding,busy));
+      else {
+        if (event !== 'set_session_supplier' || !validProviderId(supplierId) || data.thinkingEnabled !== undefined
+          || typeof bindingToken !== 'string' || (sessionId !== null && typeof sessionId !== 'string')) {
+          throw new Error('invalid_choice');
+        }
+        respond(service.menu(binding,busy,{ id:supplierId, token:bindingToken, session:sessionId }));
+      }
+      return true;
+    } catch {
+      respond({ error:'supplier_unavailable' });
+      return false;
+    }
+  }
+
   readonly supportedEvents = [
     'get_providers',
     'get_current_claude_config',

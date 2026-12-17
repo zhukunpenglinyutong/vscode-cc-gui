@@ -165,6 +165,7 @@ export const ConfigSelect = ({
   // Subscribe to node process snapshots so the badge counter stays in sync
   // with whatever the panel (or other consumers) see.
   useEffect(() => {
+    if (window.__ccguiPageState) return;
     const unsubscribe = subscribeNodeProcesses((snapshot: NodeProcessSnapshot) => {
       setNodeProcessTotals({ all: snapshot.totals.all, orphan: snapshot.totals.orphan });
     });
@@ -174,7 +175,7 @@ export const ConfigSelect = ({
   // Refresh node process counts whenever the main menu opens, so the badge
   // is accurate before the user even hovers over the submenu.
   useEffect(() => {
-    if (isOpen) {
+    if (isOpen && !window.__ccguiPageState) {
       fetchNodeProcesses();
     }
   }, [isOpen]);
@@ -240,7 +241,7 @@ export const ConfigSelect = ({
         style={TOGGLE_BUTTON_STYLE}
         title={t('settings.configure', 'Configure')}
       >
-        <span className="codicon codicon-settings" />
+        <span className={window.__ccguiPageState ? 'codicon codicon-vm-connect' : 'codicon codicon-settings'} />
       </button>
 
       {isOpen && (
@@ -250,7 +251,7 @@ export const ConfigSelect = ({
           style={{ ...DROPDOWN_STYLE, ...mainPositionedStyle }}
         >
           {/* Agent Item */}
-          <AgentMenuItem
+          {!window.__ccguiPageState && <AgentMenuItem
             selectedAgent={selectedAgent}
             agents={agentItems}
             loading={agentsLoading}
@@ -265,7 +266,7 @@ export const ConfigSelect = ({
               closeMenu();
               onOpenAgentSettings?.();
             }}
-          />
+          />}
 
           {/* Runtime Provider Item — only Claude/Codex support switching */}
           <RuntimeProviderMenuItem
@@ -277,6 +278,7 @@ export const ConfigSelect = ({
             onClose={closeMenu}
           />
 
+          {!window.__ccguiPageState && <>
           <div className="selector-divider" />
 
           {/* Node Process Management Item */}
@@ -325,6 +327,7 @@ export const ConfigSelect = ({
             onClose={closeMenu}
             onMouseEnter={() => setActiveSubmenu('none')}
           />
+          </>}
         </div>
       )}
 

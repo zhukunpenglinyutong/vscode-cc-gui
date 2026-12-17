@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { isRecord } from '../../../vscode-webview/pageState';
 import { useSession } from '../contexts/SessionContext';
 import { useUIState } from '../contexts/UIStateContext';
 import { sendBridgeEvent } from '../utils/bridge';
@@ -24,6 +25,24 @@ interface SupplierSnapshot {
   modelCatalog?: SessionClaudeModelCatalog;
   thinkingEnabled?: boolean;
   error?: string;
+}
+
+function supplierReply(value: unknown): value is SupplierSnapshot {
+  if (!isRecord(value) || typeof value.provider !== 'string' || typeof value.requestId !== 'string') return false;
+  if (value.error) return typeof value.error === 'string';
+  const catalog = value.modelCatalog;
+  if (catalog !== undefined && (!isRecord(catalog) || !Array.isArray(catalog.models)
+    || typeof catalog.replaceBuiltInOptions !== 'boolean' || (catalog.defaultModel !== null && typeof catalog.defaultModel !== 'string')
+    || !catalog.models.every((model: unknown) => isRecord(model) && typeof model.id === 'string'
+      && typeof model.label === 'string' && typeof model.supports1MContext === 'boolean'))) return false;
+  return typeof value.bindingToken === 'string' && !!value.bindingToken
+    && (value.sessionId == null || typeof value.sessionId === 'string')
+    && (value.busy === undefined || typeof value.busy === 'boolean')
+    && (value.thinkingEnabled === undefined || typeof value.thinkingEnabled === 'boolean')
+    && (value.supplierId === undefined || typeof value.supplierId === 'string')
+    && (value.activeSupplierId === undefined || typeof value.activeSupplierId === 'string')
+    && Array.isArray(value.suppliers) && value.suppliers.every((entry: unknown) => isRecord(entry)
+      && typeof entry.id === 'string' && typeof entry.name === 'string' && typeof entry.available === 'boolean');
 }
 
 declare global {
@@ -68,10 +87,11 @@ export function useSessionSuppliers(provider: string, busy: boolean): SessionSup
   const pendingRef = useRef(false);
   const refreshAfterPending = useRef(false);
   const previousBusy = useRef(busy);
-  const supported = !window.__ccguiPageState && (provider === 'claude' || provider === 'codex');
+  const supported = provider === 'claude' || provider === 'codex';
 
   const finishRequest = useCallback((success: boolean) => {
     window.clearTimeout(responseTimer.current);
+    requestRef.current = '';
     pendingRef.current = false;
     setPending(false);
     completeRequest.current?.(success);
@@ -132,9 +152,9 @@ export function useSessionSuppliers(provider: string, busy: boolean): SessionSup
     setPending(false);
     setError(false);
     const receive = (payload: string) => {
-      let reply: SupplierSnapshot;
-      try { reply = JSON.parse(payload) as SupplierSnapshot; } catch { return; }
-      if (reply.provider !== provider || reply.requestId !== requestRef.current) return;
+      let reply: unknown;
+      try { reply = JSON.parse(payload); } catch { return; }
+      if (!pendingRef.current || !supplierReply(reply) || reply.provider !== provider || reply.requestId !== requestRef.current) return;
       setError(Boolean(reply.error));
       if (reply.error) {
         finishRequest(false);
@@ -174,12 +194,14 @@ export function useSessionSuppliers(provider: string, busy: boolean): SessionSup
       setSessionClaudeModelCatalog(null);
       request();
     };
+    window.addEventListener('ccgui-binding', resetBinding);
     window.addEventListener('focus', refresh);
     window.addEventListener('session-suppliers-refresh', refresh);
     window.addEventListener('session-supplier-binding-changed', resetBinding);
     return () => {
       window.clearTimeout(timer);
       window.clearTimeout(responseTimer.current);
+      window.removeEventListener('ccgui-binding', resetBinding);
       window.removeEventListener('focus', refresh);
       window.removeEventListener('session-suppliers-refresh', refresh);
       window.removeEventListener('session-supplier-binding-changed', resetBinding);

@@ -15,7 +15,7 @@ function unavailable() {
 }
 
 export function resolveSessionSupplier(engine, supplierId, {
-  config = loadCodemossConfig(), claudeState = getClaudeRuntimeState, codexState = getCodexRuntimeState,
+  config = loadCodemossConfig(), expectedRevision, claudeState = getClaudeRuntimeState, codexState = getCodexRuntimeState,
 } = {}) {
   if (supplierId === undefined || supplierId === null) return null;
   if (typeof supplierId !== 'string' || !supplierId.trim()) throw unavailable();
@@ -27,7 +27,9 @@ export function resolveSessionSupplier(engine, supplierId, {
   const providers = config?.[engine]?.providers;
   const provider = object(providers) && Object.hasOwn(providers, supplierId) ? providers[supplierId] : null;
   if (!object(provider)) throw unavailable();
-  return { id: supplierId, mode: 'managed', provider: structuredClone(provider), revision: revision({ supplierId, provider }) };
+  const current = revision({ supplierId, provider });
+  if (expectedRevision !== undefined && expectedRevision !== current) throw unavailable();
+  return { id: supplierId, mode: 'managed', provider: structuredClone(provider), revision: current };
 }
 
 /** Credentials and model routing live only in the child copy, never process.env. */
@@ -92,7 +94,16 @@ export function buildSessionCodexConfig(supplierId, { baseEnv = process.env, ...
   if (!selection) return null;
   if (selection.mode !== 'managed') return { authMode: 'cli_login', providerRevision: selection.revision };
   try {
-    return buildManagedCodexOverride(selection, baseEnv);
+    const result = buildManagedCodexOverride(selection, baseEnv);
+    // VS temporary selection only controls the model route. Configuration
+    // fragments cannot set CLI hooks, sandbox or approval policy for the chat.
+    if (dependencies.expectedRevision !== undefined) {
+      const { model_providers, model, model_reasoning_effort, openai_base_url } = result.extraConfig;
+      const entry = model_providers[result.modelProvider];
+      if (!entry.base_url && openai_base_url) entry.base_url = openai_base_url;
+      result.extraConfig = { model_providers, ...(model && { model }), ...(model_reasoning_effort && { model_reasoning_effort }) };
+    }
+    return result;
   } catch (error) {
     // The active supplier is already merged into the native config.toml, which may supply what its
     // fragment omits (provider table, bearer token, headers, key): run it natively as before bindings.

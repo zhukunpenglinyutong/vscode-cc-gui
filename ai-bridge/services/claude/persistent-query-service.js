@@ -243,7 +243,7 @@ async function buildUserMessage(params, withAttachments, requestedSessionId) {
 }
 
 async function buildRequestContext(params, withAttachments, overrides = {}) {
-  const supplier = buildSessionClaudeConfig(params.supplierId);
+  const supplier = buildSessionClaudeConfig(params.supplierId, { expectedRevision: params.supplierRevision });
   if (!supplier) setupApiKey();
 
   const baseUrl = process.env.ANTHROPIC_BASE_URL || process.env.ANTHROPIC_API_URL || '';
@@ -1095,7 +1095,7 @@ export async function getContextUsagePersistent(params = {}) {
     if (active && safeParams.runtimeSessionEpoch && runtime.runtimeSessionEpoch !== safeParams.runtimeSessionEpoch) {
       throw new Error('The runtime session changed. Refresh the context usage query.');
     }
-    const supplier = active ? null : buildSessionClaudeConfig(safeParams.supplierId);
+    const supplier = active ? null : buildSessionClaudeConfig(safeParams.supplierId, { expectedRevision: safeParams.supplierRevision });
     const settings = active ? null : supplier?.settings ?? loadClaudeSettings();
     const { resolvedModelId } = resolveRequestModelState(modelId, settings?.env);
     const targetModel = resolvedModelId || modelId || null;

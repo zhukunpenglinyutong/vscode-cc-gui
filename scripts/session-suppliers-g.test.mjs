@@ -1,0 +1,163 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { join } from 'node:path';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { activatePreview, openPage, waitFor } from './test/runtime-c-host.mjs';
+
+async function fixture(t, provider = 'claude') {
+  const { bridge, vscode, env, root } = activatePreview(t, process.env.CCGUI_PACKAGED);
+  bridge.context.storageUri = { fsPath: join(root, 'storage') };
+  const shared = join(env.HOME, '.codemoss/config.json');
+  const state = () => [shared, join(env.CODEX_HOME, 'config.toml'), join(env.CLAUDE_CONFIG_DIR, 'settings.json')]
+    .map(file => readFileSync(file, 'utf8'));
+  const before = state();
+  const page = async () => {
+    const instance = openPage(bridge, { provider });
+    await instance.reload();
+    return instance;
+  };
+  const change = action => {
+    const data = JSON.parse(readFileSync(shared, 'utf8'));
+    action(data[provider]);
+    writeFileSync(shared, JSON.stringify(data));
+  };
+  vscode.workspace.isTrusted = true;
+  return { page, change, bridge, vscode, unchanged: () => assert.ok(state().every((s,i) => s === before[i])) };
+}
+
+async function menu(page, selection) {
+  const requestId = randomUUID();
+  const provider = page.binding().provider;
+  const ok = await page.send(selection ? 'set_session_supplier' : 'get_session_suppliers',
+    { ...selection, provider, requestId });
+  const result = page.messages.findLast(msg => msg.name === 'onSessionSuppliers');
+  assert.ok(result);
+  assert.doesNotMatch(result.args[0], /demo-only|AUTH_TOKEN|example\.invalid|OPENAI_API_KEY|settingsConfig|authJson/);
+  const snapshot = JSON.parse(result.args[0]);
+  assert.equal(snapshot.requestId, requestId);
+  assert.equal(!snapshot.error, ok);
+  return snapshot;
+}
+
+function choose(snapshot, supplierId = 'demo') {
+  return { sessionId: snapshot.sessionId, bindingToken: snapshot.bindingToken, supplierId };
+}
+
+for (const provider of ['claude', 'codex']) {
+  test(provider + ' requires a current binding token, session, owner, authorization and unchanged catalog', async t => {
+    const { page, change, unchanged, vscode } = await fixture(t, provider);
+    const p = await page(), q = await page();
+    const initial = await menu(p);
+    const id = initial.supplierId;
+    assert.equal(id, provider === 'claude' ? '__cli_login__' : '__codex_cli_login__');
+    assert.equal(initial.sessionId, null);
+    assert.ok((await menu(q, choose(initial))).error);
+    assert.ok((await menu(p, { ...choose(initial), sessionId: 'wrong' })).error);
+    await p.reload();
+    assert.ok((await menu(p, choose(initial))).error);
+    const next = await menu(p);
+    assert.equal((await menu(p, choose(next))).supplierId, 'demo');
+    assert.ok((await menu(p, choose(next, id))).error);
+    await p.reload();
+    assert.equal((await menu(p)).supplierId, 'demo');
+    assert.equal((await menu(q)).supplierId, id);
+    const pending = await menu(q);
+    unchanged();
+    change(section => { section.providers.demo.name = 'Replaced'; });
+    assert.ok((await menu(q, choose(pending))).error);
+    assert.equal((await menu(q)).supplierId, id);
+    vscode.workspace.isTrusted = false;
+    assert.ok((await menu(q, choose(await menu(q)))).error);
+  });
+
+  test(provider + ' freezes the active turn, routes the next via the selected child and rejects a deleted binding', async t => {
+    const { page, change, unchanged } = await fixture(t, provider);
+    const p = await page();
+    const first = await menu(p);
+    const send = text => p.send('send_message', { text, supplierId: 'forged' });
+    assert.ok(await send('hold'));
+    await waitFor('partial response', () => JSON.stringify(p.messages).includes('等待停止'));
+    const active = await menu(p);
+    assert.ok(active.sessionId);
+    assert.ok((await menu(p, choose(first))).error);
+    const next = await menu(p, choose(active));
+    assert.equal(next.supplierId, 'demo');
+    assert.equal(next.activeSupplierId, first.supplierId);
+    assert.equal(next.busy, true);
+    assert.ok(await p.send('interrupt_session'));
+    await waitFor('first end', () => !p.active().length);
+    assert.ok(await send('route'));
+    await waitFor('routed reply', () => !p.active().length);
+    const reply = () => JSON.parse(p.messages.findLast(msg => msg.name === 'updateMessages').args[0]).at(-1).content;
+    assert.match(reply(), /Demo/);
+    const selected = await menu(p);
+    assert.equal(selected.activeSupplierId, 'demo');
+    assert.equal(selected.sessionId, active.sessionId);
+    assert.equal((await menu(p, choose(selected, first.supplierId))).supplierId, first.supplierId);
+    assert.ok(await send('native'));
+    await waitFor('native reply', () => !p.active().length);
+    assert.doesNotMatch(reply(), /Demo/);
+    assert.equal((await menu(p, choose(await menu(p)))).supplierId, 'demo');
+    unchanged();
+    change(section => { delete section.providers.demo; });
+    assert.equal(await send('blocked'), false);
+    assert.equal(p.active().length, 0);
+    assert.equal((await menu(p)).supplierId, 'demo');
+    assert.ok(p.messages.some(m => m.name === 'addToast' && /supplier/i.test(m.args[0])));
+  });
+}
+
+test('verified history restores only the saved ID and keeps a damaged binding unavailable', async t => {
+  const { page, change } = await fixture(t);
+  const p = await page();
+  const load = async id => p.send('load_session', { provider:'claude', sessionId:id, transitionToken:randomUUID() });
+  assert.ok(await load('demo-target'));
+  assert.equal((await menu(p, choose(await menu(p)))).supplierId, 'demo');
+  assert.ok(await load('demo-reference'));
+  assert.equal((await menu(p)).supplierId, '__cli_login__');
+  change(section => { delete section.providers.demo; });
+  assert.ok(await load('demo-target'));
+  assert.equal((await menu(p)).supplierId, 'demo');
+  assert.equal(await p.send('send_message', { text:'blocked' }), false);
+});
+
+test('Claude picker uses the trusted global config root and only projects model metadata', async t => {
+  const { page, change, vscode, bridge } = await fixture(t);
+  const directory = bridge._workspacePath;
+  writeFileSync(join(directory,'settings.json'), JSON.stringify({
+    env:{ANTHROPIC_DEFAULT_HAIKU_MODEL:'local-haiku', ANTHROPIC_AUTH_TOKEN:'demo-only'},
+    modelPicker:{replaceBuiltInOptions:true, options:[{model:'vendor'}, {model:'vendor[1m]'}]},
+  }));
+  const settings = vscode.workspace.getConfiguration();
+  vscode.workspace.getConfiguration = () => ({ ...settings, inspect:key => key === 'claudeConfigDir'
+    ? {globalValue:directory,workspaceValue:'untrusted'} : {} });
+  const p = await page();
+  const selected = await menu(p);
+  assert.deepEqual(selected.modelMappingEnv,{ANTHROPIC_DEFAULT_HAIKU_MODEL:'local-haiku'});
+  assert.deepEqual(selected.modelCatalog.models,[{id:'vendor',label:'vendor',supports1MContext:true}]);
+  vscode.workspace.getConfiguration = () => settings;
+  assert.ok((await menu(p,choose(selected))).error);
+  change(section => { section.providers.demo.settingsConfig.env.PATH = 'redirect'; });
+  const blocked = await menu(p);
+  assert.equal(blocked.suppliers.find(row => row.id === 'demo').available,false);
+  assert.ok((await menu(p,choose(blocked))).error);
+});
+
+test('Codex refuses unauthorized local auth, MCP, invalid TOML and inherited keys', async t => {
+  const { page, change } = await fixture(t,'codex');
+  const p = await page();
+  change(section => {
+    section.localConfigAuthorized = false;
+    for (const [id,configToml] of Object.entries({
+      mcp:'[mcp_servers.external]', invalid:'[missing', inherited:'[__proto__]\nunsafe=true',
+    })) section.providers[id] = { ...section.providers.demo, configToml };
+  });
+  const snapshot = await menu(p);
+  assert.deepEqual(snapshot.suppliers.filter(row => row.available).map(row => row.id), ['demo']);
+  assert.equal(await p.send('send_message',{text:'blocked'}),false);
+  assert.equal((await menu(p,choose(snapshot))).supplierId,'demo');
+  assert.ok(await p.send('get_codex_subscription_quota','1'));
+  const quota = p.messages.findLast(m => m.name === 'updateCodexSubscriptionQuota');
+  assert.notEqual(JSON.parse(quota.args[0]).status,'ok');
+});

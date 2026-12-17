@@ -80,7 +80,7 @@ createInterface({input:process.stdin}).on('line', line => {
     if (questions.start(text,threadId,turnId)) return;
     if (/crash/.test(text)) process.exit(1);
     if (/hold/.test(text)) return notify('item/agentMessage/delta',{itemId:randomUUID(),delta:'等待停止'});
-    return complete('Codex 离线回复 ' + threadId.slice(0,8));
+    return complete('Codex 离线回复 ' + (process.env.CODEX_API_KEY === 'demo-only' ? 'Demo ' : '') + threadId.slice(0,8));
   }
   result({});
 });
