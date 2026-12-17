@@ -20,9 +20,9 @@ jobs:
       - run: npm --prefix ai-bridge ci
       - run: npm --prefix webview ci
       - run: npm run check:baseline
-      - run: npm run package:preview
+      - run: npm run package
       - uses: actions/upload-artifact@v4.6.2
         with:
-          name: ccgui-phase-c-preview
-          path: ccgui-phase-c-preview.vsix
+          name: ccgui-vsix
+          path: '*.vsix'
           if-no-files-found: error

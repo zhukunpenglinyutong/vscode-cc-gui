@@ -104,9 +104,17 @@ it('opens only the display and notification controls, commits acknowledged choic
   sent.mockClear();
   const settings = render(<NotificationChoices />);
   const dialog = settings.container;
-  const ask = dialog.querySelector<HTMLInputElement>('input[name="ask_user_question_sound_notification_enabled"]');
-  if (!ask) throw new Error('missing question sound preference');
+  const ask = settings.getByRole('checkbox', { name:'Question alert sound' });
+  if (!(ask instanceof HTMLInputElement)) throw new Error('missing question sound preference');
   expect(ask.disabled).toBe(true);
+  const zoom = settings.getByRole('combobox', { name:'Message zoom' });
+  expect(zoom.textContent).toBe('100%');
+  fireEvent.click(zoom);
+  sent.mockResolvedValueOnce(false);
+  await act(async () => { fireEvent.click(settings.getByRole('option', { name:'125%' })); });
+  expect(zoom.textContent).toBe('100%');
+  expect(settings.getAllByRole('checkbox')).toHaveLength(4);
+  expect(settings.queryByRole('checkbox', {name:/Play alert sounds only when VS Code/i})).toBeNull();
   const queries = sent.mock.calls.map(([line]) => line).filter(line => line.startsWith('get_'));
   expect(queries).toHaveLength(6);
   const receive = (requestId: string, key: string, enabled: boolean) =>
@@ -126,6 +134,8 @@ it('opens only the display and notification controls, commits acknowledged choic
   expect(ask.checked).toBe(false);
   await act(async () => { fireEvent.click(ask); });
   expect(ask.checked).toBe(true);
+  expect(settings.queryByRole('checkbox', {name:/Play alert sounds only when VS Code/i})).toBeTruthy();
+  expect(settings.queryByRole('checkbox', {name:/Show system notifications only when VS Code/i})).toBeNull();
   expect(sent).toHaveBeenLastCalledWith('set_ask_user_question_sound_notification_enabled:{"askUserQuestionSoundNotificationEnabled":true}');
   await act(async () => { window.dispatchEvent(new Event('ccgui-binding')); });
   settings.unmount();

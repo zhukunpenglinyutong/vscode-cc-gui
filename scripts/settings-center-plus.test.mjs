@@ -5,10 +5,18 @@ import { seedSettings } from './test/settings-profile.mjs';
 import { join,resolve } from 'node:path';
 import { installCliF } from './test/cli-f.mjs';
 import { activatePreview, openPage } from './test/runtime-c-host.mjs';
+import { rmSync, writeFileSync } from 'node:fs';
+import { repairProfile } from './test/repair-profile.mjs';
+import manifest from '../package.json' with { type: 'json' };
 
-test('G+ owns a distinct preview and includes the offline legacy fixtures',()=>{
-  const options=launchOptions(['--center','--legacy','--install-only']);
-  assert.equal(options.vsix,resolve('ccgui-phase-gplus-preview.vsix'));
+test('G+ uses the current package and includes the offline legacy fixtures', t => {
+  const { root } = repairProfile();
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const vsix = resolve(root, `${manifest.name}-${manifest.version}.vsix`);
+  assert.throws(() => launchOptions(['--center'], root), /npm run package/);
+  writeFileSync(vsix, 'fixture');
+  const options=launchOptions(['--center','--legacy','--install-only'], root);
+  assert.equal(options.vsix,vsix);
   assert.ok(options.center && options.settings && options.cli && options.legacy && options.installOnly);
   for(const flag of ['settings','cli','history','sessions','preview','codex']) {
     assert.throws(()=>launchOptions(['--center','--'+flag]));

@@ -33,10 +33,12 @@
 npm ci
 npm --prefix ai-bridge ci
 npm --prefix webview ci
-npm run package:repair
+npm run package
 ```
 
-`npm run check` 可单独运行类型检查、测试和构建。打包命令会先完成这些检查，再生成并检查 `ccgui-repair.vsix`。在 macOS 上运行 `npm run try:repair` 可在独立的 VS Code 窗口中测试。详见[自测指南](./scripts/upstream/verify-baseline.md)。
+以后打包只需运行 `npm run package`。命令会完成类型检查、测试、构建和包内运行验证，将 `vscode-cc-gui-<版本号>.vsix` 放在仓库根目录。同一版本重复打包会自动加上 `-2`、`-3` 等序号，保留原文件。
+
+单独运行检查和构建可用 `npm run check`。在 macOS 上运行 `npm run try:center`，可在独立的 VS Code 窗口中测试当前版本序号最大的包。详见[自测指南](./scripts/upstream/verify-settings-center.md)。
 
 ---
 

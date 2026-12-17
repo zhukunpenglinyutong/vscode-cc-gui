@@ -6,7 +6,8 @@ import PromptEnhancerSection from '../webview/src/components/settings/PromptEnha
 import CommitSection from '../webview/src/components/settings/CommitSection';
 import { codexRequiresManualFileReview } from '../webview/src/hooks/modelProviderStateHelpers';
 import { isHistoryCompletionEnabled, HISTORY_ENABLED_KEY } from '../webview/src/components/ChatInputBox/hooks/inputHistoryStorage';
-import { openBrowserExternal } from '../webview/src/utils/bridge';
+import CommunitySection from '../webview/src/components/settings/CommunitySection';
+import { useUIState } from '../webview/src/contexts/UIStateContext';
 import { buildCommitPrompt } from '../src/commitMessageHelpers';
 import { useAdvancedSettings, ruleKeys, type AdvancedTab } from './useAdvancedSettings';
 import './advancedSettings.css';
@@ -101,17 +102,10 @@ function Other() {
 }
 
 function Community() {
-  const { t } = useTranslation();
+  const { addToast } = useUIState();
   const label = useLabels();
-  const repo = 'https://github.com/zhukunpenglinyutong/vscode-cc-gui';
-  const links = [
-    ['CC GUI · VS Code',repo,'github'],
-    [label('issues','反馈问题','Report an issue'),repo+'/issues','issues'],
-    ['CC GUI · JetBrains','https://github.com/zhukunpenglinyutong/idea-claude-code-gui','book'],
-  ];
-  return <section className="ccgui-advanced"><h3>{t('settings.community')}</h3>
-    {links.map(([name,url,icon])=><button type="button" key={url} className="ccgui-link" onClick={()=>openBrowserExternal(url)}>
-      <span className={'codicon codicon-'+icon} />{name}<span className="codicon codicon-link-external" />
-    </button>)}
-  </section>;
+  return <CommunitySection addToast={addToast} project={{
+    repository: 'https://github.com/zhukunpenglinyutong/vscode-cc-gui',
+    issuesLabel: label('issues', '反馈问题', 'Report an issue'),
+  }} />;
 }

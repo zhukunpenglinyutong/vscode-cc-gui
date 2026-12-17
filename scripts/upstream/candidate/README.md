@@ -94,3 +94,7 @@ C 结束时按 8 组登记全部 52 个路径、测试及退出条件。相对�
 - 退掉临时铃铛页、偏好组件及 ChatHeader 差异。上游 ChatHeader 原样恢复。通知、消息缩放和当前 CLI 检查分别转入行为与依赖页，保留 F 的更新状态与 G 的统计生命周期。
 - [补丁清单](patches.json) 增加视图入口、分组导航、基础配置、CLI 和模型选择范围、外层 TSX 的 React 类型解析。备份区只复用原有动作，供应商设置从同一页进入。原补丁的撤回条件仍按功能核对。
 - VS 独有的路由、需要原生确认的配置编辑、SDK 事务和模拟页面测试位于共享树外。重放时另检查 [G+ 技术记录](../phases/07b-settings-center.md) 和 [协议](../v0.7-events.md#设置中心-g-补充协议)。应用上游差异后不得自动覆盖 VS 数据。
+
+### G+ 设置页截图复核
+
+[截图复核](../phases/07b-settings-center.md#g-设置页截图复核)沿用同一上游和导入点。补丁清单更新为 31 组、165 条路径，含 Webview 140 条、ai-bridge 25 条。前端树为 `52a463ba498197dd616f49f80c2f43ec06fcd1a1`，桥接树未变。下次同步同时核对 VS Code 的 SettingsCenter、NotificationChoices、ManagedSdk 和 AdvancedSettings，确认共享组件在实际页面挂载，保留 SDK 检测失败与离线状态的回归测试。

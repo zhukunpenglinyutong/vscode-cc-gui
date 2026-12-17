@@ -598,8 +598,8 @@
       },
       "theme": {
         "label": "Theme",
-        "system": "Follow IDE",
-        "systemDesc": "Automatically follow IDE theme",
+        "system": "Follow VS Code",
+        "systemDesc": "Automatically follow VS Code theme",
         "light": "Light",
         "lightDesc": "Fresh and bright, suitable for daytime use",
         "dark": "Dark",
@@ -607,7 +607,7 @@
       },
       "language": {
         "label": "Language",
-        "followIde": "Follow IDE",
+        "followIde": "Follow VS Code",
         "simplifiedChinese": "简体中文",
         "traditionalChinese": "繁體中文",
         "english": "English",
@@ -786,13 +786,13 @@
         "label": "Question alert sound",
         "enabled": "Enabled",
         "disabled": "Disabled",
-        "hint": "When enabled, plays the configured alert sound when Claude asks you a question. Uses the sound selection and focus rules below."
+        "hint": "Play a sound when the assistant needs an answer or approval."
       },
       "systemNotificationOnlyWhenUnfocused": {
-        "label": "Show system notifications only when IDE is unfocused",
+        "label": "Show system notifications only when VS Code is unfocused",
         "enabled": "Enabled",
         "disabled": "Disabled",
-        "hint": "When enabled, task completion and question system notifications are shown only while the IDE is unfocused."
+        "hint": "When enabled, task completion and question system notifications are shown only while VS Code is unfocused."
       },
       "sendShortcut": {
         "label": "Send Shortcut",
@@ -840,8 +840,8 @@
         "enabled": "Enabled",
         "disabled": "Disabled",
         "hint": "When enabled, a notification sound will play when AI completes a task, so you'll know even when away from the screen.",
-        "onlyWhenUnfocused": "Play alert sounds only when IDE is unfocused",
-        "onlyWhenUnfocusedHint": "When enabled, task completion and question alert sounds play only while the IDE is unfocused.",
+        "onlyWhenUnfocused": "Play alert sounds only when VS Code is unfocused",
+        "onlyWhenUnfocusedHint": "When enabled, task completion and question alert sounds play only while VS Code is unfocused.",
         "selectSound": "Notification Sound",
         "soundDefault": "Default",
         "soundChime": "Chime",
@@ -1339,11 +1339,11 @@
       "collapse": "Collapse Sidebar"
     },
     "community": "Community",
-    "communityDesc": "Scan the QR code below to join the official WeChat group for the latest news and technical support",
+    "communityDesc": "Scan the official account QR code in WeChat to get the invitation code for the community group.",
     "versionHistory": "Version History",
     "versionHistoryDesc": "View all version update records",
-    "communityQrTip": "Scan with WeChat to join the community",
-    "communityQrAlt": "Official WeChat community QR code",
+    "communityQrTip": "Scan with WeChat",
+    "communityQrAlt": "WeChat official account QR code for community access",
     "socialDocs": "Official Documentation",
     "socialTitle": "Follow Us",
     "socialGithub": "GitHub repository — star us!",

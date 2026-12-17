@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import {
-  lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync,
+  lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, realpathSync,
   renameSync, rmdirSync, rmSync, writeFileSync,
 } from 'node:fs';
 import { homedir } from 'node:os';
@@ -48,27 +48,43 @@ function metadata(file: string) {
 
 // Compare the complete tree by identity, not just the version field. No code
 // from an installed or newly downloaded package is ever imported by the host.
-function fingerprint(root: string) {
+function fingerprint(root: string, allowBinLinks: boolean) {
   const digest = createHash('sha256');
+  const files = new Set<string>();
+  const binTargets = new Set<string>();
   let count = 0;
   function visit(path: string, depth: number) {
     check(depth <= 32);
     for (const name of readdirSync(path).sort()) {
       const child = join(path, name);
       const info = stat(child);
-      check(++count <= 25_000 && info && (info.isDirectory() || info.isFile() && info.nlink === 1n));
+      check(++count <= 25_000 && info);
       digest.update(JSON.stringify([depth, name, String(info.dev), String(info.ino), String(info.ctimeNs), String(info.size)]));
-      if (info.isDirectory()) visit(child, depth + 1);
+      if (info.isDirectory()) {
+        visit(child, depth + 1);
+      } else if (info.isFile() && info.nlink === 1n) {
+        files.add(child);
+      } else {
+        // Older npm installs link .bin commands to a sibling package. Never
+        // follow links: match their targets against the ordinary files visited.
+        check(allowBinLinks && info.isSymbolicLink() && info.nlink === 1n
+          && basename(path) === '.bin' && basename(dirname(path)) === 'node_modules');
+        const link = readlinkSync(child);
+        check(/^\.\.\/(?:@[\w.-]+\/)?[\w-][\w.-]*(?:\/[\w-][\w.-]*)+$/.test(link));
+        binTargets.add(join(path, link));
+        digest.update(JSON.stringify(link));
+      }
     }
   }
   visit(root, 0);
+  for (const target of binTargets) check(files.has(target));
   return digest.digest('hex');
 }
 
-function inspect(target: string) {
+function inspect(target: string, allowBinLinks = false) {
   const id = directory(target);
   if (!id) return { version: null, stamp: '' };
-  const stamp = id + ':' + fingerprint(target);
+  const stamp = id + ':' + fingerprint(target, allowBinLinks);
   for (const name of ['package.json', 'package-lock.json']) {
     if (stat(join(target, name))) metadata(join(target, name));
   }
@@ -87,7 +103,7 @@ function inspect(target: string) {
 export function sdkProfile() {
   try {
     const storage = parents();
-    return { ...storage, ...inspect(storage.target) };
+    return { ...storage, ...inspect(storage.target, true) };
   } catch {
     throw new SdkError('unsafe');
   }
@@ -176,7 +192,7 @@ function activate(before: Profile, stage: Stage | undefined, authorize: () => vo
       check(!stat(saved), 'changed');
       renameSync(target, saved);
       moved = true;
-      check(inspect(saved).stamp === before.stamp, 'changed');
+      check(inspect(saved, true).stamp === before.stamp, 'changed');
     }
     authorize();
     check(parents().identity === before.identity && !stat(target), 'changed');
@@ -186,7 +202,7 @@ function activate(before: Profile, stage: Stage | undefined, authorize: () => vo
     if (saved && moved) {
       // Never replace an entry created by another process during the swap.
       try {
-        check(parents().identity === before.identity && !stat(target) && inspect(saved).stamp === before.stamp);
+        check(parents().identity === before.identity && !stat(target) && inspect(saved, true).stamp === before.stamp);
         renameSync(saved, target);
       } catch {
         throw new SdkError('retained');

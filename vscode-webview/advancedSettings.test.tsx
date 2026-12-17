@@ -1,6 +1,6 @@
 import { act, fireEvent, render } from '@testing-library/react';
 import '../webview/src/i18n/config';
-import { sent } from './testPage';
+import { Providers, sent } from './testPage';
 import AdvancedSettings from './AdvancedSettings';
 import { isRecord } from './pageState';
 
@@ -64,4 +64,16 @@ it('persists completion locally without asking a model or reading the history',(
   fireEvent.click(view.getByRole('checkbox'));
   expect(localStorage.getItem('historyCompletionEnabled')).toBe('false');
   expect(sent).toHaveBeenCalledTimes(0);
+});
+
+it('shows the bundled WeChat QR and only opens project links on demand', async () => {
+  const view = render(<AdvancedSettings tab="community" currentProvider="codex" />, { wrapper:Providers });
+  const qr = await view.findByRole('img', {name:/WeChat/i});
+  expect(qr.getAttribute('src')).toContain('wxq');
+  expect(view.getByText(/Scan with WeChat/i)).toBeTruthy();
+  expect(sent).toHaveBeenCalledTimes(0);
+  expect(view.getByLabelText('CC GUI · VS Code').getAttribute('href')).toBe('https://github.com/zhukunpenglinyutong/vscode-cc-gui');
+  expect(view.getByLabelText('CC GUI · JetBrains').getAttribute('href')).toContain('idea-claude-code-gui');
+  await act(async () => { fireEvent.click(view.getByLabelText('Report an issue')); });
+  expect(sent).toHaveBeenCalledWith('open_browser:https://github.com/zhukunpenglinyutong/vscode-cc-gui/issues');
 });

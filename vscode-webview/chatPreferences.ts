@@ -3,14 +3,6 @@ import { showChatError } from '../webview/src/utils/chatFeedback';
 import { isRecord } from './pageState';
 
 export type Choices = Partial<Record<NotificationKey, boolean>>;
-export const labels: Record<NotificationKey,string> = {
-  ask_user_question_notification_enabled:'askUserQuestionNotification.label',
-  ask_user_question_sound_notification_enabled:'askUserQuestionSoundNotification.label',
-  task_completion_notification_enabled:'taskCompletionNotification.label',
-  sound_notification_enabled:'soundNotification.label',
-  system_notification_only_when_unfocused:'systemNotificationOnlyWhenUnfocused.label',
-  sound_only_when_unfocused:'soundNotification.onlyWhenUnfocused',
-};
 
 export const keys = Object.keys(notificationFields).filter(notificationKey);
 

@@ -112,6 +112,7 @@ test('G8 failed npm, wrong version, incomplete stage or external change keeps th
   await send('install',{version:high});
   const entry=join(target,'node_modules',pkg,'sdk.mjs');
   for(const extra of ["console.error('private-npm-error');process.exit(1)","fs.unlinkSync(path+'/sdk.mjs')",
+    "fs.mkdirSync('node_modules/.bin');fs.symlinkSync('../@anthropic-ai/claude-agent-sdk/sdk.mjs','node_modules/.bin/cli')",
     "fs.writeFileSync(path+'/package.json',JSON.stringify({name:'bad',version}))",
     "fs.writeFileSync(path+'/package.json',JSON.stringify({name:'"+pkg+"',version:'0.3.311'}))"]) {
     script(extra);
@@ -208,4 +209,60 @@ test('G8 cancellation stops a staged npm request without committing or sending a
   assert.equal(fs.existsSync(target),false);
   assert.deepEqual(fs.readdirSync(base),[]);
   assert.equal(p.output.length,1);
+});
+
+function legacySdk(target) {
+  const modules = join(target, 'node_modules');
+  const sdk = join(modules, pkg);
+  fs.mkdirSync(sdk, { recursive: true });
+  fs.writeFileSync(join(sdk, 'package.json'), JSON.stringify({
+    name: pkg, version: high, exports: { '.': { types: './sdk.d.ts', default: './sdk.mjs' } },
+  }));
+  fs.writeFileSync(join(sdk, 'sdk.mjs'), 'existing SDK');
+  fs.mkdirSync(join(modules, '.bin'));
+  for (const [name, file] of [['node-which', 'which/bin/node-which'], ['anthropic-ai-sdk', '@anthropic-ai/sdk/bin/cli']]) {
+    fs.mkdirSync(join(modules, file, '..'), { recursive: true });
+    fs.writeFileSync(join(modules, file), 'existing bin');
+    fs.symlinkSync('../' + file, join(modules, '.bin', name));
+  }
+  return join(modules, '.bin', 'node-which');
+}
+
+test('reads existing npm bin links and preserves them in the SDK backup', async t => {
+  const {page,base,target,record} = fixture(t);
+  legacySdk(target);
+  const {send} = page();
+  const result = await send();
+  assert.equal(result.status, 'success');
+  assert.equal(result.version, high);
+  assert.equal(fs.existsSync(record), false);
+  const switched = await send('install', {version:low});
+  assert.equal(switched.version, low);
+  assert.equal(fs.readFileSync(join(base, switched.backup, 'node_modules/.bin/node-which'), 'utf8'), 'existing bin');
+});
+
+test('rejects escaped, chained or broken npm links and rechecks link targets before SDK removal', async t => {
+  const {page,base,target,root,record} = fixture(t);
+  const link = legacySdk(target);
+  const outside = join(root, 'outside');
+  fs.writeFileSync(outside, 'untouched');
+  const {send} = page();
+  const redirect = file => {
+    fs.unlinkSync(link);
+    fs.symlinkSync(file, link);
+  };
+  for (const file of [outside, '../../../../outside', '../which/bin/../../../../../../outside',
+    '../.bin/anthropic-ai-sdk', '../which/bin/missing', '../which/bin']) {
+    redirect(file);
+    assert.equal((await send()).status, 'unsafe');
+    assert.equal((await send('remove')).status, 'changed');
+  }
+  redirect('../which/bin/node-which');
+  assert.equal((await send()).version, high);
+  redirect('../@anthropic-ai/sdk/bin/cli');
+  assert.equal((await send('remove')).status, 'changed');
+  assert.equal(fs.readFileSync(outside, 'utf8'), 'untouched');
+  assert.equal(fs.existsSync(record), false);
+  assert.deepEqual(fs.readdirSync(base), ['claude-sdk']);
+  assert.equal(fs.readFileSync(join(target, 'node_modules', pkg, 'sdk.mjs'), 'utf8'), 'existing SDK');
 });

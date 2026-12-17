@@ -4,11 +4,7 @@ import styles from './style.module.less';
 import { ToggleSettingSection } from './ToggleSettingSection';
 import { SoundSelectUpward } from './SoundSelectUpward';
 
-export interface NotificationSettingsGroupProps {
-  soundNotificationEnabled: boolean;
-  onSoundNotificationEnabledChange: (enabled: boolean) => void;
-  soundOnlyWhenUnfocused: boolean;
-  onSoundOnlyWhenUnfocusedChange: (enabled: boolean) => void;
+interface SoundControls {
   selectedSound: string;
   onSelectedSoundChange: (soundId: string) => void;
   customSoundPath: string;
@@ -16,6 +12,15 @@ export interface NotificationSettingsGroupProps {
   onSaveCustomSoundPath: () => void;
   onTestSound: () => void;
   onBrowseSound: () => void;
+}
+
+export interface NotificationSettingsGroupProps {
+  soundNotificationEnabled: boolean;
+  onSoundNotificationEnabledChange: (enabled: boolean) => void;
+  soundOnlyWhenUnfocused: boolean;
+  onSoundOnlyWhenUnfocusedChange: (enabled: boolean) => void;
+  soundControls?: SoundControls;
+  disabled?: boolean;
   taskCompletionNotificationEnabled: boolean;
   onTaskCompletionNotificationEnabledChange: (enabled: boolean) => void;
   askUserQuestionNotificationEnabled: boolean;
@@ -32,13 +37,8 @@ export function NotificationSettingsGroup({
   onSoundNotificationEnabledChange,
   soundOnlyWhenUnfocused,
   onSoundOnlyWhenUnfocusedChange,
-  selectedSound,
-  onSelectedSoundChange,
-  customSoundPath,
-  onCustomSoundPathChange,
-  onSaveCustomSoundPath,
-  onTestSound,
-  onBrowseSound,
+  soundControls,
+  disabled,
   taskCompletionNotificationEnabled,
   onTaskCompletionNotificationEnabledChange,
   askUserQuestionNotificationEnabled,
@@ -68,6 +68,7 @@ export function NotificationSettingsGroup({
     <>
       {/* AskUserQuestion reminder notification toggle */}
       <ToggleSettingSection
+        disabled={disabled}
         icon="codicon-comment-discussion"
         label={t('settings.basic.askUserQuestionNotification.label')}
         checked={askUserQuestionNotificationEnabled}
@@ -79,6 +80,7 @@ export function NotificationSettingsGroup({
 
       {/* AskUserQuestion reminder sound notification toggle */}
       <ToggleSettingSection
+        disabled={disabled}
         icon="codicon-unmute"
         label={t('settings.basic.askUserQuestionSoundNotification.label')}
         checked={askUserQuestionSoundNotificationEnabled}
@@ -90,6 +92,7 @@ export function NotificationSettingsGroup({
 
       {/* Task completion notification toggle */}
       <ToggleSettingSection
+        disabled={disabled}
         icon="codicon-bell"
         label={t('settings.basic.taskCompletionNotification.label')}
         checked={taskCompletionNotificationEnabled}
@@ -101,6 +104,7 @@ export function NotificationSettingsGroup({
 
       {/* Sound notification */}
       <ToggleSettingSection
+        disabled={disabled}
         icon="codicon-unmute"
         label={t('settings.basic.soundNotification.label')}
         checked={soundNotificationEnabled}
@@ -122,6 +126,8 @@ export function NotificationSettingsGroup({
                 <input
                   type="checkbox"
                   className={styles.toggleInput}
+                  disabled={disabled}
+                  aria-label={window.__ccguiPageState ? t('settings.basic.systemNotificationOnlyWhenUnfocused.label') : undefined}
                   checked={systemNotificationOnlyWhenUnfocused}
                   onChange={(e) => onSystemNotificationOnlyWhenUnfocusedChange(e.target.checked)}
                 />
@@ -150,6 +156,8 @@ export function NotificationSettingsGroup({
                   <input
                     type="checkbox"
                     className={styles.toggleInput}
+                    disabled={disabled}
+                    aria-label={window.__ccguiPageState ? t('settings.basic.soundNotification.onlyWhenUnfocused') : undefined}
                     checked={soundOnlyWhenUnfocused}
                     onChange={(e) => onSoundOnlyWhenUnfocusedChange(e.target.checked)}
                   />
@@ -166,52 +174,54 @@ export function NotificationSettingsGroup({
                 </small>
               </div>
 
-              <div className={styles.fieldHeader}>
-                <span className="codicon codicon-library" />
-                <span className={styles.fieldLabel}>{t('settings.basic.soundNotification.selectSound')}</span>
-              </div>
-              <SoundSelectUpward
-                value={selectedSound}
-                onChange={onSelectedSoundChange}
-                options={soundOptions}
-                onTestSound={onTestSound}
-                testSoundLabel={t('settings.basic.soundNotification.testSound')}
-              />
-
-              {selectedSound === 'custom' && (
-                <div className={styles.customSoundFileSection}>
-                  <div className={styles.fieldHeader}>
-                    <span className="codicon codicon-file-media" />
-                    <span className={styles.fieldLabel}>{t('settings.basic.soundNotification.customSound')}</span>
-                  </div>
-                  <div className={styles.nodePathInputWrapper}>
-                    <input
-                      type="text"
-                      className={styles.nodePathInput}
-                      placeholder={t('settings.basic.soundNotification.customSoundPlaceholder')}
-                      value={customSoundPath}
-                      onChange={(e) => onCustomSoundPathChange(e.target.value)}
-                    />
-                    <button
-                      className={styles.saveBtn}
-                      onClick={onBrowseSound}
-                      title={t('settings.basic.soundNotification.browse')}
-                    >
-                      <span className="codicon codicon-folder-opened" />
-                    </button>
-                    <button
-                      className={styles.saveBtn}
-                      onClick={onSaveCustomSoundPath}
-                    >
-                      {t('common.save')}
-                    </button>
-                  </div>
-                  <small className={styles.formHint}>
-                    <span className="codicon codicon-info" />
-                    <span>{t('settings.basic.soundNotification.customSoundHint')}</span>
-                  </small>
+              {soundControls && <>
+                <div className={styles.fieldHeader}>
+                  <span className="codicon codicon-library" />
+                  <span className={styles.fieldLabel}>{t('settings.basic.soundNotification.selectSound')}</span>
                 </div>
-              )}
+                <SoundSelectUpward
+                  value={soundControls.selectedSound}
+                  onChange={soundControls.onSelectedSoundChange}
+                  options={soundOptions}
+                  onTestSound={soundControls.onTestSound}
+                  testSoundLabel={t('settings.basic.soundNotification.testSound')}
+                />
+
+                {soundControls.selectedSound === 'custom' && (
+                  <div className={styles.customSoundFileSection}>
+                    <div className={styles.fieldHeader}>
+                      <span className="codicon codicon-file-media" />
+                      <span className={styles.fieldLabel}>{t('settings.basic.soundNotification.customSound')}</span>
+                    </div>
+                    <div className={styles.nodePathInputWrapper}>
+                      <input
+                        type="text"
+                        className={styles.nodePathInput}
+                        placeholder={t('settings.basic.soundNotification.customSoundPlaceholder')}
+                        value={soundControls.customSoundPath}
+                        onChange={(e) => soundControls.onCustomSoundPathChange(e.target.value)}
+                      />
+                      <button
+                        className={styles.saveBtn}
+                        onClick={soundControls.onBrowseSound}
+                        title={t('settings.basic.soundNotification.browse')}
+                      >
+                        <span className="codicon codicon-folder-opened" />
+                      </button>
+                      <button
+                        className={styles.saveBtn}
+                        onClick={soundControls.onSaveCustomSoundPath}
+                      >
+                        {t('common.save')}
+                      </button>
+                    </div>
+                    <small className={styles.formHint}>
+                      <span className="codicon codicon-info" />
+                      <span>{t('settings.basic.soundNotification.customSoundHint')}</span>
+                    </small>
+                  </div>
+                )}
+              </>}
             </>
           )}
         </div>

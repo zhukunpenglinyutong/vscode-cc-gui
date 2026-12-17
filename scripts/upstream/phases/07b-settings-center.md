@@ -55,3 +55,17 @@ G6–G12 开发及本机无界面验证完成，等待[人工验收](../verify-s
 - MCP 内置模板仅供预览，在线市场走显式外链，离线隐藏。无远程自动安装或运行。Skills 仅一级目录，Claude 用 .disabled，Codex 写本机配置。Agents 为全局，提示词分范围，支持复制，不做自动注入和批量导入。
 - SDK 离线只读。写入测试用假 npm 和故障注入。复杂、损坏或含符号链接的 SDK 树不可直接更换。替换使用同一文件系统内两次重命名及失败补偿，进程异常中断可能需要从保留的备份人工恢复。使用新 SDK 需重新加载窗口。
 - 命令、19 步手测、逐项预期与回退见 [隔离验收](../verify-settings-center.md)。同版本降级只恢复扩展文件，配置按测试副本或用户选择的备份恢复。真实窗口效果、系统集成及其他操作系统待验。
+
+## G+ 设置页截图复核
+
+上游仍为 JetBrains v0.7。对照上游原始组件和 VS Code 实际挂载路径，本轮修正如下。原 G+ 打包记录只描述当时的预览包。
+
+| 入口 | 控制行为的模块 | 失败保护和回归测试 |
+| --- | --- | --- |
+| 界面语言 | SettingsStore 按手动语言或 `vscode.env.language` 决定，十种语言的选项标明 VS Code | basic-settings-gplus 检查取消手动选择后两页收到同一语言，basicSettings 检查保存失败不替换原选择 |
+| 消息缩放与通知 | NotificationChoices 使用共享 ListboxSelect 和 NotificationSettingsGroup，ChatPreferences 负责保存。只在启用相应通知后显示失焦选项 | interactions 检查保存失败时缩放、开关不变，乱序和过期回执不改变结果 |
+| Claude Code SDK | ManagedSdk 只在旧安装及其备份中识别 npm 的 `node_modules/.bin` 相对链接。链接目标必须是同一 node_modules 下已遍历的普通文件，链接文本参与写前复核。新安装的暂存树仍禁用链接 | managed-sdk-gplus 复现旧版把有效链接判为 unsafe，检查越界、断链、目标变化时保留原 SDK。ManagedSdk.test 覆盖检测失败后卡片仍可刷新、没有写入按钮以及过期回执 |
+| 临时隐藏 | SettingsCenter 过滤提示词库、增强提示词和 Commit AI。旧入口回到基础配置。BehaviorTab 隐藏未开放的 SCM 生成开关 | usage 和 basicSettings 检查 11 项导航、隐藏的初始页和行为页。编辑器、协议和已有配置保留 |
+| 官方交流群 | 复用 CommunitySection 和包内 wxq.png，保留 VS Code 项目、问题反馈和 JetBrains 项目入口 | advancedSettings 检查初次加载不请求外链，点击反馈后才发送对应的链接 |
+
+[手工检查](../verify-settings-center.md)仍需在实际 VS Code 窗口核对原生通知及交互。二维码指向公众号，入群流程另用微信确认。

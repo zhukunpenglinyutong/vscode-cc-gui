@@ -58,6 +58,7 @@ it('G7 keeps session cwd read-only and preserves environment drafts across confl
 it('G7 applies only host-confirmed behavior changes and aborts dialogs on unmount', () => {
   const { view, last, reply } = setup();
   fireEvent.click(view.getByText('Behavior'));
+  expect(view.container.querySelector('.codicon-git-commit')).toBeNull();
   const button = view.getByText('⌘/Ctrl+Enter to Send');
   fireEvent.click(button);
   const save = last();
@@ -89,4 +90,17 @@ it('G7 applies appearance locally and keeps permission timeout unchanged on fail
   reply({ ...change, ok: false, reason: 'failed' });
   expect(view.getByDisplayValue('300')).toBeTruthy();
   expect(view.getByRole('alert')).toBeTruthy();
+});
+
+it('offers Follow VS Code and waits for the host before replacing a manual selection', () => {
+  localStorage.setItem('languageSelectionMode', 'manual');
+  const { view, last, reply } = setup();
+  const language = view.getAllByRole('combobox')[0];
+  fireEvent.click(language);
+  fireEvent.click(view.getByRole('option', { name:'Follow VS Code' }));
+  expect(last()).toMatchObject({key:'language',value:''});
+  expect(language.textContent).toBe('English');
+  reply({...last(), ok:false, reason:'conflict'});
+  expect(language.textContent).toBe('English');
+  expect(localStorage.getItem('languageSelectionMode')).toBe('manual');
 });

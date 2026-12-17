@@ -1,30 +1,32 @@
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import {
-  keys, labels, readNotifications, saveNotification, type Choices,
-} from './chatPreferences';
+import { readNotifications, saveNotification, type Choices } from './chatPreferences';
 import { getChatZoom, saveChatZoom, subscribeChatZoom } from '../webview/src/utils/chatZoomPreference';
-import './chatPreferences.css';
+import { NotificationSettingsGroup } from '../webview/src/components/settings/BasicConfigSection/NotificationSettingsGroup';
+import ListboxSelect from '../webview/src/components/settings/shared/ListboxSelect';
+import styles from '../webview/src/components/settings/BasicConfigSection/style.module.less';
 
-function DisplayChoices() {
+function MessageZoom() {
   const { t } = useTranslation();
   const [zoom, setZoom] = useState(getChatZoom);
   useEffect(() => subscribeChatZoom(setZoom), []);
-  const percentages = new Set([50, 75, 90, 100, 110, 125, 150, 175, 200, Math.round(zoom * 100)]);
-  return <>
-    <label>
-      {t('chatPreferences.zoom')}
-      <select value={Math.round(zoom * 100)} onChange={e => saveChatZoom(Number(e.target.value) / 100)}>
-        {[...percentages].sort((a,b) => a-b).map(value =>
-          <option key={value} value={value}>{value}%</option>)}
-      </select>
-    </label>
-  </>;
+  const current = Math.round(zoom * 100);
+  const percentages = new Set([50, 75, 90, 100, 110, 125, 150, 175, 200, current]);
+  const label = t('chatPreferences.zoom');
+  return <div className={styles.fontSizeSection}>
+    <div className={styles.fieldHeader}>
+      <span className="codicon codicon-zoom-in" />
+      <span className={styles.fieldLabel}>{label}</span>
+    </div>
+    <ListboxSelect ariaLabel={label} value={String(current)}
+      options={[...percentages].sort((a, b) => a - b).map(value => ({ value: String(value), label: value + '%' }))}
+      onChange={value => saveChatZoom(Number(value) / 100)} />
+  </div>;
 }
 
 export function NotificationChoices() {
   const { t } = useTranslation();
-  const [choices, setChoices] = useState<Choices>({});
+  const [choices, setChoices] = useState<Choices>();
   const [loadingFailed, setLoadingFailed] = useState(false);
   const [pending, setPending] = useState(false);
   useEffect(() => {
@@ -38,13 +40,22 @@ export function NotificationChoices() {
     setPending(false);
   }
 
-  return <section className="chat-preferences">
-    <DisplayChoices />
-    {loadingFailed ? <p role="alert">{t('chatPreferences.read')}</p> : keys.map(key =>
-      <label key={key}>
-        {t('settings.basic.' + labels[key])}
-        <input type="checkbox" name={key} checked={choices[key] ?? false}
-          disabled={pending || choices[key] === undefined} onChange={e => change(key, e.target.checked)} />
-      </label>)}
-  </section>;
+  return <>
+    <MessageZoom />
+    {loadingFailed ? <p role="alert">{t('chatPreferences.read')}</p> : <NotificationSettingsGroup
+      disabled={!choices || pending}
+      askUserQuestionNotificationEnabled={!!choices?.ask_user_question_notification_enabled}
+      onAskUserQuestionNotificationEnabledChange={value => change('ask_user_question_notification_enabled', value)}
+      askUserQuestionSoundNotificationEnabled={!!choices?.ask_user_question_sound_notification_enabled}
+      onAskUserQuestionSoundNotificationEnabledChange={value => change('ask_user_question_sound_notification_enabled', value)}
+      taskCompletionNotificationEnabled={!!choices?.task_completion_notification_enabled}
+      onTaskCompletionNotificationEnabledChange={value => change('task_completion_notification_enabled', value)}
+      soundNotificationEnabled={!!choices?.sound_notification_enabled}
+      onSoundNotificationEnabledChange={value => change('sound_notification_enabled', value)}
+      systemNotificationOnlyWhenUnfocused={!!choices?.system_notification_only_when_unfocused}
+      onSystemNotificationOnlyWhenUnfocusedChange={value => change('system_notification_only_when_unfocused', value)}
+      soundOnlyWhenUnfocused={!!choices?.sound_only_when_unfocused}
+      onSoundOnlyWhenUnfocusedChange={value => change('sound_only_when_unfocused', value)}
+    />}
+  </>;
 }

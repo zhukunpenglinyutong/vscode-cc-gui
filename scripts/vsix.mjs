@@ -1,3 +1,25 @@
+import { readdirSync } from 'node:fs';
+import manifest from '../package.json' with { type: 'json' };
+
+// Only count regular files for this exact extension version, even after older builds are moved away.
+export function versionedVsix(directory) {
+  const stem = `${manifest.name}-${manifest.version}`;
+  let highest = 0;
+  let latest;
+  for (const entry of readdirSync(directory, { withFileTypes: true })) {
+    if (!entry.isFile() || !entry.name.startsWith(stem)) continue;
+    const match = /^(?:-([2-9]|[1-9]\d+))?\.vsix$/.exec(entry.name.slice(stem.length));
+    if (!match) continue;
+    const build = Number(match[1] ?? 1);
+    if (Number.isSafeInteger(build) && build > highest) {
+      highest = build;
+      latest = entry.name;
+    }
+  }
+  const next = highest ? `${stem}-${highest + 1}.vsix` : `${stem}.vsix`;
+  return { latest, next };
+}
+
 const required = [
   'package.json', 'dist/extension.js', 'webview/dist/index.html',
   'webview/dist/assets/index.js', 'webview/dist/assets/style.css',

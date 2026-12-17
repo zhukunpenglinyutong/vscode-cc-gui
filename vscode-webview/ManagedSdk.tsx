@@ -60,7 +60,8 @@ function useManagedSdk() {
     if (!sendBridgeEvent('managed_sdk', JSON.stringify({ action, requestId, revision, version }))) {
       cancel();
       setAction(undefined);
-      setNotice('failed');
+      setSnapshot(undefined);
+      setNotice('disconnected');
     }
   }, [cancel]);
 
@@ -118,9 +119,10 @@ function useSdkLabels() {
       case 'busy': return label(reason, '请先结束任务，再刷新。', 'Finish active tasks and refresh.');
       case 'cancelled': return label(reason, '已取消，请刷新查看当前状态。', 'Cancelled. Refresh to check the current state.');
       case 'changed': return label(reason, '安装目录已发生变化或存在未保存内容。请检查后刷新。', 'Files changed or have unsaved edits. Review them and refresh.');
-      case 'unsafe': return label(reason, '请检查 SDK 文件完整性、目录权限和符号链接。', 'Check the SDK files, permissions and symbolic links.');
+      case 'unsafe': return label(reason, '无法确认已安装的版本。请检查 ~/.codemoss/dependencies/claude-sdk 中的文件、权限和符号链接，然后刷新。', 'Cannot verify the installed version. Check files, permissions and symbolic links in ~/.codemoss/dependencies/claude-sdk, then refresh.');
       case 'tool': return label(reason, '请先将 Node.js 和 npm 安装到系统标准目录。', 'Install Node.js and npm in a standard location.');
       case 'retained': return label(reason, '目录存在冲突。请检查 dependencies 下的 claude-sdk.backup-* 备份。', 'Directory conflict. Check claude-sdk.backup-* under dependencies.');
+      case 'disconnected': return label(reason, '无法连接到 VS Code，请重新打开设置后刷新。', 'Cannot reach VS Code. Reopen settings and refresh.');
       case 'timeout': return label(reason, '等待超时，请刷新查看当前状态。', 'Timed out. Refresh to check the current state.');
       default: return label('failed', '操作失败，请检查网络、npm 和目录权限后刷新。', 'Check the network, npm and directory permissions, then refresh.');
     }
@@ -153,38 +155,40 @@ function SdkPanel() {
   return <section className={styles.dependencySection} aria-busy={!!action}>
     <h3 className={styles.sectionTitle}>{t('settings.dependency.title')}</h3>
     <p className={styles.sectionDesc}>{t('settings.dependency.description')}</p>
-    <div className={styles.sdkWarningBar}>
-      <span className="codicon codicon-info" />
-      <span className={styles.warningText}>{label('policy', '仅可安装固定版本。更换和移除时，旧版改名保留在 ~/.codemoss/dependencies 下。',
-        'Only pinned versions can be installed. Replaced and removed SDKs are retained under ~/.codemoss/dependencies.')}</span>
-    </div>
-    <button className={styles.retryButton} onClick={refresh} disabled={!!action}>
-      <span className="codicon codicon-refresh" /> {label('refresh', '刷新', 'Refresh')}
-    </button>
-    {notice && <p role="status">{message(notice)} {snapshot?.backup}</p>}
-    {snapshot && <div className={styles.sdkList}>
+    <div className={styles.sdkList}>
       <div className={styles.sdkCard}>
         <div className={styles.sdkInfo}>
           <div className={styles.sdkName}>
             <span className={'codicon ' + (installed ? 'codicon-check' : 'codicon-package')} />
-            <span>Claude Agent SDK</span>
+            <span>{t('settings.dependency.claudeSdkName')}</span>
             <SdkStatusBadges installed={installed} installedVersion={installedVersion} />
+            <button type="button" className={styles.retryButton} onClick={refresh} disabled={!!action}>
+              <span aria-hidden="true" className="codicon codicon-refresh" /> {t('chat.refresh')}
+            </button>
           </div>
           <div className={styles.sdkDescription}>{t('settings.dependency.claudeSdkDescription')}</div>
-          <div className={styles.versionToolbar}>
-            <SdkVersionField selectedVersion={selected} versionOptions={snapshot.versions}
-              isVersionLoading={false} isAnyOperationInProgress={disabled}
-              targetVersionLabel={t('settings.dependency.targetVersionValue', { version: 'v' + selected })}
-              onVersionChange={setSelected} />
-            <SdkActions installed={installed} targetVersion={selected}
-              action={getVersionAction({ installed, installedVersion, requestedVersion: selected })}
-              isInstalling={!installed && action === 'install'} isUpdating={installed && action === 'install'}
-              isUninstalling={action === 'remove'} nodeAvailable={null} isAnyOperationInProgress={disabled}
-              onInstall={install} onUpdate={install} onUninstall={remove} />
-          </div>
+          {action === 'read' && <p className={styles.sdkNotice} role="status">{t('settings.dependency.loading')}</p>}
+          {notice && <p className={styles.sdkNotice} role={snapshot ? 'status' : 'alert'}>{message(notice)} {snapshot?.backup}</p>}
+          {snapshot && <div className={styles.versionControls}>
+            <div className={styles.versionToolbar}>
+              <SdkVersionField selectedVersion={selected} versionOptions={snapshot.versions}
+                isVersionLoading={false} isAnyOperationInProgress={disabled}
+                targetVersionLabel={t('settings.dependency.targetVersionValue', { version: 'v' + selected })}
+                onVersionChange={setSelected} />
+              <SdkActions installed={installed} targetVersion={selected}
+                action={getVersionAction({ installed, installedVersion, requestedVersion: selected })}
+                isInstalling={!installed && action === 'install'} isUpdating={installed && action === 'install'}
+                isUninstalling={action === 'remove'} nodeAvailable={null} isAnyOperationInProgress={disabled}
+                onInstall={install} onUpdate={install} onUninstall={remove} />
+            </div>
+            <div className={styles.versionMeta}>
+              {label('policy', '仅支持列表中的版本。更换或移除时，旧版会备份到 ~/.codemoss/dependencies 下。',
+                'Only listed versions are available. Replaced or removed SDKs are backed up under ~/.codemoss/dependencies.')}
+            </div>
+          </div>}
         </div>
       </div>
-    </div>}
+    </div>
     <div className={styles.sdkMigrationNote}>
       <span className="codicon codicon-arrow-right" />
       <div className={styles.migrationBody}>

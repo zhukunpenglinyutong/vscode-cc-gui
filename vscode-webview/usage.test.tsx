@@ -5,6 +5,8 @@ import { copyPoster } from '../webview/src/components/UsageStatistics/share/Shar
 import App from '../webview/src/App';
 import i18n from '../webview/src/i18n/config';
 import { Providers } from './testPage';
+import { useUIState } from '../webview/src/contexts/UIStateContext';
+import SettingsCenter from './SettingsCenter';
 
 const worker = vi.hoisted(() => ({ postMessage: vi.fn(), terminate: vi.fn(), onmessage: vi.fn() }));
 vi.mock('../webview/src/components/UsageStatistics/report.worker?worker&inline', () => ({
@@ -86,7 +88,7 @@ it('reports clipboard rejection without uploading or saving', async () => {
   expect(await copyPoster('data:image/png;base64,AQ==')).toBe(true);
 });
 
-it('exposes fourteen settings destinations at 320px, restores the previous section after usage and returns to chat', async () => {
+it('exposes eleven settings destinations at 320px, restores the previous section after usage and returns to chat', async () => {
   const width = window.innerWidth;
   try {
     window.innerWidth = 320;
@@ -95,7 +97,11 @@ it('exposes fourteen settings destinations at 320px, restores the previous secti
     fireEvent.click(await button('common.settings'));
     const basic = await button('settings.basic.title');
     expect(basic.getAttribute('aria-current')).toBe('page');
-    expect(document.querySelectorAll('.ccgui-center nav [role=button][aria-label]')).toHaveLength(14);
+    expect(document.querySelectorAll('.ccgui-center nav [role=button][aria-label]')).toHaveLength(11);
+    for (const key of ['settings.prompts','settings.promptEnhancer.title','settings.commit.title']) {
+      expect(view.queryByRole('button', {name:i18n.t(key)})).toBeNull();
+    }
+    expect(await button('settings.dependencies')).toBeTruthy();
     const toggle = document.querySelector('.ccgui-center nav [aria-expanded=false][title]');
     if(!toggle) throw Error('Expected collapsed sidebar');
     fireEvent.keyDown(toggle,{key:'Enter'});
@@ -109,4 +115,16 @@ it('exposes fourteen settings destinations at 320px, restores the previous secti
     fireEvent.click(await button('common.back'));
     expect(await button('common.settings')).toBeTruthy();
   } finally { window.innerWidth = width; }
+});
+
+it('falls back to basic settings for a hidden initial tab without requesting its data', async () => {
+  function Entry() {
+    const { settingsInitialTab, setSettingsInitialTab } = useUIState();
+    if (!settingsInitialTab) return <button onClick={() => setSettingsInitialTab('prompts')}>Open prompts</button>;
+    return <SettingsCenter currentProvider="claude" />;
+  }
+  const view = render(<Entry />, {wrapper:Providers});
+  fireEvent.click(await view.findByRole('button', {name:'Open prompts'}));
+  expect(view.getByRole('button', {name:i18n.t('settings.basic.title')}).getAttribute('aria-current')).toBe('page');
+  expect(commands.mock.calls.some(([line]) => line.startsWith('ecosystem_settings:'))).toBe(false);
 });

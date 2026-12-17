@@ -144,3 +144,20 @@ test('G7 saves approved host paths, rejects conflicting writes and sends font da
   assert.equal(next.values.uiFontConfig.effectiveMode,'followEditor');
   assert.equal(next.values.uiFontConfig.warningCode,'fontUnavailable');
 });
+
+test('clearing a manual language publishes the VS Code display language to every page', async t => {
+  const {page, vscode} = fixture(t);
+  const a = page(), b = page();
+  const first = await a.send();
+  const manual = await a.send('language', 'ja', first.revision);
+  vscode.env.language = 'zh-tw';
+  const follow = await a.send('language', '', manual.revision);
+  assert.equal(follow.ok, true);
+  for (const {messages} of [a, b]) {
+    const updates = messages.filter(m => m.name === 'applyIdeaLanguageConfig');
+    assert.equal(JSON.parse(updates[0].args[0]).language, 'ja');
+    assert.deepEqual(JSON.parse(updates[1].args[0]), {
+      source:'idea', language:'zh-TW', ideaLocale:'zh-tw', manuallySet:false,
+    });
+  }
+});

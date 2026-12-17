@@ -41,6 +41,7 @@ interface SettingsSidebarProps {
   onTabChange: (tab: SettingsTab) => void;
   isCollapsed: boolean;
   onToggleCollapse: () => void;
+  hiddenTabs?: readonly SettingsTab[];
   disabledTabs?: SettingsTab[];
   onDisabledTabClick?: (tab: SettingsTab) => void;
 }
@@ -50,6 +51,7 @@ const SettingsSidebar = ({
   onTabChange,
   isCollapsed,
   onToggleCollapse,
+  hiddenTabs = [],
   disabledTabs = [],
   onDisabledTabClick,
 }: SettingsSidebarProps) => {
@@ -106,11 +108,14 @@ const SettingsSidebar = ({
   return (
     <nav aria-label={t('settings.title')} className={`${styles.sidebar} ${isCollapsed ? styles.collapsed : ''}`}>
       <div className={styles.sidebarItems}>
-        {sidebarGroups.map((group) => (
-          <div key={group.key} className={styles.sidebarGroup}>
-            {group.items.map(renderItem)}
-          </div>
-        ))}
+        {sidebarGroups.map((group) => {
+          const visible = group.items.filter(item => !hiddenTabs.includes(item.key));
+          return visible.length > 0 && (
+            <div key={group.key} className={styles.sidebarGroup}>
+              {visible.map(renderItem)}
+            </div>
+          );
+        })}
       </div>
 
       {/* Collapse toggle button */}

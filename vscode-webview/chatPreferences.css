@@ -5,25 +5,12 @@
   gap: 10px;
   min-height: 36px;
   overflow-wrap: anywhere;
-}
-
-.chat-preferences label {
   padding: 6px 0;
   border-top: 1px solid var(--border-secondary);
   cursor: pointer;
 }
 
 .chat-preferences input { flex: none; accent-color: var(--vscode-focusBorder); }
-.chat-preferences select {
-  min-width: 0;
-  max-width: 60%;
-  font: inherit;
-  padding: 3px 4px;
-  color: var(--vscode-dropdown-foreground, var(--text-primary));
-  background: var(--vscode-dropdown-background, var(--bg-secondary));
-  border: 1px solid var(--border-secondary);
-  border-radius: 4px;
-}
 .ccgui-center { flex: 1; min-height: 0; width: 100%; }
 .ccgui-center main { min-width: 0; overflow-wrap: anywhere; }
 .ccgui-center main:focus { outline: none; }

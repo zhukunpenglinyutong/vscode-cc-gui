@@ -1,7 +1,7 @@
 {
   "raw": "25c7d523a8d7352ca5e73f0e1436929015a6a1f7",
   "patched": {
-    "webview": "c2ee4d6f60852d16fd95d6943645dea4a87d250a",
+    "webview": "52a463ba498197dd616f49f80c2f43ec06fcd1a1",
     "ai-bridge": "24937dfd79e5b427bf76265579594f41a045eecf"
   },
   "samples": {
@@ -342,12 +342,14 @@
         "webview/src/components/settings/BasicConfigSection/HistoryLoadTimeoutSetting.tsx",
         "webview/src/components/settings/BasicConfigSection/LanguageSection.tsx",
         "webview/src/components/settings/BasicConfigSection/MarkdownReviewSettings.tsx",
+        "webview/src/components/settings/BasicConfigSection/NotificationSettingsGroup.tsx",
         "webview/src/components/settings/BasicConfigSection/PermissionDialogTimeoutSetting.tsx",
+        "webview/src/components/settings/BasicConfigSection/ToggleSettingSection.tsx",
         "webview/src/components/settings/BasicConfigSection/UiFontSection.tsx",
         "webview/src/components/settings/BasicConfigSection/index.tsx",
         "webview/src/components/settings/BasicConfigSection/style.module.less"
       ],
-      "tests": "basic-settings-gplus、basicSettings、BasicConfigSection",
+      "tests": "basic-settings-gplus、basicSettings、BasicConfigSection、interactions",
       "retireWhen": "上游基础配置支持宿主校验、回执驱动与可选的 IDE 能力"
     },
     {
@@ -369,6 +371,25 @@
       ],
       "tests": "webview tsc、test:preview-ui、inspect-vsix",
       "retireWhen": "上游支持仓库外层适配组件从 webview 解析同一套类型"
+    },
+    {
+      "responsibility": "G+ 社区、SDK 及 VS Code 显示语言与通知文案",
+      "paths": [
+        "webview/src/components/settings/CommunitySection/index.tsx",
+        "webview/src/components/settings/CommunitySection/style.module.less",
+        "webview/src/components/settings/CourseBanner/style.module.less",
+        "webview/src/components/settings/DependencySection/style.module.less",
+        "webview/src/i18n/locales/es.json",
+        "webview/src/i18n/locales/fr.json",
+        "webview/src/i18n/locales/hi.json",
+        "webview/src/i18n/locales/ja.json",
+        "webview/src/i18n/locales/ko.json",
+        "webview/src/i18n/locales/pt-BR.json",
+        "webview/src/i18n/locales/ru.json",
+        "webview/src/i18n/locales/zh-TW.json"
+      ],
+      "tests": "advancedSettings、ManagedSdk、basicSettings、interactions",
+      "retireWhen": "上游允许为 VS Code 注入项目与反馈链接、平台名称和通知说明，并支持窄栏展示社区和 SDK 卡片"
     }
   ]
 }

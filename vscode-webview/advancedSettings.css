@@ -13,7 +13,3 @@
 .ccgui-rule button, .ccgui-advanced [role=alert] button { margin-left:6px; padding:5px 14px; border-radius:5px; border:0;
   color:var(--vscode-button-foreground); background:var(--vscode-button-background); cursor:pointer; }
 .ccgui-advanced button:disabled { opacity:.5; cursor:default; }
-.ccgui-link { width:100%; display:flex; align-items:center; gap:8px; padding:14px 0; background:none;
-  color:var(--text-primary); border:0; border-bottom:1px solid var(--border-primary); cursor:pointer; }
-.ccgui-link span:last-child { margin-left:auto; }
-.ccgui-link:hover { color:var(--vscode-textLink-activeForeground); }

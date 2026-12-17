@@ -339,8 +339,8 @@
       },
       "theme": {
         "label": "テーマ",
-        "system": "IDE のテーマに従う",
-        "systemDesc": "IDE のテーマに自動的に従う",
+        "system": "VS Code のテーマに従う",
+        "systemDesc": "VS Code のテーマに自動的に従う",
         "light": "ライト",
         "lightDesc": "爽やかで明るい、昼間の使用に適しています",
         "dark": "ダーク",
@@ -348,7 +348,7 @@
       },
       "language": {
         "label": "言語",
-        "followIde": "IDE に従う",
+        "followIde": "VS Code に従う",
         "simplifiedChinese": "简体中文",
         "traditionalChinese": "繁體中文",
         "english": "English",
@@ -493,21 +493,21 @@
         "label": "質問アラート音",
         "enabled": "有効",
         "disabled": "無効",
-        "hint": "有効にすると、Claude が質問した時に設定済みのアラート音を再生します。下のサウンド選択とフォーカス規則を使用します。"
+        "hint": "アシスタントが回答や承認を求めたときに通知音を鳴らします。"
       },
       "systemNotificationOnlyWhenUnfocused": {
-        "label": "IDE がフォーカスされていない時だけシステム通知を表示",
+        "label": "VS Code がフォーカスされていない時だけシステム通知を表示",
         "enabled": "有効",
         "disabled": "無効",
-        "hint": "有効にすると、タスク完了と質問のシステム通知は IDE がフォーカスされていない時だけ表示されます。"
+        "hint": "有効にすると、タスク完了と質問のシステム通知は VS Code がフォーカスされていない時だけ表示されます。"
       },
       "soundNotification": {
         "label": "タスク完了アラート音",
         "enabled": "有効",
         "disabled": "無効",
         "hint": "有効にすると、AI タスクが完了した時に通知音を再生します。画面から離れていても完了に気づけます。",
-        "onlyWhenUnfocused": "IDE がフォーカスされていない時だけアラート音を再生",
-        "onlyWhenUnfocusedHint": "有効にすると、タスク完了と質問のアラート音は IDE がフォーカスされていない時だけ再生されます。",
+        "onlyWhenUnfocused": "VS Code がフォーカスされていない時だけアラート音を再生",
+        "onlyWhenUnfocusedHint": "有効にすると、タスク完了と質問のアラート音は VS Code がフォーカスされていない時だけ再生されます。",
         "selectSound": "通知音",
         "soundDefault": "デフォルト",
         "soundChime": "チャイム",

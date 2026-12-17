@@ -47,3 +47,30 @@ it('G8 SDK shows offline status and disables writes', () => {
   expect(view.getByRole('button',{name:/uninstall/i}).hasAttribute('disabled')).toBe(true);
   expect(view.getByText(/offline/i)).toBeTruthy();
 });
+
+it('keeps Claude Code SDK visible without write actions on verification failure and recovers on refresh', () => {
+  const { view, last, reply } = setup();
+  const first = last();
+  reply({ requestId:first.requestId, status:'unsafe' });
+  expect(view.getByText('Claude Code SDK')).toBeTruthy();
+  expect(view.getByRole('alert').textContent).toMatch(/symbolic links/i);
+  expect(view.queryByRole('button', {name:/install/i})).toBeNull();
+  fireEvent.click(view.getByRole('button', {name:/refresh/i}));
+  const retry = last();
+  expect(retry.action).toBe('read');
+  reply({ requestId:first.requestId, version:'0.3.182' });
+  expect(view.queryByText('v0.3.182')).toBeNull();
+  reply({ requestId:retry.requestId, version:'0.3.182' });
+  expect(view.queryByRole('alert')).toBeNull();
+  expect(view.getByText('v0.3.182')).toBeTruthy();
+  expect(view.getByRole('button', {name:/uninstall/i})).toBeTruthy();
+});
+
+it('discards the old revision if a refresh cannot reach the host', () => {
+  const { view, last, reply } = setup();
+  reply({requestId:last().requestId, version:'0.3.311'});
+  window.sendToJava = () => false;
+  fireEvent.click(view.getByRole('button', {name:'Refresh'}));
+  expect(view.queryByRole('button', {name:/uninstall/i})).toBeNull();
+  expect(view.getByRole('alert')).toBeTruthy();
+});

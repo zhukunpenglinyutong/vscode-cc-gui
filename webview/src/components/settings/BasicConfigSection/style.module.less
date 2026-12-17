@@ -479,7 +479,15 @@
 }
 
 .toggleInput {
-  display: none;
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+}
+
+.toggleInput:disabled + .toggleSlider {
+  opacity: 0.55;
+  cursor: default;
 }
 
 .toggleSlider {
@@ -515,8 +523,9 @@
   }
 }
 
-.toggleInput:focus + .toggleSlider {
-  box-shadow: 0 0 0 2px rgba(0, 120, 212, 0.3);
+.toggleInput:focus-visible + .toggleSlider {
+  outline: 2px solid var(--vscode-focusBorder, var(--accent-primary));
+  outline-offset: 2px;
 }
 
 .toggleLabel {
