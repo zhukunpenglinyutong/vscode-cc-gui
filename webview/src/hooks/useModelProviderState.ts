@@ -25,7 +25,7 @@ import { useOmpRoles } from './providers/useCliModels';
 import { useDshProvider } from './providers/useDshProvider';
 import { useUsageTracking } from './providers/useUsageTracking';
 import { useProviderSettings } from './providers/useProviderSettings';
-import { useModelStatePersistence } from './providers/useModelStatePersistence';
+import { readInitialTabProvider, useModelStatePersistence } from './providers/useModelStatePersistence';
 import {
   applyCliModeSelect,
   applyModelSelect,
@@ -66,7 +66,7 @@ export interface UseModelProviderStateOptions {
  */
 export function useModelProviderState({ addToast, t }: UseModelProviderStateOptions) {
   // ── Cross-slice state owned by the orchestrator ──
-  const [currentProvider, setCurrentProvider] = useState('claude');
+  const [currentProvider, setCurrentProvider] = useState(() => readInitialTabProvider() ?? 'claude');
   const [permissionMode, setPermissionMode] = useState<PermissionMode>('default');
   const [codexCollaborationMode, setCodexCollaborationMode] = useState<CodexCollaborationMode>('default');
   const [codexApprovalPreset, setCodexApprovalPreset] = useState<CodexApprovalPreset>('request');

@@ -34,6 +34,12 @@ const STORAGE_KEY = 'model-selection-state';
 const REASONING_VALUES = ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'] as const;
 const CODEX_FAST_MODE_VALUES = ['normal', 'fast'] as const;
 
+export function readInitialTabProvider(): string | undefined {
+  const value = window.__INITIAL_TAB_PROVIDER__;
+  const id = typeof value === 'string' ? value.trim() : '';
+  return id === 'claude' || id === 'codex' || isCliOnlyProvider(id) ? id : undefined;
+}
+
 const getCustomModels = (key: string): { id: string }[] => {
   try {
     const raw = localStorage.getItem(key);
@@ -238,15 +244,10 @@ export function useModelStatePersistence(options: UseModelStatePersistenceOption
       // win over the global localStorage snapshot, which is shared across every
       // tab in the JCEF process and would otherwise cause every CC tab on
       // restart to be set to whichever provider was last saved by ANY tab.
-      const initialTabProvider = typeof window.__INITIAL_TAB_PROVIDER__ === 'string'
-        ? window.__INITIAL_TAB_PROVIDER__.trim()
-        : '';
+      const initialTabProvider = readInitialTabProvider();
       const initialTabModel = typeof window.__INITIAL_TAB_MODEL__ === 'string'
         ? window.__INITIAL_TAB_MODEL__.trim()
         : '';
-      const hasBackendProvider = initialTabProvider === 'claude'
-        || initialTabProvider === 'codex'
-        || isCliOnlyProvider(initialTabProvider);
       const hasBackendModel = initialTabModel.length > 0;
 
       let restoredProvider = 'claude';
@@ -361,7 +362,7 @@ export function useModelStatePersistence(options: UseModelStatePersistenceOption
         // Backend-supplied provider wins. We still fall through the rest of the
         // hydration so non-provider preferences (permission mode, reasoning
         // effort, codex fast mode, …) are restored from localStorage.
-        const providerCandidate = hasBackendProvider ? initialTabProvider : state.provider;
+        const providerCandidate = initialTabProvider ?? state.provider;
         if (['claude', 'codex'].includes(providerCandidate) || isCliOnlyProvider(providerCandidate)) {
           restoredProvider = providerCandidate;
           setCurrentProvider(providerCandidate);
@@ -497,7 +498,7 @@ export function useModelStatePersistence(options: UseModelStatePersistenceOption
           ? initialTabModel
           : state.geminiModel;
         applyGeminiModel(geminiModelCandidate);
-      } else if (hasBackendProvider) {
+      } else if (initialTabProvider) {
         // No localStorage yet (fresh user) but backend supplied a provider:
         // honor it so the tab starts with the right provider.
         restoredProvider = initialTabProvider;

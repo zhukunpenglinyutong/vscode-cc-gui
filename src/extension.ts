@@ -41,6 +41,10 @@ export function activate(context: vscode.ExtensionContext) {
       panel.openChatTab();
     }),
 
+    // A view title action can run while a different chat still has focus.
+    vscode.commands.registerCommand('ccGui.newTabFromMainView', () => panel.openTabFromSidebar('ccGui.mainView')),
+    vscode.commands.registerCommand('ccGui.newTabFromSecondaryView', () => panel.openTabFromSidebar('ccGui.secondaryView')),
+
     vscode.commands.registerCommand('ccGui.renameActiveChatTab', async () => {
       await panel.renameActiveChatTab();
     }),

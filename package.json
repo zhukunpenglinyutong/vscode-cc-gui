@@ -107,6 +107,16 @@
         "icon": "$(add)"
       },
       {
+        "command": "ccGui.newTabFromMainView",
+        "title": "%ccGui.command.newSession.title%",
+        "icon": "$(add)"
+      },
+      {
+        "command": "ccGui.newTabFromSecondaryView",
+        "title": "%ccGui.command.newSession.title%",
+        "icon": "$(add)"
+      },
+      {
         "command": "ccGui.renameActiveChatTab",
         "title": "%ccGui.command.renameActiveChatTab.title%",
         "category": "%ccGui.command.category%",
@@ -179,6 +189,10 @@
       }
     ],
     "menus": {
+      "commandPalette": [
+        { "command": "ccGui.newTabFromMainView", "when": "false" },
+        { "command": "ccGui.newTabFromSecondaryView", "when": "false" }
+      ],
       "editor/title": [
         {
           "command": "ccGui.openPanel",
@@ -232,8 +246,13 @@
       ],
       "view/title": [
         {
-          "command": "ccGui.newSession",
-          "when": "view == ccGui.mainView || view == ccGui.secondaryView",
+          "command": "ccGui.newTabFromMainView",
+          "when": "view == ccGui.mainView",
+          "group": "navigation"
+        },
+        {
+          "command": "ccGui.newTabFromSecondaryView",
+          "when": "view == ccGui.secondaryView",
           "group": "navigation"
         },
         {

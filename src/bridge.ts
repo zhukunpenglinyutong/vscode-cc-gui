@@ -90,7 +90,7 @@ import {
 } from './nodeRequirements';
 import { dedupeTextChunks } from './bridge/services/textChunkDedupe';
 
-type CreateTabCallback = () => void;
+type CreateTabCallback = (source: vscode.Webview) => void;
 
 const CCG_USER_INPUT_BY_SESSION_KEY = 'ccg.userInputBySession';
 
@@ -361,8 +361,8 @@ export class BridgeServer {
     binding.page.setTitle?.(title);
   }
 
-  getActiveProvider(): RuntimeProviderId {
-    return this._sessions.get(this._webview)?.provider ?? 'claude';
+  getActiveProvider(webview = this._webview): RuntimeProviderId {
+    return this._sessions.get(webview)?.provider ?? 'claude';
   }
 
   getSelectedModel(): string {
@@ -462,7 +462,7 @@ export class BridgeServer {
             this._refreshSlashCommands(next.page.view);
           }
         },
-        getActiveProvider: webview => this._sessions.get(webview)?.provider ?? 'claude',
+        getActiveProvider: webview => this.getActiveProvider(webview),
         getMode: webview => this._sessions.get(webview)?.mode,
         setSelectedModel: (model, webview) => {
           const binding = this._sessions.get(webview);
@@ -546,9 +546,7 @@ export class BridgeServer {
         frontendReady: (webview) => {
           this._handleFrontendReady(webview);
         },
-        createNewTab: () => {
-          this._createTabCallback?.();
-        },
+        createNewTab: webview => this._createTabCallback?.(webview),
         tabLoadingChanged: (content, webview) => {
           if (this._sessions.get(webview)?.webview === this._webview) this._handleTabLoadingChanged(content);
         },
@@ -617,10 +615,11 @@ export class BridgeServer {
     this._pushActiveFile(vscode.window.activeTextEditor, webview);
   }
 
-  registerWebview(webview: vscode.Webview, template?: SessionTemplate, setTitle?: (title: string) => void): string {
+  registerWebview(webview: vscode.Webview, template?: SessionTemplate, setTitle?: (title: string) => void,
+    source?: vscode.Webview): string {
     const binding = this._sessions.register(webview, this._workspacePath,
       this._state('working_directory', '') || this._workspacePath, this._state('permission_mode', 'default'),
-      this._state('reasoning_effort', ''), template);
+      this._state('reasoning_effort', ''), template, source);
     if (setTitle) binding.page.setTitle = setTitle;
     return binding.panelId;
   }

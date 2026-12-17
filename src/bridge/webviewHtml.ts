@@ -7,7 +7,7 @@ import { pageBootstrap } from './pageBootstrap';
 
 interface PageSeed {
   panelId: string;
-  restoredProvider?: RuntimeProviderId;
+  provider: RuntimeProviderId;
   display?: { chatZoom?: number; fontSizeLevel?: number };
   language: LanguageConfigPayload;
   dark: boolean;
@@ -33,7 +33,7 @@ export function webviewHtml(index: string, uri: string, source: string, seed: Pa
         window.__ccguiUltracodeSupported = ${serialize(seed.ultracode === true)};
         window.__INITIAL_DSH_PRESETS__ = ${serialize(getKnownDshPresetIds())};
         window.__ccguiCliModes = ${serialize(previewCliModes())};
-        window.__INITIAL_TAB_PROVIDER__ = ${serialize(seed.restoredProvider ?? 'claude')};
+        window.__INITIAL_TAB_PROVIDER__ = ${serialize(seed.provider)};
         window.__INITIAL_TAB_MODEL__ = ${serialize(template?.model ?? '')};
         window.__INITIAL_TAB_REASONING_EFFORT__ = ${serialize(template?.reasoningEffort ?? null)};
         window.__CCGUI_DRAFT_CACHE_KEY__ = ${serialize(panelId)};

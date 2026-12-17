@@ -3,11 +3,12 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
+import manifest from '../package.json' with { type: 'json' };
 import { delayedReply } from './test/delayed-reply.mjs';
 import { activatePreview, openPage, waitFor } from './test/runtime-c-host.mjs';
 
 async function nativePage(t, legacy, workspaceState) {
-  const { bridge, vscode, root, children } = activatePreview(t, process.env.CCGUI_PACKAGED, legacy);
+  const { bridge, vscode, root, children, commands, providers } = activatePreview(t, process.env.CCGUI_PACKAGED, legacy);
   if (workspaceState) bridge.context.workspaceState = workspaceState;
   vscode.workspace.isTrusted = true;
   const page = openPage(bridge);
@@ -17,7 +18,8 @@ async function nativePage(t, legacy, workspaceState) {
     .map(message => JSON.parse(message.args[0]));
   const receipts = () => events('onCodexInteractionResponse');
   const done = () => waitFor('native operation to finish', () => !page.active().length);
-  return { ...page, events, receipts, done, native: bridge._codex, children, bridge, cwd: join(root, 'P') };
+  return { ...page, events, receipts, done, native: bridge._codex, children, bridge, cwd: join(root, 'P'),
+    vscode, commands, providers };
 }
 
 const fullAuto = { permissionMode: 'bypassPermissions', collaborationMode: 'default',
@@ -27,6 +29,79 @@ function workspacePreferences() {
   const values = new Map();
   return { get: key => values.get(key), update: async (key, value) => values.set(key, structuredClone(value)) };
 }
+
+function tabSurfaces(p) {
+  const tabs = [];
+  const subscribe = () => ({ dispose() {} });
+  function surface(viewType, webview) {
+    const messages = [];
+    return {
+      viewType, visible: true, messages,
+      webview: Object.assign(webview, {
+        asWebviewUri: () => 'https://test.invalid', cspSource: 'https://test.invalid', onDidReceiveMessage: subscribe,
+      }),
+      onDidChangeVisibility: subscribe, onDidChangeViewState: subscribe, onDidDispose: subscribe,
+    };
+  }
+  p.vscode.window.createWebviewPanel = () => {
+    const tab = surface('ccGui.chatTab', { postMessage: message => tab.messages.push(message) });
+    tabs.push(tab);
+    return tab;
+  };
+  const sidebar = (id, page) => p.providers.get(id).resolveWebviewView(surface(id, page.binding().webview));
+  const titleButton = id => {
+    const item = manifest.contributes.menus['view/title'].find(entry => entry.group === 'navigation' && entry.when.includes(id));
+    p.commands.get(item.command)();
+  };
+  return { tabs, sidebar, titleButton };
+}
+
+test('new tabs use their issuing page and saved Codex options without joining its running turn', async t => {
+  const p = await nativePage(t, false, workspacePreferences());
+  const { tabs, sidebar, titleButton } = tabSurfaces(p);
+  sidebar('ccGui.mainView', p);
+  assert.ok(await p.send('set_model', 'gpt-6.3-astra'));
+  assert.ok(await p.send('set_reasoning_effort', 'xhigh'));
+  assert.ok(await p.send('codex_update_settings', { settings: fullAuto }));
+  assert.ok(await p.send('send_message', { text: 'hold' }));
+  await waitFor('Codex turn', () => !!p.binding().sessionId);
+  const original = p.binding();
+  const pending = p.active();
+  const other = openPage(p.bridge);
+  sidebar('ccGui.secondaryView', other);
+  await other.reload();
+  assert.equal(await p.send('create_new_tab', {}, 0), undefined);
+  assert.equal(tabs.length, 0);
+  assert.ok(await p.send('create_new_tab', { provider: 'claude' }));
+  const checkTab = async tab => {
+    const binding = p.bridge._sessions.get(tab.webview);
+    assert.equal(binding.provider, 'codex');
+    assert.notEqual(binding.panelId, original.panelId);
+    assert.equal(binding.sessionId, '');
+    if (process.env.CCGUI_PACKAGED) assert.match(tab.webview.html, /window\.__INITIAL_TAB_PROVIDER__ = "codex"/);
+    await p.bridge.handleWebviewMessage({ type: 'page_open', epoch: 1 }, tab.webview);
+    await p.bridge.handleWebviewMessage({ type: 'bridge', epoch: 1, revision: 1, payload: 'frontend_ready:' }, tab.webview);
+    const last = name => JSON.parse(tab.messages.findLast(message => message.name === name).args[0]);
+    assert.deepEqual(last('onCodexInteractionResponse').selection, fullAuto);
+    const state = last('applyBackendTabState');
+    assert.equal(state.provider, 'codex');
+    assert.equal(state.model, 'gpt-6.3-astra');
+    assert.equal(state.reasoningEffort, 'xhigh');
+    assert.equal(state.permissionMode, fullAuto.permissionMode);
+  };
+  await checkTab(tabs[0]);
+  p.commands.get('ccGui.newSession')();
+  await checkTab(tabs[1]);
+  titleButton('ccGui.secondaryView');
+  assert.equal(p.bridge._sessions.get(tabs[2].webview).provider, 'claude');
+  titleButton('ccGui.mainView');
+  await checkTab(tabs[3]);
+  assert.equal(p.binding(), original);
+  assert.deepEqual(p.active(), pending);
+  assert.equal(other.binding().mode, 'default');
+  assert.ok(await p.send('codex_abort_turn'));
+  await p.done();
+});
 
 test('Codex restores workspace choices on entry and new chats without mutating open pages', async t => {
   const p = await nativePage(t, false, workspacePreferences());

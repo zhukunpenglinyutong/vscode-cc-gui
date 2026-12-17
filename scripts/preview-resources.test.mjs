@@ -1,20 +1,43 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { loadHost } from './test/load-host.mjs';
+import { bridgeFixture } from './test/bridge-fixture.mjs';
 
-test('VS Code loads ESM and CSS from the local resource root after the host identity seed', () => {
+function previewPanel() {
   const index = '<html><head><script type="module" src="./assets/index.js"></script>'
     + '<link rel="stylesheet" href="./assets/style.css"></head><body><div id="app"></div></body></html>';
   const { CcGuiPanel } = loadHost('src/panel.ts', { Uri: { joinPath() {} } }, {
     fs: { existsSync: () => true, readFileSync: () => index },
   });
-  const bridge = { onCreateTab() {}, registerWebview: () => 'panel-id', getLanguageConfig: () => ({ language: '</script>' }) };
-  const html = new CcGuiPanel({ extensionPath: '.' }, bridge)._getHtml({
+  const { bridge, webview, state } = bridgeFixture('/project');
+  bridge.getLanguageConfig = () => ({ language: '</script>' });
+  bridge.supportsUltracode = () => false;
+  const tab = {
     asWebviewUri: () => 'https://local/resource', cspSource: 'https://local',
-  });
+  };
+  const panel = new CcGuiPanel({ extensionPath: '.' }, bridge);
+  return { tab, panel, bridge, webview, state };
+}
+
+test('the HTML uses the new tab binding even if the source switches provider before mount', () => {
+  const { tab, panel, bridge, webview, state } = previewPanel();
+  state.set('ccg.permission_mode', 'bypassPermissions');
+  state.set('ccg.reasoning_effort', 'max');
+  bridge._switch(bridge._sessions.get(webview), 'kimi');
+  bridge.registerWebview(tab, undefined, undefined, webview);
+  bridge._switch(bridge._sessions.get(webview), 'claude');
+  assert.match(panel._getHtml(tab), /window\.__INITIAL_TAB_PROVIDER__ = "kimi"/);
+  assert.equal(bridge._sessions.get(tab).mode, 'default');
+  assert.equal(bridge._sessions.get(tab).effort, '');
+});
+
+test('VS Code loads ESM and CSS from the local resource root after the host identity seed', () => {
+  const { tab, panel } = previewPanel();
+  const html = panel._getHtml(tab);
   assert.match(html, /type="module" src="https:\/\/local\/resource\/assets\/index.js"/);
   assert.match(html, /href="https:\/\/local\/resource\/assets\/style.css"/);
   assert.match(html, /worker-src blob:/);
+  assert.match(html, /window\.__INITIAL_TAB_PROVIDER__ = "claude"/);
   assert.doesNotMatch(html, /script-src[^;]*'unsafe-inline'|cc-gui-webview\.local/);
   const nonce = html.match(/script-src 'nonce-([^']+)'/)?.[1];
   assert.ok(nonce && html.includes('<script nonce="' + nonce + '">'));

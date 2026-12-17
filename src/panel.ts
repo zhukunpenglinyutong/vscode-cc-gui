@@ -24,13 +24,11 @@ export class CcGuiPanel implements vscode.WebviewViewProvider {
       context.subscriptions.push(vscode.window.registerWebviewPanelSerializer('ccGui.chatTab', {
         deserializeWebviewPanel: async (panel, state: unknown) => {
           this._configureWebview(panel.webview);
-          this._bindTab(panel, undefined, state);
+          this._bindTab(panel, { state });
         },
       }));
     }
-    bridge.onCreateTab(() => {
-      this.openChatTab();
-    });
+    bridge.onCreateTab(source => this.openChatTab(undefined, undefined, source));
   }
 
   resolveWebviewView(webviewView: vscode.WebviewView, context?: vscode.WebviewViewResolveContext<unknown>) {
@@ -85,7 +83,12 @@ export class CcGuiPanel implements vscode.WebviewViewProvider {
     return undefined;
   }
 
-  openChatTab(title?: string, template?: SessionTemplate): void {
+  openTabFromSidebar(viewType: string): void {
+    const view = Array.from(this._sidebarViews).find(view => view.viewType === viewType && view.visible);
+    if (view) this.openChatTab(undefined, undefined, view.webview);
+  }
+
+  openChatTab(title?: string, template?: SessionTemplate, source = this._activeWebview): void {
     // Prefer the same editor group as the current chat panel so "+" opens a
     // native stacked tab (like Claude Code / editor tabs), not a side-by-side
     // split. Fall back to Active when the first tab is opened from the sidebar.
@@ -100,13 +103,15 @@ export class CcGuiPanel implements vscode.WebviewViewProvider {
       { viewColumn, preserveFocus: false },
       { ...this._webviewOptions(), retainContextWhenHidden: true }
     );
-    this._bindTab(panel, template);
+    this._bindTab(panel, { template, source });
   }
 
-  private _bindTab(panel: vscode.WebviewPanel, template?: SessionTemplate, state?: unknown) {
+  private _bindTab(panel: vscode.WebviewPanel, { template, state, source }: {
+    template?: SessionTemplate; state?: unknown; source?: vscode.Webview;
+  }) {
     panel.iconPath = vscode.Uri.joinPath(this.context.extensionUri, 'media', 'icon-small.svg');
     const initialTitle = panel.title;
-    this.bridge.registerWebview(panel.webview, template, title => { panel.title = clampTitle(title || initialTitle); });
+    this.bridge.registerWebview(panel.webview, template, title => { panel.title = clampTitle(title || initialTitle); }, source);
     const messageDisposables = this._bindWebview(panel.webview, panel);
     messageDisposables.push(registerChatSurface(panel.webview, this.context.globalState, {
       current: () => this.bridge.capturePage(panel.webview),
@@ -208,7 +213,7 @@ export class CcGuiPanel implements vscode.WebviewViewProvider {
 
   private _getHtml(webview: vscode.Webview, template?: SessionTemplate, state?: unknown): string {
     const panelId = this.bridge.registerWebview(webview, template);
-    const restoredProvider = state && !template ? this.bridge.restorePage(webview, state) : undefined;
+    if (state && !template) this.bridge.restorePage(webview, state);
     const indexPath = path.join(this.context.extensionPath, 'webview', 'dist', 'index.html');
     if (!fs.existsSync(indexPath)) {
       return this._getLoadingHtml();
@@ -218,7 +223,8 @@ export class CcGuiPanel implements vscode.WebviewViewProvider {
     const kind = vscode.window?.activeColorTheme?.kind;
     return webviewHtml(fs.readFileSync(indexPath, 'utf8'), uri.toString(), webview.cspSource, {
       display: this.context.globalState && chatDisplay(this.context.globalState),
-      panelId, template, restoredProvider, ultracode: this.bridge.supportsUltracode?.(), language: this.bridge.getLanguageConfig(),
+      panelId, template, provider: this.bridge.getActiveProvider(webview),
+      ultracode: this.bridge.supportsUltracode?.(), language: this.bridge.getLanguageConfig(),
       dark: kind !== vscode.ColorThemeKind?.Light && kind !== vscode.ColorThemeKind?.HighContrastLight,
     });
   }

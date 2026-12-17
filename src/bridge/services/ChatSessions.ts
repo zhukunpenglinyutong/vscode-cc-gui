@@ -95,13 +95,17 @@ export class ChatSessions {
 
   get pages() { return this.bindings.values(); }
 
-  register(webview: Webview, workspace: string, cwd: string, mode: string, effort: string, template?: SessionTemplate) {
+  register(webview: Webview, workspace: string, cwd: string, mode: string, effort: string, template?: SessionTemplate,
+    source?: Webview) {
     const existing = this.get(webview);
     if (existing) return existing;
+    // A new tab inherits only the channel. Its runtime restores confirmed preferences on frontend_ready.
+    const provider = template?.provider ?? this.get(source)?.provider ?? 'claude';
     const binding: ChatBinding = {
       page: new PageChannel(webview), panelId: randomUUID(), webview, generation: 1, workspace, cwd: template?.cwd || cwd,
-      provider: template?.provider ?? 'claude', model: template?.model ?? '',
-      mode: template?.permissionMode || mode, effort: template?.reasoningEffort ?? effort,
+      provider, model: template?.model ?? '',
+      mode: template?.permissionMode || (provider === 'claude' ? mode : 'default'),
+      effort: template?.reasoningEffort ?? (provider === 'claude' ? effort : ''),
       sessionId: '', status: 'Idle',
     };
     this.bindings.set(webview, binding);
