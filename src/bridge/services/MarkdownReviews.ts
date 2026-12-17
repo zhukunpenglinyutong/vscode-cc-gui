@@ -1,3 +1,4 @@
+import { cliEnabled } from '../../cli/cliTools';
 import { realpathSync } from 'fs';
 import * as vscode from 'vscode';
 import { callWindowFunction } from '../handlers/helpers';
@@ -30,7 +31,7 @@ function identity(binding: ChatBinding) {
 }
 
 function trusted(binding: ChatBinding) {
-  return (binding.provider === 'claude' || binding.provider === 'codex')
+  return (binding.provider === 'claude' || binding.provider === 'codex' || cliEnabled(binding.provider))
     && !!trustedClaudeDirectory(binding.workspace, binding.cwd, vscode.workspace.isTrusted);
 }
 

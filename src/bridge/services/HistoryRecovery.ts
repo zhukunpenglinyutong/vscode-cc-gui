@@ -6,9 +6,11 @@ import type { ChatBinding } from './ChatSessions';
 import { requestObject } from './chatRequest';
 import { claudeConfigDirectory } from './claudeConfigDirectory';
 import { isRecord } from './fileUndoPlan';
+import { isRuntimeProvider, type RuntimeProviderId } from '../../cli/cliTools';
+import { cliHistoryRoot } from './CliHistoryFiles';
 import { isValidSessionId } from './historyEntrypoint';
 
-export type HistorySnapshot = { rows: Record<string, unknown>[]; title: string; generated?: boolean; archived?: boolean };
+export type HistorySnapshot = { rows: Record<string, unknown>[]; title: string; generated?: boolean; model?: string; archived?: boolean };
 type Job = { requestId: string; generation: number; startup: boolean; messageCount: number };
 type Status = 'unloaded' | 'loading' | 'cancelled' | 'timeout' | 'missing' | 'failed' | 'loaded';
 const preferences = new Map([
@@ -17,8 +19,9 @@ const preferences = new Map([
   ['session_git_repository_matching_enabled', 'sessionGitRepositoryMatchingEnabled'],
 ]);
 
-function scope(binding: ChatBinding, provider: string) {
-  const root = provider === 'claude' ? claudeConfigDirectory() : process.env.CODEX_HOME;
+function scope(binding: ChatBinding, provider: RuntimeProviderId) {
+  const root = provider === 'claude' ? claudeConfigDirectory()
+    : provider === 'codex' ? process.env.CODEX_HOME : cliHistoryRoot(provider);
   return createHash('sha256').update(JSON.stringify([binding.workspace,binding.cwd,provider,root])).digest('hex');
 }
 
@@ -58,7 +61,7 @@ export class HistoryRecovery {
   bookmark(binding: ChatBinding, state: unknown) {
     if (!isRecord(state) || typeof state.ccguiPanel !== 'string' || !/^[a-f0-9-]{36}$/.test(state.ccguiPanel)) return;
     const item = this.context.workspaceState?.get<unknown>(key(state.ccguiPanel));
-    if (!isRecord(item) || (item.provider !== 'claude' && item.provider !== 'codex')
+    if (!isRecord(item) || (typeof item.provider !== 'string' || !isRuntimeProvider(item.provider))
       || typeof item.id !== 'string' || !isValidSessionId(item.id)) return;
     try {
       if (item.scope === scope(binding,item.provider)) return { id:item.id, provider:item.provider };

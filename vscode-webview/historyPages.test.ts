@@ -1,9 +1,10 @@
-import { registerHistoryPages, requestEarlier, commitHistoryPage } from './historyPages';
+import { cachedHistory, registerHistoryPages, requestEarlier, commitHistoryPage } from './historyPages';
 import type { ClaudeMessage } from '../webview/src/types';
 import { sent } from './testPage';
 import i18next from '../webview/src/i18n/config';
 
-it.each(['claude','codex'])('preserves the live %s row across a dropped batch, retry, and scroll anchoring',provider=>{
+it.each(['claude','codex','pi','gemini'])('preserves the live %s row across a dropped batch, retry, and scroll anchoring',provider=>{
+  window.__ccguiCliModes = { pi:['default'], gemini:['default'] };
   const info = { pageId:'one',provider,sessionId:'demo',mode:'replace' as const,
     totalTurns:31,fromTurn:1,toTurn:31,loadedMessageCount:60,hasMore:true };
   const earlier = {...info,pageId:'two',mode:'prepend',fromTurn:0,toTurn:1,hasMore:false,loadedMessageCount:1};
@@ -37,8 +38,9 @@ it.each(['claude','codex'])('preserves the live %s row across a dropped batch, r
   expect(rows[1].content).toBe('live tail');
   expect(streamingMessageIndexRef.current).toBe(1);
   expect(window.__prependedHistoryMessageCount).toBe(1);
-  commitHistoryPage(provider==='codex' ? window.__codexHistoryPageInfo ?? null : window.__claudeHistoryPageInfo ?? null);
+  commitHistoryPage(cachedHistory(provider) ?? null);
   expect(container.scrollTop).toBe(220);
   expect(window.sendToJava).toHaveBeenCalledWith(expect.stringContaining('history_render_complete:'));
+  delete window.__ccguiCliModes;
   dispose?.();
 });

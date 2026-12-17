@@ -1,5 +1,5 @@
 import { isHumanUserMessage } from '../../../src/bridge/services/historyPrompt';
-import { commitHistoryPage, requestEarlier } from '../../../vscode-webview/historyPages';
+import { cachedHistory, commitHistoryPage, requestEarlier } from '../../../vscode-webview/historyPages';
 import { useRequestRecords, RequestRecords } from './RequestJournal';
 import { Fragment, memo, useState, useEffect, useLayoutEffect, useRef, useMemo, useCallback, forwardRef, useImperativeHandle } from 'react';
 import type { TFunction } from 'i18next';
@@ -173,14 +173,15 @@ export const MessageList = memo(forwardRef<MessageListRevealHandle, MessageListP
     setHistoryPageInfo(null);
   }
 
-  const historyProvider = currentProvider === 'codex' || currentProvider === 'claude' ? currentProvider : null;
+  const historyProvider = currentProvider === 'codex' || currentProvider === 'claude'
+    || (currentProvider && window.__ccguiCliModes?.[currentProvider]) ? currentProvider : null;
   useLayoutEffect(() => {
     loadingEarlierHistoryRef.current = false;
     if (!historyProvider || !currentSessionId) return;
 
     // Page info can arrive before the list mounts. Read only the active
     // provider's cache and subscribe to its events before the first paint.
-    const cached = historyProvider === 'codex' ? window.__codexHistoryPageInfo : window.__claudeHistoryPageInfo;
+    const cached = cachedHistory(historyProvider);
     if (cached?.sessionId === currentSessionId) setHistoryPageInfo(cached);
 
     const finishPage = () => {

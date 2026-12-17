@@ -6,7 +6,7 @@ const HISTORY_TIMEOUT_MS = 45_000;
 
 export interface DshSessionListResult {
   success: boolean;
-  sessions: any[];
+  sessions: unknown[];
   total?: number;
   sessionCount?: number;
   error?: string;
@@ -25,10 +25,10 @@ export class DshHistoryReader {
   constructor(private readonly context: vscode.ExtensionContext) {}
 
   /** Sessions for one project, shaped like the other CLI readers. */
-  async getSessionsForProject(projectPath: string): Promise<DshSessionListResult> {
+  async getSessionsForProject(projectPath: string, signal?: AbortSignal): Promise<DshSessionListResult> {
     const result = await runDshBridgeCommand(this.context, 'listSessions', {
       payload: { cwd: projectPath || '' },
-      timeoutMs: HISTORY_TIMEOUT_MS,
+      signal, timeoutMs: HISTORY_TIMEOUT_MS,
     });
     if (!result.payload) {
       return {
@@ -39,7 +39,7 @@ export class DshHistoryReader {
     }
     const payload = result.payload;
     return {
-      success: payload.success === true,
+      success: payload.success === true && payload.provider === 'dsh' && Array.isArray(payload.sessions),
       sessions: Array.isArray(payload.sessions) ? payload.sessions : [],
       total: typeof payload.total === 'number' ? payload.total : undefined,
       sessionCount: typeof payload.sessionCount === 'number' ? payload.sessionCount : undefined,
@@ -48,14 +48,14 @@ export class DshHistoryReader {
   }
 
   /** One session's messages in the Claude-shaped JSON object list. */
-  async getSessionMessages(sessionId: string): Promise<Record<string, unknown>[]> {
+  async getSessionMessages(sessionId: string, _cwd?: string, signal?: AbortSignal): Promise<Record<string, unknown>[]> {
     const id = String(sessionId || '').trim();
     if (!id) {
       return [];
     }
     const result = await runDshBridgeCommand(this.context, 'loadSession', {
       payload: { sessionId: id },
-      timeoutMs: HISTORY_TIMEOUT_MS,
+      signal, timeoutMs: HISTORY_TIMEOUT_MS,
     });
     const payload = result.payload;
     if (!payload || payload.success !== true || payload.provider !== 'dsh'

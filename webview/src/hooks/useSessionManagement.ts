@@ -446,8 +446,8 @@ export function useSessionManagement({
   ) => {
     const session = historyDataRef.current?.sessions?.find(s => s.sessionId === sessionId);
     const effectiveProvider = provider || session?.provider || currentProvider || 'claude';
-    if (window.__ccguiPageState && effectiveProvider !== 'claude'
-      && (effectiveProvider !== 'codex' || currentProvider !== 'codex')) return;
+    if (window.__ccguiPageState && (effectiveProvider !== currentProvider
+      || (effectiveProvider !== 'claude' && effectiveProvider !== 'codex' && !window.__ccguiCliModes?.[effectiveProvider]))) return;
     const effectiveModel = (model || session?.model || '').trim();
     const effectiveAgent = (agent || session?.agent || '').trim();
 

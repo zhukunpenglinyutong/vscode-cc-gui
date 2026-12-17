@@ -2,6 +2,7 @@ import { BridgeContext, BridgeHandler, BridgeMessage } from '../types';
 import type { ChatBinding } from '../services/ChatSessions';
 import type { CodexHistory } from '../services/CodexHistory';
 import type { HistoryService } from '../services/HistoryService';
+import { isCliOnlyProvider, hasLocalHistorySupport } from '../../cli/cliTools';
 import { PreviewAnnotations } from '../services/PreviewAnnotations';
 
 const changes = new Set(['toggle_favorite','toggle_favorite_session','update_title','update_history_title','regenerate_session_title']);
@@ -15,6 +16,10 @@ export class PreviewHistoryHandler {
 
   handle(message: BridgeMessage, binding: ChatBinding) {
     const { event, content, webview } = message;
+    if (isCliOnlyProvider(binding.provider) && (event === 'load_history_data' || event === 'deep_search_history')) {
+      const current = () => this.trusted(binding) && binding.page.view === webview && binding.provider === content;
+      return current() && hasLocalHistorySupport(binding.provider) && this.history(webview).cli.list(binding.provider,webview,current);
+    }
     if (event === 'load_turn_directory' || event === 'load_history_turn') {
       return this.trusted(binding) && !!binding.turns?.directory(binding,content,event === 'load_history_turn');
     }
@@ -22,6 +27,7 @@ export class PreviewHistoryHandler {
       return this.trusted(binding) && !!binding.turns?.earlier(binding,content);
     }
     if (event === 'read_repository_history') {
+      if (isCliOnlyProvider(binding.provider)) return false;
       return this.trusted(binding) && this.history(webview).previewRepository(message,binding,this.native());
     }
     if (changes.has(event)) return this.annotate(message,binding);

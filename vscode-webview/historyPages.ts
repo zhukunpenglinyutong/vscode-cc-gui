@@ -5,11 +5,18 @@ import { isHumanUserMessage } from '../src/bridge/services/historyPrompt';
 
 type Options = Pick<UseWindowCallbacksOptions, 'currentSessionIdRef' | 'currentProviderRef' | 'setMessages'
   | 'streamingMessageIndexRef' | 'isStreamingRef' | 'messagesContainerRef' | 'addToast' | 't'>;
-type Info = CodexHistoryPageInfo & { provider: 'claude' | 'codex' };
+type Info = CodexHistoryPageInfo & { provider: string };
+let cliPage: Info | undefined;
+export function cachedHistory(provider: string) {
+  if (provider === 'claude') return window.__claudeHistoryPageInfo;
+  if (provider === 'codex') return window.__codexHistoryPageInfo;
+  return cliPage?.provider === provider ? cliPage : undefined;
+}
 const record = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 function validInfo(v: unknown): v is Info {
   return record(v) && typeof v.pageId === 'string' && !!v.pageId && typeof v.sessionId === 'string'
-    && (v.provider === 'claude' || v.provider === 'codex') && (v.mode === 'prepend' || v.mode === 'replace')
+    && typeof v.provider === 'string'
+    && (v.provider === 'claude' || v.provider === 'codex' || Object.hasOwn(window.__ccguiCliModes ?? {}, v.provider)) && (v.mode === 'prepend' || v.mode === 'replace')
     && typeof v.hasMore === 'boolean' && v.hasMore === (Number(v.fromTurn) > 0)
     && [v.totalTurns,v.fromTurn,v.toTurn,v.loadedMessageCount].every(n=>typeof n === 'number' && Number.isSafeInteger(n) && n >= 0)
     && Number(v.fromTurn) <= Number(v.toTurn) && Number(v.toTurn) <= Number(v.totalTurns);
@@ -48,7 +55,8 @@ export function requestEarlier(info: CodexHistoryPageInfo) {
 
 function publish(info: Info) {
   if (info.provider === 'claude') window.__claudeHistoryPageInfo = info;
-  else window.__codexHistoryPageInfo = info;
+  else if (info.provider === 'codex') window.__codexHistoryPageInfo = info;
+  else cliPage = info;
   window.dispatchEvent(new CustomEvent(info.provider+'-history-page-info', {detail:info}));
 }
 
@@ -87,7 +95,7 @@ function prepend(opts: Options, info: Info, rows: ClaudeMessage[]) {
 
 export function registerHistoryPages(opts: Options) {
   if (!window.__ccguiPageState) return;
-  const reset = () => { cancel(); anchor = undefined; };
+  const reset = () => { cancel(); anchor = undefined; cliPage = undefined; };
   const receive = (event: Event) => {
     const data: unknown = event instanceof CustomEvent ? event.detail : undefined;
     if (!record(data) || !validInfo(data.info)) return;
@@ -105,7 +113,7 @@ export function registerHistoryPages(opts: Options) {
     }
   };
   const error = () => opts.addToast(opts.t('history.loadFailed',{defaultValue:'Could not load earlier history. Please retry.'}),'error');
-  const events = ['claude-history-page-error','codex-history-page-error'];
+  const events = ['claude','codex', ...Object.keys(window.__ccguiCliModes ?? {})].map(id => id + '-history-page-error');
   for (const name of events) window.addEventListener(name,error);
   window.addEventListener('ccgui-history', receive);
   window.addEventListener('ccgui-binding',reset);

@@ -27,10 +27,9 @@ import { captureListedFile, matchesHistoryIdentity } from './historyDeletionFile
 import { HistoryDeletion, type HistoryDeleteList, type CheckHistoryBusy } from './historyDeletion';
 import { GrokHistoryReader } from './GrokHistoryReader';
 import { OmpHistoryReader } from './OmpHistoryReader';
-import { DshHistoryReader } from './DshHistoryReader';
-import { ZcodeHistoryReader } from './ZcodeHistoryReader';
 import { MiniMaxHistoryReader } from './MiniMaxHistoryReader';
-import { hasLocalHistorySupport, isRuntimeProvider, type RuntimeProviderId } from '../../cli/cliTools';
+import { CliHistory } from './CliHistory';
+import { isCliOnlyProvider, isRuntimeProvider, type RuntimeProviderId } from '../../cli/cliTools';
 import { inputKey, type ChatBinding } from './ChatSessions';
 import { normalizeCodexUserTextForHistory } from './codexHistoryUserText';
 import type { CodexHistory } from './CodexHistory';
@@ -61,6 +60,7 @@ export class HistoryService {
   private readonly callWebviewJson: CallWebviewJson;
   private readonly getWorkspacePath: () => string;
   private readonly deletion = new HistoryDeletion();
+  readonly cli: CliHistory;
   private readonly repositories = new RepositoryHistory(
     () => !!this.claudeDirectory && vscode.workspace.isTrusted
       && this.context.globalState.get('ccg.session_git_repository_matching_enabled') === true,
@@ -80,6 +80,7 @@ export class HistoryService {
     private readonly claudeDirectory?: () => string,
   ) {
     this.context = context;
+    this.cli = new CliHistory(context,getWorkspacePath);
     this.log = log;
     this.callWebviewJson = callWebviewJson;
     this.getWorkspacePath = getWorkspacePath;
@@ -324,46 +325,16 @@ export class HistoryService {
       this.loadCodexHistoryData(webview, listing);
       return;
     }
-    if (provider === 'grok') {
-      this.loadGrokHistoryData(webview);
-      return;
-    }
-    if (provider === 'omp') {
+    // The baseline OMP path also captures file revisions for legacy deletion.
+    if (provider === 'omp' && !this.claudeDirectory) {
       this.loadOmpHistoryData(webview, listing);
       return;
     }
-    if (provider === 'minimax') {
-      this.loadMiniMaxHistoryData(webview);
+    if (isCliOnlyProvider(provider)) {
+      void this.cli.list(provider,webview,()=>this.deletion.providerFor(webview,this.getWorkspacePath(),listing.listId) === provider);
       return;
     }
-    if (provider === 'dsh') {
-      // DSH history lives in the persistent host — fetched over RPC, async.
-      void this.loadDshHistoryData(webview);
-      return;
-    }
-    if (provider === 'zcode') {
-      // ZCode history is a live app-server query via channel-manager — async.
-      void this.loadZcodeHistoryData(webview);
-      return;
-    }
-    // Kimi / OpenCode / PI: chat works, but there is no local history reader yet.
-    // Must not fall through to Claude's ~/.claude/projects scan — that incorrectly
-    // shows Claude sessions under other CLI providers.
-    if (provider !== 'claude' && !hasLocalHistorySupport(provider)) {
-      this.log.appendLine(`[HISTORY] loadHistoryData: provider="${provider}" has no local history support`);
-      webview.postMessage({
-        type: 'history_data',
-        content: JSON.stringify({
-          success: true,
-          sessions: [],
-          total: 0,
-          favorites: {},
-          historyUnsupported: true,
-          provider,
-        }),
-      });
-      return;
-    }
+    if (provider !== 'claude') return;
     const projectsDir = this.getClaudeProjectsDir();
     const { favorites, vscTitles, generatedTitles } = this.annotations('claude').read();
 
@@ -490,137 +461,6 @@ export class HistoryService {
     return this.repositories.preview(message, binding, history);
   }
 
-  private async loadDshHistoryData(webview: vscode.Webview): Promise<void> {
-    try {
-      const { favorites, vscTitles } = this.annotations('dsh').read();
-      const reader = new DshHistoryReader(this.context);
-      const result = await reader.getSessionsForProject(this.getWorkspacePath());
-      const toIso = (value: unknown): string => {
-        const ms = typeof value === 'number' && Number.isFinite(value) ? value : 0;
-        return ms > 0 ? new Date(ms).toISOString() : new Date(0).toISOString();
-      };
-      const sessions = result.sessions.map((session: any) => ({
-        sessionId: session.sessionId,
-        // Prefer user-renamed titles so list and chat header stay in sync.
-        title: vscTitles[session.sessionId] || session.title,
-        messageCount: session.messageCount ?? 0,
-        lastTimestamp: toIso(session.lastTimestamp),
-        firstTimestamp: toIso(session.firstTimestamp),
-        cwd: session.cwd,
-        provider: 'dsh',
-        isFavorited: Boolean(favorites[session.sessionId]),
-        favoritedAt: favorites[session.sessionId]?.favoritedAt,
-      }));
-      webview.postMessage({
-        type: 'history_data',
-        content: JSON.stringify({
-          success: result.success,
-          sessions,
-          total: sessions.length,
-          favorites,
-          error: result.error,
-        }),
-      });
-    } catch (error: any) {
-      this.log.appendLine(`[BRIDGE] loadDshHistoryData error: ${error?.message || error}`);
-      webview.postMessage({
-        type: 'history_data',
-        content: JSON.stringify({
-          success: false,
-          sessions: [],
-          total: 0,
-          error: String(error?.message || error),
-        }),
-      });
-    }
-  }
-  private async loadZcodeHistoryData(webview: vscode.Webview): Promise<void> {
-    try {
-      const { favorites, vscTitles } = this.annotations('zcode').read();
-      const reader = new ZcodeHistoryReader(this.context);
-      const result = await reader.getSessionsForProject(this.getWorkspacePath());
-      const toIso = (value: unknown): string => {
-        const ms = typeof value === 'number' && Number.isFinite(value) ? value : 0;
-        return ms > 0 ? new Date(ms).toISOString() : new Date(0).toISOString();
-      };
-      const sessions = result.sessions.map((session) => ({
-        sessionId: session.sessionId,
-        // Prefer user-renamed titles so list and chat header stay in sync.
-        title: vscTitles[String(session.sessionId)] || session.title,
-        messageCount: session.messageCount ?? 0,
-        lastTimestamp: toIso(session.lastTimestamp),
-        firstTimestamp: toIso(session.firstTimestamp),
-        cwd: session.cwd,
-        provider: 'zcode',
-        isFavorited: Boolean(favorites[String(session.sessionId)]),
-        favoritedAt: favorites[String(session.sessionId)]?.favoritedAt,
-      }));
-      webview.postMessage({
-        type: 'history_data',
-        content: JSON.stringify({
-          success: result.success,
-          sessions,
-          total: sessions.length,
-          favorites,
-          error: result.error,
-        }),
-      });
-    } catch (error: any) {
-      this.log.appendLine(`[BRIDGE] loadZcodeHistoryData error: ${error?.message || error}`);
-      webview.postMessage({
-        type: 'history_data',
-        content: JSON.stringify({
-          success: false,
-          sessions: [],
-          total: 0,
-          error: String(error?.message || error),
-        }),
-      });
-    }
-  }
-
-  private loadGrokHistoryData(webview: vscode.Webview): void {
-    try {
-      const { favorites, vscTitles } = this.annotations('grok').read();
-      const reader = new GrokHistoryReader();
-      const workspace = this.getWorkspacePath();
-      const result = reader.getSessionsForProject(workspace);
-      const sessions = (result.sessions || []).map((session) => ({
-        sessionId: session.sessionId,
-        // Prefer user-renamed titles so list and chat header stay in sync.
-        title: vscTitles[session.sessionId] || session.title,
-        messageCount: session.messageCount,
-        lastTimestamp: new Date(session.lastTimestamp).toISOString(),
-        firstTimestamp: new Date(session.firstTimestamp).toISOString(),
-        cwd: session.cwd,
-        provider: 'grok',
-        isFavorited: Boolean(favorites[session.sessionId]),
-        fileSize: session.fileSize,
-      }));
-      webview.postMessage({
-        type: 'history_data',
-        content: JSON.stringify({
-          success: result.success,
-          sessions,
-          total: sessions.length,
-          favorites,
-          error: result.error,
-        }),
-      });
-    } catch (error: any) {
-      this.log.appendLine(`[BRIDGE] loadGrokHistoryData error: ${error?.message || error}`);
-      webview.postMessage({
-        type: 'history_data',
-        content: JSON.stringify({
-          success: false,
-          sessions: [],
-          total: 0,
-          error: String(error?.message || error),
-        }),
-      });
-    }
-  }
-
   private loadOmpHistoryData(webview: vscode.Webview, listing: HistoryDeleteList): void {
     try {
       const { favorites, vscTitles } = this.annotations('omp').read();
@@ -664,47 +504,9 @@ export class HistoryService {
       });
     }
   }
-  private loadMiniMaxHistoryData(webview: vscode.Webview): void {
-    try {
-      const { favorites, vscTitles } = this.annotations('minimax').read();
-      const reader = new MiniMaxHistoryReader();
-      const workspace = this.getWorkspacePath();
-      const result = reader.getSessionsForProject(workspace);
-      const sessions = (result.sessions || []).map((session) => ({
-        sessionId: session.sessionId,
-        // Prefer user-renamed titles so list and chat header stay in sync.
-        title: vscTitles[session.sessionId] || session.title,
-        messageCount: session.messageCount,
-        lastTimestamp: new Date(session.lastTimestamp).toISOString(),
-        firstTimestamp: new Date(session.firstTimestamp).toISOString(),
-        cwd: session.cwd,
-        provider: 'minimax',
-        isFavorited: Boolean(favorites[session.sessionId]),
-        favoritedAt: favorites[session.sessionId]?.favoritedAt,
-        fileSize: session.fileSize,
-      }));
-      webview.postMessage({
-        type: 'history_data',
-        content: JSON.stringify({
-          success: result.success,
-          sessions,
-          total: sessions.length,
-          favorites,
-          error: result.error,
-        }),
-      });
-    } catch (error: any) {
-      this.log.appendLine(`[BRIDGE] loadMiniMaxHistoryData error: ${error?.message || error}`);
-      webview.postMessage({
-        type: 'history_data',
-        content: JSON.stringify({
-          success: false,
-          sessions: [],
-          total: 0,
-          error: String(error?.message || error),
-        }),
-      });
-    }
+
+  readCliPreview(binding: ChatBinding, sessionId: string, signal: AbortSignal) {
+    return this.cli.read(binding,sessionId,signal);
   }
 
   /** Read first. A missing, stale or unreadable transcript must not retire a live chat. */
@@ -780,7 +582,11 @@ export class HistoryService {
   private readSession(sessionId: string, provider: RuntimeProviderId, workspace: string) {
     switch (provider) {
       case 'dsh':
-      case 'zcode': return this.readRemoteSession(sessionId, provider, workspace);
+      case 'zcode':
+      case 'pi':
+      case 'kimi':
+      case 'opencode':
+      case 'gemini': return this.cli.transcript(provider,sessionId).then(result=>result?.rows ?? []);
       case 'grok': return new GrokHistoryReader().getSessionMessages(sessionId, workspace);
       case 'omp': return new OmpHistoryReader().getSessionMessages(sessionId, workspace);
       case 'minimax': return new MiniMaxHistoryReader().getSessionMessages(sessionId, workspace);
@@ -796,16 +602,6 @@ export class HistoryService {
     }
   }
 
-  private async readRemoteSession(sessionId: string, provider: 'dsh' | 'zcode', workspace: string) {
-    const reader = provider === 'dsh' ? new DshHistoryReader(this.context) : new ZcodeHistoryReader(this.context);
-    const result = await reader.getSessionsForProject(workspace);
-    const listed = result.success && result.sessions.some((row: unknown) =>
-      isRecord(row) && row.sessionId === sessionId && row.provider === provider
-      && typeof row.cwd === 'string' && (row.cwd === '' ? provider === 'dsh' : cwdMatchesProject(row.cwd, workspace)));
-    if (!listed || this.getWorkspacePath() !== workspace) return [];
-    return reader.getSessionMessages(sessionId, workspace);
-  }
-
   deleteHistorySession(content: string, webview: vscode.Webview): Promise<void> {
     return this.deleteListedSessions(content, webview, false);
   }
@@ -815,6 +611,7 @@ export class HistoryService {
   }
 
   private deleteListedSessions(content: string, webview: vscode.Webview, batch: boolean): Promise<void> {
+    this.cli.invalidate(webview);
     return this.deletion.run(webview, content, batch, this.getWorkspacePath(), this.isHistoryBusy,
       (provider, ids) => this.clearDeletedMetadata(provider, ids));
   }
@@ -827,58 +624,28 @@ export class HistoryService {
   }
 
   exportHistorySession(content: string, webview: vscode.Webview): void {
+    const fail = () => this.callWebviewJson(webview, 'onExportSessionData', { error:'Session not found. Refresh history.' });
     try {
-      const parsed = this.safeJson<any>(content, { sessionId: content });
-      const sessionId = String(parsed.sessionId ?? content).trim();
-      const title = String(parsed.title ?? '');
-      // Provider-routed export (upstream HistoryExportService): CLI providers
-      // whose sessions live outside the Claude/Codex stores read via their reader.
-      const exportProvider = String(parsed.provider ?? '').trim();
-      if (exportProvider === 'zcode') {
-        void (async () => {
-          const messages = await new ZcodeHistoryReader(this.context)
-            .getSessionMessages(sessionId, this.getWorkspacePath());
-          if (!sessionId || messages.length === 0) {
-            this.callWebviewJson(webview, 'onExportSessionData', { error: 'Session not found', sessionId });
-            return;
-          }
-          this.callWebviewJson(webview, 'onExportSessionData', {
-            sessionId,
-            title: title || sessionId.slice(0, 8),
-            exportedAt: new Date().toISOString(),
-            messages,
-          });
-        })().catch((e) => this.callWebviewJson(webview, 'onExportSessionData', { error: e?.message || String(e) }));
-        return;
-      }
-      if (exportProvider === 'minimax') {
-        const messages = new MiniMaxHistoryReader().getSessionMessages(sessionId, this.getWorkspacePath());
-        if (!sessionId || messages.length === 0) {
-          this.callWebviewJson(webview, 'onExportSessionData', { error: 'Session not found', sessionId });
-          return;
-        }
+      const data: unknown = content.startsWith('{') ? JSON.parse(content) : {sessionId:content};
+      if (!isRecord(data) || typeof data.sessionId !== 'string' || !isValidSessionId(data.sessionId)) return fail();
+      const {sessionId,title,provider} = data;
+      const cwd = this.getWorkspacePath();
+      const deliver = (messages?: unknown[]) => {
+        if (!evidenceOwner(webview)) return;
+        if (!messages?.length || this.getWorkspacePath() !== cwd) return fail();
         this.callWebviewJson(webview, 'onExportSessionData', {
-          sessionId,
-          title: title || sessionId.slice(0, 8),
-          exportedAt: new Date().toISOString(),
-          messages,
+          sessionId, title:typeof title === 'string' && title || sessionId.slice(0,8),
+          exportedAt:new Date().toISOString(), messages,
         });
-        return;
-      }
-      const messages = this.readSessionMessages(sessionId);
-      if (!sessionId || messages.length === 0) {
-        this.callWebviewJson(webview, 'onExportSessionData', { error: 'Session not found', sessionId });
-        return;
-      }
-      this.callWebviewJson(webview, 'onExportSessionData', {
-        sessionId,
-        title: title || sessionId.slice(0, 8),
-        exportedAt: new Date().toISOString(),
-        messages,
-      });
-    } catch (e: any) {
-      this.callWebviewJson(webview, 'onExportSessionData', { error: e.message });
-    }
+      };
+      if (provider === undefined) return deliver(this.readSessionMessages(sessionId));
+      if (typeof provider !== 'string' || !isRuntimeProvider(provider)) return fail();
+      const messages = isCliOnlyProvider(provider)
+        ? this.cli.transcript(provider,sessionId).then(result=>result?.rows)
+        : this.readSession(sessionId,provider,cwd);
+      if (Array.isArray(messages)) deliver(messages);
+      else void messages.then(deliver,fail);
+    } catch { fail(); }
   }
 
   readSessionMessages(sessionId: string): any[] {

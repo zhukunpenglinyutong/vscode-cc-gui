@@ -128,6 +128,7 @@ export class BridgeServer {
   get reviews() {
     return this._reviews ??= new MarkdownReviews(this._sessions, async (binding, id, signal) => {
       const service = this._historyFor(binding.page.view);
+      if (isCliOnlyProvider(binding.provider)) return service.readCliPreview(binding,id,signal);
       return binding.provider === 'codex' ? service.readCodexPreview(this._codexHistory, binding, id, signal)
         : service.readClaudePreview(id,signal);
     });
@@ -601,7 +602,7 @@ export class BridgeServer {
     const binding = this._sessions.get(webview);
     if (!this._preview || !binding || binding.sessionId || binding.generation !== 1) return;
     const item = this.recovery.bookmark(binding, state);
-    if (!item || (item.provider !== 'claude' && item.provider !== 'codex')) return;
+    if (!item || (isCliOnlyProvider(item.provider) && !cliEnabled(item.provider))) return;
     const page = binding.provider === item.provider ? binding
       : this._sessions.replace(binding, item.provider, { initialProvider:true });
     page.resumeId = item.id;
@@ -619,6 +620,7 @@ export class BridgeServer {
   private _release(binding: ChatBinding) {
     binding.cancelTransition?.();
     this._reviews?.release(binding);
+    if (this._preview && isCliOnlyProvider(binding.provider)) this._historyFor(binding.page.view).cli.invalidate(binding.page.view);
     this._cliRuntime?.release(binding);
     this._native?.dispose(binding);
     this._stream?.release(binding);
@@ -669,6 +671,9 @@ export class BridgeServer {
     const binding = this._sessions.get(webview);
     if (!binding || !isRecord(message)) return;
     if (message.type === 'page_open') {
+      if (this._preview && isCliOnlyProvider(binding.provider) && !binding.page.accepts(message.epoch)) {
+        this._historyFor(binding.page.view).cli.invalidate(binding.page.view);
+      }
       this._sessions.open(binding, message.epoch);
       return;
     }
@@ -812,6 +817,7 @@ export class BridgeServer {
         throw Object.assign(new Error('Workspace unavailable'), { code:'EACCES' });
       }
       if (binding.provider === 'claude') return service.readClaudePreview(id,signal);
+      if (isCliOnlyProvider(binding.provider)) return service.readCliPreview(binding,id,signal);
       if (binding.provider === 'codex' && !this._codex.busy(binding)) {
         return service.readCodexPreview(this._codexHistory,binding,id,signal);
       }
@@ -835,6 +841,7 @@ export class BridgeServer {
 
   private _displayHistory(next: ChatBinding, history: HistorySnapshot, load: boolean, token?: string, startup = false) {
     if (load) {
+      if (isCliOnlyProvider(next.provider) && history.model) next.model = history.model;
       this._historyFor(next.page.view).recordSessionId(next.sessionId, next.page.view, next.provider);
       next.turns = new HistoryTurns(history.rows);
     }
@@ -849,6 +856,7 @@ export class BridgeServer {
       this._codex.options(next);
     } else this._claudeStream.load(next, recent, token, startup);
     if (startup) this._replayTitle(next);
+    if (isCliOnlyProvider(next.provider)) this._cliSession.restore(next);
     next.turns?.restore(next);
   }
 
@@ -893,7 +901,6 @@ export class BridgeServer {
       this._displayHistory(next,history,load,target.token);
       void this.recovery.remember(next);
       if (next.provider === 'claude' && binding.provider !== next.provider) restoreClaudeOptions(next);
-      if (cliPath) this._cliSession.restore(next);
       if (next.provider !== binding.provider) this._refreshSlashCommands(next.page.view);
       return;
     }

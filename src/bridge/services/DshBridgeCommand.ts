@@ -24,6 +24,7 @@ const MAX_OUTPUT_CHARS = 4_000_000;
 export interface DshCommandOptions {
   /** Extra stdin payload fields (e.g. cwd / sessionId). */
   payload?: Record<string, unknown>;
+  signal?: AbortSignal;
   timeoutMs: number;
   maxOutputChars?: number;
 }
@@ -42,6 +43,7 @@ export async function runDshBridgeCommand(
   command: string,
   options: DshCommandOptions,
 ): Promise<DshCommandResult> {
+  if (options.signal?.aborted) return { payload: null, error: 'cancelled' };
   const node = NodeDetector.find(context);
   if (!node) {
     return { payload: null, error: 'Node.js executable not found' };
@@ -68,6 +70,7 @@ export async function runDshBridgeCommand(
     const finish = (result: DshCommandResult) => {
       if (settled) return;
       settled = true;
+      options.signal?.removeEventListener('abort', cancel);
       clearTimeout(timer);
       if (child.exitCode === null && !child.killed) {
         try { child.kill('SIGKILL'); } catch { /* already gone */ }
@@ -75,6 +78,8 @@ export async function runDshBridgeCommand(
       resolve(result);
     };
 
+    const cancel = () => finish({ payload: null, error: 'cancelled' });
+    options.signal?.addEventListener('abort', cancel, { once: true });
     const timer = setTimeout(() => {
       finish({ payload: null, error: `Timed out running dsh ${command}` });
     }, options.timeoutMs);
@@ -88,7 +93,7 @@ export async function runDshBridgeCommand(
     child.stderr?.resume();
     child.on('error', () => finish({ payload: null, error: 'Cannot start DSH bridge. Check Node.js.' }));
     child.on('close', code => {
-      const payload = code === 0 ? extractJsonObject(output) : null;
+      const payload = (code ?? child.exitCode) === 0 ? extractJsonObject(output) : null;
       if (!payload) {
         finish({ payload: null, error: `No JSON output from dsh ${command}` });
         return;

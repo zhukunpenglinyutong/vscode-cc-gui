@@ -38,6 +38,7 @@ export class PreviewAnnotations {
       if (!trusted() || !evidenceOwner(webview) || webview !== binding.page.view) return false;
       if (!listId) return id === binding.sessionId && !binding.codexArchived;
       if (binding.provider === 'claude') return history.verifiesClaudeAnnotation(webview, id, listId);
+      if (binding.provider !== 'codex') return history.cli.listed(binding,id,listId);
       const row = native.listed(binding,id);
       return row?.listId === listId && !row.archived;
     };

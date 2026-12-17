@@ -129,7 +129,7 @@ export function getCliToolDefinition(id: string): CliToolDefinition | undefined 
 }
 
 // Add a provider here only when its host and Webview adapters are both connected.
-const preview = new Set<CliToolId>(['grok', 'zcode']);
+const preview = new Set<CliToolId>(['grok', 'zcode', 'kimi', 'opencode', 'pi']);
 
 export function cliEnabled(id: string): id is CliToolId {
   return isCliOnlyProvider(id) && preview.has(id);

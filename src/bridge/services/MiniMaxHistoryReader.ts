@@ -118,6 +118,8 @@ export class MiniMaxHistoryReader {
   }
 
   private readSessionSummary(sessionDir: string): MiniMaxSessionInfo | null {
+    // In migrated sessions 0.7.x messages.jsonl supersedes stale display snapshots.
+    if (fs.existsSync(path.join(sessionDir, 'messages.jsonl'))) return null;
     try {
       const snapshotPath = path.join(sessionDir, 'snapshot.json');
       if (!this.isFile(snapshotPath)) return null;
@@ -213,6 +215,7 @@ export class MiniMaxHistoryReader {
           for (const sessionDir of this.listDirs(day)) {
             // Read snapshot.json once per dir — the record carries both the
             // id and the workspace.
+            if (fs.existsSync(path.join(sessionDir, 'messages.jsonl'))) continue;
             const record = readSessionRecord(sessionDir);
             if (!record || text(record, 'sessionId') !== wanted) continue;
             if (!cwd || cwdMatchesProject(text(record, 'workspaceDir'), cwd)) return sessionDir;
@@ -275,7 +278,7 @@ export class MiniMaxHistoryReader {
 
   private isFile(candidate: string): boolean {
     try {
-      return fs.statSync(candidate).isFile();
+      return fs.lstatSync(candidate).isFile();
     } catch {
       return false;
     }

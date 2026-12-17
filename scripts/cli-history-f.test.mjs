@@ -1,0 +1,184 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, realpathSync, mkdirSync, rmSync, readFileSync, readdirSync, writeFileSync, appendFileSync } from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
+import { join, sep } from 'node:path';
+import { loadHost } from './test/load-host.mjs';
+import { installCliF, startDshF } from './test/cli-f.mjs';
+import { installCliHistoryF } from './test/cli-history-f.mjs';
+
+function setup(t, overrides = {}) {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'cli-f-')));
+  const home = join(root,'home');
+  mkdirSync(home);
+  const workspace = join(root,'P','same'), other = join(root,'Q','same');
+  const previous = { ...process.env };
+  for (const key of Object.keys(process.env)) delete process.env[key];
+  Object.assign(process.env, { TMPDIR:previous.TMPDIR||tmpdir(), HOME:home, USERPROFILE:home, CODEX_HOME:join(home,'.codex'), CLAUDE_CONFIG_DIR:join(home,'.claude') });
+  t.after(() => { for (const key of Object.keys(process.env)) delete process.env[key]; Object.assign(process.env,previous); rmSync(root,{recursive:true,force:true}); });
+  assert.equal(homedir(), home);
+  for (const target of [workspace,other,process.env.CODEX_HOME,process.env.CLAUDE_CONFIG_DIR]) {
+    mkdirSync(target, {recursive:true});
+    assert.ok(realpathSync(target).startsWith(root + sep));
+  }
+  mkdirSync(join(home,'.codemoss'));
+  writeFileSync(join(home,'.codemoss/config.json'),'{}');
+  Object.assign(process.env,installCliF(home,workspace),{ ZCODE_HOME:join(home,'.zcode'), DSH_HOME:join(home,'.dsh') });
+  installCliHistoryF(home,other);
+  const { HistoryService } = loadHost('src/bridge/services/HistoryService.ts',
+    { workspace:{ getConfiguration:()=>({ get:()=>process.execPath }) } },overrides);
+  const { PreviewHistoryHandler } = loadHost('src/bridge/handlers/HistoryHandler.ts');
+  const state = new Map();
+  const context = { extensionPath:process.cwd(),
+    globalState:{ get:(key,fallback)=>state.get(key) ?? fallback, update:async (key,value)=>state.set(key,value) } };
+  const service = new HistoryService(context,{appendLine() {}},()=>{},()=>workspace);
+  const handler = new PreviewHistoryHandler(() => true,()=>service,()=>({
+    listed(){ throw new Error('Codex fallback'); },
+  }));
+  const data = [];
+  const webview = { postMessage:msg=>data.push(msg) };
+  const binding = { page:{view:webview},cwd:workspace,sessionId:'unchanged',provider:'pi' };
+  async function list(provider,content=provider) {
+    binding.provider = provider;
+    data.length=0;
+    await handler.handle({event:'load_history_data',webview,content},binding);
+    const msg = data.find(row=>row.type==='history_data');
+    return msg && JSON.parse(msg.content);
+  }
+  const read = (id,signal=new AbortController().signal)=>service.readCliPreview(binding,id,signal);
+  return { list,read,workspace,other,binding,home,service,webview,handler,state,data };
+}
+
+for (const provider of ['dsh','zcode','grok','kimi','pi','opencode','omp','minimax','gemini']) {
+  test(provider + ' verifies workspace and native ownership before replaying history',async t=>{
+    const {list,read,workspace,other,binding,home} = setup(t);
+    if (provider==='dsh') {
+      const close = await startDshF(home,workspace);
+      t.after(close);
+    }
+    const result = await list(provider);
+    assert.equal(result?.success,true);
+    assert.equal(result.provider,provider);
+    assert.equal(result.sessions.length,['pi','opencode'].includes(provider) ? 2 : 1);
+    assert.ok(result.sessions.every(row=>row.cwd===workspace && row.provider===provider));
+    assert.equal(new Set(result.sessions.map(row=>row.sessionId)).size,result.sessions.length);
+    const row = result.sessions.find(s=>provider==='pi' ? /older/.test(s.title)
+      : provider==='opencode' ? /SQLite/.test(s.title) : true);
+    assert.ok(row);
+    const snapshot = await read(row.sessionId);
+    assert.ok(snapshot?.rows.length);
+    assert.equal(snapshot.rows[0].type,'user');
+    if (['kimi','pi','opencode','minimax'].includes(provider)) {
+      const blocks = snapshot.rows.flatMap(r=>r.raw.message.content);
+      assert.deepEqual(blocks.filter(b=>b.type!=='text').map(b=>b.type),['thinking','tool_use','tool_result']);
+      assert.equal(blocks.at(-1).content,'offline result');
+    }
+    if (provider==='zcode') assert.equal(snapshot.model,'sample');
+    if (provider==='gemini') assert.match(JSON.stringify(snapshot.rows),/thinking/);
+    if (provider==='opencode') {
+      const json = await read(result.sessions.find(s=>/JSON/.test(s.title)).sessionId);
+      assert.equal(json.rows[0].content,'JSON sample');
+      assert.deepEqual(readdirSync(join(home,'.local/share/opencode')).sort(),['opencode.db','storage']);
+    }
+    if (provider==='pi') {
+      const root=join(home,'.pi/agent/sessions');
+      const recent = readdirSync(root,{recursive:true}).find(file=>file.includes('recent'));
+      const before = readFileSync(join(root,recent));
+      const { buildPiArgs } = await import('../ai-bridge/services/pi/message-service.js');
+      const args=buildPiArgs({message:'continue',sessionId:row.sessionId});
+      assert.equal(args[args.indexOf('--session')+1],row.sessionId);
+      assert.deepEqual(readFileSync(join(root,recent)),before);
+    }
+    assert.equal(await list(provider,'claude'),undefined);
+    assert.equal(await read('../bad'),undefined);
+    assert.equal(await read(row.sessionId,AbortSignal.abort()),undefined);
+    binding.cwd = other;
+    assert.equal(await read(row.sessionId),undefined);
+    assert.equal(binding.sessionId,'unchanged');
+  });
+}
+
+test('malformed logs retain other sessions, a broken database never looks like a successful empty list',async t=>{
+  const {home,list,read} = setup(t);
+  const root=join(home,'.pi/agent/sessions');
+  const files=readdirSync(root,{recursive:true}).filter(name=>name.endsWith('.jsonl'));
+  for (const file of files.filter(name=>name.includes('older'))) appendFileSync(join(root,file),'{"truncated":');
+  for (const file of files.filter(name=>name.includes('recent'))) writeFileSync(join(root,file),'broken');
+  const pi = await list('pi');
+  assert.equal(pi.sessions.length,1);
+  assert.ok((await read(pi.sessions[0].sessionId)).rows.length);
+  writeFileSync(join(home,'.local/share/opencode/opencode.db'),'broken SECRET');
+  const partial=await list('opencode');
+  assert.equal(partial.partial,true);
+  rmSync(join(home,'.local/share/opencode/storage'),{recursive:true});
+  const failure=await list('opencode');
+  assert.equal(failure.success,false);
+  assert.ok(failure.error);
+  assert.doesNotMatch(failure.error,/SECRET/);
+});
+
+test('ZCode authentication failure is not an empty success and never exposes app-server errors', async t => {
+  const {list} = setup(t);
+  writeFileSync(process.env.ZCODE_CLI_PATH, `
+    require('node:readline').createInterface({input:process.stdin}).on('line',line=>{
+      const {id}=JSON.parse(line);
+      console.log(JSON.stringify({id,error:{code:-32000,message:'SECRET'}}));
+    });`);
+  const response = await list('zcode');
+  assert.equal(response.success,false);
+  assert.ok(response.error);
+  assert.doesNotMatch(response.error,/SECRET/);
+});
+
+test('native SQLite absence is explicit, JSON histories remain usable',async t=>{
+  const {list}=setup(t,{'node:sqlite':{}});
+  const unavailable=await list('gemini');
+  assert.equal(unavailable.success,false);
+  assert.match(unavailable.error,/SQLite unavailable/);
+  const other=await list('opencode');
+  assert.equal(other.success,true);
+  assert.equal(other.partial,true);
+  assert.ok(other.sessions.some(row=>row.title.includes('JSON')));
+});
+
+test('CLI list evidence expires on refresh and cannot authorize a repository read', async t=>{
+  const {list,handler,webview,binding,state}=setup(t);
+  const before=await list('pi');
+  const sessionId=before.sessions[0].sessionId;
+  const after=await list('pi');
+  const rename = listId=>handler.handle({event:'update_history_title',webview,confirmed:true,
+    content:JSON.stringify({sessionId,listId,provider:'pi',title:'renamed'})},binding);
+  assert.equal(await rename(before.listId),false);
+  assert.equal(await handler.handle({event:'read_repository_history',webview,content:'{}'},binding),false);
+  assert.equal(state.size,0);
+  assert.equal(await rename(after.listId),true);
+  assert.equal((await list('pi')).sessions.find(s=>s.sessionId===sessionId).title,'renamed');
+  assert.equal(state.size,1);
+});
+
+test('a superseded history query cannot publish over its replacement',async t=>{
+  const {handler,binding,webview,data}=setup(t);
+  binding.provider='kimi';
+  const query=()=>handler.handle({event:'load_history_data',webview,content:'kimi'},binding);
+  const first=query();
+  const second=query();
+  assert.deepEqual(await Promise.all([first,second]),[false,true]);
+  assert.equal(data.length,1);
+  assert.equal(JSON.parse(data[0].content).success,true);
+});
+
+test('a CLI bookmark is scoped to the workspace and actual provider home',async t=>{
+  const {binding,home,workspace}=setup(t);
+  const {HistoryRecovery}=loadHost('src/bridge/services/HistoryRecovery.ts');
+  const state=new Map();
+  const recovery = new HistoryRecovery({workspaceState:{get:key=>state.get(key),update:(key,v)=>state.set(key,v)}});
+  const panel='12345678-1234-4321-8321-010101010101';
+  binding.panelId=panel;
+  binding.workspace=workspace;
+  await recovery.remember(binding);
+  const id={ccguiPanel:panel,provider:'claude'};
+  assert.deepEqual(recovery.bookmark(binding,id),{provider:'pi',id:'unchanged'});
+  assert.equal(recovery.bookmark({...binding,cwd:home},id),undefined);
+  process.env.PI_CODING_AGENT_SESSION_DIR=join(home,'alternate');
+  assert.equal(recovery.bookmark(binding,id),undefined);
+});

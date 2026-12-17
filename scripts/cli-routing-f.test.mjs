@@ -5,12 +5,16 @@ import { rmSync, writeFileSync } from 'node:fs';
 import { bridgeFixture } from './test/bridge-fixture.mjs';
 import { repairProfile } from './test/repair-profile.mjs';
 
-export async function setupCli(t) {
+async function setupCli(t, seed = false) {
   const { root, env } = repairProfile();
   const previous = { ...process.env };
   function replace(source) {
     for (const key of Object.keys(process.env)) delete process.env[key];
     Object.assign(process.env, source);
+  }
+  if (seed) {
+    const { installCliHistoryF } = await import('./test/cli-history-f.mjs');
+    Object.assign(env, installCliHistoryF(env.HOME,join(root,'P')));
   }
   replace({ ...env, CCGUI_OFFLINE: '1', GROK_BIN: join(root,'home','grok'), ZCODE_CLI_PATH: join(root,'home','zcode.cjs') });
   t.after(() => { replace(previous); rmSync(root, {recursive:true,force:true}); });
@@ -71,4 +75,27 @@ test('F2 preflight protects the original conversation and confines a send to its
   packet('[CONTENT_DELTA] "late"');
   assert.equal(current().provider,'zcode');
   assert.doesNotMatch(JSON.stringify(messages),/late"/);
+});
+
+test('F3 Pi opens only a listed native ID and restores through the E transcript', async t => {
+  const { send, current, messages } = await setupCli(t, true);
+  process.env.PI_BIN = process.env.GROK_BIN;
+  assert.equal(await send('create_new_session',{provider:'pi',transitionToken:'pi-new'}),true);
+  assert.equal(await send('load_history_data','pi'),true);
+  const list = JSON.parse(messages.findLast(row=>row.type==='history_data').content);
+  assert.equal(list.sessions.length,2);
+  const sessionId = list.sessions.find(row=>row.sessionId.startsWith('older-')).sessionId;
+  assert.equal(await send('load_session',{provider:'pi',sessionId,transitionToken:'older'}),true);
+  assert.equal(current().sessionId,sessionId);
+  assert.equal(messages.findLast(row=>row.type==='history_window').info.provider,'pi');
+  const active = current();
+  assert.equal(await send('load_session',{provider:'pi',sessionId:'nonexistent',transitionToken:'outside'}),false);
+  assert.equal(current(),active);
+  assert.equal(await send('load_history_data','claude'),false);
+});
+
+test('F3 OpenCode catalog accepts Ollama tags and rejects path noise', async () => {
+  const { parseOpenCodeModelsOutput } = await import('../ai-bridge/services/opencode/models-service.js');
+  const output = 'C:/x/foo\nhttps://example.invalid/a\nollama/qwen3.6:35b\nollama/qwen3.6:35b';
+  assert.deepEqual(parseOpenCodeModelsOutput(output).map(m=>m.id),['ollama/qwen3.6:35b']);
 });
