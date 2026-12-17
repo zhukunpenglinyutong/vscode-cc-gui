@@ -18,6 +18,12 @@ it('offers only Claude and Codex, and restores native controls on the acknowledg
   expect(window.sendToJava).toHaveBeenCalledWith(expect.stringMatching(/^create_new_session:.*"provider":"codex"/));
   act(() => window.applyBackendTabState?.(JSON.stringify({provider:'codex',permissionMode:'default'})));
   await waitFor(() => expect(view.container.querySelector('.button-area')?.getAttribute('data-provider')).toBe('codex'));
+  const modelPicker = view.getByTestId('model-config-trigger');
+  fireEvent.click(modelPicker);
+  expect(view.getByTestId('model-config-option-speed')).toBeTruthy();
+  expect(view.getByTestId('model-config-option-effort')).toBeTruthy();
+  expect(view.queryByTestId('model-config-option-context')).toBeNull();
+  fireEvent.click(modelPicker);
   for (const [i, command] of ['codex_preconnect', 'codex_release_thread'].entries()) {
     open();
     const actions = document.querySelectorAll('.provider-cli-footer-btn');

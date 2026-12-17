@@ -1,7 +1,7 @@
 {
   "raw": "25c7d523a8d7352ca5e73f0e1436929015a6a1f7",
   "patched": {
-    "webview": "99326f4fb2000013efeaaebf73276a39f0d9bdd7",
+    "webview": "b244ae4a7c4bdec0e12c2946a8f30b3302b99413",
     "ai-bridge": "636ab7767c53051c44fcf22ef2a6317e91138f8b"
   },
   "samples": {
@@ -75,7 +75,7 @@
         "webview/src/hooks/windowCallbacks/registerCallbacks/usageModeCallbacks.ts",
         "webview/src/useAppChatController.ts"
       ],
-      "tests": "chat、stream.integration、stream-c、steer-c、history-c、codex-runtime-d、codexModes、codexHistory、longHistory、historyAnnotations、historyPages",
+      "tests": "chat、messageQueue、stream.integration、stream-c、steer-c、history-c、codex-runtime-d、codexModes、codexHistory、longHistory、historyAnnotations、historyPages",
       "retireWhen": "上游支持有代次的确认、恢复、停止与插入协议"
     },
     {

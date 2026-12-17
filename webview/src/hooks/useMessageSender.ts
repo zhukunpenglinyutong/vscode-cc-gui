@@ -459,7 +459,9 @@ export function useMessageSender({
         permissionMode: effectivePermissionMode,
         ...(window.__ccguiPageState ? {
           provider: currentProvider, sessionId, contextBarFile, streaming,
-          model: apply1MContextSuffix(selectedModel, longContextEnabled ?? false),
+          model: currentProvider === 'claude'
+            ? apply1MContextSuffix(selectedModel, longContextEnabled ?? false)
+            : selectedModel,
         } : {}),
         clientMessageId,
         ...reasoningEffortPayload,

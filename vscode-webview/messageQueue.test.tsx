@@ -40,6 +40,25 @@ function turn(turnId?: string) {
   window.dispatchEvent(new CustomEvent('ccgui-turn', { detail: { turnId } }));
 }
 
+it.each([
+  { provider: 'codex', model: 'gpt-6.3-astra', expected: 'gpt-6.3-astra' },
+  { provider: 'claude', model: 'claude-opus-5', expected: 'claude-opus-5[1m]' },
+])('applies the default Claude 1M setting only to Claude when sending with $provider', async ({ provider, model, expected }) => {
+  window.__INITIAL_TAB_PROVIDER__ = provider;
+  const page = mount();
+  await act(async () => {});
+  page.rerender(model);
+  sent.mockResolvedValueOnce(false);
+  await act(async () => page.result.current.handleSubmit('keep on refusal'));
+  expect(sent).toHaveBeenCalledTimes(1);
+  const [line] = sent.mock.calls[0];
+  expect(line).toMatch(/^send_message:/);
+  const payload: unknown = JSON.parse(line.slice('send_message:'.length));
+  expect(payload).toMatchObject({ provider, model: expected });
+  expect(page.result.current.messageQueue).toMatchObject([{ content: 'keep on refusal' }]);
+  expect(page.result.current.messages).toHaveLength(0);
+});
+
 it('keeps the edited queue identity across draft reload, attachment merge and reorder', async () => {
   const page = mount();
   await act(async () => {});
@@ -234,7 +253,7 @@ it('recovers an in-flight Codex queue row without re-posting it or applying a st
   expect(sent.mock.calls[1][0]).toContain('codex_update_settings:');
   const line = sent.mock.calls[2][0];
   expect(JSON.parse(line.slice(line.indexOf(':') + 1))).toMatchObject({
-    provider: 'codex', clientMessageId: row.id, text: '@first.ts', fileTags: [file],
+    provider: 'codex', model: 'gpt-5.4', clientMessageId: row.id, text: '@first.ts', fileTags: [file],
     attachments: [{ fileName: other.fileName, data: other.data }],
   });
   page.unmount();
