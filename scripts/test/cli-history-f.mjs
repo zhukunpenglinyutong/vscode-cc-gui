@@ -2,7 +2,12 @@ import { createHash } from 'node:crypto';
 import { mkdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { dirname, join, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { DatabaseSync } from 'node:sqlite';
+import { createRequire } from 'node:module';
+
+// The Node 20 package check still needs real database files to exercise
+// the host's unsupported-SQLite response. WASM only builds test fixtures.
+const sqlite = process.getBuiltinModule('node:sqlite');
+const wasm = sqlite ? undefined : await createRequire(new URL('../../ai-bridge/package.json', import.meta.url))('sql.js')();
 
 function field(index, data) {
   const bytes = Buffer.from(data);
@@ -13,7 +18,19 @@ function field(index, data) {
 
 function database(dir, file, schema, seed) {
   mkdirSync(dir, { recursive:true });
-  const db = new DatabaseSync(join(dir, file));
+  const target = join(dir, file);
+  if (wasm) {
+    const db = new wasm.Database();
+    try {
+      db.exec(schema);
+      seed({ prepare: sql => ({ run: (...args) => db.run(sql, args) }) });
+      writeFileSync(target, db.export(), { flag:'wx' });
+    } finally {
+      db.close();
+    }
+    return;
+  }
+  const db = new sqlite.DatabaseSync(target);
   try {
     db.exec(schema);
     seed(db);

@@ -67,7 +67,8 @@ export function activatePreview(t, packaged, legacy = false, installCli) {
     const bridgeDir = join(extensionPath, 'ai-bridge');
     const manager = installCli && args[0] === join(bridgeDir, 'channel-manager.js');
     const probe = installCli && args[0] === join(bridgeDir, 'services/gemini/quota-probe.js');
-    if (manager) assert.ok(['send','cancel','getPlanUsage','listModels','loadSession','listSessions'].includes(args[2]));
+    if (manager && args[1] === 'zcode' && args[2] === 'getSessionMessages') assert.equal(options.cwd, bridgeDir);
+    else if (manager) assert.ok(['send','cancel','getPlanUsage','listModels','loadSession','listSessions'].includes(args[2]));
     else if (!probe) assert.deepEqual(args, [join(bridgeDir, 'daemon.js')]);
     if (!manager || options.cwd !== bridgeDir) {
       assert.ok(allowedCwds.has(options.cwd) && realpathSync(options.cwd).startsWith(root + sep));
