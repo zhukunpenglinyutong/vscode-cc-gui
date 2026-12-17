@@ -71,3 +71,27 @@ test('compare pinned releases across two repositories without checking them out'
   });
   assert.match(run(target, newer).stderr, /Review new event syntax.*CHandler/);
 });
+
+test('expand committed chat preference events without evaluating TypeScript or accepting unknown spreads', t => {
+  const root = mkdtempSync(join(tmpdir(), 'ccgui-event-audit-'));
+  t.after(() => rmSync(root, { recursive:true, force:true }));
+  git(root, 'init', '-q');
+  const source = 'src/bridge/chatPreferences.ts';
+  const fields = `export const notificationFields = { notice: 'enabled', } as const;
+    export const chatPreferenceEvents = ['set_chat_zoom',
+      ...Object.keys(notificationFields).flatMap(key => ['set_' + key, 'get_' + key]),];`;
+  const valid = save(root, {
+    'webview/a':'sample','ai-bridge/b':'sample',
+    'src/main/java/com/github/claudecodegui/handler/TestHandler.java':'String[] SUPPORTED_TYPES={"get_notice"};',
+    'src/bridge/handlers/SettingsHandler.ts':"import { chatPreferenceEvents } from '../chatPreferences'; readonly supportedEvents = [...chatPreferenceEvents, 'ordinary'];",
+    [source]:fields,
+  });
+  const run = ref => spawnSync(process.execPath,[script,root,valid,valid,ref],{cwd:root,encoding:'utf8'});
+  const unsupported = save(root,{[source]:fields.replace('Object.keys(notificationFields)','unsafe()')});
+  const result = run(valid);
+  assert.equal(result.status,0,result.stderr);
+  const { events } = JSON.parse(result.stdout);
+  assert.deepEqual(events.shared,['get_notice']);
+  assert.deepEqual(Object.keys(events.vscodeOnly),['ordinary','set_chat_zoom','set_notice']);
+  assert.match(run(unsupported).stderr,/Review new event syntax/);
+});

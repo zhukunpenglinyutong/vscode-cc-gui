@@ -48,7 +48,32 @@ for (const dir of ['webview', 'ai-bridge']) {
   paths[dir] = groups;
 }
 
-// Approximation limited to literal handler declarations used by these projects.
+// SettingsHandler shares this table with the Webview. Recognize only its
+// audited construction and read the blob from the requested VS commit.
+function chatEvents(repo, files, handler) {
+  const path = 'src/bridge/chatPreferences.ts';
+  const id = files.get(path)?.split(' ')[2];
+  const fail = () => { throw new Error('Review new event syntax in ' + path); };
+  if (!id || !/import\s*{\s*chatPreferenceEvents\s*}\s*from\s*['"]\.\.\/chatPreferences['"]/.test(handler)) fail();
+  const code = git(repo, ['cat-file', 'blob', id]).toString('utf8');
+  const fields = code.match(/export const notificationFields\s*=\s*\{([^{}]+)\}\s*as const;/)?.[1];
+  const body = code.match(/export const chatPreferenceEvents\s*=\s*\[([^;]+)\];/)?.[1];
+  if (!fields || !body) fail();
+  const items = text => text.split(',').map(s => s.trim()).filter(Boolean);
+  const spread = /\.\.\.Object\.keys\(notificationFields\)\.flatMap\(key\s*=>\s*\[([^\]]+)\]\s*\)\s*,?\s*$/;
+  const match = body.match(spread);
+  if (!match) fail();
+  const names = items(body.slice(0,match.index)).map(s => s.match(/^['"](\w+)['"]$/)?.[1] ?? fail());
+  const prefixes = items(match[1]).map(s => s.match(/^['"]((?:set|get)_)['"]\s*\+\s*key$/)?.[1] ?? fail());
+  if (new Set(prefixes).size !== 2) fail();
+  for (const field of items(fields)) {
+    const key = field.match(/^(\w+)\s*:\s*['"]\w+['"]$/)?.[1] ?? fail();
+    for (const prefix of prefixes) names.push(prefix + key);
+  }
+  return names;
+}
+
+// Approximation limited to known handler declaration forms.
 // Batch by object ID to avoid interpreting filenames as revisions or executing repo code.
 function declarations(repo, files, java) {
   const prefix = java ? 'src/main/java/com/github/claudecodegui/handler/' : 'src/bridge/handlers/';
@@ -74,6 +99,10 @@ function declarations(repo, files, java) {
     const names = new Set();
     for (const [, body] of code.matchAll(pattern)) {
       for (const field of body.split(',').map(s => s.trim()).filter(Boolean)) {
+        if (!java && path === prefix + 'SettingsHandler.ts' && field === '...chatPreferenceEvents') {
+          for (const name of chatEvents(repo, files, code)) names.add(name);
+          continue;
+        }
         const name = constants.get(field) ?? field.match(/^['"]([\w.-]+)['"]$/)?.[1];
         if (!name) throw new Error('Review new event syntax in ' + path + ' / ' + field);
         names.add(name);
