@@ -4,6 +4,7 @@ import * as vscode from 'vscode';
 import { NodeDetector } from '../../nodeDetector';
 import { isLikelyNodeExecutable } from '../../nodeDetectorUtils';
 import { LanguageConfigPayload, resolveLanguageConfig } from '../../language';
+import { defaultCodexAccess } from '../codexAccess';
 import { StateStore } from './StateStore';
 import { basicFont } from './basicFont';
 import {
@@ -159,7 +160,8 @@ export class SettingsStore {
   }
 
   getCodexSandboxMode(): 'workspace-write' | 'danger-full-access' {
-    const mode = this.state.getString('ccg.codex_sandbox_mode', 'workspace-write');
+    const mode = this.context.globalState.get<unknown>('ccg.codex_sandbox_mode');
+    if (mode === undefined) return defaultCodexAccess.sandboxSelection;
     return mode === 'danger-full-access' ? 'danger-full-access' : 'workspace-write';
   }
 

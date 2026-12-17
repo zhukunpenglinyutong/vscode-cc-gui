@@ -1118,7 +1118,7 @@
       "conflict": "Native policy rejected the requested access range.",
       "effectiveUnknown": "Waiting for native confirmation",
       "codexSandboxTitle": "Codex Sandbox Mode",
-      "codexSandboxDesc": "Control system access boundaries when Codex executes commands. Defaults to the safer workspace-write (read/write within the workspace only). Switch to danger-full-access for system-level commands such as adb or docker.",
+      "codexSandboxDesc": "Codex defaults to danger-full-access. It can run commands and read or write files outside the workspace with your account’s permissions. Choose workspace-write or read-only to restrict writes.",
       "workspaceWriteTitle": "workspace-write",
       "workspaceWriteDesc": "Read/write is limited to the workspace. System-level operations are restricted for safety.",
       "fullAccessTitle": "danger-full-access",

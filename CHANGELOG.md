@@ -4,19 +4,45 @@
 
 English:
 
-✨ Preview
-- VS Code 0.7.0 tracks JetBrains v0.7. Feature availability depends on the host.
-- Separate sidebar and editor conversations, use native Codex CLI threads, and insert instructions into supported Claude turns.
-- Browse paged history, choose a provider per conversation, manage settings and review local usage across six sources.
-- Preview only. The setup wizard, SCM generation and history deletion are disabled. File undo is limited to verified Codex changes. Use a disposable profile for evaluation.
+✨ Conversations and code review
+- **Run tasks side by side.** The primary sidebar, secondary sidebar and editor tabs keep separate conversations and drafts. Stopping a reply in one tab leaves the others running.
+- **Give Claude more instructions mid-reply.** On supported Claude CLI versions, choose “Insert into the running turn” on a queued message. Its badge shows whether Claude received it in this turn, started a new one or has yet to confirm delivery.
+- **Resume native Codex CLI threads.** Set the collaboration mode, approval policy and sandbox for your workspace. Open the file changes panel to review diffs and undo verified Codex edits. Files with conflicting edits are left untouched.
+- **Send Markdown comments to a chat.** In a trusted workspace, select a passage, add a comment and choose a conversation. Review the quote, source location and comment in the draft before sending.
+- **Find earlier answers.** Search history by title or session ID, or filter by favorites. In long Claude and Codex chats, the Question directory can find prompts on pages you haven’t loaded. Save supported conversations as Markdown or JSON.
+
+🔧 Models, settings and usage
+- **Choose a provider per conversation.** Claude Code and Codex chats can use different providers at the same time. Add custom models in provider settings to make them available in the corresponding chat picker.
+- **Manage the Claude Code SDK.** Open Settings → SDK Dependencies to check the installed version or switch versions. Reload the window after installing. Offline mode only shows the installed version.
+- **Review local usage.** Settings → Usage Statistics reads logs from Claude Code, Codex, Antigravity, DSH, Gemini CLI and OpenCode. Compare daily token totals and models, retry a single source or export a CSV or image. Costs are estimates and may omit models without a known price.
+
+🐛 Fixes
+- **Keep queued messages after a reload.** Recovered drafts wait for you to send them. The extension won’t automatically resend a message whose delivery is uncertain.
+- **Make better use of narrow sidebars.** Provider controls adapt to the available width. The history list no longer repeats the preferences panel, and the sidebar header has a single New Chat button.
+
+💡 Preview limits
+- The VS Code build tracks JetBrains v0.7. The setup wizard, commit message generation in Source Control and history deletion remain unavailable. Use an isolated profile and separate CLI configuration directories for testing.
 
 中文：
 
-✨ 预览版
-- VS Code 0.7.0 对应 JetBrains v0.7，具体可用功能取决于宿主。
-- 主侧栏、辅助侧栏和聊天页签独立管理会话。支持原生 Codex CLI 线程、受支持的 Claude 轮内插入。
-- 增加历史分页、按会话选择供应商、设置中心和六源本地统计。
-- 仅供隔离预览。暂未开放设置向导、SCM 生成和历史删除。文件撤销仅限可核验的 Codex 改动。
+✨ 对话与代码评审
+- **同时处理多个任务**。主侧栏、辅助侧栏和编辑器页签分别保留各自的对话和草稿。停止一个页签里的回复，其他任务仍会继续。
+- **在 Claude 回复时补充指令**。使用支持此功能的 Claude CLI 时，点击排队消息旁的「插入当前回合」。消息标记会显示指令已插入本轮、已另开一轮，或仍在等待送达确认。
+- **继续 Codex CLI 的原生会话**。可为工作区设置协作模式、审批策略和沙箱范围。打开「编辑」面板逐个查看文件差异，撤销已核实的 Codex 改动。遇到冲突时，文件会保持原样。
+- **把 Markdown 批注发到指定对话**。在受信任的工作区中选中原文，添加批注并选择会话。原文、位置和批注会一起放入草稿，核对后再发送。
+- **找回之前的回答**。按标题、会话 ID 搜索历史，或只看收藏。在 Claude 和 Codex 长对话中，「提问目录」也能搜到尚未加载的历史页。支持导出的会话可另存为 Markdown 或 JSON。
+
+🔧 模型、设置与用量
+- **为每个会话选择供应商**。Claude Code 和 Codex 的不同会话可以同时使用不同供应商。在「供应商管理」中添加自定义模型后，就能在对应工具的聊天模型列表中选择。
+- **管理 Claude Code SDK 版本**。在「设置 → SDK 依赖」中查看已安装的版本或切换版本，安装后重新加载窗口即可生效。离线模式下仅可查看已安装版本。
+- **查看本地使用统计**。「设置 → 使用统计」汇总 Claude Code、Codex、Antigravity、DSH、Gemini CLI 和 OpenCode 的本地日志。可对比每日 Token 用量和模型排行，单独重试某个来源，或导出 CSV 和图片。费用为估算值，可能不含缺少单价的模型。
+
+🐛 问题修复
+- **重新加载后保留排队消息**。恢复的草稿会等待你手动发送，避免在送达状态不明时重复提交。
+- **改善窄侧栏布局**。供应商操作按钮会随可用宽度调整，历史列表不再重复显示偏好设置，侧栏顶部只保留一个新建对话按钮。
+
+💡 预览版说明
+- VS Code 版对应 JetBrains v0.7。设置向导、在源代码管理面板生成提交信息、删除历史会话暂未开放。试用时请分别隔离 VS Code 配置和各 CLI 的配置目录。
 
 ---
 

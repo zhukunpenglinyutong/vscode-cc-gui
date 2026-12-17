@@ -34,6 +34,25 @@ function fixture(t, control = async () => ({ revision: 1, applied: false }), res
   return { modes, binding, send, fire, calls, cwd, messages, response, vscode };
 }
 
+test('legacy sandbox queries use the same default and preserve a saved workspace limit', async () => {
+  const { SettingsHandler } = loadHost('src/bridge/handlers/SettingsHandler.ts');
+  const state = new Map();
+  const globalState = { get: key => state.get(key), update: async (key, value) => state.set(key, value) };
+  const handler = new SettingsHandler({ extensionContext: { globalState } });
+  const messages = [];
+  const webview = { postMessage: message => messages.push(message) };
+  const read = async () => {
+    await handler.handle({ event: 'get_codex_sandbox_mode', content: '', webview });
+    return JSON.parse(messages.at(-1).args[0]).sandboxMode;
+  };
+  assert.equal(await read(), 'danger-full-access');
+  assert.equal(state.size, 0);
+  await handler.handle({ event: 'set_codex_sandbox_mode', content: 'workspace-write', webview });
+  assert.equal(await read(), 'workspace-write');
+  state.set('ccg.codex_sandbox_mode', 'invalid');
+  assert.equal(await read(), 'workspace-write');
+});
+
 test('settings are page scoped and a queued revision is not an effective native value', async t => {
   const { modes, binding, send, calls, response, fire } = fixture(t);
   const settings = { collaborationMode: 'plan', permissionMode: 'plan', sandboxSelection: 'workspace-write',
@@ -69,12 +88,19 @@ test('an unconfirmed access change blocks dependent operations and never updates
   reject(new Error('sensitive error'));
   assert.equal(await pending, false);
   await modes.ready(binding);
-  assert.equal(binding.mode, 'default');
+  assert.equal(binding.mode, 'acceptEdits');
   assert.equal(modes.params(binding), undefined);
-  assert.equal(modes.params({ ...binding }).permissionMode, 'default');
+  assert.equal(modes.params({ ...binding }).permissionMode, 'acceptEdits');
   assert.equal(await send('codex_review', { requestId: 'review' }), false);
   assert.equal(calls.length, 1);
   assert.doesNotMatch(JSON.stringify(messages), /sensitive error/);
+});
+
+test('an untrusted workspace cannot acquire the new Codex access default', t => {
+  const { modes, binding, vscode } = fixture(t);
+  vscode.workspace.isTrusted = false;
+  assert.equal(modes.params(binding).permissionMode, 'default');
+  assert.equal(modes.params(binding).sandboxSelection, 'workspace-write');
 });
 
 test('only the current authoritative plan can execute and controls settle on cancellation', async t => {

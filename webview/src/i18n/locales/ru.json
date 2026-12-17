@@ -1232,7 +1232,7 @@
     },
     "permissionsPanel": {
       "codexSandboxTitle": "Codex Sandbox Mode",
-      "codexSandboxDesc": "Control system access boundaries when Codex executes commands. Defaults to the safer workspace-write (read/write within the workspace only). Switch to danger-full-access for system-level commands such as adb or docker.",
+      "codexSandboxDesc": "По умолчанию Codex использует режим danger-full-access. Он может выполнять команды, читать и изменять файлы за пределами рабочей области с правами вашей учётной записи. Чтобы ограничить запись, выберите workspace-write или read-only.",
       "workspaceWriteTitle": "workspace-write",
       "workspaceWriteDesc": "Read/write is limited to the workspace. System-level operations are restricted for safety.",
       "fullAccessTitle": "danger-full-access",

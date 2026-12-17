@@ -19,6 +19,7 @@ test('slash commands and send fallbacks respect the actual provider', t => {
   }
   assert.deepEqual(writes.map(w => w.params.text), ['Claude instruction', '/demo', '/demo']);
   assert.deepEqual(writes.map(w => w.params.model), ['claude-model', undefined, undefined]);
+  assert.deepEqual(writes.map(w => w.params.sandboxMode), [undefined, 'danger-full-access', undefined]);
   for (const provider of ['claude', 'codex', 'grok']) {
     bridge._switch(bridge._sessions.get(webview), provider);
     bridge._slashCommands.refresh(webview);

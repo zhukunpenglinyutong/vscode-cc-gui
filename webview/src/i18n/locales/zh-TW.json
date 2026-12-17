@@ -1262,7 +1262,7 @@
       "effective": "實際值：{{mode}}",
       "conflict": "原生策略拒絕了所請求的存取範圍。",
       "codexSandboxTitle": "Codex Sandbox Mode",
-      "codexSandboxDesc": "Control system access boundaries when Codex executes commands. Defaults to the safer workspace-write (read/write within the workspace only). Switch to danger-full-access for system-level commands such as adb or docker.",
+      "codexSandboxDesc": "Codex 預設使用 danger-full-access，可在目前使用者的權限範圍內執行命令、讀寫工作區外的檔案。若要限制寫入範圍，請選擇 workspace-write 或唯讀。",
       "workspaceWriteTitle": "workspace-write",
       "workspaceWriteDesc": "Read/write is limited to the workspace. System-level operations are restricted for safety.",
       "fullAccessTitle": "danger-full-access",

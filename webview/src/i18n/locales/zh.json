@@ -1116,7 +1116,7 @@
       "conflict": "原生策略拒绝了所请求的访问范围。",
       "effectiveUnknown": "等待原生服务确认",
       "codexSandboxTitle": "Codex 沙箱模式",
-      "codexSandboxDesc": "控制 Codex 执行命令时的系统权限边界。默认使用 workspace-write（仅在工作区内读写），需要更高系统权限时可选择 danger-full-access。",
+      "codexSandboxDesc": "Codex 默认使用 danger-full-access，可在当前用户权限范围内执行命令、读写工作区外的文件。要限制写入范围，请选择 workspace-write 或只读。",
       "workspaceWriteTitle": "workspace-write",
       "workspaceWriteDesc": "只允许在工作区内读写，系统级操作会被限制。",
       "fullAccessTitle": "danger-full-access",

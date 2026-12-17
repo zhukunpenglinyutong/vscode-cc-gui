@@ -1,7 +1,7 @@
 {
   "raw": "25c7d523a8d7352ca5e73f0e1436929015a6a1f7",
   "patched": {
-    "webview": "fbc92e3b0883c29bd2930448e6dda16fd40b2398",
+    "webview": "0db929e7b9813ed05fd8db977c45669ca34bcde0",
     "ai-bridge": "d1198d388b5621286c580c6e1016dfe6a8a78002"
   },
   "samples": {
@@ -46,7 +46,7 @@
         "webview/src/main.tsx",
         "webview/src/utils/dialogStateStorage.ts"
       ],
-      "tests": "page-protocol、preview、chat、dialog-routing、chat、codex-interactions-d、history-recovery-e、notifications-e",
+      "tests": "page-protocol、preview、chat、dialog-routing、codex-interactions-d、codexModes、codex-modes-integration-d、history-recovery-e、notifications-e",
       "retireWhen": "上游可注入 VS 页面存储、对话框令牌和本地化回执"
     },
     {

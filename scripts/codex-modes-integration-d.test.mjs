@@ -25,6 +25,11 @@ async function nativePage(t, legacy, workspaceState) {
 const fullAuto = { permissionMode: 'bypassPermissions', collaborationMode: 'default',
   approvalPreset: 'full-access', sandboxSelection: 'danger-full-access', sandboxSource: 'user' };
 
+const initialAccess = { permissionMode: 'acceptEdits', collaborationMode: 'default',
+  approvalPreset: 'request', sandboxSelection: 'danger-full-access', sandboxSource: 'default' };
+
+const suggest = { ...initialAccess, permissionMode: 'default', sandboxSelection: 'workspace-write', sandboxSource: 'user' };
+
 function workspacePreferences() {
   const values = new Map();
   return { get: key => values.get(key), update: async (key, value) => values.set(key, structuredClone(value)) };
@@ -57,6 +62,27 @@ test('sidebar titles omit the duplicate add button', () => {
   const addButtons = menus['view/title'].filter(item =>
     commands.some(entry => entry.command === item.command && entry.icon === '$(add)'));
   assert.deepEqual(addButtons, []);
+});
+
+test('a fresh Codex workspace runs its first turn with full access and on-request user approval', async t => {
+  const p = await nativePage(t, false, workspacePreferences());
+  assert.deepEqual(p.receipts().at(-1).selection, initialAccess);
+  assert.equal(p.receipts().at(-1).effective, undefined);
+  assert.equal(p.events('applyBackendTabState').at(-1).permissionMode, 'acceptEdits');
+  assert.ok(await p.send('send_message', { text: 'hello', permissionMode: 'acceptEdits' }));
+  await p.done();
+  assert.deepEqual(p.receipts().at(-1).effective, {
+    sandbox: 'danger-full-access', collaborationMode: 'default', approvalPolicy: 'on-request', approvalsReviewer: 'user',
+  });
+
+  assert.ok(await p.send('set_codex_sandbox_selection', { selection: 'workspace-write' }));
+  assert.ok(await p.send('create_new_session'));
+  assert.deepEqual(p.receipts().at(-1).selection, {
+    ...initialAccess, sandboxSelection: 'workspace-write', sandboxSource: 'user',
+  });
+  assert.ok(await p.send('send_message', { text: 'hello again', permissionMode: 'acceptEdits' }));
+  await p.done();
+  assert.equal(p.receipts().at(-1).effective.sandbox, 'workspace-write');
 });
 
 test('new tabs use their issuing page and saved Codex options without joining its running turn', async t => {
@@ -131,7 +157,7 @@ test('Codex restores workspace choices on entry and new chats without mutating o
   assert.ok(await p.send('create_new_session', { provider: 'codex' }));
   check();
   await other.reload();
-  assert.equal(other.binding().mode, 'default');
+  assert.equal(other.binding().mode, initialAccess.permissionMode);
   assert.equal(other.binding().model, '');
   assert.equal(other.binding().effort, '');
   assert.ok(await p.send('send_message', { text: 'hello', permissionMode: fullAuto.permissionMode }));
@@ -156,10 +182,10 @@ test('switching workspace roots clears the Codex selection and only restores a c
   assert.ok(await p.send('codex_update_settings', { settings: fullAuto }));
   p.bridge._changeWorkspace(join(p.cwd, '..', 'Q'));
   const tab = () => p.events('applyBackendTabState').at(-1);
-  assert.equal(tab().permissionMode, 'default');
+  assert.equal(tab().permissionMode, initialAccess.permissionMode);
   assert.equal(tab().model, '');
   assert.equal(tab().reasoningEffort, '');
-  assert.equal(p.receipts().at(-1).selection.sandboxSelection, 'workspace-write');
+  assert.deepEqual(p.receipts().at(-1).selection, initialAccess);
   p.bridge._changeWorkspace(p.cwd);
   assert.deepEqual(p.receipts().at(-1).selection, fullAuto);
   assert.equal(tab().model, 'gpt-6.3-astra');
@@ -167,6 +193,7 @@ test('switching workspace roots clears the Codex selection and only restores a c
   store.get = key => typeof read(key) === 'object' ? { permissionMode: 'bypassPermissions' } : 'bad value';
   assert.ok(await p.send('create_new_session'));
   assert.equal(tab().permissionMode, 'default');
+  assert.equal(p.receipts().at(-1).selection.sandboxSelection, 'workspace-write');
   assert.equal(tab().model, '');
   assert.equal(tab().reasoningEffort, '');
 });
@@ -174,6 +201,7 @@ test('switching workspace roots clears the Codex selection and only restores a c
 test('failed workspace writes do not promote a rejected Codex selection', async t => {
   const store = workspacePreferences();
   const p = await nativePage(t, false, store);
+  assert.ok(await p.send('codex_update_settings', { settings: suggest }));
   assert.ok(await p.send('set_model', 'gpt-5.4'));
   assert.ok(await p.send('set_reasoning_effort', 'medium'));
   store.update = async () => { throw new Error('write failed'); };
@@ -186,6 +214,7 @@ test('failed workspace writes do not promote a rejected Codex selection', async 
   assert.equal(p.receipts().at(-1).blocked, true);
   assert.ok(await p.send('create_new_session'));
   assert.equal(p.binding().mode, 'default');
+  assert.deepEqual(p.receipts().at(-1).selection, suggest);
   assert.equal(p.binding().model, 'gpt-5.4');
   assert.equal(p.binding().effort, 'medium');
 });
@@ -193,6 +222,7 @@ test('failed workspace writes do not promote a rejected Codex selection', async 
 test('pending storage and out-of-order native receipts never give another page unintended full access', async t => {
   const store = workspacePreferences();
   const p = await nativePage(t, false, store);
+  assert.ok(await p.send('codex_update_settings', { settings: suggest }));
   const enter = async () => {
     const page = openPage(p.bridge);
     await page.reload();

@@ -1,4 +1,5 @@
 import * as vscode from 'vscode';
+import { defaultCodexAccess } from '../codexAccess';
 import { callWindowFunction } from '../handlers/helpers';
 import type { BridgeMessage } from '../types';
 import type { ChatBinding } from './ChatSessions';
@@ -13,12 +14,7 @@ import { isRecord } from './fileUndoPlan';
 import { evidenceOwner } from './PageChannel';
 
 type NativeCall<T> = (binding: ChatBinding, method: string, params: Record<string, unknown>) => Promise<T>;
-type Settings = typeof defaults;
-
-const defaults = {
-  collaborationMode: 'default', approvalPreset: 'request', sandboxSelection: 'workspace-write',
-  sandboxSource: 'default', permissionMode: 'default',
-};
+type Settings = Record<keyof typeof defaultCodexAccess, string>;
 
 const settingEvents = new Set([
   'codex_update_settings', 'set_codex_collaboration_mode', 'set_codex_approval_preset', 'set_codex_sandbox_selection',
@@ -52,6 +48,17 @@ function mergeSettings(prior: Settings, patch: unknown) {
   const next = { ...prior, ...patch };
   if (next.approvalPreset === 'auto' && next.sandboxSelection === 'danger-full-access') return;
   return next;
+}
+
+function initialSettings(workspace: { access: unknown } | undefined): Settings {
+  if (workspace && workspace.access === undefined) return { ...defaultCodexAccess };
+  const saved = workspace?.access;
+  if (isRecord(saved) && Object.keys(saved).length === Object.keys(defaultCodexAccess).length) {
+    const selection = mergeSettings(defaultCodexAccess, saved);
+    if (selection) return selection;
+  }
+  // An untrusted root or damaged preference must never grant full access.
+  return { ...defaultCodexAccess, permissionMode: 'default', sandboxSelection: 'workspace-write' };
 }
 
 // Native settings can contain instructions and private paths. Keep the compact controls only.
@@ -91,10 +98,7 @@ export class CodexModes {
   private get(binding: ChatBinding) {
     let state = this.states.get(binding);
     if (!state) {
-      const saved = this.preferences.restore(binding);
-      const selection = isRecord(saved) && Object.keys(saved).length === Object.keys(defaults).length
-        ? mergeSettings(defaults, saved) : undefined;
-      state = { selection: selection ?? { ...defaults } };
+      state = { selection: initialSettings(this.preferences.restore(binding)) };
       binding.mode = state.selection.permissionMode;
       this.states.set(binding, state);
     }

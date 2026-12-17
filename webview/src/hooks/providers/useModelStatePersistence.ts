@@ -354,10 +354,6 @@ export function useModelStatePersistence(options: UseModelStatePersistenceOption
       if (saved) {
         const state = JSON.parse(saved);
         restoredCodexSettings = migrateCodexSettingsSnapshot(state);
-        setCodexCollaborationMode?.(restoredCodexSettings.collaborationMode);
-        setCodexApprovalPreset?.(restoredCodexSettings.approvalPreset);
-        setCodexSandboxSelection?.(restoredCodexSettings.sandboxSelection);
-        setCodexSandboxSource?.(restoredCodexSettings.sandboxSource);
 
         // Backend-supplied provider wins. We still fall through the rest of the
         // hydration so non-provider preferences (permission mode, reasoning
@@ -516,6 +512,9 @@ export function useModelStatePersistence(options: UseModelStatePersistenceOption
           else if (initialTabProvider === 'dsh') applyDshModel(initialTabModel);
           else if (initialTabProvider === 'gemini') applyGeminiModel(initialTabModel);
         }
+      }
+      // VS Code supplies the complete Codex access snapshot for the active workspace.
+      if (!window.__ccguiPageState && (saved || initialTabProvider)) {
         setCodexCollaborationMode?.(restoredCodexSettings.collaborationMode);
         setCodexApprovalPreset?.(restoredCodexSettings.approvalPreset);
         setCodexSandboxSelection?.(restoredCodexSettings.sandboxSelection);
@@ -570,7 +569,7 @@ export function useModelStatePersistence(options: UseModelStatePersistenceOption
                       ? restoredGeminiPermissionMode
                       : restoredClaudePermissionMode;
       setClaudePermissionMode(restoredClaudePermissionMode);
-      setCodexPermissionMode(restoredCodexPermissionMode);
+      if (!window.__ccguiPageState) setCodexPermissionMode(restoredCodexPermissionMode);
       setGrokPermissionMode(restoredGrokPermissionMode);
       setKimiPermissionMode(restoredKimiPermissionMode);
       setMiniMaxPermissionMode(restoredMiniMaxPermissionMode);
@@ -580,7 +579,7 @@ export function useModelStatePersistence(options: UseModelStatePersistenceOption
       setOmpPermissionMode(restoredOmpPermissionMode);
       setDshPermissionMode(restoredDshPermissionMode);
       setGeminiPermissionMode(restoredGeminiPermissionMode);
-      setPermissionMode(initialPermissionMode);
+      if (!window.__ccguiPageState || restoredProvider !== 'codex') setPermissionMode(initialPermissionMode);
 
       let syncRetryCount = 0;
       const MAX_SYNC_RETRIES = 30;

@@ -1,12 +1,13 @@
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { readFileSync, writeFileSync } from 'node:fs';
-import { changelog } from './extract-changelog.mjs';
+import { loadChangelog } from './extract-changelog.mjs';
 
 const root = fileURLToPath(new URL('../webview/', import.meta.url));
 const require = createRequire(root + 'package.json');
 const { version, repository } = require('../package.json');
-const source = 'export const APP_VERSION = ' + JSON.stringify(version + ' · VS Code Preview') + ';\n';
+const displayVersion = version.replace(/^(\d+\.\d+)\.0$/, '$1');
+const source = 'export const APP_VERSION = ' + JSON.stringify(displayVersion) + ';\n';
 const generated = root + 'src/version/version.ts';
 try {
   if (readFileSync(generated, 'utf8') !== source) writeFileSync(generated, source);
@@ -35,9 +36,7 @@ if (!process.argv.includes('--prepare')) {
           + '<title>CC GUI · Claude Preview</title></head><body><div id="app"></div>'
           + '<script type="module" src="/src/main.tsx"></script></body></html>',
       },
-      load(id) {
-        if (id.endsWith('/src/version/changelog.ts')) return 'export const CHANGELOG_DATA = ' + JSON.stringify(changelog);
-      },
+      load: loadChangelog,
       transform(code, id) {
         if (id.endsWith('/src/utils/bridge.ts')) {
           return code.replace('https://github.com/zhukunpenglinyutong/jetbrains-cc-gui', repository.url);

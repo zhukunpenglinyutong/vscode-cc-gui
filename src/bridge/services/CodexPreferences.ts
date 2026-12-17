@@ -10,7 +10,7 @@ type Field = 'model' | 'effort' | 'access';
 export const validCodexEffort = (value: unknown): value is string =>
   typeof value === 'string' && ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'].includes(value);
 
-// workspaceState can cover several roots. A changed root must not inherit full access.
+// workspaceState can cover several roots. A changed root must not inherit another root's choices.
 function scope(binding: ChatBinding) {
   if (binding.provider !== 'codex') return;
   const trusted = vscode.workspace.isTrusted;
@@ -34,14 +34,15 @@ export class CodexPreferences {
   }
 
   restore(binding: ChatBinding) {
-    if (!this.store) return;
     const prefix = scope(binding);
-    const model = prefix && this.read(prefix + 'model');
-    const effort = prefix && this.read(prefix + 'effort');
-    // An explicit model from a history row belongs only to the reopened conversation.
-    if (!binding.sessionId || !validCliModel(binding.model)) binding.model = validCliModel(model) ? model : '';
-    binding.effort = validCodexEffort(effort) ? effort : '';
-    return prefix && this.read(prefix + 'access');
+    if (this.store) {
+      const model = prefix && this.read(prefix + 'model');
+      const effort = prefix && this.read(prefix + 'effort');
+      // An explicit model from a history row belongs only to the reopened conversation.
+      if (!binding.sessionId || !validCliModel(binding.model)) binding.model = validCliModel(model) ? model : '';
+      binding.effort = validCodexEffort(effort) ? effort : '';
+    }
+    return prefix ? { access: this.read(prefix + 'access') } : undefined;
   }
 
   async select(binding: ChatBinding, message: BridgeMessage, field: 'model' | 'effort') {

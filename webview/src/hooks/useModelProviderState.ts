@@ -452,11 +452,12 @@ export function useModelProviderState({ addToast, t }: UseModelProviderStateOpti
       if (normalizedMode === 'bypassPermissions') {
         sandboxSelection = 'danger-full-access';
         sandboxSource = 'user';
-      } else if (codexSandboxSelection === 'danger-full-access' && codexSandboxSource !== 'native') {
+      } else if (codexSandboxSelection === 'danger-full-access' && codexSandboxSource !== 'native'
+        && !(normalizedMode === 'acceptEdits' && codexPermissionMode === 'acceptEdits')) {
         // Auto review rejects a full-access sandbox, and default/plan no longer
         // carry bypass semantics — leaving the bypass-installed full-access in
         // place would silently run without a sandbox while the mode selector
-        // shows a safer mode. Restore the workspace default; a user who truly
+        // shows a safer mode. Restrict writes to the workspace; a user who truly
         // wants full access can re-select it in Settings afterwards. A 'native'
         // selection comes from the user's own Codex config and stays untouched.
         sandboxSelection = 'workspace-write';
@@ -522,6 +523,7 @@ export function useModelProviderState({ addToast, t }: UseModelProviderStateOpti
     currentProvider,
     codexCollaborationMode,
     codexApprovalPreset,
+    codexPermissionMode,
     codexSandboxSelection,
     codexSandboxSource,
     submitCodexSettings,

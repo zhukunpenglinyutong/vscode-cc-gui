@@ -377,11 +377,6 @@ export class BridgeServer {
     return this._sessions.get(this._webview)?.effort ?? this.context.globalState.get<string>('ccg.reasoning_effort') ?? '';
   }
 
-  getCodexSandboxMode(): 'workspace-write' | 'danger-full-access' {
-    const mode = this.context.globalState.get<string>('ccg.codex_sandbox_mode') ?? 'danger-full-access';
-    return mode === 'workspace-write' ? 'workspace-write' : 'danger-full-access';
-  }
-
   getEffectiveWorkingDirectory(): string {
     return this._sessions.get(this._webview)?.cwd || this._state('working_directory', '') || this._workspacePath;
   }
@@ -410,7 +405,7 @@ export class BridgeServer {
       disableThinking: options.disableThinking ?? true,
     };
     if (provider === 'codex') {
-      params.sandboxMode = this.getCodexSandboxMode();
+      params.sandboxMode = this._settingsStore.getCodexSandboxMode();
     }
     if (options.model) {
       params.model = options.model;
@@ -1418,7 +1413,7 @@ export class BridgeServer {
     this._runtimeContext.enrichSendParams(params, {
       includeEditorContext: this._settingsStore.getAutoOpenFileEnabled(),
     });
-    if (binding.provider === 'codex') params.sandboxMode = this.getCodexSandboxMode();
+    if (binding.provider === 'codex') params.sandboxMode = this._settingsStore.getCodexSandboxMode();
     params.permissionMode ??= binding.mode;
     if (typeof params.text !== 'string' || !params.text) return;
     this._reqIdToUserInputAsTyped.set(id, params.text);

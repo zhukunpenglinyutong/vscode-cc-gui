@@ -2,6 +2,7 @@ import { act, fireEvent, render, renderHook } from '@testing-library/react';
 import { useTranslation } from 'react-i18next';
 import '../webview/src/i18n/config';
 import { Providers, sent } from './testPage';
+import AdvancedSettings from './AdvancedSettings';
 import { ModeSelect } from '../webview/src/components/ChatInputBox/selectors/ModeSelect';
 import { CODEX_MODELS } from '../webview/src/components/ChatInputBox/types';
 import { useAppChatController } from '../webview/src/useAppChatController';
@@ -23,6 +24,28 @@ const request = (event: string) => {
   return JSON.parse(line.slice(event.length + 1));
 };
 
+it('opens a new Codex tab with full access selected and waits for the actual sandbox', async () => {
+  window.__INITIAL_TAB_PROVIDER__ = 'codex';
+  const { result } = renderHook(() => useModelProviderState({ addToast: vi.fn(), t: useTranslation().t }));
+  expect(result.current).toMatchObject({
+    permissionMode: 'acceptEdits', codexPermissionMode: 'acceptEdits', codexApprovalPreset: 'request',
+    codexSandboxSelection: 'danger-full-access', codexSandboxSource: 'default', codexEffectiveSandbox: null,
+  });
+  const view = render(<AdvancedSettings tab="permissions" currentProvider="codex"
+    codexPermissionMode={result.current.codexPermissionMode} codexSandboxSelection={result.current.codexSandboxSelection}
+    codexSandboxSource={result.current.codexSandboxSource} codexSandboxEffective={result.current.codexEffectiveSandbox} />);
+  expect(view.getByRole('radio', { checked: true }).getAttribute('value')).toBe('danger-full-access');
+  expect(view.getByText(/Codex defaults to danger-full-access/)).toBeTruthy();
+  expect(view.getByText(/Desired: danger-full-access/).textContent).toContain('Waiting for native confirmation');
+  expect(sent.mock.calls.some(([line]) => line.startsWith('codex_update_settings:'))).toBe(false);
+  await act(async () => { result.current.handleModeSelect('acceptEdits'); });
+  expect(request('codex_update_settings').settings.sandboxSelection).toBe('danger-full-access');
+  await act(async () => { result.current.handleModeSelect('auto'); });
+  expect(request('codex_update_settings').settings).toMatchObject({
+    approvalPreset: 'auto', sandboxSelection: 'workspace-write',
+  });
+});
+
 it('applies the host selection and clears old model and effort when the next workspace has none', async () => {
   const addToast = vi.fn();
   const view = renderHook(() => {
@@ -40,9 +63,9 @@ it('applies the host selection and clears old model and effort when the next wor
   expect(view.result.current).toMatchObject({ selectedModel: 'gpt-6.3-astra', reasoningEffort: 'xhigh',
     permissionMode: 'bypassPermissions', codexSandboxSelection: 'danger-full-access' });
   rebind();
-  restore('', '', 'default');
+  restore('', '', 'acceptEdits');
   expect(view.result.current).toMatchObject({ selectedModel: CODEX_MODELS[0].id, reasoningEffort: 'high',
-    permissionMode: 'default', codexSandboxSelection: 'workspace-write' });
+    permissionMode: 'acceptEdits', codexSandboxSelection: 'danger-full-access', codexSandboxSource: 'default' });
   expect(sent.mock.calls.some(([line]) => /^(set_model|set_reasoning_effort|codex_update_settings):/.test(line))).toBe(false);
 });
 
@@ -109,14 +132,14 @@ it('sends the three independent controls and shows only confirmed Codex selectio
     'set_codex_sandbox_selection:{"selection":"read-only","source":"user"}',
   ]);
   const values = () => Array.from(view.container.querySelectorAll('select')).map(select => select.value);
-  expect(values()).toEqual(['default', 'request', 'workspace-write']);
+  expect(values()).toEqual(['default', 'request', 'danger-full-access']);
   receive({ requestType: 'codex_mode_snapshot', selection: { permissionMode: 'plan', collaborationMode: 'plan',
     approvalPreset: 'sandboxed-auto', sandboxSelection: 'read-only', sandboxSource: 'user' },
     effective: { collaborationMode: 'plan', approvalPolicy: 'never', approvalsReviewer: 'user', sandbox: 'workspace-write' } });
   expect(values()).toEqual(['plan', 'sandboxed-auto', 'read-only']);
   expect(view.getByRole('status').textContent).toContain('workspace-write');
   rebind();
-  expect(values()).toEqual(['default', 'request', 'workspace-write']);
+  expect(values()).toEqual(['default', 'request', 'danger-full-access']);
 });
 
 it('keeps a rejected mode out of the next prompt and forgets in-flight state on binding change', async () => {
@@ -126,7 +149,8 @@ it('keeps a rejected mode out of the next prompt and forgets in-flight state on 
   sent.mockResolvedValueOnce(false);
   await act(async () => { model.result.current.handleModeSelect('bypassPermissions'); });
   expect(request('codex_update_settings').settings.sandboxSelection).toBe('danger-full-access');
-  expect(model.result.current.permissionMode).toBe('default');
+  expect(model.result.current.permissionMode).toBe('acceptEdits');
+  expect(model.result.current.codexApprovalPreset).toBe('request');
   expect(addToast).toHaveBeenCalledWith(expect.any(String), 'error');
   let settle: ((result: boolean) => void) | undefined;
   sent.mockImplementationOnce(() => new Promise(resolve => { settle = resolve; }));
@@ -137,7 +161,7 @@ it('keeps a rejected mode out of the next prompt and forgets in-flight state on 
   expect(model.result.current.permissionMode).toBe('plan');
   rebind();
   await act(async () => { settle?.(false); });
-  expect(model.result.current.permissionMode).toBe('default');
+  expect(model.result.current.permissionMode).toBe('acceptEdits');
   expect(model.result.current.codexSettingsPending).toBe(false);
   expect(addToast).toHaveBeenCalledTimes(1);
 });

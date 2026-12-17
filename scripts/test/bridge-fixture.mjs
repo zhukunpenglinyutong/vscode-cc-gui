@@ -4,6 +4,7 @@ export function bridgeFixture(cwd, window = {}, workspace = {}) {
   const vscode = { window, workspace };
   const { ChatSessions, BridgeServer, HistoryService, SlashCommandService } =
     loadHost('scripts/test/bridge-modules.ts', vscode);
+  const { SettingsStore } = loadHost('src/bridge/services/SettingsStore.ts', vscode);
   const messages = [], writes = [], logs = [];
   const webview = { postMessage: message => messages.push(message) };
   const log = { appendLine: line => logs.push(line) };
@@ -26,8 +27,7 @@ export function bridgeFixture(cwd, window = {}, workspace = {}) {
     },
     _permissionIpc: { bindExecution: () => 'synthetic-scope', start() {}, replayPendingDialogs() {}, releaseRequest() {}, releaseWebview() {} },
     _fileUndo: { observe() {} },
-    _runtimeContext: { enrichSendParams() {} }, _settingsStore: { getAutoOpenFileEnabled: () => false,
-      getClaudeCliPath: () => '', getStreamingEnabled: () => true },
+    _runtimeContext: { enrichSendParams() {} }, _settingsStore: new SettingsStore({ globalState }),
     _historyService: new HistoryService({ globalState }, log, () => {}, () => cwd),
     _usageStatistics: { recordUsage() {}, postUsageUpdate() {} }, _updateStatusBarItem() {},
     _textRequestResolvers: new Map(),

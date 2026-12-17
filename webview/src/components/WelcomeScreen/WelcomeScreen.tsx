@@ -46,7 +46,7 @@ export const WelcomeScreen = memo(function WelcomeScreen({
           onClick={onVersionClick}
           onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') onVersionClick?.(); }}
         >
-          v{APP_VERSION}
+          {APP_VERSION}
         </span>
       </div>
       <div>

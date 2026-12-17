@@ -1,4 +1,5 @@
 import { isRecord } from './pageState';
+import { defaultCodexAccess } from '../src/bridge/codexAccess';
 import type { CodexSettingsSnapshot } from '../webview/src/hooks/modelProviderStateHelpers';
 
 type Scope = Omit<CodexSettingsSnapshot, 'migrationVersion'> & { permissionMode: string };
@@ -10,8 +11,7 @@ interface Access {
 }
 
 const initial: Access = {
-  selection: { permissionMode: 'default', collaborationMode: 'default', approvalPreset: 'request',
-    sandboxSelection: 'workspace-write', sandboxSource: 'default' },
+  selection: defaultCodexAccess,
   blocked: false, pending: false,
 };
 let snapshot = initial;

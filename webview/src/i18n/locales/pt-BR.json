@@ -689,7 +689,7 @@
     "codexPermissionsDesc": "Gerenciar permissões e políticas de sandbox do Codex",
     "permissionsPanel": {
       "codexSandboxTitle": "Modo Sandbox do Codex",
-      "codexSandboxDesc": "Controlar os limites de acesso ao sistema quando o Codex executa comandos. O padrão é o workspace-write mais seguro (leitura/escrita apenas no espaço de trabalho). Mude para danger-full-access para comandos de nível de sistema como adb ou docker.",
+      "codexSandboxDesc": "Por padrão, o Codex usa danger-full-access. Ele pode executar comandos e ler ou gravar arquivos fora do espaço de trabalho com as permissões da sua conta. Escolha workspace-write ou read-only para restringir a gravação.",
       "workspaceWriteTitle": "workspace-write",
       "workspaceWriteDesc": "Leitura/escrita limitada ao workspace. Operações de nível de sistema são restritas por segurança.",
       "fullAccessTitle": "danger-full-access",
