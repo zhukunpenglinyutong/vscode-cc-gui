@@ -67,7 +67,7 @@ test('VSIX requires the complete standalone runtime', () => {
 
 test('VSIX rejects development files and unrelated dependencies', () => {
   for (const item of ['ai-bridge/.env', 'ai-bridge/private.pem', 'ai-bridge/credentials.json',
-    'docs/notes.md', 'scripts/a.js', 'AGENTS.md', '.github/workflows/check.yml', 'src/a.ts',
+    'docs/notes.md', 'scripts/a.js', 'AGENTS.md', '.agents/skills/ccgui-sync/SKILL.md', '.github/workflows/check.yml', 'src/a.ts',
     'ai-bridge/foo.test.mjs', 'ai-bridge/services/claude/testing/example.js', 'ai-bridge/scripts/tool.mjs',
     'webview/src/page.js', 'node_modules/a.js', 'ai-bridge/node_modules/unrelated/index.js']) {
     assert.throws(() => checkEntries([...runtime, 'extension/' + item]), /Unexpected/);

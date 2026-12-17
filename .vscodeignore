@@ -59,6 +59,7 @@ ai-bridge/node_modules/sql.js/AUTHORS
 
 # Repository instructions, automation and development fixtures
 AGENTS.md
+.agents/**
 .github/**
 .ccgui/**
 ai-bridge/scripts/**

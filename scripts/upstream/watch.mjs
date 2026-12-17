@@ -37,15 +37,31 @@ export function reconcile(tags, releases, previous, base, compare) {
     else pending.set(id,[...(pending.get(id) ?? []),name]);
   }
   const queue = [...pending].map(([id,names]) => ({ sha:id, tags:names }));
+  // Releases may arrive newest first. Only a single ancestry chain can be replayed in order.
+  queue.sort((a,b) => compare(a.sha,b.sha) ? -1 : compare(b.sha,a.sha) ? 1 : 0);
+  for (let i = 1; i < queue.length; i++) {
+    if (!compare(queue[i-1].sha,queue[i].sha)) {
+      diverged.push(...queue[i-1].tags,...queue[i].tags);
+      break;
+    }
+  }
   return { moved, missing, tagOnly, diverged, queue, blocked:!!(moved.length || missing.length || diverged.length) };
 }
 
 export function watch(repo, releases, out, previous, target, generate) {
-  const base = sha(source.lastVerified ?? source.candidate.sha);
+  // patches.raw describes the imported trees. Acceptance can legitimately lag an import.
+  const base = sha(source.candidate.sha);
+  if (source.lastVerified !== null && !ancestor(repo,source.lastVerified,base)) {
+    throw new Error('The imported candidate does not descend from the last verified release');
+  }
   const tags = readTags(repo);
   if (!previous || typeof previous !== 'object' || Array.isArray(previous)) throw new Error('Invalid previous tags');
-  const ledger = { ...previous, [source.candidate.tag]:source.candidate.sha };
+  const ledger = { ...previous, [source.candidate.tag]:base };
   const inventory = reconcile(tags,releases,ledger,base,(a,b) => ancestor(repo,a,b));
+  if (Object.hasOwn(previous,source.candidate.tag) && previous[source.candidate.tag] !== base) {
+    if (!inventory.moved.includes(source.candidate.tag)) inventory.moved.push(source.candidate.tag);
+    inventory.blocked = true;
+  }
   mkdirSync(out,{ recursive:true });
   const save = (name, data) => {
     const text = JSON.stringify(data,null,2)+'\n';
@@ -53,7 +69,7 @@ export function watch(repo, releases, out, previous, target, generate) {
     if (existsSync(path) && readFileSync(path,'utf8') === text) return;
     writeFileSync(path, text, { flag:'wx' });
   };
-  save('inventory.json',{ ...inventory, base, verified:source.lastVerified !== null });
+  save('inventory.json',{ ...inventory, base, verified:source.lastVerified === base });
   if (inventory.blocked) throw new Error('Review changed, missing or diverged tags in inventory.json');
   const targets = target ? [sha(target)] : inventory.queue.map(item => item.sha);
   let blocked = false;

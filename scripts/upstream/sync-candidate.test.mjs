@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { dirname, join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { reconcile } from './watch.mjs';
 import { prepare } from './sync-candidate.mjs';
 
@@ -17,6 +17,9 @@ test('tag-only, alias, draft, two pending releases, retag and fork stay distinct
   assert.equal(result.blocked,false);
   assert.deepEqual(result.queue,[{sha:b,tags:['2','v2']},{sha:c,tags:['v3']}]);
   assert.deepEqual(result.tagOnly,['beta','draft','orphan']);
+  const siblings = reconcile(tags,releases,{},a,(from,to) => from === a && to !== a);
+  assert.equal(siblings.blocked,true);
+  assert.deepEqual(new Set(siblings.diverged),new Set(['2','v2','v3']));
   tags.set('v3',d);
   tags.delete('v2');
   const changed = reconcile(tags,releases,{v3:c},a,compare);
@@ -37,6 +40,46 @@ function commit(cwd, files) {
   git(cwd,'-c','user.name=Test','-c','user.email=test@example.invalid','commit','-qm','fixture');
   return git(cwd,'rev-parse','HEAD');
 }
+
+test('a second release replays the imported candidate even when acceptance is one release behind', t => {
+  const root = mkdtempSync(join(tmpdir(),'ccgui releases '));
+  t.after(() => rmSync(root,{recursive:true,force:true}));
+  const [repo,vs,out] = ['jb','vs','out'].map(dir => join(root,dir));
+  for (const dir of [repo,vs]) git(root,'init','-q',dir);
+  const java = 'src/main/java/com/github/claudecodegui/handler/Example.java';
+  const verified = commit(repo,{ 'webview/widget':'old', 'ai-bridge/service':'old', [java]:'String[] TYPES = {"get"};' });
+  const shared = { 'webview/widget':'new', 'ai-bridge/service':'common' };
+  const base = commit(repo,shared);
+  const next = commit(repo,{ 'ai-bridge/service':'changed' });
+  const after = commit(repo,{ [java]:'String[] TYPES = {"get","set"};' });
+  const tags = { v1:verified,v2:base,v3:next,v4:after };
+  for (const [tag,id] of Object.entries(tags)) git(repo,'tag','--no-sign',tag,id);
+  const raw = commit(vs,{ ...shared,'src/bridge/handlers/TestHandler.ts':"supportedEvents = ['get'];" });
+  commit(vs,{ 'webview/widget':'adapted' });
+  mkdirSync(join(vs,'candidate'));
+  for (const file of ['watch.mjs','sync-candidate.mjs','audit.mjs']) {
+    copyFileSync(new URL(file,import.meta.url),join(vs,file));
+  }
+  const source = { candidate:{tag:'v2',sha:base},lastVerified:verified,lastPublished:null };
+  const write = (file,data) => writeFileSync(join(vs,file),JSON.stringify(data));
+  write('candidate/source.json',source);
+  write('candidate/patches.json',{raw});
+  write('releases.json',Object.keys(tags).reverse().map(tag_name => ({tag_name,draft:false,prerelease:false})));
+  const run = (dir,previous = '') => execFileSync(process.execPath,['watch.mjs',repo,'releases.json',dir,previous,'','--prepare'],
+    {cwd:vs,stdio:'pipe'});
+  run(out);
+  const inventory = JSON.parse(readFileSync(join(out,'inventory.json')));
+  assert.equal(inventory.base,base);
+  assert.equal(inventory.verified,false);
+  assert.deepEqual(inventory.queue.map(item => item.sha),[next,after]);
+  write('previous.json',{v2:verified});
+  const blocked = join(root,'blocked');
+  assert.throws(() => run(blocked,'previous.json'),/changed, missing or diverged/);
+  assert.deepEqual(readdirSync(blocked),['inventory.json']);
+  assert.deepEqual(JSON.parse(readFileSync(join(blocked,'inventory.json'))).moved,['v2']);
+  assert.equal(readFileSync(join(vs,'webview/widget'),'utf8'),'adapted\n');
+  assert.deepEqual(JSON.parse(readFileSync(join(vs,'candidate/source.json'))),source);
+});
 
 test('a clean index handles host-only changes, idempotent patch export and conflicts without writing to either repo', t => {
   const root = mkdtempSync(join(tmpdir(),'ccgui sync '));

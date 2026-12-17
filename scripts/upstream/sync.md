@@ -1,12 +1,99 @@
 # JetBrains 发布后，VS Code 怎样持续跟版
 
-[迁移主方案](README.md) · [首版消息清单](v0.7-events.md) · [只读审计脚本](audit.mjs)
+在本项目的 Codex 会话中运行 [`$ccgui-sync`](../../.agents/skills/ccgui-sync/SKILL.md)。默认检查最新正式版，实施适配并验证本地 VSIX。用 `$ccgui-sync 只对比，不修改` 可以先看影响。发布时明确指定渠道，例如 `$ccgui-sync 跟进 v0.7.1，验收通过后推送并发 GitHub Release，附上 VSIX`。GitHub 发布和各扩展市场分开授权。参见 [0.7.0 复核](v0.7-review.md) 和 [原始迁移方案](README.md)。
 
-目标是每个上游版本都有去向。日常让机器发现、比对、准备候选改动和跑测试，人负责行为差异、数据风险和发布。已实现本地只读比对、候选补丁回放校验、基线检查和预览打包工作流。已增加只读定时报告和手动补丁预演。工作流尚未推送或在远端执行。自动导入、草稿 PR 与发布保持关闭。
+## 手动跟版
+
+下面从 VS 仓库根目录运行。使用 Node 24、Git、gh 和 jq。读取两个仓库的提交和状态，记录 VS 当前分支。读上游时优先用同级仓库。以下示例在临时目录创建无工作树文件的完整副本，再拉取正式仓库的标签，避免切换或改写开发中的 JetBrains 仓库。遇本地额外标签、标签冲突或可疑远端时，用正式仓库全新克隆复核。只读检查不执行上游代码。CLI 认证只用于读取公开元数据，不把认证环境传给构建。
+
+```bash
+set -euo pipefail
+vs=$(git rev-parse --show-toplevel)
+localHead=$(git rev-parse HEAD)
+out=$(mktemp -d)
+jb="$out/upstream"
+repo=zhukunpenglinyutong/jetbrains-cc-gui
+git status --short --branch
+git -C ../jetbrains-cc-gui status --short --branch
+git clone --no-checkout --no-local ../jetbrains-cc-gui "$jb"
+git -C "$jb" fetch --tags "https://github.com/$repo.git" HEAD
+gh api --paginate "repos/$repo/releases?per_page=100" |
+  jq -es 'add | select(type == "array" and length > 0) | map({tag_name,draft,prerelease})' > "$out/releases.json"
+node scripts/upstream/candidate/check-patches.mjs
+node scripts/upstream/contracts.mjs "$jb"
+node scripts/upstream/watch.mjs "$jb" "$out/releases.json" "$out/first" .cache/tags.json
+cat "$out/first/inventory.json"
+```
+
+没有同级副本时直接 `git clone --no-checkout "https://github.com/$repo.git" "$jb"`。首次运行没有旧标签清单时只能核对已固定的基准，不声称检查了所有历史改指。可用上次成功的 tags.json 替代 .cache/tags.json。正式目标还要用 `git ls-remote --tags` 核对选定标签及解引用后的 commit，防止误用本地遗留标签。若无新正式版，不创建新版本。下列命令仅在队列非空时继续，指定版本时改选同一队列内对应 SHA。
+
+```bash
+target=$(jq -er '.queue[-1].sha // empty' "$out/first/inventory.json")
+base=$(jq -er .base "$out/first/inventory.json")
+git -C "$jb" diff --name-status -M "$base" "$target"
+report="$out/plan/candidate-$base-$target-$localHead/report.json"
+node scripts/upstream/watch.mjs "$jb" "$out/releases.json" "$out/plan" "$out/first/tags.json" "$target" --prepare
+```
+
+核对 report.json 的 refs、status、changedJava、events、paths 和 changed。冲突时命令以非零退出，仍要读取报告。仅在报告明确为 conflict 时进入逐文件合并。旧验收点落后时，另用 audit.mjs 从 lastVerified 到目标复核累计行为。原树补丁始终从实际已导入的 candidate.sha 回放。按提交先后检查每个跨过的正式版。对照 [阶段协议](v0.7-events.md) 和 [VS 路由](contracts.md) 记录同名事件的载荷、失败回执、动态分派及平台豁免。
+
+### 指定提交预演
+
+离线或检查开发分支时，跳过正式版队列，直接调用 prepare。示例中的完整 SHA 可替换为指定提交。命令只读取本地 Git 对象，不判断发布状态。冲突时报告目录仍可用，不生成补丁，不改两端工作树。
+
+```bash
+jb="../jetbrains-cc-gui"
+out=$(mktemp -d)
+target=5b715868c190e97fe4ee128f346bde31b4db3e08
+node scripts/upstream/candidate/check-patches.mjs
+node scripts/upstream/contracts.mjs "$jb"
+node --input-type=module - "$jb" "$target" "$out" <<'NODE'
+import { prepare } from './scripts/upstream/sync-candidate.mjs';
+import source from './scripts/upstream/candidate/source.json' with { type: 'json' };
+import patches from './scripts/upstream/candidate/patches.json' with { type: 'json' };
+const [repo,target,out] = process.argv.slice(2);
+const result = prepare({repo,base:source.candidate.sha,target,raw:patches.raw,out,generate:true});
+console.log(result.status, result.output + '/report.json');
+if (result.status === 'conflict') process.exitCode = 1;
+NODE
+```
+
+## 导入与回放
+
+以下步骤只在新建的、无凭据的独立 VS 副本中操作。先审阅待导入的路径、脚本和依赖。检查 VS 工作区与报告是否一致，报告只含已提交代码，有本地改动时单独保留并检查其交集。不要把本地未提交内容一起打包。仅上游宿主或文档变化时可沿用相同的 raw 和两棵树，跳过原树提交。
+
+```bash
+git clone --no-local "$vs" "$out/vs"
+cd "$out/vs"
+test "$(git rev-parse HEAD)" = "$localHead"
+git switch -c "sync/jb-$target"
+git fetch --no-tags --no-write-fetch-head "$jb" "$target"
+git restore --source="$target" --staged -- webview ai-bridge
+git commit -m "chore(sync): pin shared trees from $target"
+raw=$(git rev-parse HEAD)
+for part in webview ai-bridge; do
+  test "$(git rev-parse "$target:$part")" = "$(git rev-parse "$raw:$part")"
+done
+git restore --source="$localHead" --staged -- webview ai-bridge
+git diff --quiet
+```
+
+上面仅改变副本的暂存区与提交，磁盘上仍是 VS 代码。原树提交与适配提交一起保留，不能单独发布或压缩掉原树。然后按报告分三种情况处理。
+
+- `review` 时设 `patch="$(dirname "$report")/candidate.patch"`，核对 SHA-256 与 patchHash，复查路径，再执行 `git apply --check --index "$patch"` 和 `git apply --index "$patch"`。用 `git write-tree` 得到暂存区根树，核对两棵子树与报告的 trees，之后再改宿主与手工适配。
+- `conflict` 时没有候选补丁。用 `git diff --binary --full-index --no-renames "$base" "$target" -- webview ai-bridge > "$out/delta.patch"`，审阅后在副本执行 `git apply --3way --index "$out/delta.patch"`。检查退出码、未合并项和完整差异。即使 Git 自动合并也复核 paths 中两边都改过的文件。对照 base、localHead 和 target 逐处消解，确认未遗漏新增或删除项。不要用整文件选边、强制覆盖或跳过错误。
+- `unchanged` 表示当前适配后两棵树未变，仍要移植 Java、资源或协议的适用变更。其他异常先修复原因再重跑。
+
+完成宿主改动和测试后，按以下方式登记并交付。
+
+1. 在 [source.json](candidate/source.json) 更新 candidate 的原始标签、完整 SHA、提交时间和两棵原树。保留初次迁移的 local 与历史审计文件。lastVerified 和 lastPublished 分别存已验收、已发布的上游完整 SHA，尚无记录用 null。保留历史证据并在当次报告中关联 VS 提交和包摘要。
+2. 以 `git diff --no-renames --name-only "$raw" HEAD -- webview ai-bridge` 和 `git rev-parse HEAD:webview HEAD:ai-bridge` 复核已提交的适配。更新 [patches.json](candidate/patches.json) 的 raw、patched 和责任组，每条路径写清对应测试和删除补丁的条件。检查 samples、LICENSE-jetbrains.txt 和运行时价格表。更新协议测试时保留旧版固定审计，新增或取消的声明要有对应的行为证据。
+3. 正式标签去掉可选的 v，两段补零，三段保留。例如 v0.7 对应 0.7.0，v0.7.1 对应 0.7.1。一起改根 package.json、根 package-lock.json 两处版本、两份 README 和 CHANGELOG 首条。根清单驱动 Webview 和 VSIX 文件名。上游带 fix 后缀、版本碰撞或下游已有更高修订时，单独核对未占用的递增版本并显式记录映射、补测试。不可自动降级、覆盖旧包或重发同版本。
+4. 按[检查清单](#现有仓库能直接运行的检查)在隔离环境完成验证。提交后再跑 check-patches.mjs、contracts.mjs 和针对本次目标的 audit.mjs。回查包名、清单、版本、摘要、跳过项及人工验收。用 `git diff --check "$localHead" HEAD` 检查最终净改动。仅将已验证的本地同步分支取回 VS 仓库，保留原分支与用户编辑。若目标分支已有新提交，重新核对和验证。严禁把临时上游远端当作 VS 发布目标。
 
 ## H 只读跟版
 
-[工作流](../../.github/workflows/upstream.yml) 配置为每六小时对账一次。定时只出报告。手动输入完整 SHA，可另选 prepare 导出待审补丁。只读获取公开仓库的裸镜像和正式 Release 清单，不安装上游依赖，不执行上游脚本。未签收时使用 [candidate.sha](candidate/source.json) 做演练，`verified` 保持 false。切换验收点前需同步更新干净导入和已审补丁，基准树不匹配时拒绝生成。
+[工作流](../../.github/workflows/upstream.yml) 配置为每六小时对账一次。定时只出报告。手动输入完整 SHA，可另选 prepare 导出待审补丁。只读获取公开仓库的裸镜像和正式 Release 清单，不安装上游依赖，不执行上游脚本。始终使用 [candidate.sha](candidate/source.json) 作为已导入基准，只有与 lastVerified 相同时 `verified` 才为 true。基准树不匹配时拒绝生成。
 
 从 VS 仓库根目录复演本轮。以下命令用已有的 JetBrains Git 副本和公开发布元数据。GitHub CLI 只在下载元数据时使用，已有数组文件时可跳过该步。
 
@@ -124,9 +211,9 @@ printf '%s\n' "$out"
 **每轮运行顺序**
 
 1. 在只读任务获取上次验收 SHA 与目标 SHA，从指定仓库获取两者历史，防止缺少提交。运行本页脚本，并执行 `git diff --name-status -M` 和全仓变更摘要。把生产代码、测试、依赖、许可、资源和文档分别列出。特别检查上游 Java 与回调变化。
-2. 按路径生成任务。Webview/桥接维护人处理纯共享部分，宿主维护人审核 Java 行为，发布负责人核对豁免和平台矩阵。一人维护时仍分三次检查。纯文档或已豁免变更只记账，沿用现有 VS 版本。
+2. 按路径生成任务。Webview/桥接维护人处理纯共享部分，宿主维护人审核 Java 行为，发布负责人核对豁免和平台矩阵。一人维护时仍分三次检查。即使仅有平台专属变化，也记录版本对应关系和是否需要发包。
 3. 再由独立任务从干净基线生成候选补丁和草稿 PR。冲突或未分类变更列出文件和负责人，禁止自动覆盖。测试任务不带发布凭据。脚本或依赖有变更时先审核安装与构建步骤。用同一个目标 SHA 更新同一份 PR，不重复建单。
-4. 运行下面的检查。若失败，保持上次验收点，继续积累新差异。通过后再合并候选。发布记录写清“对齐的上游版本、适用功能、VS 专属变化、延期内容、升级/回退说明”。按 VS 自己的版本节奏发布，常规小更新可每周合并发一次，配置损坏、错误授权或核心 CLI 无法使用走独立修复。
+4. 运行下面的检查。若失败，保持上次验收点，继续积累新差异。通过后再合并候选。发布记录写清“对齐的上游版本、适用功能、VS 专属变化、延期内容、升级/回退说明”。每次上游正式发版后手动跟进，VS 扩展版本按上文规则映射，验收与发布按实际结果独立记录。
 5. 连续跟踪“已发布到发现、发现到候选、候选到验证”三个时长，以及未分类消息数、共享目录补丁数和最早待移植版本。建议 24 小时内产出影响报告，普通版本在一个工作日内分类。跨两版仍未处理的行为进入下一轮优先队列，禁止显示为已对齐。
 
 ## 5. 哪些验证通过才能发布

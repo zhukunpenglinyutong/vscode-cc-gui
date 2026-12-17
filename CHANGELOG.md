@@ -1,20 +1,22 @@
 # Changelog
 
-##### **2026年12月17日（v0.2.1）**
+##### **2026年12月17日（v0.7.0）**
 
 English:
 
 ✨ Preview
+- VS Code 0.7.0 tracks JetBrains v0.7. Feature availability depends on the host.
 - Separate sidebar and editor conversations, use native Codex CLI threads, and insert instructions into supported Claude turns.
 - Browse paged history, choose a provider per conversation, manage settings and review local usage across six sources.
-- Preview only. The setup wizard, SCM generation, legacy history deletion and file undo are disabled. Use a disposable profile for evaluation.
+- Preview only. The setup wizard, SCM generation and history deletion are disabled. File undo is limited to verified Codex changes. Use a disposable profile for evaluation.
 
 中文：
 
 ✨ 预览版
+- VS Code 0.7.0 对应 JetBrains v0.7，具体可用功能取决于宿主。
 - 主侧栏、辅助侧栏和聊天页签独立管理会话。支持原生 Codex CLI 线程、受支持的 Claude 轮内插入。
 - 增加历史分页、按会话选择供应商、设置中心和六源本地统计。
-- 仅供隔离预览。暂未开放设置向导、SCM 生成、旧版历史删除及文件撤销。
+- 仅供隔离预览。暂未开放设置向导、SCM 生成和历史删除。文件撤销仅限可核验的 Codex 改动。
 
 ---
 
