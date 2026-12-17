@@ -87,9 +87,13 @@ export function planClaudeSettingsSync(
     return key !== 'CCGUI_CLI_LOGIN_AUTHORIZED' && typeof value === 'string' && value.trim();
   });
   if (!hasRouting) return { action: 'skip', reason: 'empty-env-payload' };
+  // Host-owned credentials must stay with their original endpoint. In particular
+  // an explicit API key does not suppress arbitrary CLI request headers.
   const externalAuth = ROUTING_ENV.some(key => key in env)
+    || Object.entries(env).some(([key,value]) =>
+      /^(ANTHROPIC_CUSTOM_HEADERS|CLAUDE_CODE_OAUTH_TOKEN)$/i.test(key) && value !== '')
     || env.CLAUDE_CODE_USE_VERTEX || env.CLAUDE_CODE_USE_FOUNDRY
-    || (settings.apiKeyHelper && !incoming.ANTHROPIC_API_KEY && !incoming.ANTHROPIC_AUTH_TOKEN);
+    || settings.apiKeyHelper;
   if (externalAuth) {
     throw new ConfigError('Write conflict in settings.json. Check local Claude credentials and endpoints before switching providers.');
   }

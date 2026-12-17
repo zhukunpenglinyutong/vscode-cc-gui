@@ -168,3 +168,23 @@ test('Codex route edits preserve unmanaged TOML and refuse to show advanced auth
   assert.equal(JSON.stringify(output).includes('private'),false);
   assert.equal(JSON.stringify(output).includes(secret),false);
 });
+
+for (const extra of [{env:{ANTHROPIC_CUSTOM_HEADERS:'x-api-key: synthetic-old'}},
+  {env:{CLAUDE_CODE_OAUTH_TOKEN:'synthetic-old'}},{apiKeyHelper:'synthetic-old'}]) {
+  const key=Object.keys(extra.env ?? extra)[0];
+  test('a new Claude endpoint never inherits local '+key,async t=>{
+    const {home,config,page}=fixture(t);
+    const native=join(home,'custom/settings.json');
+    const original=JSON.stringify(extra);
+    writeFileSync(native,original);
+    const {send,output}=page('claude');
+    await send('read');
+    const added=await send('add',{details});
+    const before=read(config);
+    const switched=await send('switch',{id:added.rows.at(-1).id});
+    assert.notEqual(switched.status,'success');
+    assert.equal(read(native),original);
+    assert.equal(read(config),before);
+    assert.doesNotMatch(JSON.stringify(output),/synthetic-old/);
+  });
+}
