@@ -250,3 +250,26 @@ test('VS Codex session changes keep sandbox and approval controls out of supplie
   const result = buildSessionCodexConfig('a',{ config:changed, expectedRevision, baseEnv:{} });
   assert.deepEqual(Object.keys(result.extraConfig), ['model_providers']);
 });
+
+test('Codex refuses bare managed revisions as authority for native files or inherited shell keys', () => {
+  for (const extra of ['', 'env_key="CUSTOM_SECRET"']) {
+    const active = { configToml: 'model_provider="relay"\n[model_providers.relay]\n' + extra };
+    const shared = { codex: { current:'active', providers:{ active } } };
+    const expectedRevision = resolveSessionSupplier('codex','active',{ config:shared }).revision;
+    const options = { config:shared, expectedRevision, baseEnv:{ CUSTOM_SECRET:'synthetic' },
+      codexState:() => ({ access:'managed', currentId:'active' }) };
+    assert.throws(() => buildSessionCodexConfig('active',options), { code:'SESSION_SUPPLIER_UNAVAILABLE' });
+  }
+});
+
+test('Claude managed requests ignore ambient OAuth and cloud credentials in both SDK settings layers', () => {
+  const baseEnv = { CLAUDE_CODE_OAUTH_TOKEN:'synthetic', AWS_SECRET_ACCESS_KEY:'synthetic',
+    GOOGLE_APPLICATION_CREDENTIALS:'synthetic', AWS_ENDPOINT_URL:'https://old.example.invalid' };
+  const expectedRevision = resolveSessionSupplier('claude', 'a', { config }).revision;
+  const supplier = buildSessionClaudeConfig('a', { baseEnv, config, expectedRevision });
+  const override = buildSessionClaudeSettingsOverride(supplier, { env:{} }, { globalSettings:{ env:baseEnv } });
+  for (const key of Object.keys(baseEnv)) {
+    assert.equal(supplier.env[key], undefined, key);
+    assert.equal(override.env[key], '', key);
+  }
+});

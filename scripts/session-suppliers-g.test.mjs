@@ -223,3 +223,52 @@ for (const provider of ['claude','codex']) {
     assert.doesNotMatch(JSON.stringify(p.messages), /离线回复|replaced/);
   });
 }
+
+test('active Codex #2099 binds native routing and credentials through menu and dispatch', async t => {
+  const { page, env, bridge, change } = await fixture(t, 'codex');
+  change(section => {
+    section.current = 'demo';
+    section.providers.demo.configToml = 'model_provider="relay"';
+    section.providers.demo.authJson = '';
+  });
+  const toml = join(env.CODEX_HOME, 'config.toml');
+  const auth = join(env.CODEX_HOME, 'auth.json');
+  writeFileSync(toml, 'model_provider="relay"\n[model_providers.relay]\nbase_url="https://relay.example.invalid"');
+  const p = await page();
+  const original = await menu(p);
+  assert.equal(original.suppliers.find(row => row.id === 'demo').available, true);
+  assert.ok(await p.send('send_message', { text: 'offline' }));
+  await waitFor('native fallback', () => !p.active().length);
+  const pending = await menu(p);
+  writeFileSync(auth, '{"changed":true}');
+  assert.ok((await menu(p, choose(pending))).error);
+  assert.equal((await menu(p, choose(await menu(p)))).supplierId, 'demo');
+  const write = bridge._daemons.write.bind(bridge._daemons);
+  let changed = false;
+  bridge._daemons.write = (owner, packet, ...rest) => {
+    if (packet.method === 'codex.send' && !changed) {
+      writeFileSync(toml, 'model_provider="other"');
+      changed = true;
+    }
+    return write(owner, packet, ...rest);
+  };
+  assert.equal(await p.send('send_message', { text:'blocked' }), false);
+  assert.ok(changed);
+  assert.equal((await menu(p)).suppliers.find(row => row.id === 'demo').available, false);
+});
+
+test('Codex native fallback never authorizes a managed fragment to select a shell secret', async t => {
+  const { page, env, change } = await fixture(t, 'codex');
+  const route = 'model_provider="relay"\n[model_providers.relay]\nenv_key="CUSTOM_SECRET"';
+  writeFileSync(join(env.CODEX_HOME, 'config.toml'), route);
+  change(section => {
+    section.current = 'demo';
+    section.providers.demo.configToml = route;
+    section.providers.demo.authJson = '';
+  });
+  const p = await page();
+  assert.equal((await menu(p)).suppliers.find(row => row.id === 'demo').available, false);
+  assert.equal(await p.send('send_message', { text: 'blocked' }), false);
+  change(section => { section.providers.demo.configToml = 'model_provider="relay"'; });
+  assert.equal((await menu(p)).suppliers.find(row => row.id === 'demo').available, false);
+});

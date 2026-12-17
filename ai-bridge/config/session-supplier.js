@@ -4,7 +4,7 @@ import { managedSupplierRevision, nativeSupplierRevision } from './supplier-revi
 import { parse } from 'smol-toml';
 import {
   loadCodemossConfig, getClaudeRuntimeState, getCodexRuntimeState,
-  isDangerousEnvVar, isWebviewControlledEnvVar, loadClaudeSettings,
+  isDangerousEnvVar, isWebviewControlledEnvVar, loadClaudeSettings, sessionBaseEnv,
 } from './api-config.js';
 
 const SPECIAL = new Set(['__local_settings_json__', '__cli_login__', '__codex_cli_login__']);
@@ -46,9 +46,26 @@ export function resolveSessionSupplier(engine, supplierId, {
   const provider = object(providers) && Object.hasOwn(providers, supplierId) ? providers[supplierId] : null;
   if (!object(provider)) throw unavailable();
   const current = managedSupplierRevision(supplierId, provider);
-  if (expectedRevision !== undefined && expectedRevision !== current) throw unavailable();
+  if (expectedRevision !== undefined && expectedRevision !== current) {
+    // Only an active fragment approved against both native files can use #2099.
+    if (engine !== 'codex' || config.codex.current !== supplierId) throw unavailable();
+    const state = codexState();
+    if (state.currentId !== supplierId || state.access !== 'managed') throw unavailable();
+    try {
+      const stamp = nativeSupplierRevision(engine, supplierId);
+      if (managedSupplierRevision(supplierId, provider, stamp) === expectedRevision) {
+        return { id:supplierId, mode:'managed', provider:structuredClone(provider), revision:expectedRevision, native:true };
+      }
+    } catch {
+      // Never include a native credential path in the unavailable response.
+    }
+    throw unavailable();
+  }
   return { id: supplierId, mode: 'managed', provider: structuredClone(provider), revision: current };
 }
+
+const supplierEnvKey = /^(ANTHROPIC_|CLAUDE_CODE_OAUTH_|CLAUDE_CODE_USE_|CLAUDE_CODE_SKIP_|AWS_|GOOGLE_|GCLOUD_|CLOUD_ML_|AZURE_|OPENAI_|CODEX_API_KEY$)/i;
+const shellAwsDefault = /^AWS_(DEFAULT_)?(REGION|PROFILE)$/i;
 
 /** Credentials and model routing live only in the child copy, never process.env. */
 export function buildSessionClaudeConfig(supplierId, { baseEnv = process.env, ...dependencies } = {}) {
@@ -56,9 +73,10 @@ export function buildSessionClaudeConfig(supplierId, { baseEnv = process.env, ..
   if (!selection || selection.mode !== 'managed') return null;
   const settings = selection.provider.settingsConfig;
   if (!object(settings) || !object(settings.env)) throw unavailable();
-  const env = { ...baseEnv };
+  const env = sessionBaseEnv(baseEnv);
   for (const key of Object.keys(env)) {
-    if (/^(ANTHROPIC_|CLAUDE_CODE_USE_|CLAUDE_CODE_SKIP_|CCGUI_CLI_LOGIN_AUTHORIZED$|CLAUDE_AGENT_SDK_VERSION$|CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST$)/i.test(key)
+    if ((supplierEnvKey.test(key) && !shellAwsDefault.test(key))
+        || /^(CCGUI_CLI_LOGIN_AUTHORIZED|CLAUDE_AGENT_SDK_VERSION|CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST)$/i.test(key)
         || isWebviewControlledEnvVar(key)) delete env[key];
   }
   for (const [key, value] of Object.entries(settings.env)) {
@@ -82,7 +100,7 @@ export function buildSessionClaudeSettingsOverride(supplier, override, { globalS
   const inherited = globalSettings === undefined ? loadClaudeSettings() : globalSettings;
   const env = {};
   for (const key of [
-    'CLAUDE_CODE_USE_BEDROCK', 'CLAUDE_CODE_USE_VERTEX', 'CLAUDE_CODE_USE_FOUNDRY',
+    'CLAUDE_CODE_OAUTH_TOKEN', 'CLAUDE_CODE_USE_BEDROCK', 'CLAUDE_CODE_USE_VERTEX', 'CLAUDE_CODE_USE_FOUNDRY',
     'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_API_KEY', 'ANTHROPIC_BASE_URL', 'ANTHROPIC_API_URL',
     'ANTHROPIC_BEDROCK_BASE_URL', 'ANTHROPIC_VERTEX_BASE_URL', 'ANTHROPIC_CUSTOM_HEADERS',
     'CLAUDE_CODE_SKIP_BEDROCK_AUTH', 'CLAUDE_CODE_SKIP_VERTEX_AUTH', 'CLAUDE_CODE_SKIP_FOUNDRY_AUTH',
@@ -96,7 +114,7 @@ export function buildSessionClaudeSettingsOverride(supplier, override, { globalS
   // Fence all routing keys actually present in global settings, including future
   // SDK additions, without copying any of that profile's credential values.
   for (const key of Object.keys(object(inherited?.env) ? inherited.env : {})) {
-    if (/^(ANTHROPIC_|CLAUDE_CODE_USE_|CLAUDE_CODE_SKIP_|AWS_|GOOGLE_|GCLOUD_|CLOUD_ML_)/i.test(key)) {
+    if (supplierEnvKey.test(key)) {
       env[key] = supplier.settings.env[key] ?? supplier.env[key] ?? '';
     }
   }
@@ -107,12 +125,13 @@ export function buildSessionClaudeSettingsOverride(supplier, override, { globalS
 }
 
 /** Keep the shared history home, using native per-thread configuration overrides. */
-export function buildSessionCodexConfig(supplierId, { baseEnv = process.env, ...dependencies } = {}) {
+export function buildSessionCodexConfig(supplierId, dependencies = {}) {
   const selection = resolveSessionSupplier('codex', supplierId, dependencies);
   if (!selection) return null;
   if (selection.mode !== 'managed') return { authMode: 'cli_login', providerRevision: selection.revision };
+  if (selection.native) return { authMode: 'managed', providerRevision: selection.revision };
   try {
-    const result = buildManagedCodexOverride(selection, baseEnv);
+    const result = buildManagedCodexOverride(selection);
     // VS temporary selection only controls the model route. Configuration
     // fragments cannot set CLI hooks, sandbox or approval policy for the chat.
     if (dependencies.expectedRevision !== undefined) {
@@ -123,6 +142,7 @@ export function buildSessionCodexConfig(supplierId, { baseEnv = process.env, ...
     }
     return result;
   } catch (error) {
+    if (dependencies.expectedRevision !== undefined) throw error;
     // The active supplier is already merged into the native config.toml, which may supply what its
     // fragment omits (provider table, bearer token, headers, key): run it natively as before bindings.
     const state = (dependencies.codexState ?? getCodexRuntimeState)();
@@ -133,7 +153,7 @@ export function buildSessionCodexConfig(supplierId, { baseEnv = process.env, ...
   }
 }
 
-function buildManagedCodexOverride(selection, baseEnv) {
+function buildManagedCodexOverride(selection) {
   try {
     const config = parse(selection.provider.configToml || '', { integersAsBigInt: 'asNeeded' });
     if (Object.hasOwn(config, 'mcp_servers') || Object.hasOwn(config, 'skills')) throw unavailable();
@@ -142,10 +162,8 @@ function buildManagedCodexOverride(selection, baseEnv) {
     if (typeof selected !== 'string' || !selected.trim()) throw unavailable();
     const entry = config.model_providers?.[selected];
     if ((entry !== undefined && !object(entry)) || (entry === undefined && selected !== 'openai')) throw unavailable();
-    let apiKey = typeof auth.OPENAI_API_KEY === 'string' ? auth.OPENAI_API_KEY.trim() : '';
-    if (!apiKey && entry?.env_key && /^[A-Za-z_][A-Za-z0-9_]*$/.test(entry.env_key) && !isDangerousEnvVar(entry.env_key)) {
-      apiKey = baseEnv[entry.env_key] || '';
-    }
+    // A managed fragment cannot authorize reading an arbitrary shell variable.
+    const apiKey = typeof auth.OPENAI_API_KEY === 'string' ? auth.OPENAI_API_KEY.trim() : '';
     if (!apiKey) throw unavailable();
     // A dedicated child-only key prevents the global auth.json from selecting another supplier.
     const providerId = 'ccgui_session';

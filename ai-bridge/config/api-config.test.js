@@ -1048,3 +1048,28 @@ test('a managed provider keeps routing credentials into the Claude process env w
   assert.equal(env.BASE_URL, 'https://api.anthropic.com');
   assert.equal(env.HOST_MANAGED, '1');
 });
+
+test('Claude temporary supplier does not reuse profile credentials injected at CLI login', t => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'cc-gui-cli-supplier-'));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  writeCodemossClaudeConfig(home, '__cli_login__');
+  const script = `
+    import assert from 'node:assert/strict';
+    import { injectStartupEnvVars } from ${JSON.stringify(API_CONFIG_MODULE)};
+    import { buildSessionClaudeConfig, buildSessionClaudeSettingsOverride } from './ai-bridge/config/session-supplier.js';
+    const globalSettings = { env:{ AWS_PROFILE:'local', AWS_SECRET_ACCESS_KEY:'synthetic' } };
+    injectStartupEnvVars(globalSettings);
+    assert.equal(process.env.AWS_PROFILE, 'local');
+    const settingsConfig = { env:{ CLAUDE_CODE_USE_BEDROCK:'1' } };
+    const config = { claude:{ providers:{ cloud:{ settingsConfig } } } };
+    const supplier = buildSessionClaudeConfig('cloud', { config });
+    const inline = buildSessionClaudeSettingsOverride(supplier, { env:{} }, { globalSettings });
+    assert.equal(process.env.AWS_PROFILE, 'local');
+    for (const key of Object.keys(globalSettings.env)) {
+      assert.equal(supplier.env[key], undefined, key);
+      assert.equal(inline.env[key], '', key);
+    }
+  `;
+  const env = { HOME:home, USERPROFILE:home, CODEX_HOME:path.join(home,'.codex'), CLAUDE_CONFIG_DIR:path.join(home,'.claude') };
+  execFileSync(process.execPath, ['--input-type=module', '--eval', script], { env });
+});

@@ -1,11 +1,12 @@
 import { managedSupplierRevision, nativeSupplierRevision } from '../../../ai-bridge/config/supplier-revision.js';
 import { join } from 'path';
+import { isDeepStrictEqual } from 'util';
 import { checkedProviderToml, codexConfigDirectory } from './CodexSettingsStore';
 import { claudeConfigDirectory } from './claudeConfigDirectory';
-import { codemossConfigPath, isRecord, jsonObject } from './codemossJsonStore';
+import { isRecord, jsonObject } from './codemossJsonStore';
 import { readSnapshot } from './configTransaction';
 import { CLAUDE_CLI, CLAUDE_LOCAL, CODEX_CLI, orderedIds, type Provider, type ProviderKind } from './providerChanges';
-import { readSection } from './ProviderStore';
+import { savedProviderSection } from './ProviderStore';
 
 const reserved = new Set(['__session_supplier_unavailable__', '__disabled__']);
 const native = new Set([CLAUDE_LOCAL, CLAUDE_CLI, CODEX_CLI]);
@@ -23,19 +24,41 @@ function validClaude(entry: Provider) {
     || ['BEDROCK','VERTEX','FOUNDRY'].some(name => /^(1|true)$/i.test(text(env['CLAUDE_CODE_USE_' + name])));
 }
 
-function validCodex(entry: Provider, active: boolean) {
+function safeTable(value: unknown): value is Provider {
+  return isRecord(value) && !('env_http_headers' in value || 'auth' in value);
+}
+
+// A globally active #2099 fragment can depend on the rest of its native
+// table. Validate the merged route and bind both files before dispatch.
+function nativeCodexRoute(supplierId: string, config: Provider, id: string, table: unknown) {
+  const root = codexConfigDirectory();
+  const version = nativeSupplierRevision('codex', supplierId, root);
+  const snapshot = readSnapshot(join(root, 'config.toml'));
+  if (!snapshot.content) return false;
+  const native = checkedProviderToml(snapshot.content);
+  if (!isRecord(native) || (native.model_provider ?? 'openai') !== id
+    || config.openai_base_url !== native.openai_base_url) return false;
+  const actual = isRecord(native.model_providers) ? native.model_providers[id] : undefined;
+  if (actual === undefined) return id === 'openai' && table === undefined ? version : false;
+  if (!safeTable(actual) || 'env_key' in actual) return false;
+  if (isRecord(table) && Object.entries(table).some(([key, value]) => !isDeepStrictEqual(actual[key], value))) return false;
+  return version;
+}
+
+function codexRoute(entry: Provider, activeId: string | undefined) {
   try {
-    if (typeof entry.configToml !== 'string') return false;
+    if (typeof entry.configToml !== 'string' || (entry.authJson != null && typeof entry.authJson !== 'string')) return false;
     const config = checkedProviderToml(entry.configToml);
     if (!isRecord(config) || ['mcp_servers','skills','hooks','notify'].some(key => key in config)) return false;
     const id = config.model_provider ?? 'openai';
     if (typeof id !== 'string' || !id.trim() || id in Object.prototype) return false;
     const auth = jsonObject(text(entry.authJson) || '{}', 'Codex supplier');
+    if (auth.OPENAI_API_KEY != null && !text(auth.OPENAI_API_KEY)) return false;
     const table = isRecord(config.model_providers) ? config.model_providers[id] : undefined;
-    // Only the active profile can rely on an existing native table/auth (#2099).
-    if (table === undefined && id !== 'openai') return active;
-    if (table !== undefined && (!isRecord(table) || 'env_http_headers' in table || 'auth' in table)) return false;
-    return active || !!text(auth.OPENAI_API_KEY);
+    if (table !== undefined && !safeTable(table)) return false;
+    if ((table !== undefined || id === 'openai') && text(auth.OPENAI_API_KEY)) return true;
+    if (!activeId || !entry.configToml.trim()) return false;
+    return nativeCodexRoute(activeId, config, id, table);
   } catch {
     // TOML diagnostics include the source. An invalid row stays disabled.
     return false;
@@ -45,14 +68,11 @@ function validCodex(entry: Provider, active: boolean) {
 /** Read the exact, unmigrated record that the external daemon can resolve.
  * A legacy record in VS globalState alone is not authority to route credentials. */
 export function supplierCatalog(provider: ProviderKind, route?: { selected?: string }) {
-  const snapshot = readSnapshot(codemossConfigPath('config.json'));
-  const config = jsonObject(snapshot.content ?? '{}', 'config.json');
-  const raw = config[provider];
-  const section = readSection(raw);
+  const { before:snapshot, section } = savedProviderSection(provider);
   const claude = provider === 'claude';
   const defaults = claude ? [CLAUDE_LOCAL, CLAUDE_CLI] : [CODEX_CLI];
-  const current = claude && isRecord(raw) && !('current' in raw)
-    ? Object.keys(section.providers)[0] ?? '' : section.current;
+  const { current } = section;
+  let nativeVersion: string | undefined;
   // Catalog calls can be frequent. Validate only the requested route for
   // runtime traffic, especially when hundreds of imported TOMLs are present.
   const selected = route?.selected || current;
@@ -60,11 +80,13 @@ export function supplierCatalog(provider: ProviderKind, route?: { selected?: str
   const suppliers = [...defaults, ...ids.filter(id => !native.has(id) && !reserved.has(id))].map(id => {
     const entry = section.providers[id];
     if (native.has(id)) return { id, name:id, available:current === id && (claude || section.localConfigAuthorized === true) };
-    return { id, name:text(entry.name) || id, available:claude ? validClaude(entry) : validCodex(entry, current === id) };
+    const result = claude ? validClaude(entry) : codexRoute(entry, current === id ? id : undefined);
+    if (typeof result === 'string') nativeVersion = result;
+    return { id, name:text(entry.name) || id, available:!!result };
   });
   const local = !route && suppliers.find(item => item.available && native.has(item.id));
-  const nativeVersion = local ? nativeSupplierRevision(provider,local.id,
-    claude ? claudeConfigDirectory() : codexConfigDirectory()) : undefined;
+  if (local) nativeVersion = nativeSupplierRevision(provider,local.id,
+    claude ? claudeConfigDirectory() : codexConfigDirectory());
   return { provider, current, suppliers, version:snapshot.version, nativeVersion, entries:section.providers };
 }
 
@@ -78,7 +100,8 @@ export function checkedRoute(catalog: ReturnType<typeof supplierCatalog>, suppli
     const supplierRevision = nativeSupplierRevision(catalog.provider,supplierId,root);
     return { supplierId:supplierId || undefined, supplierRevision };
   }
-  return { supplierId, supplierRevision:managedSupplierRevision(supplierId,catalog.entries[supplierId]) };
+  const nativeVersion = supplierId === catalog.current ? catalog.nativeVersion : undefined;
+  return { supplierId, supplierRevision:managedSupplierRevision(supplierId,catalog.entries[supplierId],nativeVersion) };
 }
 
 function modelCatalog(settings: Provider, env: Provider) {

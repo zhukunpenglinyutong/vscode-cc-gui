@@ -5,8 +5,8 @@ import { join } from 'node:path';
 
 const digest = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 
-export function managedSupplierRevision(supplierId, provider) {
-  return digest({ supplierId, provider });
+export function managedSupplierRevision(supplierId, provider, nativeVersion) {
+  return digest({ supplierId, provider, nativeVersion });
 }
 
 // A new account may keep the same login ID. Compare file identity in both
