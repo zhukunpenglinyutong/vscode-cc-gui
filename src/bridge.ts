@@ -44,6 +44,7 @@ import { RuntimeContextService } from './bridge/services/RuntimeContextService';
 import { previewRoute, restoreClaudeOptions } from './bridge/handlers/ClaudePreviewHandler';
 import { canRequestUltracode, prepareClaudeRuntime, trustedClaudeDirectory } from './bridge/services/ClaudeRuntime';
 import { claudeConfigDirectory, captureClaudeConfig, freezeClaudeConfig, bindClaudeConfig, boundClaudeConfig } from './bridge/services/claudeConfigDirectory';
+import { HistoryTurns } from './bridge/services/HistoryTurns';
 import { HistoryService } from './bridge/services/HistoryService';
 import { ChatSessions, inputKey, isSend, type ChatBinding, type BindingTarget } from './bridge/services/ChatSessions';
 import { UsageStatisticsService, mergeMeasurement, type TurnMeasurement } from './bridge/services/UsageStatisticsService';
@@ -459,6 +460,7 @@ export class BridgeServer {
         listRuntimeContextItems: (query) => this._runtimeContext.listItems(query),
         pageStatus: (event, content, webview) => {
           const binding = this._sessions.get(webview);
+          if (binding?.turns && event.startsWith('history_')) return binding.turns.acknowledge(binding, event, content);
           if (!binding || !applyPageStatus(binding, event, content)) return false;
           if (event === 'sync_loading_state' && binding.webview === this._webview) this._updateStatusBarItem();
           return true;
@@ -612,6 +614,9 @@ export class BridgeServer {
         return incoming.reply?.(false, 'missing_identity');
       }
       try {
+        if (incoming.event === 'load_' + binding.provider + '_history_page') {
+          return incoming.reply?.(vscode.workspace.isTrusted && !!binding.turns?.earlier(binding, incoming.content));
+        }
         if (binding.provider === 'codex') {
           if (this._codexHistory.supports(incoming.event)) {
             const trusted = trustedClaudeDirectory(binding.workspace, binding.cwd, vscode.workspace.isTrusted);
@@ -701,6 +706,7 @@ export class BridgeServer {
     binding.page.restore();
     if (this._preview && binding.provider === 'codex') this._codex.restore(binding);
     else if (this._preview) this._claudeStream.restore(binding);
+    binding.turns?.restore(binding);
     if (binding.titleSource === 'generated' && binding.title) {
       callWindowArgs(webview, 'updateSessionTitle', [binding.sessionId, binding.title]);
     }
@@ -762,14 +768,17 @@ export class BridgeServer {
       if (target.model) next.model = target.model;
       if (load) this._historyFor(next.page.view).recordSessionId(next.sessionId, next.page.view, next.provider);
       if (history.title) this.renameTab(next.page.view, history.title);
+      if (load) next.turns = new HistoryTurns(history.rows);
+      const recent = next.turns?.recent ?? history.rows;
       if (next.provider === 'codex') {
         next.codexArchived = 'archived' in history && history.archived === true;
-        this._codex.transcript(next).load(history.rows, target.token);
+        this._codex.transcript(next).load(recent, target.token);
         this._codex.options(next);
       } else {
-        this._claudeStream.load(next, history.rows, target.token);
+        this._claudeStream.load(next, recent, target.token);
         if (binding.provider !== next.provider) restoreClaudeOptions(next);
       }
+      next.turns?.restore(next);
       if (next.provider !== binding.provider) this._refreshSlashCommands(next.page.view);
       return;
     }

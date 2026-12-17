@@ -267,6 +267,10 @@ export const pageBootstrap = `
             settle(msg.requestId, msg.success === true);
             return;
           }
+          if (msg.type === 'history_window' || msg.type === 'history_part') {
+            window.dispatchEvent(new CustomEvent('ccgui-history', { detail: msg }));
+            return;
+          }
           if (msg.type === 'callback') {
             if (allowed.has(msg.name) && Array.isArray(msg.args) && typeof window[msg.name] === 'function') {
               window[msg.name](...msg.args);

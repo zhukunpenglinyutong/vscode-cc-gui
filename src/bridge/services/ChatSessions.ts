@@ -7,6 +7,7 @@ import type { SessionTemplate } from '../../sessionTemplate';
 
 export interface ChatBinding {
   readonly page: PageChannel;
+  turns?: import('./HistoryTurns').HistoryTurns;
   history?: 'committed' | 'rendered';
   readonly panelId: string;
   readonly webview: Webview;

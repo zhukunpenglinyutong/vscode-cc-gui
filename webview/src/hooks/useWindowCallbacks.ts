@@ -1,3 +1,4 @@
+import { registerHistoryPages } from '../../../vscode-webview/historyPages';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { TFunction } from 'i18next';
 import type { ToastAction } from '../components/Toast';
@@ -183,6 +184,7 @@ export interface UseWindowCallbacksOptions {
 }
 
 export function useWindowCallbacks(options: UseWindowCallbacksOptions): void {
+  useLayoutEffect(() => registerHistoryPages(options), []);
   const { t } = options;
   const [historyRenderCommitEpoch, setHistoryRenderCommitEpoch] = useState(0);
 
