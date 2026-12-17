@@ -174,8 +174,6 @@ npm run package:fast
 
 Both packaging commands produce `vscode-cc-gui-<version>.vsix` in the repository root. Repeat builds append `-2`, `-3` and so on to preserve previous packages.
 
-Test guides in Chinese cover [settings](./scripts/upstream/verify-settings-center.md), [history and chat](./scripts/upstream/verify-history-chat.md) and [Codex](./scripts/upstream/verify-codex.md). See [README illustrations](./docs/illustrations/README.md) to refresh the screenshots.
-
 ## License and acknowledgements
 
 CC GUI is released under the [MIT License](./LICENSE). This project began as an adaptation of [CC GUI for JetBrains](https://github.com/zhukunpenglinyutong/jetbrains-cc-gui) ([original license](./LICENSE-jetbrains.txt)). The usage dashboard draws on [TokenTracker](https://github.com/mm7894215/TokenTracker).

@@ -174,8 +174,6 @@ npm run package:fast
 
 两个打包命令均在仓库根目录生成 `vscode-cc-gui-<版本号>.vsix`。同版本再次打包会追加 `-2`、`-3` 等序号，保留之前的文件。
 
-[设置中心自测](./scripts/upstream/verify-settings-center.md) · [历史与对话自测](./scripts/upstream/verify-history-chat.md) · [Codex 自测](./scripts/upstream/verify-codex.md) · [更新 README 配图](./docs/illustrations/README.md)
-
 ## 许可与致谢
 
 本项目采用 [MIT 许可证](./LICENSE)，最初改编自 [JetBrains 版 CC GUI](https://github.com/zhukunpenglinyutong/jetbrains-cc-gui)（[原项目许可](./LICENSE-jetbrains.txt)）。使用统计模块参考了 [TokenTracker](https://github.com/mm7894215/TokenTracker)。
