@@ -63,5 +63,5 @@ it('persists completion locally without asking a model or reading the history',(
   const view=render(<AdvancedSettings tab="other" currentProvider="codex" />);
   fireEvent.click(view.getByRole('checkbox'));
   expect(localStorage.getItem('historyCompletionEnabled')).toBe('false');
-  expect(sent).not.toHaveBeenCalled();
+  expect(sent).toHaveBeenCalledTimes(0);
 });

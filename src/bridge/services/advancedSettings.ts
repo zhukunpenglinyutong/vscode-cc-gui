@@ -77,6 +77,8 @@ function rules(value: unknown): string[] {
   return value;
 }
 
+const maxSettingsBytes = 2 * 1024 * 1024;
+
 export function permissionSettings() {
   const dir = claudeConfigDirectory();
   const current = lstatSync(dir,{throwIfNoEntry:false});
@@ -84,7 +86,7 @@ export function permissionSettings() {
     : dir !== join(realpathSync(homedir()),'.claude')) throw new Error('unsafe');
   const file = join(dir,'settings.json');
   const stat = lstatSync(file,{throwIfNoEntry:false});
-  if (stat && (!stat.isFile() || stat.size > 2 * 1024 * 1024)) throw new Error('unsafe');
+  if (stat && (!stat.isFile() || stat.size > maxSettingsBytes)) throw new Error('unsafe');
   const before = readSnapshot(file);
   const content = before.content ?? '{}';
   const entry = object(parseObject(content).value.permissions);
@@ -104,6 +106,7 @@ export function prepareRules(snapshot: ReturnType<typeof permissionSettings>, ke
     formattingOptions: { insertSpaces:true,tabSize:2,eol:snapshot.content.includes('\r\n') ? '\r\n' : '\n' },
   });
   const content = applyEdits(snapshot.content,edits);
+  if (Buffer.byteLength(content) > maxSettingsBytes) throw new Error('invalid');
   parseObject(content);
   const previous = snapshot.values[key];
   const removed = previous.filter(rule => !list.includes(rule));

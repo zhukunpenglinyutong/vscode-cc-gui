@@ -9,10 +9,17 @@ import type { SettingsStore } from '../services/SettingsStore';
 import { evidenceOwner } from '../services/PageChannel';
 import { featureSettings, saveFeature, permissionSettings, prepareRules, type Section } from '../services/advancedSettings';
 
-function checkFile(file: string) {
-  if (vscode.workspace.workspaceFolders?.some(f => f.uri.scheme === 'file' && inWorkspace(realpathSync(f.uri.fsPath),file))
-    || vscode.workspace.textDocuments.some(d => d.isDirty && d.uri.scheme === 'file'
-      && (d.uri.fsPath === file || realpathSync(d.uri.fsPath) === file))) throw new Error('conflict');
+function occupied(file: string) {
+  return vscode.workspace.workspaceFolders?.some(f => f.uri.scheme === 'file' && inWorkspace(realpathSync(f.uri.fsPath),file))
+    || vscode.workspace.textDocuments.some(d => {
+      if (!d.isDirty || d.uri.scheme !== 'file') return false;
+      if (d.uri.fsPath === file) return true;
+      try { return realpathSync(d.uri.fsPath) === file; }
+      catch (error) {
+        // New files have no physical identity. Other lookup errors cannot prove the target is free.
+        return !(error instanceof Error && 'code' in error && error.code === 'ENOENT');
+      }
+    });
 }
 
 async function confirmRules(file: string, key: string, changes: string, signal: AbortSignal) {
@@ -69,11 +76,11 @@ export class AdvancedSettingsHandler {
     }
     const before = permissionSettings();
     if (before.stamp !== stamp) return 'conflict';
-    checkFile(before.file);
+    if (occupied(before.file)) return 'conflict';
     const {changes,commit} = prepareRules(before,key,value);
     if (!await confirmRules(before.file,key,changes,job.controller.signal)) return 'cancelled';
     if (!valid()) return 'conflict';
-    checkFile(before.file);
+    if (occupied(before.file)) return 'conflict';
     commit();
   }
 

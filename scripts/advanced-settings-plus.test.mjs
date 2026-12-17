@@ -102,3 +102,15 @@ test('G10 Claude edits only allow/ask/deny after confirmation, rejects changed/d
   assert.equal((await read()).ok,false);
   assert.equal(readFileSync(file+'.external','utf8'),initial);
 });
+
+test('G10 checks the final permission document size and disregards unrelated unsaved new files',async t=>{
+  const {file,send,workspace}=setup(t);
+  const original=JSON.stringify({keep:'x'.repeat(2*1024*1024-15)});
+  writeFileSync(file,original);
+  const edit=async()=>send('permissions','ask',['Edit'],(await send('permissions')).revision);
+  assert.equal((await edit()).ok,false);
+  assert.ok(readFileSync(file,'utf8')===original);
+  writeFileSync(file,'{}');
+  workspace.textDocuments=[{isDirty:true,uri:{scheme:'file',fsPath:file+'.new'}}];
+  assert.ok((await edit()).ok);
+});
