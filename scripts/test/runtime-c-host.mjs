@@ -39,10 +39,11 @@ function replaceEnv(source) {
   Object.assign(process.env, source);
 }
 
-export function activatePreview(t, packaged, legacy = false) {
+export function activatePreview(t, packaged, legacy = false, installCli) {
   const extensionPath = realpathSync(packaged || fileURLToPath(new URL('../../', import.meta.url)));
   const { root, env } = sessionProfile({ preview: true, legacy });
   const cwd = join(root, 'P');
+  if (installCli) Object.assign(env, installCli(env.HOME, cwd, legacy));
   const previous = { ...process.env };
   const subscriptions = [], children = [], closed = new Set();
   const allowedCwds = new Set([cwd]);
@@ -63,12 +64,21 @@ export function activatePreview(t, packaged, legacy = false) {
 
   const transport = { ...childProcess, spawn(node, args, options) {
     assert.equal(realpathSync(node), realpathSync(process.execPath));
-    assert.deepEqual(args, [join(extensionPath, 'ai-bridge', 'daemon.js')]);
-    assert.ok(allowedCwds.has(options.cwd) && realpathSync(options.cwd).startsWith(root + sep));
+    const bridgeDir = join(extensionPath, 'ai-bridge');
+    const manager = installCli && args[0] === join(bridgeDir, 'channel-manager.js');
+    const probe = installCli && args[0] === join(bridgeDir, 'services/gemini/quota-probe.js');
+    if (manager) assert.ok(['send','cancel','getPlanUsage','listModels','loadSession','listSessions'].includes(args[2]));
+    else if (!probe) assert.deepEqual(args, [join(bridgeDir, 'daemon.js')]);
+    if (!manager || options.cwd !== bridgeDir) {
+      assert.ok(allowedCwds.has(options.cwd) && realpathSync(options.cwd).startsWith(root + sep));
+    }
+    if (installCli) assert.equal(options.env.CCGUI_OFFLINE, '1');
     for (const key of ['HOME', 'USERPROFILE', 'CLAUDE_CONFIG_DIR', 'CODEX_HOME', 'TMPDIR']) {
       assert.equal(options.env[key], env[key]);
     }
-    assert.ok(realpathSync(options.env.CLAUDE_PERMISSION_DIR).startsWith(root + sep));
+    if (!probe && (!manager || args[2] === 'send')) {
+      assert.ok(realpathSync(options.env.CLAUDE_PERMISSION_DIR).startsWith(root + sep));
+    }
     assert.equal(options.env.__AI_BRIDGE_ENV_PROBED, '1');
     const child = childProcess.spawn(node, args, options);
     children.push(child);
