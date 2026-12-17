@@ -1,7 +1,7 @@
 {
   "raw": "25c7d523a8d7352ca5e73f0e1436929015a6a1f7",
   "patched": {
-    "webview": "8cd3443c23c2e7c9c34493ea2de9a00777f85c94",
+    "webview": "c2ee4d6f60852d16fd95d6943645dea4a87d250a",
     "ai-bridge": "24937dfd79e5b427bf76265579594f41a045eecf"
   },
   "samples": {
@@ -96,7 +96,6 @@
       "responsibility": "预览入口、分渠道开关和平台能力",
       "paths": [
         "webview/src/components/AppHeader.tsx",
-        "webview/src/components/ChatHeader/ChatHeader.tsx",
         "webview/src/components/ChatInputBox/ButtonArea.tsx",
         "webview/src/components/ChatInputBox/ChatInputBoxHeader.tsx",
         "webview/src/components/ChatInputBox/ContextToolsRight.tsx",
@@ -114,7 +113,7 @@
         "webview/src/contexts/UIStateContext.tsx",
         "webview/src/useAppGlobalEffects.ts"
       ],
-      "tests": "preview、preview-host、runtime-provider、codex、codexModes、codexHistory、codexCatalog、chatInteraction.integration、interactions。F 复测 cliUpdates、cli-updates-f、session-suppliers-g、sessionSuppliers、session-supplier、api-config",
+      "tests": "preview、preview-host、runtime-provider、codex、codexModes、codexHistory、codexCatalog、chatInteraction.integration、interactions。F 复测 cliUpdates、cli-updates-f、session-suppliers-g、sessionSuppliers、session-supplier、api-config、settings-center-plus、usage、providerSettings",
       "retireWhen": "E/G 恢复有权限校验及真实回执的操作，平台豁免保留，且上游能冻结 VS 页绑定和原生文件版本，区分 CLI 授权，并隔离守护进程继承的凭据"
     },
     {
@@ -205,7 +204,6 @@
     {
       "responsibility": "E5 显示、通知与图片通信",
       "paths": [
-        "webview/src/components/ChatHeader/ChatPreferences.tsx",
         "webview/src/utils/bridge.ts",
         "webview/src/utils/chatFeedback.ts",
         "webview/src/utils/chatZoomGesture.ts",
@@ -213,7 +211,7 @@
         "webview/src/utils/fontSizePreference.ts",
         "webview/src/utils/requestLocalImage.ts"
       ],
-      "tests": "chat-interactions-e、notifications-e、interactions、markdownInteraction。F 复测 cliUpdates、cli-updates-f、settings-profile-g、usage-jobs-g、usage-export-g、usage",
+      "tests": "chat-interactions-e、notifications-e、interactions、markdownInteraction。F 复测 cliUpdates、cli-updates-f、settings-profile-g、usage-jobs-g、usage-export-g、usage、settings-center-plus、providerSettings",
       "retireWhen": "上游提供可注入的 VS 偏好存储和图片请求、按页通知，并可关闭 JCEF 手势，且上游能处理 VS 页面归属、取消、受限小时批次、剪贴板和平台分享图"
     },
     {
@@ -297,7 +295,7 @@
         "webview/src/components/settings/BackupSection.tsx",
         "webview/src/components/settings/useProviderBackup.ts"
       ],
-      "tests": "provider-backup-g、providerBackup、providerBackupCodec",
+      "tests": "provider-backup-g、providerBackup、providerBackupCodec、settings-center-plus、usage、providerSettings",
       "retireWhen": "上游能用 VS 原生对话框及宿主保管的选取令牌完成仅新增恢复"
     },
     {
@@ -313,9 +311,8 @@
       "retireWhen": "上游兼容 VS 工作区来源、确认撤销与受限声明编辑"
     },
     {
-      "responsibility": "G5 本地设置入口与六源报表",
+      "responsibility": "G5 六源报表、分享和入口生命周期",
       "paths": [
-        "webview/src/components/ChatHeader/LocalSettings.tsx",
         "webview/src/components/UsageStatistics/UsageStatistics.tsx",
         "webview/src/components/UsageStatistics/data.ts",
         "webview/src/components/UsageStatistics/report.worker.ts",
@@ -323,8 +320,55 @@
         "webview/src/components/UsageStatistics/share/poster.ts",
         "webview/src/components/UsageStatistics/useUsage.ts"
       ],
-      "tests": "settings-profile-g、usage-jobs-g、usage-export-g、usage",
+      "tests": "settings-profile-g、usage-jobs-g、usage-export-g、usage、settings-center-plus、providerSettings",
       "retireWhen": "上游能处理 VS 页面归属、取消、受限小时批次、剪贴板和平台分享图"
+    },
+    {
+      "responsibility": "G+ 设置中心路由与无障碍导航",
+      "paths": [
+        "webview/src/components/AppSettingsOverlay.tsx",
+        "webview/src/components/settings/SettingsSidebar/index.tsx"
+      ],
+      "tests": "preview、usage、settings-center-plus",
+      "retireWhen": "上游支持 VS 页面绑定切换、按需分组与键盘导航"
+    },
+    {
+      "responsibility": "G+ 基础配置、路径及保存回执",
+      "paths": [
+        "webview/src/components/settings/BasicConfigSection/AppearanceTab.tsx",
+        "webview/src/components/settings/BasicConfigSection/BehaviorTab.tsx",
+        "webview/src/components/settings/BasicConfigSection/CodeFontSection.tsx",
+        "webview/src/components/settings/BasicConfigSection/EnvironmentTab.tsx",
+        "webview/src/components/settings/BasicConfigSection/HistoryLoadTimeoutSetting.tsx",
+        "webview/src/components/settings/BasicConfigSection/LanguageSection.tsx",
+        "webview/src/components/settings/BasicConfigSection/MarkdownReviewSettings.tsx",
+        "webview/src/components/settings/BasicConfigSection/PermissionDialogTimeoutSetting.tsx",
+        "webview/src/components/settings/BasicConfigSection/UiFontSection.tsx",
+        "webview/src/components/settings/BasicConfigSection/index.tsx",
+        "webview/src/components/settings/BasicConfigSection/style.module.less"
+      ],
+      "tests": "basic-settings-gplus、basicSettings、BasicConfigSection",
+      "retireWhen": "上游基础配置支持宿主校验、回执驱动与可选的 IDE 能力"
+    },
+    {
+      "responsibility": "G+ CLI 清单及模型来源",
+      "paths": [
+        "webview/src/components/CliUpdate/index.tsx",
+        "webview/src/components/settings/AiFeatureProviderModelPanel/index.tsx",
+        "webview/src/components/settings/CliSection/CliToolCard.tsx",
+        "webview/src/components/settings/CliSection/CliToolList.tsx",
+        "webview/src/components/settings/CliSection/index.tsx"
+      ],
+      "tests": "cli-routing-f、advancedSettings、cliUpdates",
+      "retireWhen": "上游支持宿主提供的渠道范围与独立更新权限"
+    },
+    {
+      "responsibility": "G+ 跨目录共享 React 类型",
+      "paths": [
+        "webview/tsconfig.json"
+      ],
+      "tests": "webview tsc、test:preview-ui、inspect-vsix",
+      "retireWhen": "上游支持仓库外层适配组件从 webview 解析同一套类型"
     }
   ]
 }

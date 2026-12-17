@@ -8,7 +8,11 @@
 
 ## 执行文档
 
-**A–F 已完成开发。G1–G5 已形成独立候选，等待人工验收。** 见 [G 技术方案与验证](phases/07-settings-usage.md#执行记录)、[G 离线自测与回退](verify-settings-usage.md)、[G 的 14 项协议](v0.7-events.md#g-预览协议实测范围)。 F 保留 Claude 与 Codex，恢复八个 CLI 渠道并新增 Antigravity。见 [F 执行与验证](phases/06-cli-providers.md#执行记录)、[离线人工自测与回退](verify-cli-providers.md)、[F 的十项协议](v0.7-events.md#f-预览协议实测范围)、[E 实现与实测](phases/05-history-chat.md#执行记录)、[20 步隔离自测](verify-history-chat.md)、[27 项协议及评审回执](v0.7-events.md#e-预览协议实测范围)、[D 执行记录](phases/04-codex.md#执行记录)、[离线手测及回退](verify-codex.md)、[24 项协议](v0.7-events.md#d-预览协议实测范围)、[固定来源与补丁](candidate/README.md)、[C 回退包](verify-claude-preview.md)、[B 双页验证](verify-sessions.md)和 [A 数据保护](phases/01-baseline.md#执行记录)。H 未开始。`lastVerified` 与 `lastPublished` 保持空值。
+**A–F 已完成开发。G1–G5 与 G+ 设置中心已分别打包，等待人工验收。H 未启动。**
+
+当前验收请用 [G+ 设置中心](phases/07b-settings-center.md)、[19 步离线自测与回退](verify-settings-center.md)、[设置协议](v0.7-events.md#设置中心-g-补充协议)。根目录保留 G 和 G+ 两包，扩展版本仍为 0.2.0。新环境执行 `npm run try:center`。
+
+此前阶段见 [G 技术方案与验证](phases/07-settings-usage.md#执行记录)、[G 离线自测与回退](verify-settings-usage.md)、[G 的 14 项协议](v0.7-events.md#g-预览协议实测范围)。 F 保留 Claude 与 Codex，恢复八个 CLI 渠道并新增 Antigravity。见 [F 执行与验证](phases/06-cli-providers.md#执行记录)、[离线人工自测与回退](verify-cli-providers.md)、[F 的十项协议](v0.7-events.md#f-预览协议实测范围)、[E 实现与实测](phases/05-history-chat.md#执行记录)、[20 步隔离自测](verify-history-chat.md)、[27 项协议及评审回执](v0.7-events.md#e-预览协议实测范围)、[D 执行记录](phases/04-codex.md#执行记录)、[离线手测及回退](verify-codex.md)、[24 项协议](v0.7-events.md#d-预览协议实测范围)、[固定来源与补丁](candidate/README.md)、[C 回退包](verify-claude-preview.md)、[B 双页验证](verify-sessions.md)和 [A 数据保护](phases/01-baseline.md#执行记录)。H 未开始。`lastVerified` 与 `lastPublished` 保持空值。
 
 下文的差距、工期与初始实测保留为规划时的历史基准。当前安装和检查命令以 [跟版流程](sync.md) 与各阶段执行记录为准。
 
@@ -21,6 +25,7 @@
 | [05 · E 历史和聊天体验](phases/05-history-chat.md) | E1–E7 | 在回复期间跨页查看旧提问，返回最新时没有丢失或重复消息 |
 | [06 · F 其余 CLI 渠道](phases/06-cli-providers.md) | F1–F6 | 原有八个其他渠道逐一可用，新增 Antigravity |
 | [07 · G 设置与统计](phases/07-settings-usage.md) | G1–G5 | 对话独立选供应商、配置可恢复、六源统计断点续扫不重复 |
+| [07b · G+ 设置中心](phases/07b-settings-center.md) | G6–G12 | 上游分组导航和基础配置、全局供应商与 SDK、扩展和权限、隔离候选包 |
 | [08 · H 发布验收与持续跟版](phases/08-release-sync.md) | H1–H4 | 有三平台候选、升级及回退证据，能从上次验收点复演下一次同步 |
 
 ### 怎样按阶段提交

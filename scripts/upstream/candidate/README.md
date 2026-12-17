@@ -86,3 +86,11 @@ C 结束时按 8 组登记全部 52 个路径、测试及退出条件。相对�
 | ai-bridge | `24937dfd79e5b427bf76265579594f41a045eecf` | 请求级配置、凭据隔离、原生版本指纹和持久进程复用 |
 
 从 `25c7d52` 导出后应用二进制差异，`node scripts/upstream/candidate/check-patches.mjs` 检查两个树、样本和 135 个文件的对象摘要通过。VS 的扫描器、固定价格和 TokenTracker 许可位于共享树外的 [runtime/usage](../../../runtime/usage/)，跟版时另对照固定提交的 usage Java 与资源目录，按 [G 六源对账](../phases/07-settings-usage.md#六源统计验收) 核验。仅在上游具备相同约束且回归通过后删除对应补丁。
+
+## G+ 的补丁复核
+
+固定来源、导入点、样本和 ai-bridge 均未改变。以 `107cd8c` 为起点，当前前端树 `c2ee4d6f60852d16fd95d6943645dea4a87d250a`，桥接树 `24937dfd79e5b427bf76265579594f41a045eecf`。已用 `node scripts/upstream/candidate/check-patches.mjs` 从 `25c7d52` 应用二进制补丁并核对 30 组共 151 条路径，webview 126、ai-bridge 25。
+
+- 退掉临时铃铛页、偏好组件及 ChatHeader 差异。上游 ChatHeader 原样恢复。通知、消息缩放和当前 CLI 检查分别转入行为与依赖页，保留 F 的更新状态与 G 的统计生命周期。
+- [补丁清单](patches.json) 增加视图入口、分组导航、基础配置、CLI 和模型选择范围、外层 TSX 的 React 类型解析。备份区只复用原有动作，供应商设置从同一页进入。原补丁的撤回条件仍按功能核对。
+- VS 独有的路由、需要原生确认的配置编辑、SDK 事务和模拟页面测试位于共享树外。重放时另检查 [G+ 技术记录](../phases/07b-settings-center.md) 和 [协议](../v0.7-events.md#设置中心-g-补充协议)。应用上游差异后不得自动覆盖 VS 数据。

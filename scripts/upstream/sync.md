@@ -120,6 +120,8 @@ npm run check:baseline
 npm run package:history
 ```
 
+G+ 参见 [设置中心记录](phases/07b-settings-center.md)。执行 `npm run package:center` 生成独立的 `ccgui-phase-gplus-preview.vsix`，运行 `npm run try:center -- --install-only` 和 `npm run try:center -- --legacy --install-only`。只安装不会创建窗口或运行 DSH。保留 G 包作降级对照。跟版时核对 [设置消息](v0.7-events.md#设置中心-g-补充协议)、共享页面组件、`vscode-webview/` 和 `src/bridge/handlers/` 的保存归属。禁止把上游自动启动的 JCEF 写入链直接接回 VS。每次都重跑补丁回放、包内五个回执入口、两个模拟版本与同版本降级。人工步骤见 [G+ 验收](verify-settings-center.md)。
+
 F 在独立导出执行 `npm run package:cli`，生成 `ccgui-phase-f-preview.vsix`。解包后执行 C–F 的宿主用例。当前与旧版分别执行 `npm run try:cli -- --install-only` 和 `npm run try:cli -- --legacy --install-only`。详见 [F 手测](verify-cli-providers.md)。需要重建 E 时使用第五阶段代码独立打包，保留已有原件。
 
 E 的 `package:history` 调用 `package:preview`，独立输出 `ccgui-phase-e-preview.vsix`。用 `npm run try:history -- --install-only` 做无界面安装，另加 `--legacy` 复核旧能力环境。见 [E 成品验证与性能](phases/05-history-chat.md#执行记录) 和 [手测](verify-history-chat.md)。D 的 `ccgui-phase-d-preview.vsix` 必须保留，若需重建，在 `4ac60ee` 的独立导出执行 `npm run package:codex`。C 的回退包从 `1b46f08` 独立导出，不能用 D 的源码重建 C。打包先执行 `npm run check`。已有包时用 `npm run package:preview -- ccgui-review.vsix` 指定未占用的本地文件名。当前使用 VS 自有的版本生成和构建入口。**不能原样执行上游的 Gradle 版本读取及资源拷贝**。同时补测依赖的实际运行位置，区分 CI 的 Node、Extension Host 内置 Node、用户配置的外部 Node。
