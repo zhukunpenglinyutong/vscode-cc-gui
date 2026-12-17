@@ -90,7 +90,7 @@ try {
     'repository-history-e.test.mjs', 'notifications-e.test.mjs', 'markdown-reviews-e.test.mjs',
     'history-profile-e.test.mjs', 'cli-runtime-acp-f.test.mjs', 'cli-runtime-once-f.test.mjs',
     'cli-runtime-history-f.test.mjs', 'cli-runtime-controls-f.test.mjs', 'cli-runtime-agy-f.test.mjs', 'cli-updates-f.test.mjs',
-    'session-suppliers-g.test.mjs', 'settings-profile-g.test.mjs']) {
+    'session-suppliers-g.test.mjs', 'settings-profile-g.test.mjs', 'settings-center-plus.test.mjs']) {
     execFileSync(process.execPath, [resolve('scripts', suite), join(root, 'extension')], {
       cwd: root, timeout: 90000, stdio: 'inherit',
       env: { CCGUI_PACKAGED: join(root, 'extension'), HOME: join(root, 'home'), USERPROFILE: join(root, 'home'),

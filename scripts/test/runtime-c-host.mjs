@@ -90,6 +90,8 @@ export function activatePreview(t, packaged, legacy = false, installCli) {
   const subscribe = () => ({ dispose() {} });
   vscode.Uri = { joinPath: (base, ...parts) => ({ fsPath: join(base.fsPath, ...parts) }) };
   vscode.ViewColumn = { Active: 1 };
+  vscode.ColorThemeKind = { Dark: 2, HighContrast: 3 };
+  vscode.window.activeColorTheme = { kind: 2 };
   vscode.workspace.isTrusted = false;
   vscode.workspace.getConfiguration = () => ({
     get: (key, fallback) => key === 'nodePath' ? process.execPath : fallback,

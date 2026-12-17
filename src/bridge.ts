@@ -1,3 +1,6 @@
+import { EcosystemSettingsHandler } from './bridge/handlers/EcosystemSettingsHandler';
+import { BasicSettingsHandler } from './bridge/handlers/BasicSettingsHandler';
+import { ProviderSettingsHandler } from './bridge/handlers/ProviderSettingsHandler';
 import { ProviderBackupHandler } from './bridge/handlers/ProviderBackupHandler';
 import { HooksHandler } from './bridge/handlers/HooksHandler';
 import { MarkdownReviews } from './bridge/services/MarkdownReviews';
@@ -215,8 +218,10 @@ export class BridgeServer {
   private readonly _runtimeContext: RuntimeContextService;
   private readonly _historyService: HistoryService;
   private readonly _scopedHistory = new WeakMap<ChatBinding, HistoryService>();
-  private _backups?: ProviderBackupHandler;
-  private _hooks?: HooksHandler;
+  private _settingsHandlers?: Array<{
+    handle(message: BridgeMessage, binding: ChatBinding): Promise<boolean> | undefined;
+    release(view: vscode.Webview): void;
+  }>;
   private _localUsage?: LocalUsageHandler;
   private readonly _usageStatistics: UsageStatisticsService;
   private readonly _claudePlanUsage: ClaudePlanUsageService;
@@ -644,8 +649,7 @@ export class BridgeServer {
   private _release(binding: ChatBinding) {
     binding.cancelTransition?.();
     this._localUsage?.release(binding.page.view);
-    this._backups?.release(binding.page.view);
-    this._hooks?.release(binding.page.view);
+    this._settingsHandlers?.forEach(handler => handler.release(binding.page.view));
     this._reviews?.release(binding);
     if (this._preview && isCliOnlyProvider(binding.provider)) this._historyFor(binding.page.view).cli.invalidate(binding.page.view);
     this._cliModels?.release(binding.page.view);
@@ -703,8 +707,7 @@ export class BridgeServer {
       this._sessions.open(binding, message.epoch);
       if (previous !== binding.page.view) {
         this._localUsage?.release(previous);
-        this._backups?.release(previous);
-        this._hooks?.release(previous);
+        this._settingsHandlers?.forEach(handler => handler.release(previous));
       }
       if (this._preview && isCliOnlyProvider(binding.provider) && previous !== binding.page.view) {
         this._cliModels?.release(previous);
@@ -719,9 +722,18 @@ export class BridgeServer {
         return incoming.reply?.(false, 'missing_identity');
       }
       try {
-        const settingAction = (this._backups ??= new ProviderBackupHandler(this._providerStore)).handle(incoming, binding)
-          ?? (this._hooks ??= new HooksHandler(this.context)).handle(incoming, binding);
-        if (settingAction !== undefined) return incoming.reply?.(await settingAction);
+        this._settingsHandlers ??= [
+          new ProviderBackupHandler(this._providerStore), new HooksHandler(this.context),
+          new ProviderSettingsHandler(this.context, this._providerStore),
+          new EcosystemSettingsHandler(this.context),
+          new BasicSettingsHandler(this.context, this._settingsStore,
+            enabled => this._updateStatusBarWidgetEnabled(enabled),
+            () => Array.from(this._sessions.pages, owner => owner.page.view)),
+        ];
+        for (const handler of this._settingsHandlers) {
+          const action = handler.handle(incoming, binding);
+          if (action !== undefined) return incoming.reply?.(await action);
+        }
         const usage = (this._localUsage ??= new LocalUsageHandler(this.context)).handle(incoming);
         if (usage !== undefined) return incoming.reply?.(await usage);
         if (incoming.event === 'get_session_suppliers' || incoming.event === 'set_session_supplier') {
@@ -842,6 +854,12 @@ export class BridgeServer {
     if (this._preview && binding.provider === 'claude') restoreClaudeOptions(binding);
     if (this._preview && cliEnabled(binding.provider)) this._cliSession.restore(binding);
     binding.page.restore();
+    if (this._preview && this.context.globalState.get('ccg.ui_font_config')) {
+      callWindowFunction(binding.page.view, 'applyUiFontConfig', this._settingsStore.getUiFontConfig());
+    }
+    if (this._preview && this.context.globalState.get('ccg.code_font_config')) {
+      callWindowFunction(binding.page.view, 'applyCodeFontConfig', this._settingsStore.getCodeFontConfig());
+    }
     if (this._preview && binding.provider === 'codex') this._codex.restore(binding);
     else if (this._preview) this._claudeStream.restore(binding);
     binding.turns?.restore(binding);

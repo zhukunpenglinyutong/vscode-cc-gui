@@ -5,15 +5,18 @@ import SettingsHeader from '../webview/src/components/settings/SettingsHeader';
 import SettingsSidebar, { type SettingsTab } from '../webview/src/components/settings/SettingsSidebar';
 import { useSettingsPageState } from '../webview/src/components/settings/hooks/useSettingsPageState';
 import styles from '../webview/src/components/settings/style.module.less';
-import { NotificationChoices, UpdateChoices } from './NotificationChoices';
+import './chatPreferences.css';
 
 const Usage = lazy(() => import('../webview/src/components/UsageStatistics/UsageStatistics'));
 const Hooks = lazy(() => import('../webview/src/components/settings/HooksSection'));
-const Backup = lazy(() => import('../webview/src/components/settings/BackupSection'));
-const tabs: SettingsTab[] = ['basic', 'providers', 'dependencies', 'usage', 'hooks'];
+const Basic = lazy(() => import('./BasicSettings'));
+const Providers = lazy(() => import('./ProviderSettings'));
+const Dependencies = lazy(() => import('./DependenciesSettings'));
+const Ecosystem = lazy(() => import('./EcosystemSettings'));
+const tabs: SettingsTab[] = ['basic', 'providers', 'dependencies', 'usage', 'hooks', 'mcp', 'skills', 'agents', 'prompts'];
 
 export default function SettingsCenter(props: AppSettingsOverlayProps) {
-  const { setCurrentView, settingsInitialTab } = useUIState();
+  const { setCurrentView, settingsInitialTab, settingsProviderSubTab } = useUIState();
   const page = useSettingsPageState({
     initialTab: settingsInitialTab && tabs.includes(settingsInitialTab) ? settingsInitialTab : 'basic',
     isCodexMode: props.currentProvider === 'codex', disabledTabs: [],
@@ -32,9 +35,11 @@ export default function SettingsCenter(props: AppSettingsOverlayProps) {
         isCollapsed={isCollapsed} onToggleCollapse={page.toggleManualCollapse} />
       <main ref={main} className={styles.settingsContent + (usage ? ' ' + styles.usageContent : '')}>
         <Suspense fallback={null}>
-          {currentTab === 'basic' && <NotificationChoices />}
-          {currentTab === 'providers' && <Backup />}
-          {currentTab === 'dependencies' && <UpdateChoices />}
+          {currentTab === 'basic' && <Basic {...props} />}
+          {currentTab === 'providers' && <Providers currentProvider={props.currentProvider} initialSubTab={settingsProviderSubTab} />}
+          {currentTab === 'dependencies' && <Dependencies currentProvider={props.currentProvider} />}
+          {(currentTab === 'agents' || currentTab === 'prompts' || currentTab === 'mcp' || currentTab === 'skills') &&
+            <Ecosystem currentProvider={props.currentProvider} tab={currentTab} />}
           {currentTab === 'usage' && <Usage />}
           {currentTab === 'hooks' && <Hooks />}
         </Suspense>
