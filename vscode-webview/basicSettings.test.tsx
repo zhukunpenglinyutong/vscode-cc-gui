@@ -1,0 +1,92 @@
+import { act, fireEvent, render } from '@testing-library/react';
+import '../webview/src/i18n/config';
+import { sent } from './testPage';
+import BasicSettings from './BasicSettings';
+import { isRecord } from './pageState';
+
+const font = { mode: 'followEditor', effectiveMode: 'followEditor', fontFamily: 'Mono', fontSize: 13, lineSpacing: 20 };
+const values = {
+  uiFontConfig: font, codeFontConfig: font, editorFontConfig: font, ideTheme: 'dark', language: '',
+  sendShortcut: 'enter', streamingEnabled: true, autoOpenFileEnabled: false, loadHistoryOnStartup: true,
+  historyLoadTimeoutSeconds: 20, permissionDialogTimeoutSeconds: 300, statusBarWidgetEnabled: true,
+  commitGenerationEnabled: false, sessionGitRepositoryMatchingEnabled: true, nodePath: '/old/node', minNodeVersion: 20,
+  claudeConfigDir: '', claudeCliPath: '', workingDirectory: '/project',
+};
+
+function setup() {
+  const view = render(<BasicSettings currentProvider="claude" />);
+  function last() {
+    const raw = sent.mock.calls.filter(([line]) => line.startsWith('basic_settings:')).at(-1)?.[0];
+    if (!raw) throw Error('Missing request');
+    const item: unknown = JSON.parse(raw.slice(raw.indexOf(':') + 1));
+    if (!isRecord(item)) throw Error('Malformed request');
+    return item;
+  }
+  function reply(fields: Record<string, unknown>) {
+    act(() => { window.dispatchEvent(new MessageEvent('message', {
+      data: { type: 'basic_settings_result', ok: true, values, revision: 'first', ...fields },
+    })); });
+  }
+  const read = last();
+  expect(read.key).toBe('read');
+  reply({ ...read, revision: 'first' });
+  return { view, last, reply };
+}
+
+it('G7 keeps session cwd read-only and preserves environment drafts across conflicts', () => {
+  const { view, last, reply } = setup();
+  fireEvent.click(view.getByText('Environment'));
+  expect(view.getByDisplayValue('/project').hasAttribute('readonly')).toBe(true);
+  fireEvent.change(view.getByDisplayValue('/old/node'), { target: { value: '/new/node' } });
+  fireEvent.click(view.getAllByText('Save')[0]);
+  const save = last();
+  expect(save).toMatchObject({ key: 'nodePath', value: '/new/node', revision: 'first' });
+  reply({ ...save, requestId: 'stale', ok: false });
+  expect(view.queryByRole('alert')).toBeNull();
+  reply({ ...save, ok: false, reason: 'conflict' });
+  const refresh = view.getByRole('alert').querySelector('button');
+  if (!refresh) throw Error('Missing refresh button');
+  fireEvent.click(refresh);
+  reply({ ...last(), revision: 'fresh' });
+  expect(view.getByDisplayValue('/new/node')).toBeTruthy();
+  fireEvent.click(view.getAllByText('Save')[0]);
+  expect(last().revision).toBe('fresh');
+  reply({ ...last(), values: { ...values, nodePath: '/resolved/node' } });
+  expect(view.getByDisplayValue('/resolved/node')).toBeTruthy();
+});
+
+it('G7 applies only host-confirmed behavior changes and aborts dialogs on unmount', () => {
+  const { view, last, reply } = setup();
+  fireEvent.click(view.getByText('Behavior'));
+  const button = view.getByText('⌘/Ctrl+Enter to Send');
+  fireEvent.click(button);
+  const save = last();
+  expect(save).toMatchObject({ key: 'sendShortcut', value: 'cmdEnter', revision: 'first' });
+  expect(button.parentElement?.querySelector('.codicon-check')).toBeNull();
+  reply({ ...save, key: 'language', values: { ...values, sendShortcut: 'cmdEnter' } });
+  expect(button.parentElement?.querySelector('.codicon-check')).toBeNull();
+  reply({ ...save, values: { ...values, sendShortcut: 'cmdEnter' } });
+  expect(button.parentElement?.querySelector('.codicon-check')).toBeTruthy();
+  fireEvent.click(view.getByText('Environment'));
+  fireEvent.click(view.getAllByText('Save')[0]);
+  const path = last();
+  view.unmount();
+  expect(window.sendToJava).toHaveBeenCalledWith('basic_settings:' + JSON.stringify({ key: 'cancel', requestId: path.requestId }));
+});
+
+it('G7 applies appearance locally and keeps permission timeout unchanged on failed receipt', () => {
+  const { view, last, reply } = setup();
+  fireEvent.click(view.getByText('Light'));
+  expect(document.documentElement.getAttribute('data-theme')).toBe('light');
+  expect(localStorage.getItem('theme')).toBe('light');
+  fireEvent.click(view.getByText('Behavior'));
+  const timeout = view.getByDisplayValue('300');
+  fireEvent.change(timeout, { target: { value: '45' } });
+  fireEvent.blur(timeout);
+  const change = last();
+  expect(change).toMatchObject({ key: 'permissionDialogTimeoutSeconds', value: 45 });
+  expect(view.getByDisplayValue('300')).toBeTruthy();
+  reply({ ...change, ok: false, reason: 'failed' });
+  expect(view.getByDisplayValue('300')).toBeTruthy();
+  expect(view.getByRole('alert')).toBeTruthy();
+});

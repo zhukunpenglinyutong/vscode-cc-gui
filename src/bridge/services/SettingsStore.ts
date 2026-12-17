@@ -5,6 +5,7 @@ import { NodeDetector } from '../../nodeDetector';
 import { isLikelyNodeExecutable } from '../../nodeDetectorUtils';
 import { LanguageConfigPayload, resolveLanguageConfig } from '../../language';
 import { StateStore } from './StateStore';
+import { basicFont } from './basicFont';
 import {
   MIN_NODE_MAJOR_VERSION,
   formatNodeRequirementError,
@@ -242,8 +243,8 @@ export class SettingsStore {
     };
   }
 
-  getUiFontConfig(): FontConfig {
-    return this.getResolvedFontConfig('ccg.ui_font_config', { appendSansFallback: true });
+  getUiFontConfig(includeData = true): FontConfig {
+    return this.getResolvedFontConfig('ccg.ui_font_config', { appendSansFallback: true, includeData });
   }
 
   async setUiFontConfig(content: string): Promise<FontConfig> {
@@ -251,8 +252,8 @@ export class SettingsStore {
     return this.getUiFontConfig();
   }
 
-  getCodeFontConfig(): FontConfig {
-    return this.getResolvedFontConfig('ccg.code_font_config', { appendSansFallback: false });
+  getCodeFontConfig(includeData = true): FontConfig {
+    return this.getResolvedFontConfig('ccg.code_font_config', { appendSansFallback: false, includeData });
   }
 
   async setCodeFontConfig(content: string): Promise<FontConfig> {
@@ -520,7 +521,7 @@ export class SettingsStore {
     );
   }
 
-  private getResolvedFontConfig(key: string, options: { appendSansFallback: boolean }): FontConfig {
+  private getResolvedFontConfig(key: string, options: { appendSansFallback: boolean; includeData: boolean }): FontConfig {
     const stored = this.state.get<Partial<FontConfig>>(key, { mode: 'followEditor' });
     const editor = this.getEditorFontConfig();
     const mode: FontMode = stored.mode === 'customFile' ? 'customFile' : 'followEditor';
@@ -528,8 +529,8 @@ export class SettingsStore {
       ? ['Inter', 'system-ui', 'sans-serif']
       : ['Consolas', 'monospace'];
 
-    if (mode === 'customFile' && stored.customFontPath) {
-      const file = this.readFontFile(stored.customFontPath);
+    if (mode === 'customFile' && typeof stored.customFontPath === 'string' && stored.customFontPath) {
+      const file = this.readFontFile(stored.customFontPath, options.includeData);
       if (file) {
         return {
           mode,
@@ -576,15 +577,9 @@ export class SettingsStore {
       : { mode: 'followEditor' });
   }
 
-  private readFontFile(fontPath: string): { base64: string; format: 'truetype' | 'opentype' } | null {
+  private readFontFile(fontPath: string, includeData: boolean): { base64?: string; format: 'truetype' | 'opentype' } | null {
     try {
-      if (!fontPath || !fs.existsSync(fontPath) || !fs.statSync(fontPath).isFile()) return null;
-      const ext = path.extname(fontPath).toLowerCase();
-      if (!['.ttf', '.otf'].includes(ext)) return null;
-      return {
-        base64: fs.readFileSync(fontPath).toString('base64'),
-        format: ext === '.otf' ? 'opentype' : 'truetype',
-      };
+      return basicFont(fontPath, includeData);
     } catch {
       return null;
     }

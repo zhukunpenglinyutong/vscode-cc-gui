@@ -835,3 +835,33 @@
     font-size: 12px;
   }
 }
+
+:global(.ccgui-basic) {
+  container-type: inline-size;
+}
+
+@container (max-width: 380px) {
+  .basicTabBtn {
+    flex-direction: column;
+    min-width: 0;
+    padding-inline: 3px;
+    overflow-wrap: anywhere;
+  }
+
+  .nodePathInput, .themeCard {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .themeGrid {
+    grid-template-columns: 1fr;
+  }
+
+  .themeOption {
+    padding: 6px 8px;
+  }
+
+  .formHint {
+    overflow-wrap: anywhere;
+  }
+}

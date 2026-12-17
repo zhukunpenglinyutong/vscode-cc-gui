@@ -12,6 +12,8 @@ export const callbackNames = [
   'agentOperationResult',
   'applyBackendTabState',
   'applyIdeaLanguageConfig',
+  'applyUiFontConfig',
+  'applyCodeFontConfig',
   'codexMcpServerAdded',
   'codexMcpServerDeleted',
   'codexMcpServerToggled',

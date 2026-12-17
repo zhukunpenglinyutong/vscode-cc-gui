@@ -16,6 +16,9 @@ const BASIC_TABS: { key: BasicTab; icon: string; labelKey: string }[] = [
 ];
 
 interface BasicConfigSectionProps {
+  onLanguageChange?: (language: string) => void;
+  notifications?: React.ReactNode;
+  environmentHint?: string;
   theme: 'light' | 'dark' | 'system';
   onThemeChange: (theme: 'light' | 'dark' | 'system') => void;
   fontSizeLevel: number;
@@ -154,6 +157,7 @@ const BasicConfigSection = (props: BasicConfigSectionProps) => {
       {/* Tab content */}
       {activeTab === 'appearance' && (
         <AppearanceTab
+          onLanguageChange={props.onLanguageChange}
           theme={props.theme}
           onThemeChange={props.onThemeChange}
           fontSizeLevel={props.fontSizeLevel}
@@ -180,6 +184,7 @@ const BasicConfigSection = (props: BasicConfigSectionProps) => {
 
       {activeTab === 'behavior' && (
         <BehaviorTab
+          notifications={props.notifications}
           sendShortcut={props.sendShortcut}
           onSendShortcutChange={props.onSendShortcutChange}
           streamingEnabled={props.streamingEnabled}
@@ -234,6 +239,7 @@ const BasicConfigSection = (props: BasicConfigSectionProps) => {
 
       {activeTab === 'environment' && (
         <EnvironmentTab
+          environmentHint={props.environmentHint}
           nodePath={props.nodePath}
           onNodePathChange={props.onNodePathChange}
           onSaveNodePath={props.onSaveNodePath}

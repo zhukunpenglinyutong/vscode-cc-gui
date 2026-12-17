@@ -10,6 +10,7 @@ import { DEFAULT_HISTORY_LOAD_TIMEOUT_SECONDS } from '../../../utils/historyLoad
 import { MarkdownReviewSettings } from './MarkdownReviewSettings';
 
 export interface BehaviorTabProps {
+  notifications?: React.ReactNode;
   sendShortcut?: 'enter' | 'cmdEnter';
   onSendShortcutChange?: (shortcut: 'enter' | 'cmdEnter') => void;
   streamingEnabled?: boolean;
@@ -68,6 +69,7 @@ export interface BehaviorTabProps {
 }
 
 const BehaviorTab = ({
+  notifications,
   sendShortcut = 'enter',
   onSendShortcutChange = () => {},
   streamingEnabled = true,
@@ -227,7 +229,7 @@ const BehaviorTab = ({
       />
 
       {/* AI session title generation toggle */}
-      <ToggleSettingSection
+      {!window.__ccguiPageState && <ToggleSettingSection
         icon="codicon-sparkle"
         label={t('settings.other.aiTitleGeneration.label')}
         checked={aiTitleGenerationEnabled}
@@ -235,7 +237,7 @@ const BehaviorTab = ({
         enabledLabel={t('settings.other.aiTitleGeneration.enabled')}
         disabledLabel={t('settings.other.aiTitleGeneration.disabled')}
         hint={t('settings.other.aiTitleGeneration.hint')}
-      />
+      />}
 
       {/* New-session confirm dialog toggle.
           Positive semantics throughout (no inversions in JSX) — the storage
@@ -262,7 +264,7 @@ const BehaviorTab = ({
       />
 
       {/* ===== Message notification settings (grouped) ===== */}
-      <NotificationSettingsGroup
+      {notifications ?? <NotificationSettingsGroup
         soundNotificationEnabled={soundNotificationEnabled}
         onSoundNotificationEnabledChange={onSoundNotificationEnabledChange}
         soundOnlyWhenUnfocused={soundOnlyWhenUnfocused}
@@ -282,7 +284,7 @@ const BehaviorTab = ({
         onSystemNotificationOnlyWhenUnfocusedChange={onSystemNotificationOnlyWhenUnfocusedChange}
         askUserQuestionSoundNotificationEnabled={askUserQuestionSoundNotificationEnabled}
         onAskUserQuestionSoundNotificationEnabledChange={onAskUserQuestionSoundNotificationEnabledChange}
-      />
+      />}
 
       <ToggleSettingSection
         icon="codicon-repo"
