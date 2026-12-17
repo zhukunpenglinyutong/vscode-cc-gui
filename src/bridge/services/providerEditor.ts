@@ -34,8 +34,8 @@ function claudeFields(item: Provider) {
   const config = item.settingsConfig ?? {};
   requireField(isRecord(config) && !config.apiKeyHelper);
   const env = config.env ?? {};
-  requireField(isRecord(env) && !env.ANTHROPIC_API_URL && !env.CLAUDE_CODE_OAUTH_TOKEN && !env.ANTHROPIC_CUSTOM_HEADERS &&
-    !Object.keys(env).some(k => /^(CLAUDE_CODE_USE_|AWS_|GOOGLE_|AZURE_|ANTHROPIC_.*(?:HEADER|CREDENTIAL))/.test(k)));
+  requireField(isRecord(env) && !env.ANTHROPIC_API_URL &&
+    !Object.keys(env).some(k => /^(CLAUDE_CODE_(?:USE_|OAUTH_)|AWS_|GOOGLE_|AZURE_|ANTHROPIC_.*(?:HEADER|CREDENTIAL))/i.test(k)));
   requireField(!env.ANTHROPIC_API_KEY || !env.ANTHROPIC_AUTH_TOKEN);
   for (const key of [env.ANTHROPIC_API_KEY, env.ANTHROPIC_AUTH_TOKEN]) {
     if (key != null) requireField(typeof key === 'string' && (!key || key.trim()));

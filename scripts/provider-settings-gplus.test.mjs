@@ -188,3 +188,18 @@ for (const extra of [{env:{ANTHROPIC_CUSTOM_HEADERS:'x-api-key: synthetic-old'}}
     assert.doesNotMatch(JSON.stringify(output),/synthetic-old/);
   });
 }
+
+test('advanced Claude OAuth routes cannot be re-pointed with a retained credential',async t=>{
+  const {config,page}=fixture(t);
+  const original=JSON.parse(read(config));
+  const env={ANTHROPIC_API_KEY:secret,ANTHROPIC_BASE_URL:'https://old.invalid',claude_code_oauth_token:'synthetic-old'};
+  original.claude={current:'__cli_login__',providers:{old:{id:'old',name:'Old',settingsConfig:{env}}}};
+  writeFileSync(config,JSON.stringify(original));
+  const before=read(config);
+  const {send,output}=page('claude');
+  const catalog=await send('read');
+  assert.equal(catalog.rows.find(row=>row.id==='old').details,undefined);
+  assert.notEqual((await send('update',{id:'old',details})).status,'success');
+  assert.equal(read(config),before);
+  assert.doesNotMatch(JSON.stringify(output),/synthetic-old|test-only-key/);
+});
