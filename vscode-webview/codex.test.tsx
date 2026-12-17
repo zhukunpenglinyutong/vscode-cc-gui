@@ -1,6 +1,7 @@
-import { act, fireEvent, render, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, waitFor, within } from '@testing-library/react';
 import { Providers, sent } from './testPage';
 import App from '../webview/src/App';
+import i18n from '../webview/src/i18n/config';
 
 it('opens a fresh Codex tab with the matching welcome logo and accepts the saved controls', async () => {
   window.__INITIAL_TAB_PROVIDER__ = 'codex';
@@ -48,11 +49,75 @@ it('offers only Claude and Codex, and restores native controls on the acknowledg
   expect(view.getByTestId('model-config-option-effort')).toBeTruthy();
   expect(view.queryByTestId('model-config-option-context')).toBeNull();
   fireEvent.click(modelPicker);
-  for (const [i, command] of ['codex_preconnect', 'codex_release_thread'].entries()) {
-    open();
-    const actions = document.querySelectorAll('.provider-cli-footer-btn');
-    expect(actions).toHaveLength(2);
-    await act(async () => fireEvent.click(actions[i]));
-    expect(sent).toHaveBeenCalledWith(command + ':{}');
+});
+
+async function openCliSettings(provider: string) {
+  window.__INITIAL_TAB_PROVIDER__ = provider;
+  const outgoing = window.sendToJava = vi.fn<(line: string) => void>();
+  const view = render(<App />, { wrapper: Providers });
+  await act(async () => {});
+  const picker = view.container.querySelector('button.provider-compact');
+  if (!picker) throw new Error('Missing provider picker');
+  fireEvent.click(picker, { detail: 1 });
+  const footer = view.container.querySelectorAll('.provider-dropdown .provider-cli-footer-btn');
+  expect(footer).toHaveLength(1);
+  expect(footer[0].textContent).toBe(i18n.t('providers.manageCli'));
+  expect(footer[0].querySelector('.codicon-settings')).toBeTruthy();
+  fireEvent.click(footer[0]);
+  expect(view.queryByRole('menu')).toBeNull();
+  expect(await view.findByRole('tab', { name: i18n.t('settings.providerTab.cli'), selected: true })).toBeTruthy();
+  expect(outgoing).toHaveBeenCalledWith('get_cli_status:catalog');
+  expect(outgoing.mock.calls.some(([line]) => line.startsWith('create_new_session:'))).toBe(false);
+  expect(sent.mock.calls.some(([line]) => /^codex_(preconnect|release_thread):/.test(line))).toBe(false);
+  return view;
+}
+
+it.each(['claude', 'codex'])('opens CLI management from the single %s picker footer without changing sessions', async provider => {
+  const view = await openCliSettings(provider);
+  act(() => window.updateCliStatus?.('{"error":"unavailable"}'));
+  expect(view.getByText(i18n.t('settings.cli.loadFailed'))).toBeTruthy();
+  fireEvent.click(view.getByRole('button', { name: i18n.t('settings.cli.retry') }));
+  act(() => window.updateCliStatus?.(JSON.stringify({ codex: { id: 'codex', installed: true } })));
+  const installed = within(view.getByTestId('cli-installed-group'));
+  fireEvent.click(installed.getByText(i18n.t('settings.cli.tools.codex.name')));
+  const connect = installed.queryByRole('button', { name: i18n.t('chat.codex_preconnect') });
+  const release = installed.queryByRole('button', { name: i18n.t('chat.codex_release_thread') });
+  if (provider === 'codex') {
+    if (!connect || !release) throw new Error('Missing Codex thread controls');
+    await act(async () => fireEvent.click(connect));
+    expect(sent).toHaveBeenCalledWith('codex_preconnect:{}');
+    expect(view.getByText(i18n.t('chat.codex_preconnect_done'))).toBeTruthy();
+    sent.mockResolvedValueOnce(false);
+    await act(async () => fireEvent.click(release));
+    expect(sent).toHaveBeenCalledWith('codex_release_thread:{}');
+    expect(view.getByText(i18n.t('chat.codexThreadFailed'))).toBeTruthy();
+    expect(view.queryByText(i18n.t('chat.codex_release_thread_done'))).toBeNull();
+  } else {
+    expect(connect).toBeNull();
+    expect(release).toBeNull();
   }
+  fireEvent.click(view.getByRole('button', { name: i18n.t('common.back') }));
+  expect(view.container.querySelector('.button-area')?.getAttribute('data-provider')).toBe(provider);
+});
+
+it('ignores late thread acknowledgements after switching sessions', async () => {
+  const view = await openCliSettings('codex');
+  act(() => window.updateCliStatus?.(JSON.stringify({ codex: { id: 'codex', installed: true } })));
+  const installed = within(view.getByTestId('cli-installed-group'));
+  fireEvent.click(installed.getByText(i18n.t('settings.cli.tools.codex.name')));
+  const connect = installed.getByRole('button', { name: i18n.t('chat.codex_preconnect') });
+  const release = installed.getByRole('button', { name: i18n.t('chat.codex_release_thread') });
+  let finish: ((ok: boolean) => void) | undefined;
+  sent.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  fireEvent.click(release);
+  expect(connect.hasAttribute('disabled')).toBe(true);
+  expect(release.hasAttribute('disabled')).toBe(true);
+  act(() => {
+    window.__ccguiBinding = 2;
+    window.dispatchEvent(new Event('ccgui-binding'));
+  });
+  await act(async () => finish?.(true));
+  expect(view.queryByText(i18n.t('chat.codex_release_thread_done'))).toBeNull();
+  expect(view.queryByRole('tablist')).toBeNull();
+  expect(view.container.querySelector('button.provider-compact')).toBeTruthy();
 });

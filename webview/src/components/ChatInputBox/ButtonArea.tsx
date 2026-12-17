@@ -334,7 +334,7 @@ export const ButtonArea = ({
         <ProviderSelect
           value={currentProvider}
           onChange={handleProviderSelect}
-          onOpenCliSettings={window.__ccguiPageState ? undefined : onOpenCliSettings}
+          onOpenCliSettings={onOpenCliSettings}
           compact
         />
         <ModeSelect

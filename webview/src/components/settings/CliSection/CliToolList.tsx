@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import CliToolCard from './CliToolCard';
+import CodexThreadActions from './CodexThreadActions';
 import DshConnectionCard from './DshConnectionCard';
 import GeminiIdleReapCard from './GeminiIdleReapCard';
 import {
@@ -67,6 +68,13 @@ const CliToolList = ({
   const installedTools = CLI_TOOL_DEFINITIONS.filter(isInstalled);
   const missingTools = CLI_TOOL_DEFINITIONS.filter((tool) => !isInstalled(tool));
 
+  const extraDetails = (tool: CliToolDefinition) => {
+    if (!isInstalled(tool) || (activeProvider && activeProvider !== tool.id)) return null;
+    if (tool.id === 'codex' && activeProvider === 'codex') return <CodexThreadActions />;
+    if (tool.id === 'gemini') return <GeminiIdleReapCard />;
+    return null;
+  };
+
   const renderTool = (tool: CliToolDefinition) => (
     <CliToolCard
       key={tool.id}
@@ -77,9 +85,8 @@ const CliToolList = ({
       onOpenDocs={onOpenDocs}
       switcherHidden={hiddenProviders.has(tool.id)}
       onToggleSwitcherVisibility={onToggleSwitcherVisibility}
-      // Only installed tools carry live extras: the DSH host and Gemini's idle-reap window.
       subRow={!activeProvider && tool.id === 'dsh' && isInstalled(tool) ? <DshConnectionCard nested /> : undefined}
-      extraDetails={(!activeProvider || activeProvider === tool.id) && tool.id === 'gemini' && isInstalled(tool) ? <GeminiIdleReapCard /> : undefined}
+      extraDetails={extraDetails(tool)}
     />
   );
 

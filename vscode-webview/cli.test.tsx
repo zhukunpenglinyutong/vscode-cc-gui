@@ -1,6 +1,7 @@
 import { act, fireEvent, render, renderHook, waitFor } from '@testing-library/react';
 import { Providers, sent } from './testPage';
 import App from '../webview/src/App';
+import { setCliProviderHidden } from '../webview/src/utils/cliProviderVisibility';
 import { __resetCliModelsCacheForTests, useCliModels } from '../webview/src/hooks/providers/useCliModels';
 import { isRecord } from './pageState';
 
@@ -64,6 +65,28 @@ it('opens the welcome logo picker with the host list and switches only on an acc
   fireEvent.keyDown(trigger, { key: 'Escape' });
   expect(menu()).toBeNull();
   expect(requests()).toHaveLength(2);
+});
+
+it('applies CLI visibility in both host pickers without changing the active provider', async () => {
+  window.__ccguiCliModes = { grok: ['default'] };
+  window.__INITIAL_TAB_PROVIDER__ = 'codex';
+  const view = render(<App />, { wrapper: Providers });
+  await act(async () => {});
+  const toolbar = view.container.querySelector('button.provider-compact');
+  const welcome = view.container.querySelector('.messages-container [aria-expanded]');
+  if (!toolbar || !welcome) throw new Error('Missing provider pickers');
+  const rows = () => Array.from(view.container.querySelectorAll('.provider-dropdown [data-provider-id]'),
+    row => row.getAttribute('data-provider-id'));
+  fireEvent.click(toolbar);
+  act(() => setCliProviderHidden('codex', true));
+  expect(rows()).toEqual(['claude', 'grok']);
+  fireEvent.click(toolbar);
+  fireEvent.click(welcome);
+  expect(rows()).toEqual(['claude', 'grok']);
+  act(() => setCliProviderHidden('codex', false));
+  expect(rows()).toEqual(['claude', 'codex', 'grok']);
+  expect(view.container.querySelector('.button-area')?.getAttribute('data-provider')).toBe('codex');
+  expect(outgoing.mock.calls.some(([line]) => line.startsWith('create_new_session:'))).toBe(false);
 });
 
 it('uses the host CLI list and restores Grok without reissuing a provider transition', async () => {
