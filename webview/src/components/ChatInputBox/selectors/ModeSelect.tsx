@@ -93,6 +93,8 @@ export const ModeSelect = ({
       const roleModes = ompRoles.map(roleToModeInfo);
       return defaultMode ? [defaultMode, ...roleModes] : roleModes;
     }
+    const supported = provider && window.__ccguiCliModes?.[provider];
+    if (supported) return AVAILABLE_MODES.filter(mode => supported.includes(mode.id));
     if (provider === 'codex') {
       return AVAILABLE_MODES.filter((mode) =>
         (mode.id !== 'auto' || codexNativeAutoReviewAvailable)

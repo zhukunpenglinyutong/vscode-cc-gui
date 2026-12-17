@@ -84,6 +84,7 @@ export const callbackNames = [
   'updateClaudeCliPath',
   'updateClaudeConfigDir',
   'updateCliStatus',
+  'updateGrokPlanUsage',
   'updateCodexSandboxMode',
   'updateCommitAiConfig',
   'updateCommitGenerationEnabled',

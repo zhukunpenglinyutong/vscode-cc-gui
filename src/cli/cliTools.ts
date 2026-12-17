@@ -127,3 +127,19 @@ export function hasLocalHistorySupport(id: string | null | undefined): boolean {
 export function getCliToolDefinition(id: string): CliToolDefinition | undefined {
   return CLI_TOOL_DEFINITIONS.find((tool) => tool.id === id);
 }
+
+// Add a provider here only when its host and Webview adapters are both connected.
+const preview = new Set<CliToolId>(['grok', 'zcode']);
+
+export function cliEnabled(id: string): id is CliToolId {
+  return isCliOnlyProvider(id) && preview.has(id);
+}
+
+export function previewCliModes() {
+  return Object.fromEntries(CLI_TOOL_DEFINITIONS.filter(t => preview.has(t.id)).map(t => [t.id, t.modes]));
+}
+
+export function validCliModel(value: unknown): value is string {
+  return typeof value === 'string' && /^[^\s\x00-\x1f]{1,256}$/.test(value)
+    && !value.startsWith('-') && !/\[1m\]$/i.test(value);
+}

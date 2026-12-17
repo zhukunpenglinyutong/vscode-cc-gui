@@ -57,7 +57,7 @@ export const ProviderSelect = ({ value, onChange, compact = false, onOpenCliSett
   // removed from the switcher menu below.
   const hiddenProviders = useHiddenCliProviders();
   const visibleProviders = AVAILABLE_PROVIDERS.filter((p) => window.__ccguiPageState
-    ? p.id === 'claude' || p.id === 'codex' : !hiddenProviders.has(p.id));
+    ? p.id === 'claude' || p.id === 'codex' || !!window.__ccguiCliModes?.[p.id] : !hiddenProviders.has(p.id));
 
   // Helper function to get translated provider label
   const getProviderLabel = (providerId: string) => {

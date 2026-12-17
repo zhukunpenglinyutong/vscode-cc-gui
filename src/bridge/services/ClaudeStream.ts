@@ -168,7 +168,7 @@ export class ClaudeStream {
     } else if (raw.type === 'system' && typeof raw.subtype === 'string'
         && (raw.subtype.startsWith('task_') || raw.subtype === 'background_tasks_changed')) {
       callWindowFunction(binding.page.view, 'onTaskEvent', raw);
-    } else if (raw.type === 'rate_limit_event' && isRecord(raw.rate_limit_info)) {
+    } else if (binding.provider === 'claude' && raw.type === 'rate_limit_event' && isRecord(raw.rate_limit_info)) {
       this.effects.quota(raw.rate_limit_info);
     }
   }

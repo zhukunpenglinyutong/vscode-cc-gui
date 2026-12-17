@@ -3,15 +3,10 @@ import { join } from 'path';
 import type { BridgeContext, BridgeHandler, BridgeMessage } from '../types';
 import { callWindowFunction } from './helpers';
 import { NodeDetector } from '../../nodeDetector';
-import { isCliOnlyProvider } from '../../cli/cliTools';
+import { isCliOnlyProvider, validCliModel } from '../../cli/cliTools';
 import { probeCli, cliEnvironment } from '../../cli/cliProbe';
 import { dshEnvironment, extractJsonObject } from '../services/DshBridgeCommand';
 import { isRecord } from '../services/fileUndoPlan';
-
-export function validCliModel(value: unknown): value is string {
-  return typeof value === 'string' && /^[^\s\x00-\x1f]{1,256}$/.test(value)
-    && !value.startsWith('-') && !/\[1m\]$/i.test(value);
-}
 
 function entries(raw: unknown) {
   if (!Array.isArray(raw)) return [];

@@ -104,7 +104,7 @@ export function registerUsageModeCallbacks(options: UseWindowCallbacksOptions): 
       } else if (activeProvider === 'gemini') {
         // Gemini's plan/sandbox would otherwise leak into the Claude slot.
         setGeminiPermissionMode?.((prev) => (prev === nextMode ? prev : nextMode));
-      } else {
+      } else if (activeProvider === 'claude') {
         setClaudePermissionMode((prev) => (prev === nextMode ? prev : nextMode));
       }
     }
@@ -140,7 +140,16 @@ export function registerUsageModeCallbacks(options: UseWindowCallbacksOptions): 
     try {
       const state = JSON.parse(json) as Record<string, unknown>;
       const provider = state.provider;
-      if (window.__ccguiPageState && provider !== 'claude' && provider !== 'codex') return;
+      if (window.__ccguiPageState && provider !== 'claude' && provider !== 'codex') {
+        if (typeof provider !== 'string' || !Object.hasOwn(window.__ccguiCliModes ?? {}, provider)) return;
+        currentProviderRef.current = provider;
+        setCurrentProvider(provider);
+        if (provider === 'gemini') setGeminiSandbox?.(state.geminiSandbox === true);
+        updateMode(typeof state.permissionMode === 'string' ? state.permissionMode : 'default', provider);
+        window.dispatchEvent(new CustomEvent('ccgui-cli-state', { detail: state }));
+        window.__CCGUI_RECOVERY_STATE_APPLIED__ = true;
+        return;
+      }
       if (provider !== 'claude' && provider !== 'codex' && provider !== 'gemini') {
         throw new Error('invalid provider');
       }

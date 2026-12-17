@@ -1,3 +1,4 @@
+import { cliEnabled } from '../../cli/cliTools';
 import * as vscode from 'vscode';
 import { chatPreferenceEvents } from '../chatPreferences';
 import { isSend, type ChatBinding } from '../services/ChatSessions';
@@ -34,7 +35,9 @@ export function restoreClaudeOptions(binding: ChatBinding) {
 export function previewRoute(message: BridgeMessage, binding: ChatBinding, cli: string,
   running: boolean): 'dispatch' | boolean {
   const { event, content, confirmed } = message;
-  if (binding.provider !== 'claude' && binding.provider !== 'codex') return false;
+  const cliOnly = cliEnabled(binding.provider);
+  if (event === 'get_cli_status') return trustedClaudeDirectory(binding.workspace, binding.cwd, vscode.workspace.isTrusted)
+    ? 'dispatch' : false;
   if (chatPreferenceEvents.includes(event)) return confirmed ? 'dispatch' : false;
   if (event === 'preview_local_image' || event === 'open_browser_external') return 'dispatch';
   if (binding.provider === 'codex') {
@@ -54,6 +57,13 @@ export function previewRoute(message: BridgeMessage, binding: ChatBinding, cli: 
   if (event === 'interrupt_session' || event === 'abort') return message.turnId ? 'dispatch' : false;
   if (shared.has(event)) return 'dispatch';
   if (event === 'open_browser') return /^https?:\/\//i.test(content) ? 'dispatch' : false;
+  if (cliOnly) {
+    if (!trustedClaudeDirectory(binding.workspace, binding.cwd, vscode.workspace.isTrusted)) return false;
+    if (event === 'get_cli_models') return content === binding.provider ? 'dispatch' : false;
+    if (isSend(event)) return confirmed ? 'dispatch' : false;
+    return trusted.has(event) && !['steerCapabilitiesRequest','steer_message','get_context_usage','plan_approval_response'].includes(event)
+      ? 'dispatch' : false;
+  }
   if (event === 'set_provider') return content === 'claude';
   if (event === 'set_model' && /^[^\s\x00-\x1F]{1,256}$/.test(content)) {
     binding.model = content;

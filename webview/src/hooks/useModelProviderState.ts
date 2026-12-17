@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useCliSnapshot, changeCliOption } from '../../../vscode-webview/cliState';
 import { accessSnapshot, changeAccess, subscribeAccess } from '../../../vscode-webview/codexAccess';
 import type { TFunction } from 'i18next';
 import { sendBridgeEvent } from '../utils/bridge';
@@ -310,6 +311,22 @@ export function useModelProviderState({ addToast, t }: UseModelProviderStateOpti
     dshPreset, setDshPreset,
   } = dsh;
 
+  const cliSlots = useMemo(() => ({
+    grok: [setSelectedGrokModel, setGrokPermissionMode],
+    kimi: [setSelectedKimiModel, setKimiPermissionMode],
+    minimax: [setSelectedMiniMaxModel, setMiniMaxPermissionMode],
+    zcode: [setSelectedZcodeModel, setZcodePermissionMode],
+    opencode: [setSelectedOpenCodeModel, setOpenCodePermissionMode],
+    pi: [setSelectedPiModel, setPiPermissionMode],
+    omp: [setSelectedOmpModel, setOmpPermissionMode],
+    dsh: [setSelectedDshModel, setDshPermissionMode],
+    gemini: [setSelectedGeminiModel, setGeminiPermissionMode],
+  } satisfies Parameters<typeof useCliSnapshot>[0]), [setSelectedGrokModel, setGrokPermissionMode, setSelectedKimiModel,
+    setKimiPermissionMode, setSelectedMiniMaxModel, setMiniMaxPermissionMode, setSelectedZcodeModel,
+    setZcodePermissionMode, setSelectedOpenCodeModel, setOpenCodePermissionMode, setSelectedPiModel, setPiPermissionMode,
+    setSelectedOmpModel, setOmpPermissionMode, setSelectedDshModel, setDshPermissionMode]);
+  useCliSnapshot(cliSlots, setDshPreset);
+
   // ── Persistence: load on mount + save on change ──
   useModelStatePersistence({
     setCurrentProvider,
@@ -457,6 +474,14 @@ export function useModelProviderState({ addToast, t }: UseModelProviderStateOpti
       return;
     }
     if (isCliOnlyProvider(currentProvider)) {
+      if (window.__ccguiPageState && currentProvider !== 'omp') {
+        const slots: Parameters<typeof useCliSnapshot>[0] = cliSlots;
+        void changeCliOption('set_mode', normalizedMode, () => {
+          setPermissionMode(normalizedMode);
+          slots[currentProvider]?.[1](normalizedMode);
+        }, () => addToast(t('chat.modeLocked'), 'warning'));
+        return;
+      }
       applyCliModeSelect(currentProvider, normalizedMode, {
         setPermissionMode,
         setGrokPermissionMode,
@@ -486,7 +511,7 @@ export function useModelProviderState({ addToast, t }: UseModelProviderStateOpti
     setClaudePermissionMode(normalizedMode);
     sendBridgeEvent('set_mode', normalizedMode);
   }, [
-    addToast, t,
+    addToast, t, cliSlots,
     currentProvider,
     codexCollaborationMode,
     codexApprovalPreset,
@@ -587,7 +612,7 @@ export function useModelProviderState({ addToast, t }: UseModelProviderStateOpti
     setPermissionMode(modeToSet);
     // Dynamic omp roles are not in Java's static mode whitelist — the
     // set_model event below carries the role; skip set_mode for them.
-    if (providerId !== 'omp' || isValidPermissionMode(modeToSet)) {
+    if (!(window.__ccguiPageState && isCliOnlyProvider(providerId)) && (providerId !== 'omp' || isValidPermissionMode(modeToSet))) {
       sendBridgeEvent('set_mode', modeToSet);
     }
 

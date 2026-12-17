@@ -22,6 +22,7 @@ interface DialogOwner {
 }
 
 interface Execution extends DialogOwner {
+  provider: ChatBinding['provider'];
   requestId: string;
   namespace: string;
 }
@@ -115,7 +116,7 @@ export class PermissionIpcService implements vscode.Disposable {
     const namespace = this.namespace(binding);
     const scope = namespace + '/' + randomUUID();
     this.executions.set(scope, {
-      requestId, namespace, bindingId: binding.panelId + '-' + binding.generation, webview: binding.webview,
+      requestId, namespace, provider: binding.provider, bindingId: binding.panelId + '-' + binding.generation, webview: binding.webview,
     });
     return scope;
   }
@@ -287,7 +288,8 @@ export class PermissionIpcService implements vscode.Disposable {
     if (!owner || (execution && (owner.webview !== execution.webview || owner.bindingId !== execution.bindingId))) return;
 
     const pending: PendingDialog = {
-      ...owner, requestId, bridgeRequestId, kind, payload, requestPath, responsePath, snapshot,
+      ...owner, requestId, bridgeRequestId, kind, requestPath, responsePath, snapshot,
+      payload: execution && execution.provider !== 'claude' ? { ...payload, provider: execution.provider } : payload,
       dialogToken: randomUUID(), deadlineMs: startedAt + this.getDialogTimeoutSeconds() * 1000,
     };
     this.pendingShows.set(key, pending);

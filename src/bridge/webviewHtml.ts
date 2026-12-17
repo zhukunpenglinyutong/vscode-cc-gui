@@ -1,3 +1,4 @@
+import { previewCliModes, type RuntimeProviderId } from '../cli/cliTools';
 import { randomBytes } from 'crypto';
 import type { LanguageConfigPayload } from '../language';
 import type { SessionTemplate } from '../sessionTemplate';
@@ -5,7 +6,7 @@ import { pageBootstrap } from './pageBootstrap';
 
 interface PageSeed {
   panelId: string;
-  restoredProvider?: 'claude' | 'codex';
+  restoredProvider?: RuntimeProviderId;
   display?: { chatZoom?: number; fontSizeLevel?: number };
   language: LanguageConfigPayload;
   dark: boolean;
@@ -29,7 +30,8 @@ export function webviewHtml(index: string, uri: string, source: string, seed: Pa
         window.__pendingLanguageConfig = ${serialize(language)};
         window.__INITIAL_IDE_THEME__ = ${serialize(dark ? 'dark' : 'light')};
         window.__ccguiUltracodeSupported = ${serialize(seed.ultracode === true)};
-        window.__INITIAL_TAB_PROVIDER__ = '${seed.restoredProvider === 'codex' ? 'codex' : 'claude'}';
+        window.__ccguiCliModes = ${serialize(previewCliModes())};
+        window.__INITIAL_TAB_PROVIDER__ = ${serialize(seed.restoredProvider ?? 'claude')};
         window.__INITIAL_TAB_MODEL__ = ${serialize(template?.model ?? '')};
         window.__INITIAL_TAB_REASONING_EFFORT__ = ${serialize(template?.reasoningEffort ?? null)};
         window.__CCGUI_DRAFT_CACHE_KEY__ = ${serialize(panelId)};
