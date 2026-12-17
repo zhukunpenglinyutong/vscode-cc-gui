@@ -1,7 +1,7 @@
 {
   "raw": "25c7d523a8d7352ca5e73f0e1436929015a6a1f7",
   "patched": {
-    "webview": "20cfbbee8dcae752754bdf3f92080e79f3d88124",
+    "webview": "99326f4fb2000013efeaaebf73276a39f0d9bdd7",
     "ai-bridge": "636ab7767c53051c44fcf22ef2a6317e91138f8b"
   },
   "samples": {
@@ -46,7 +46,7 @@
         "webview/src/main.tsx",
         "webview/src/utils/dialogStateStorage.ts"
       ],
-      "tests": "page-protocol、preview、chat、dialog-routing、chat、codex-interactions-d",
+      "tests": "page-protocol、preview、chat、dialog-routing、chat、codex-interactions-d、history-recovery-e、notifications-e",
       "retireWhen": "上游可注入 VS 页面存储、对话框令牌和本地化回执"
     },
     {
@@ -58,7 +58,7 @@
         "webview/src/components/ChatInputBox/hooks/useNativeEventCapture.ts",
         "webview/src/components/ChatInputBox/hooks/usePasteAndDrop.ts"
       ],
-      "tests": "dropPathUtils、preview、runtime-c、codexCatalog",
+      "tests": "dropPathUtils、preview、runtime-c、codexCatalog、chatInteraction.integration",
       "retireWhen": "上游支持 VS 资源 URI、文件解析和选区"
     },
     {
@@ -75,7 +75,7 @@
         "webview/src/hooks/windowCallbacks/registerCallbacks/usageModeCallbacks.ts",
         "webview/src/useAppChatController.ts"
       ],
-      "tests": "chat、stream.integration、stream-c、steer-c、history-c、codex-runtime-d、codexModes、codexHistory",
+      "tests": "chat、stream.integration、stream-c、steer-c、history-c、codex-runtime-d、codexModes、codexHistory、longHistory、historyAnnotations、historyPages",
       "retireWhen": "上游支持有代次的确认、恢复、停止与插入协议"
     },
     {
@@ -114,7 +114,7 @@
         "webview/src/contexts/UIStateContext.tsx",
         "webview/src/useAppGlobalEffects.ts"
       ],
-      "tests": "preview、preview-host、runtime-provider、codex、codexModes、codexHistory、codexCatalog",
+      "tests": "preview、preview-host、runtime-provider、codex、codexModes、codexHistory、codexCatalog、chatInteraction.integration、interactions",
       "retireWhen": "E/G 恢复有权限校验及真实回执的操作，平台豁免保留"
     },
     {
@@ -173,8 +173,48 @@
         "webview/src/types/index.ts",
         "webview/src/utils/subagentResult.ts"
       ],
-      "tests": "codexHistory、codex-history-d、native-history-real",
+      "tests": "codexHistory、codex-history-d、native-history-real、history-annotations-e、repository-history-e",
       "retireWhen": "上游提供 VS 当前页的真实归档状态、子代理归属和空页续查"
+    },
+    {
+      "responsibility": "E1–E3 分页回执、恢复和同仓预览",
+      "paths": [
+        "webview/src/components/MessageList.tsx",
+        "webview/src/components/StartupHistoryLoadBanner.tsx",
+        "webview/src/components/history/HistoryOptions.tsx",
+        "webview/src/components/history/HistoryView.tsx",
+        "webview/src/components/history/RepositoryPreview.tsx",
+        "webview/src/hooks/useHistoryDirectory.ts",
+        "webview/src/hooks/useWindowCallbacks.ts",
+        "webview/src/types/startupHistory.ts"
+      ],
+      "tests": "history-pages-e、history-recovery-e、longHistory、repositoryHistory、history-profile-e",
+      "retireWhen": "上游可绑定 VS 分页和呈现回执，区分空页恢复与活动会话，并隔离同仓只读列表"
+    },
+    {
+      "responsibility": "E4–E6 草稿、评审批注与工具分组",
+      "paths": [
+        "webview/src/components/ChatInputBox/hooks/useArtifactReviews.ts",
+        "webview/src/components/ChatInputBox/hooks/useChatInputController.ts",
+        "webview/src/hooks/queuedMessageDraft.ts",
+        "webview/src/hooks/useChatComputations.ts"
+      ],
+      "tests": "markdown-reviews-e、chatInteraction.integration、messageQueue、review",
+      "retireWhen": "上游可接收 VS 选区交接结果、保留草稿附件身份及按工具 ID 更新的分组"
+    },
+    {
+      "responsibility": "E5 显示、通知与图片通信",
+      "paths": [
+        "webview/src/components/ChatHeader/ChatPreferences.tsx",
+        "webview/src/utils/bridge.ts",
+        "webview/src/utils/chatFeedback.ts",
+        "webview/src/utils/chatZoomGesture.ts",
+        "webview/src/utils/chatZoomPreference.ts",
+        "webview/src/utils/fontSizePreference.ts",
+        "webview/src/utils/requestLocalImage.ts"
+      ],
+      "tests": "chat-interactions-e、notifications-e、interactions、markdownInteraction",
+      "retireWhen": "上游提供可注入的 VS 偏好存储和图片请求、按页通知，并可关闭 JCEF 手势"
     }
   ]
 }

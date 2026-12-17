@@ -47,6 +47,17 @@ C 结束时按 8 组登记全部 52 个路径、测试及退出条件。相对�
 
 宿主按 [24 项消息记录](../v0.7-events.md#d-预览协议实测范围)复核新上游。优先重验失去页面归属、跨线程、拒绝权限、配置冲突和空中间页。候选尚待人工验收，`source.json` 的原始上游标识、验收和发布字段保持不动。
 
+## E 的补丁复核
+
+以 `4ac60ee` 为起点，保持上游 `2a88d5f6e9331f6fe909f63edede17113db4cda3` 与原始导入 `25c7d52`。E 修改共享前端 34 个文件，15 个已登记，另增 19 个路径。当前 16 组共 95 个路径，前端 87、桥接 8，相对原始导入增加 1,618 行、移除 314 行。清单逐路径检查、二进制补丁回放和最终 blob 对比通过。未修改依赖、锁文件或 `source.json` 的来源、验收和发布字段。
+
+| 目录 | E 适配 tree | 后续跟版重点 |
+| --- | --- | --- |
+| webview | `99326f4fb2000013efeaaebf73276a39f0d9bdd7` | 历史回执和目录、恢复提示、同仓只读、草稿和图片所有权、评审交接、显示与通知偏好 |
+| ai-bridge | `636ab7767c53051c44fcf22ef2a6317e91138f8b` | 与 D 相同。保留原生事件转换，VS 分页、目录与标题决策在宿主，不改 CLI 日志 |
+
+复核 [E 消息映射](../v0.7-events.md#e-预览协议实测范围) 时同时跑 `scripts/*-e.test.mjs`、`vscode-webview` 回归和 [长对话模拟](../phases/05-history-chat.md#执行记录)。VS 特有的路由、状态、启动器和测试不写进两棵共享树的路径统计。
+
 **依赖复核**　根依赖未升级。共享目录使用原快照锁文件。React/React DOM 的声明由 ^19.2.0 变为 ^19.3.0。新增开发依赖 es-module-lexer 和 Playwright，前者用于解析分块引用，后者仅保留上游测试。移除旧 singlefile、Tailwind Vite 插件、clsx、motion、react-day-picker、tailwind-merge。桥接新增 smol-toml 1.9.0 与 yaml 2.9.1，保留 sql.js 与实际 WASM。VS 构建只产出 VS Webview 所需资源，跳过 JetBrains 原生 Markdown 独立窗口及 Java 资源复制。
 
 1. 同步前按 [sync.md](../sync.md) 运行两组审计，核查 Java、资源与测试的语义变化。对比 `git diff --name-status -M`，确认重命名和删除。
