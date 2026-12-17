@@ -62,15 +62,24 @@ function isStrictParamsError(err) {
 // Client lifecycle
 // =============================================================================
 
+function clearClientSessions() {
+  sessionModes.clear();
+  activatedSessions.clear();
+  subscribedSessions.clear();
+  sessionModels.clear();
+  sessionRuntimeModels.clear();
+  thoughtLevelCache.clear();
+  permissionAnswerCache.clear();
+  resumeInFlight.clear();
+}
+
 function ensureClient(cwd) {
   const activeProvider = resolveActiveProvider();
   if (client?.alive && clientCwd === cwd && isDeepStrictEqual(client.activeProvider, activeProvider)) return client;
   if (client) {
     try { client.close(); } catch { /* already dead */ }
     client = null;
-    activatedSessions.clear();
-    subscribedSessions.clear();
-    resumeInFlight.clear();
+    clearClientSessions();
   }
 
   const cliPath = resolveZcodeCliPath();
@@ -96,12 +105,7 @@ function ensureClient(cwd) {
     if (client !== source) return;
     console.error(`[ZCODE] app-server exited: ${err.message}`);
     settleActiveTurn(false, 'ZCode app-server exited');
-    activatedSessions.clear();
-    subscribedSessions.clear();
-    sessionModels.clear();
-    sessionRuntimeModels.clear();
-    permissionAnswerCache.clear();
-    thoughtLevelCache.clear();
+    clearClientSessions();
   });
   client.start();
   clientCwd = cwd;
@@ -120,7 +124,11 @@ function isSessionNotActive(err) {
 async function resumeSession(cli, sessionId, cwd) {
   if (resumeInFlight.has(sessionId)) return resumeInFlight.get(sessionId);
   const promise = (async () => {
-    await cli.request('session/resume', { sessionId, workspace: workspaceFor(cwd) });
+    const resumed = await cli.request('session/resume', { sessionId, workspace: workspaceFor(cwd) });
+    const id = resumed?.session?.sessionId ?? resumed?.sessionId;
+    if (process.env.CCGUI_VSCODE_CLI === '1' && id && id !== sessionId) {
+      throw new Error('ZCode returned a different session.');
+    }
     activatedSessions.add(sessionId);
     // Subscription bookkeeping dies with session eviction.
     subscribedSessions.delete(sessionId);
@@ -442,7 +450,9 @@ export async function sendMessagePersistent(params = {}, signal) {
   if (!sessionId) {
     const created = await cli.request('session/create', { workspace, mode: zcodeMode });
     sessionId = created?.session?.sessionId || created?.sessionId || '';
-    if (!sessionId) throw new Error('session/create returned no sessionId');
+    if (typeof sessionId !== 'string' || !sessionId || /[\r\n]/.test(sessionId)) {
+      throw new Error('session/create returned an invalid sessionId');
+    }
     activatedSessions.add(sessionId);
   } else if (!activatedSessions.has(sessionId)) {
     await resumeSession(cli, sessionId, cwd);
@@ -617,14 +627,7 @@ export async function resetRuntimePersistent(params = {}) {
       client = null;
       clientCwd = null;
     }
-    activatedSessions.clear();
-    subscribedSessions.clear();
-    sessionModes.clear();
-    permissionAnswerCache.clear();
-    sessionModels.clear();
-    sessionRuntimeModels.clear();
-    thoughtLevelCache.clear();
-    resumeInFlight.clear();
+    clearClientSessions();
   }
   settleActiveTurn(false, 'Runtime reset');
   return { reset: true };
@@ -738,13 +741,7 @@ export const __testing = {
   applyModel,
   getActiveTurn: () => activeTurn,
   resetAll: () => {
-    activatedSessions.clear();
-    subscribedSessions.clear();
-    sessionModes.clear();
-    sessionModels.clear();
-    resumeInFlight.clear();
-    permissionAnswerCache.clear();
-    thoughtLevelCache.clear();
+    clearClientSessions();
     activeTurn = null;
   },
 };

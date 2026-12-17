@@ -54,3 +54,41 @@ test('Grok asks once through the real daemon, denies a tool after reload, ZCode 
   assert.doesNotMatch(JSON.stringify(q.messages),/late-frame|Offline\?|Grok tool/);
   assert.match(JSON.stringify(p.messages),/grok offline response/);
 });
+
+test('Grok blocks stale notifications and reopens the native session after each permission change',async t=>{
+  const {bridge,vscode,env} = activatePreview(t,packaged,false,installCliF);
+  vscode.workspace.isTrusted = true;
+  const page = await open(bridge,'grok');
+  assert.equal(await page.chat('image','grok-4','YQ=='),true);
+  await waitFor('image',()=>!page.active().length);
+  const sid = page.binding().sessionId;
+  for (const mode of ['default','acceptEdits','default']) {
+    assert.equal(await page.send('set_mode',mode),true);
+    assert.equal(await page.send('send_message',{text:'continue',model:'grok-4'}),true);
+    await waitFor('Grok response',()=>!page.active().length);
+    assert.equal(page.binding().sessionId,sid);
+  }
+  assert.doesNotMatch(JSON.stringify(page.messages),/late-frame/);
+  const rows = readFileSync(join(env.HOME,'fixture.jsonl'),'utf8').trim().split('\n').map(line=>JSON.parse(line));
+  assert.equal(rows.find(row=>row.op==='prompt').image,true);
+  assert.equal(rows.filter(row=>row.op==='resume' && row.sessionId===sid).length,2);
+  assert.equal(await page.send('get_grok_plan_usage',''),true);
+  const quota = page.messages.findLast(item=>item.name==='updateGrokPlanUsage');
+  assert.equal(JSON.parse(quota.args[0]).capacity_pct,27);
+  assert.equal(await page.send('send_message',{text:'no fallback',model:'unavailable'}),false);
+  assert.equal(page.binding().sessionId,sid);
+});
+
+test('ZCode routes the app-server tool approval to its own active session',async t=>{
+  const {bridge,vscode,env} = activatePreview(t,packaged,false,installCliF);
+  vscode.workspace.isTrusted = true;
+  const page = await open(bridge,'zcode');
+  assert.equal(await page.chat('approve','sample','YQ=='),true);
+  await waitFor('ZCode tool',()=>page.dialogs().length===1);
+  const {channelId,dialogToken} = page.dialogs()[0];
+  assert.equal(await page.send('permission_decision',{channelId,dialogToken,allow:false}),true);
+  await waitFor('ZCode decision',()=>!page.active().length);
+  const rows = readFileSync(join(env.HOME,'fixture.jsonl'),'utf8').trim().split('\n').map(line=>JSON.parse(line));
+  assert.equal(rows.find(row=>row.op==='prompt').image,true);
+  assert.equal(rows.find(row=>row.op==='zcode-decision').decision,'deny');
+});

@@ -180,6 +180,15 @@ runtimeCleanupTimer.unref();
 async function createRuntime(params, { log } = {}) {
   const key = makeRuntimeKey(params);
   const requested = { ...params };
+  if (process.env.CCGUI_VSCODE_CLI === '1' && params.sessionId) {
+    // A permission or model change must not leave an earlier in-memory copy
+    // available if the next turn switches back to the old configuration.
+    for (const previous of getAllRuntimes()) {
+      if (previous.key !== key && previous.sessionId === params.sessionId && !previous.activeTurnCount) {
+        await disposeRuntime(previous);
+      }
+    }
+  }
   const existing = getRuntime(key);
   if (existing && !existing.closed) {
     // Drop half-dead clients left after ACP timeout so the next turn recovers.

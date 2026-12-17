@@ -43,7 +43,7 @@ if (binary === 'grok' || binary === 'agy') {
     record({op:'print',sandbox:args.includes('--sandbox')});
     process.exit(1);
   }
-  let promptId, mode;
+  let promptId, mode, turnId;
   const update = update => emit({jsonrpc:'2.0',method:'session/update',params:{sessionId,update}});
   const complete = () => reply(promptId,{stopReason:'end_turn',usage});
   return lines(({id,method,params={},result})=>{
@@ -56,6 +56,8 @@ if (binary === 'grok' || binary === 'agy') {
       return reply(id,{protocolVersion:1,authMethods:[{id:'cached_token'}],agentCapabilities:{loadSession:true}});
     }
     if (method === '_x.ai/billing') return reply(id,{config:{creditUsagePercent:27}});
+    if (binary === 'grok' && method === 'session/load') record({op:'resume',sessionId:params.sessionId});
+    if (binary === 'grok' && method === 'session/set_model' && params.modelId === 'unavailable') return rpcError(id);
     if (method === 'session/load' || method === 'session/new') {
       sessionId = params.sessionId || sessionId;
       return reply(id,{sessionId});
@@ -65,8 +67,11 @@ if (binary === 'grok' || binary === 'agy') {
     if (method !== 'session/prompt') return reply(id,{});
     const text = params.prompt.map(item=>item.text || '').join(' ');
     promptId = id;
+    if (text.startsWith('/always-approve ')) return complete();
+    if (binary === 'grok' && turnId) update({sessionUpdate:'agent_message_chunk',turnId,content:{type:'text',text:'late-frame'}});
+    turnId = randomUUID();
     marker(text,{mode,sandbox:args.includes('--sandbox'),image:params.prompt.some(b=>b.type === 'image')});
-    update({sessionUpdate:'agent_message_chunk',content:{type:'text',text:answer}});
+    update({sessionUpdate:'agent_message_chunk',turnId,content:{type:'text',text:answer}});
     if (binary === 'agy' && text.trim().endsWith('agent')) {
       const call = {toolCallId:randomUUID(),name:'invoke_subagent',rawInput:{Role:'Reviewer',TypeName:'research',Prompt:'Check'}};
       update({...call,sessionUpdate:'tool_call',status:'in_progress'});
@@ -86,7 +91,11 @@ if (binary === 'grok' || binary === 'agy') {
 if (binary === 'zcode') {
   let turnId;
   const event = (type,payload={},key=turnId) => emit({method:'session/event',params:{type,payload,turnId:key,sessionId}});
-  return lines(({id,method,params={}})=>{
+  return lines(({id,method,params={},result})=>{
+    if (id === 'approve') {
+      record({op:'zcode-decision',decision:result?.decision});
+      return event('turn.completed',{usage});
+    }
     if (method === 'session/list') {
       const cwd = params.workspace.workspacePath;
       return reply(id,{sessions:[{sessionId:'sess_'+digest(cwd),title:'phase-f ZCode',cwd,workspace:params.workspace,
@@ -101,7 +110,7 @@ if (binary === 'zcode') {
     reply(id,{});
     if (method === 'v4/command' || method === 'session/stop') return event('turn.failed');
     if (method !== 'session/send') return;
-    marker(params.content);
+    marker(params.content,{image:!!params.attachments?.length});
     const prior = turnId;
     turnId = randomUUID();
     event('turn.started');
@@ -110,6 +119,8 @@ if (binary === 'zcode') {
       event('turn.completed',{},prior);
     }
     event('model.streaming',{kind:'text_delta',delta:answer});
+    if (params.content.includes('approve')) return emit({id:'approve',method:'interaction/requestPermission',
+      params:{sessionId,turnId,toolName:'Offline tool',requestId:randomUUID(),input:{command:'echo offline'}}});
     if (!params.content.includes('hold')) event('turn.completed',{usage});
   });
 }

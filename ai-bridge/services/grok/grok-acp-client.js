@@ -204,6 +204,10 @@ export async function ensureSession(client, { sessionId = '', cwd = '', model = 
     throw new Error('ACP session/new did not return sessionId');
   }
 
+  if (process.env.CCGUI_VSCODE_CLI === '1'
+      && (typeof activeSessionId !== 'string' || /[\r\n]/.test(activeSessionId))) {
+    throw new Error('Invalid Grok session id');
+  }
   client.activeSessionId = activeSessionId;
 
   // Best-effort model set
@@ -213,7 +217,8 @@ export async function ensureSession(client, { sessionId = '', cwd = '', model = 
         sessionId: activeSessionId,
         modelId: effectiveModel,
       });
-    } catch {
+    } catch (error) {
+      if (process.env.CCGUI_VSCODE_CLI === '1') throw error;
       // optional
     }
   }
@@ -696,7 +701,7 @@ export class GrokAcpClient {
     // VS leaves filesystem and terminal operation to the native CLI. The
     // bridge has no editor version or path evidence for these reverse calls.
     if (process.env.CCGUI_VSCODE_CLI === '1' &&
-        (method.startsWith('fs/') || isTerminalMethod(method) || !this.onServerRequest)) {
+        (typeof method !== 'string' || method.startsWith('fs/') || isTerminalMethod(method) || !this.onServerRequest)) {
       this.respondError(id, -32601, 'Host capability unavailable');
       return;
     }
