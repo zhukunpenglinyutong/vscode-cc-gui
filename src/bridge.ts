@@ -40,7 +40,7 @@ import { ContextUsageHandler } from './bridge/handlers/ContextUsageHandler';
 import { ClaudePlanUsageHandler } from './bridge/handlers/ClaudePlanUsageHandler';
 import { RewindHandler } from './bridge/handlers/RewindHandler';
 import { UndoFileHandler } from './bridge/handlers/UndoFileHandler';
-import { UsageStatisticsHandler } from './bridge/handlers/UsageStatisticsHandler';
+import { LocalUsageHandler, UsageStatisticsHandler } from './bridge/handlers/UsageStatisticsHandler';
 import { TokenTrackerHandler } from './bridge/handlers/TokenTrackerHandler';
 import { CustomModelPricingHandler } from './bridge/handlers/CustomModelPricingHandler';
 import { RuntimeContextService } from './bridge/services/RuntimeContextService';
@@ -213,6 +213,7 @@ export class BridgeServer {
   private readonly _runtimeContext: RuntimeContextService;
   private readonly _historyService: HistoryService;
   private readonly _scopedHistory = new WeakMap<ChatBinding, HistoryService>();
+  private _localUsage?: LocalUsageHandler;
   private readonly _usageStatistics: UsageStatisticsService;
   private readonly _claudePlanUsage: ClaudePlanUsageService;
   private readonly _diffService: DiffService;
@@ -624,6 +625,11 @@ export class BridgeServer {
     return item.provider;
   }
 
+  hideWebview(webview: vscode.Webview) {
+    const binding = this._sessions.get(webview);
+    if (binding) this._localUsage?.pause(binding.page.view);
+  }
+
   unregisterWebview(webview: vscode.Webview): void {
     const binding = this._sessions.get(webview);
     if (binding) this._release(binding);
@@ -633,6 +639,7 @@ export class BridgeServer {
 
   private _release(binding: ChatBinding) {
     binding.cancelTransition?.();
+    this._localUsage?.release(binding.page.view);
     this._reviews?.release(binding);
     if (this._preview && isCliOnlyProvider(binding.provider)) this._historyFor(binding.page.view).cli.invalidate(binding.page.view);
     this._cliModels?.release(binding.page.view);
@@ -688,6 +695,7 @@ export class BridgeServer {
     if (message.type === 'page_open') {
       const previous = binding.page.view;
       this._sessions.open(binding, message.epoch);
+      if (previous !== binding.page.view) this._localUsage?.release(previous);
       if (this._preview && isCliOnlyProvider(binding.provider) && previous !== binding.page.view) {
         this._cliModels?.release(previous);
         this._scopedHistory.get(binding)?.cli.invalidate(previous);
@@ -701,6 +709,8 @@ export class BridgeServer {
         return incoming.reply?.(false, 'missing_identity');
       }
       try {
+        const usage = (this._localUsage ??= new LocalUsageHandler(this.context)).handle(incoming);
+        if (usage !== undefined) return incoming.reply?.(await usage);
         if (incoming.event === 'get_session_suppliers' || incoming.event === 'set_session_supplier') {
           const busy = !!binding.followUpId || this._sessions.ids(binding, true).length > 0;
           const ok = ProviderHandler.session(incoming,binding,this.suppliers,busy);

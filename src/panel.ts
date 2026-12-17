@@ -50,7 +50,7 @@ export class CcGuiPanel implements vscode.WebviewViewProvider {
       webviewView.onDidChangeVisibility(() => {
         if (webviewView.visible) {
           this._activateWebview(webviewView.webview);
-        }
+        } else this.bridge.hideWebview(webviewView.webview);
       }),
       webviewView.onDidDispose(() => {
         this._disposeSidebarView(webviewView);
@@ -115,6 +115,7 @@ export class CcGuiPanel implements vscode.WebviewViewProvider {
     }));
     panel.webview.html = this._getHtml(panel.webview, template, state);
     const viewStateDisposable = panel.onDidChangeViewState((event) => {
+      if (!event.webviewPanel.visible) this.bridge.hideWebview(panel.webview);
       if (event.webviewPanel.active) {
         this._activateWebview(panel.webview, panel);
       }
