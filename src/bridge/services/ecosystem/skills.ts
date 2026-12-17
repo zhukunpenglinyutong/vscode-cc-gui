@@ -9,6 +9,10 @@ import { claudeConfigDirectory } from '../claudeConfigDirectory';
 import { commitConfig, type ConfigSnapshot } from '../configTransaction';
 import { checkDirectory, ensure, entryName, snapshot, type Source, type Catalog, type Input } from './catalog';
 
+const maxDirectories = 500;
+const maxBytes = 3 * 1024 * 1024;
+const maxFile = 100000;
+
 function roots(source: Source) {
   const claude = source.engine === 'claude';
   if (source.project) return [join(source.workspace, claude ? '.claude' : '.agents', 'skills')];
@@ -39,6 +43,7 @@ function toggleCodex(config: ConfigSnapshot, path: string, enabled: boolean) {
   const range = codexStates(config).get(path)?.range;
   const content = range ? src.slice(0, range[0]) + enabled + src.slice(range[1])
     : src + ['', '[[skills.config]]', 'path = ' + JSON.stringify(path), 'enabled = ' + enabled, ''].join(nl);
+  ensure(Buffer.byteLength(content) <= 4 * 1024 * 1024, 'large');
   ensure(codexStates({ ...config, content }).get(path)?.enabled === enabled);
   return {
     target: config.path, global: true, detail: path + ' · enabled = ' + enabled,
@@ -50,7 +55,7 @@ function declarations(root: string, codex: boolean) {
   checkDirectory(root);
   if (!lstatSync(root, { throwIfNoEntry: false })) return [];
   const dirs = readdirSync(root, { withFileTypes: true });
-  ensure(dirs.length <= 500, 'large');
+  ensure(dirs.length <= maxDirectories, 'large');
   return dirs.flatMap(dir => {
     if (!dir.isDirectory() || dir.name.startsWith('.')) return [];
     const path = join(root, dir.name, 'SKILL.md');
@@ -64,10 +69,11 @@ function declarations(root: string, codex: boolean) {
   }).sort((a, b) => a.id.localeCompare(b.id));
 }
 
-function declarationEdit(data: Input, before: ConfigSnapshot, name: string) {
+function declarationEdit(data: Input, before: ConfigSnapshot, name: string, bytes: number) {
   ensure(typeof data.body === 'string' && data.body.trim() && !data.body.includes('\0')
-    && Buffer.byteLength(data.body) <= 100000, 'large');
+    && Buffer.byteLength(data.body) <= maxFile, 'large');
   const content = data.body;
+  ensure(bytes - Buffer.byteLength(before.content ?? '') + Buffer.byteLength(content) <= maxBytes, 'large');
   return { target: before.path, detail: name, commit: () => commitConfig([{ before, content }]) };
 }
 
@@ -79,10 +85,10 @@ export function skills(source: Source): Catalog {
   const entries = dirs.flatMap(dir => declarations(dir, codex));
   let bytes = 0;
   const files = entries.map(entry => {
-    const file = snapshot(entry.target, 100000);
+    const file = snapshot(entry.target, maxFile);
     ensure(file.content !== undefined, 'conflict');
     bytes += Buffer.byteLength(file.content);
-    ensure(bytes <= 3 * 1024 * 1024, 'large');
+    ensure(bytes <= maxBytes, 'large');
     return file;
   });
   const rows = entries.map(({ name, id, path, enabled }, i) =>
@@ -91,9 +97,12 @@ export function skills(source: Source): Catalog {
     rows, files: config ? [...files, config] : files, change(data) {
       if (data.action === 'add') {
         ensure(entryName(data.name));
+        if (lstatSync(dirs[0], { throwIfNoEntry: false })) {
+          ensure(readdirSync(dirs[0]).length < maxDirectories, 'large');
+        }
         const dest = join(dirs[0], data.name);
         ensure(!lstatSync(dest, { throwIfNoEntry: false }), 'conflict');
-        return declarationEdit(data, snapshot(join(dest, 'SKILL.md')), data.name);
+        return declarationEdit(data, snapshot(join(dest, 'SKILL.md')), data.name, bytes);
       }
       const i = rows.findIndex(row => row.id === data.id);
       ensure(i !== -1);
@@ -104,7 +113,7 @@ export function skills(source: Source): Catalog {
       };
       if (data.action === 'edit') {
         ensure(data.name === name);
-        return declarationEdit(data, files[i], name);
+        return declarationEdit(data, files[i], name, bytes);
       }
       ensure(data.action === 'toggle' && typeof data.enabled === 'boolean' && rows[i].enabled !== data.enabled);
       if (config) return toggleCodex(config, path, data.enabled);

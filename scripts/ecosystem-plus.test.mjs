@@ -214,3 +214,26 @@ test('G9 isolated preview advertises no external marketplace', async t => {
   const list = await f.send({ tab: 'mcp' });
   assert.equal(list.online, false);
 });
+
+test('G9 adding the 501st directory cannot make the skills page unreadable',async t=>{
+  const f=fixture(t);
+  for(let i=0;i<500;i++) f.file('P/.claude/skills/dir'+i+'/file.txt','keep');
+  const request={tab:'skills'};
+  const original=await f.send(request);
+  const reply=await f.send({...request,version:original.version,action:'add',name:'overflow',body:'safe'});
+  assert.equal(reply.error,'large');
+  assert.equal(fs.existsSync(join(f.project,'.claude/skills/overflow')),false);
+  assert.equal((await f.send(request)).success,true);
+});
+
+test('G9 the combined skill byte budget is checked before replacing a declaration',async t=>{
+  const f=fixture(t);
+  for(let i=0;i<31;i++) f.file('P/.claude/skills/d'+i+'/SKILL.md','a'.repeat(100000));
+  const file=f.file('P/.claude/skills/small/SKILL.md','keep');
+  const request={tab:'skills'};
+  const original=await f.send(request);
+  const {id,name}=original.rows.find(row=>row.name==='small');
+  const reply=await f.send({...request,id,name,version:original.version,action:'edit',body:'界'.repeat(20000)});
+  assert.equal(reply.error,'large');
+  assert.equal(fs.readFileSync(file,'utf8'),'keep');
+});
