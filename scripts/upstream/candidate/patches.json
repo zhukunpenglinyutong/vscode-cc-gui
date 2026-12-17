@@ -1,8 +1,8 @@
 {
   "raw": "25c7d523a8d7352ca5e73f0e1436929015a6a1f7",
   "patched": {
-    "webview": "19d3d33aed4f9ed581f1166f4d382141d643a71b",
-    "ai-bridge": "7e5f3951a0a58370cb9d74e54a396bdec7b4689f"
+    "webview": "8cd3443c23c2e7c9c34493ea2de9a00777f85c94",
+    "ai-bridge": "24937dfd79e5b427bf76265579594f41a045eecf"
   },
   "samples": {
     "path": "docs/opencode/samples/opencode-1.18.32",
@@ -89,8 +89,8 @@
         "webview/src/hooks/useModelProviderState.ts",
         "webview/src/hooks/useSessionSuppliers.ts"
       ],
-      "tests": "preview、chat、preview-host、session-profile、codexModes、codexCatalog。F 复测 cli、cliOptions、cli-models-f",
-      "retireWhen": "按 D/F/G 各渠道适配进度拆掉对应开关"
+      "tests": "preview、chat、preview-host、session-profile、codexModes、codexCatalog。F 复测 cli、cliOptions、cli-models-f、session-suppliers-g、sessionSuppliers、session-supplier、api-config",
+      "retireWhen": "按 D/F/G 各渠道适配进度拆掉对应开关，且上游能冻结 VS 页绑定和原生文件版本，区分 CLI 授权，并隔离守护进程继承的凭据"
     },
     {
       "responsibility": "预览入口、分渠道开关和平台能力",
@@ -114,8 +114,8 @@
         "webview/src/contexts/UIStateContext.tsx",
         "webview/src/useAppGlobalEffects.ts"
       ],
-      "tests": "preview、preview-host、runtime-provider、codex、codexModes、codexHistory、codexCatalog、chatInteraction.integration、interactions。F 复测 cliUpdates、cli-updates-f",
-      "retireWhen": "E/G 恢复有权限校验及真实回执的操作，平台豁免保留"
+      "tests": "preview、preview-host、runtime-provider、codex、codexModes、codexHistory、codexCatalog、chatInteraction.integration、interactions。F 复测 cliUpdates、cli-updates-f、session-suppliers-g、sessionSuppliers、session-supplier、api-config",
+      "retireWhen": "E/G 恢复有权限校验及真实回执的操作，平台豁免保留，且上游能冻结 VS 页绑定和原生文件版本，区分 CLI 授权，并隔离守护进程继承的凭据"
     },
     {
       "responsibility": "原生 CLI 解析与额度查询",
@@ -125,8 +125,8 @@
         "ai-bridge/services/codex/codex-cli-probe.js",
         "ai-bridge/services/codex/persistent-codex-service.js"
       ],
-      "tests": "codex-cli-d、codex-catalog-integration-d、native-chat-real。F 复测 cli-runtime-acp-f、cli-runtime-agy-f",
-      "retireWhen": "上游支持 argv 探测输出和当前 CLI 登录态的只读额度查询"
+      "tests": "codex-cli-d、codex-catalog-integration-d、native-chat-real。F 复测 cli-runtime-acp-f、cli-runtime-agy-f、session-suppliers-g、sessionSuppliers、session-supplier、api-config",
+      "retireWhen": "上游支持 argv 探测输出和当前 CLI 登录态的只读额度查询，且上游能冻结 VS 页绑定和原生文件版本，区分 CLI 授权，并隔离守护进程继承的凭据"
     },
     {
       "responsibility": "Codex 渠道菜单与重载审批",
@@ -213,8 +213,8 @@
         "webview/src/utils/fontSizePreference.ts",
         "webview/src/utils/requestLocalImage.ts"
       ],
-      "tests": "chat-interactions-e、notifications-e、interactions、markdownInteraction。F 复测 cliUpdates、cli-updates-f",
-      "retireWhen": "上游提供可注入的 VS 偏好存储和图片请求、按页通知，并可关闭 JCEF 手势"
+      "tests": "chat-interactions-e、notifications-e、interactions、markdownInteraction。F 复测 cliUpdates、cli-updates-f、settings-profile-g、usage-jobs-g、usage-export-g、usage",
+      "retireWhen": "上游提供可注入的 VS 偏好存储和图片请求、按页通知，并可关闭 JCEF 手势，且上游能处理 VS 页面归属、取消、受限小时批次、剪贴板和平台分享图"
     },
     {
       "responsibility": "F1、F2、F5 常驻请求与审批归属",
@@ -275,6 +275,56 @@
       ],
       "tests": "cliOptions、cli-routing-f、cli-runtime-controls-f、cli-runtime-agy-f",
       "retireWhen": "上游提供可注入的会话选项确认与恢复接口，并可在聊天页配置空闲分钟"
+    },
+    {
+      "responsibility": "G1 会话供应商与原生登录隔离",
+      "paths": [
+        "ai-bridge/config/api-config.js",
+        "ai-bridge/config/api-config.test.js",
+        "ai-bridge/config/session-supplier.js",
+        "ai-bridge/config/session-supplier.test.js",
+        "ai-bridge/config/supplier-revision.js",
+        "ai-bridge/services/claude/persistent-query-service.js",
+        "webview/src/components/ChatInputBox/selectors/ConfigSelect.tsx",
+        "webview/src/components/ChatInputBox/selectors/RuntimeProviderSelect.tsx"
+      ],
+      "tests": "session-suppliers-g、sessionSuppliers、session-supplier、api-config",
+      "retireWhen": "上游能冻结 VS 页绑定和原生文件版本，区分 CLI 授权，并隔离守护进程继承的凭据"
+    },
+    {
+      "responsibility": "G2 配置导入和备份",
+      "paths": [
+        "webview/src/components/settings/BackupSection.tsx",
+        "webview/src/components/settings/useProviderBackup.ts"
+      ],
+      "tests": "provider-backup-g、providerBackup、providerBackupCodec",
+      "retireWhen": "上游能用 VS 原生对话框及宿主保管的选取令牌完成仅新增恢复"
+    },
+    {
+      "responsibility": "G3 Hooks 与写入确认",
+      "paths": [
+        "webview/src/components/settings/HooksSection.tsx",
+        "webview/src/components/settings/HooksSettingsSection/HookEditorDialog.tsx",
+        "webview/src/components/settings/HooksSettingsSection/index.tsx",
+        "webview/src/components/settings/HooksSettingsSection/style.module.less",
+        "webview/src/components/settings/hooks/useHookManagement.ts"
+      ],
+      "tests": "hooks-g、hooks、HooksSettingsSection",
+      "retireWhen": "上游兼容 VS 工作区来源、确认撤销与受限声明编辑"
+    },
+    {
+      "responsibility": "G5 本地设置入口与六源报表",
+      "paths": [
+        "webview/src/components/ChatHeader/LocalSettings.tsx",
+        "webview/src/components/UsageStatistics/UsageStatistics.tsx",
+        "webview/src/components/UsageStatistics/data.ts",
+        "webview/src/components/UsageStatistics/report.worker.ts",
+        "webview/src/components/UsageStatistics/share/ShareSheet.tsx",
+        "webview/src/components/UsageStatistics/share/poster.ts",
+        "webview/src/components/UsageStatistics/useUsage.ts"
+      ],
+      "tests": "settings-profile-g、usage-jobs-g、usage-export-g、usage",
+      "retireWhen": "上游能处理 VS 页面归属、取消、受限小时批次、剪贴板和平台分享图"
     }
   ]
 }

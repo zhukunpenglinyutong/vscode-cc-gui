@@ -8,7 +8,7 @@
 
 ## 执行文档
 
-**A–E 已完成开发，F1–F6 已形成独立候选，待人工验收。** F 保留 Claude 与 Codex，恢复八个 CLI 渠道并新增 Antigravity。见 [F 执行与验证](phases/06-cli-providers.md#执行记录)、[离线人工自测与回退](verify-cli-providers.md)、[F 的十项协议](v0.7-events.md#f-预览协议实测范围)、[E 实现与实测](phases/05-history-chat.md#执行记录)、[20 步隔离自测](verify-history-chat.md)、[27 项协议及评审回执](v0.7-events.md#e-预览协议实测范围)、[D 执行记录](phases/04-codex.md#执行记录)、[离线手测及回退](verify-codex.md)、[24 项协议](v0.7-events.md#d-预览协议实测范围)、[固定来源与补丁](candidate/README.md)、[C 回退包](verify-claude-preview.md)、[B 双页验证](verify-sessions.md)和 [A 数据保护](phases/01-baseline.md#执行记录)。G、H 尚未开始。`lastVerified` 与 `lastPublished` 保持空值。
+**A–F 已完成开发。G1–G5 已形成独立候选，等待人工验收。** 见 [G 技术方案与验证](phases/07-settings-usage.md#执行记录)、[G 离线自测与回退](verify-settings-usage.md)、[G 的 14 项协议](v0.7-events.md#g-预览协议实测范围)。 F 保留 Claude 与 Codex，恢复八个 CLI 渠道并新增 Antigravity。见 [F 执行与验证](phases/06-cli-providers.md#执行记录)、[离线人工自测与回退](verify-cli-providers.md)、[F 的十项协议](v0.7-events.md#f-预览协议实测范围)、[E 实现与实测](phases/05-history-chat.md#执行记录)、[20 步隔离自测](verify-history-chat.md)、[27 项协议及评审回执](v0.7-events.md#e-预览协议实测范围)、[D 执行记录](phases/04-codex.md#执行记录)、[离线手测及回退](verify-codex.md)、[24 项协议](v0.7-events.md#d-预览协议实测范围)、[固定来源与补丁](candidate/README.md)、[C 回退包](verify-claude-preview.md)、[B 双页验证](verify-sessions.md)和 [A 数据保护](phases/01-baseline.md#执行记录)。H 未开始。`lastVerified` 与 `lastPublished` 保持空值。
 
 下文的差距、工期与初始实测保留为规划时的历史基准。当前安装和检查命令以 [跟版流程](sync.md) 与各阶段执行记录为准。
 

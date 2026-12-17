@@ -75,3 +75,14 @@ C 结束时按 8 组登记全部 52 个路径、测试及退出条件。相对�
 | ai-bridge | `7e5f3951a0a58370cb9d74e54a396bdec7b4689f` |
 
 `node scripts/upstream/candidate/check-patches.mjs` 已从原始树回放补丁并逐文件核对。下一版优先复核常驻进程的轮次和审批、DSH 共享主机、agy 权限失败行为、原生步骤解码及 Webview 回执。按清单内的测试和退出条件删掉上游已覆盖的分支。历史文件、用户配置及安装来源的最终判定留在 VS 宿主。人工验收和发布字段保持空值。
+
+## G 补丁复核
+
+从 `955d58d` 到 `9c147a1`，共享目录改动 27 个路径，原清单覆盖 5 个，新增 22 个。[当前清单](patches.json) 共 26 组 135 个路径，Webview 110、桥接 25。相对原始导入增加 2,789 行、移除 505 行。原始来源、样本及验收发布字段不变。宿主把锁中已有的 jsonc-parser 3.3.1 声明为直接依赖，用于保留声明外的注释和格式。
+
+| 树 | G 的 Git tree | 下次跟版复查项 |
+| --- | --- | --- |
+| webview | `8cd3443c23c2e7c9c34493ea2de9a00777f85c94` | 供应商菜单与选择回执、原生选取文件、Hooks 声明编辑、报表 Worker 及本地图片复制 |
+| ai-bridge | `24937dfd79e5b427bf76265579594f41a045eecf` | 请求级配置、凭据隔离、原生版本指纹和持久进程复用 |
+
+从 `25c7d52` 导出后应用二进制差异，`node scripts/upstream/candidate/check-patches.mjs` 检查两个树、样本和 135 个文件的对象摘要通过。VS 的扫描器、固定价格和 TokenTracker 许可位于共享树外的 [runtime/usage](../../../runtime/usage/)，跟版时另对照固定提交的 usage Java 与资源目录，按 [G 六源对账](../phases/07-settings-usage.md#六源统计验收) 核验。仅在上游具备相同约束且回归通过后删除对应补丁。
