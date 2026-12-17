@@ -4,6 +4,8 @@ import { isDeepStrictEqual } from 'util';
 import { isRecord, jsonObject } from './codemossJsonStore.ts';
 import { ConfigError, commitConfig, readSnapshot, type ConfigChange } from './configTransaction.ts';
 import { mergeCodexToml } from './codexProviderToml.ts';
+import { getStaticTOMLValue, parseTOML, traverseNodes } from 'toml-eslint-parser';
+import { BackupError, backupObject, boundedTree } from './providerBackupCodec.ts';
 
 type Provider = Record<string, unknown>;
 const AUTH_KEYS = ['OPENAI_API_KEY', 'tokens', 'last_refresh', 'auth_mode'] as const;
@@ -54,7 +56,42 @@ export function codexConfigDirectory(): string {
   return dir;
 }
 
+export function checkedProviderToml(toml: string): unknown {
+  if (toml.length > 256 * 1024) throw new BackupError('tooLarge');
+  try {
+    const ast = parseTOML(toml, { tomlVersion: '1.0' });
+    // getStaticTOMLValue builds ordinary dictionaries. Reject inherited keys
+    // before resolving any table or dotted key in an untrusted document.
+    traverseNodes(ast, {
+      enterNode(node) {
+        if (node.type === 'TOMLKey' && getStaticTOMLValue(node).some(key => key in Object.prototype)) {
+          throw new BackupError();
+        }
+        if (node.type === 'TOMLValue' && node.kind === 'integer' && !Number.isSafeInteger(node.value)) {
+          throw new BackupError();
+        }
+      },
+      leaveNode() {},
+    });
+    const configToml = getStaticTOMLValue(ast);
+    boundedTree(configToml);
+    return configToml;
+  } catch {
+    throw new BackupError();
+  }
+}
+
 export class CodexSettingsStore {
+  /** Portable fragments need not contain everything required to activate them.
+   * Match the backup codec's distinction between absent auth and explicit {}. */
+  backupSignature(provider: Provider) {
+    const toml = provider.configToml ?? '';
+    const auth = provider.authJson ?? '';
+    if (typeof toml !== 'string' || typeof auth !== 'string') throw new BackupError();
+    const authJson = auth.trim() ? backupObject(auth) : null;
+    return { configToml: checkedProviderToml(toml), authJson };
+  }
+
   plan(provider: Provider | null, previous: Provider | null, local: readonly string[] = []) {
     const config = readSnapshot(path.join(codexConfigDirectory(), 'config.toml'));
     const auth = readSnapshot(path.join(codexConfigDirectory(), 'auth.json'));

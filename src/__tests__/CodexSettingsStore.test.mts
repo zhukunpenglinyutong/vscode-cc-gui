@@ -196,3 +196,18 @@ it('rejects malformed or unauthenticated managed endpoint fields', () => {
     assert.equal(fs.existsSync(configPath()), false);
   }
 });
+
+describe('G2 portable Codex providers', () => {
+  it('validates stored fragments without accessing or modifying the CLI files', () => {
+    const store = new CodexSettingsStore();
+    const one = store.backupSignature({ configToml: 'model = "test"', authJson: '{}' });
+    assert.deepEqual(one, store.backupSignature({ configToml: 'model="test" # preserved', authJson: '{ }' }));
+    assert.notDeepEqual(one, store.backupSignature({ configToml: 'model="test"' }));
+    assert.throws(() => store.backupSignature({ authJson: '[]' }), /invalidFile/);
+    assert.throws(() => store.backupSignature({ configToml: 'broken' }), /invalidFile/);
+    assert.throws(() => store.backupSignature({ configToml: '["__proto__"]\nforbidden = true' }), /invalidFile/);
+    assert.equal('forbidden' in Object.prototype, false);
+    assert.equal(fs.existsSync(configPath()), false);
+    assert.equal(fs.existsSync(authPath()), false);
+  });
+});
