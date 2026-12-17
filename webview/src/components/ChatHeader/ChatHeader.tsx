@@ -1,3 +1,4 @@
+import { ChatPreferences } from './ChatPreferences';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { TFunction } from 'i18next';
 
@@ -161,7 +162,7 @@ export function ChatHeader({
             >
               <span className="codicon codicon-history" />
             </button>
-            {!window.__ccguiPageState && <button
+            {window.__ccguiPageState ? <ChatPreferences /> : <button
               className="icon-button"
               onClick={onSettings}
               data-tooltip={t('common.settings')}

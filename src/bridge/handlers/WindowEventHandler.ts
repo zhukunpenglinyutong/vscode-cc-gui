@@ -1,4 +1,5 @@
 import { BridgeContext, BridgeHandler, BridgeMessage } from '../types';
+import { chatDisplay } from '../services/ChatPreferences';
 
 export class WindowEventHandler implements BridgeHandler {
   readonly supportedEvents = [
@@ -26,6 +27,8 @@ export class WindowEventHandler implements BridgeHandler {
         return true;
       case 'frontend_ready':
         this.context.callbacks.frontendReady(webview);
+        // Reload Webviews reuses the original HTML, including its display seed.
+        void webview.postMessage({ type:'chat_display', ...chatDisplay(this.context.extensionContext.globalState) });
         return true;
       case 'create_new_session':
         await this.context.callbacks.transition(content, false, webview, reply);

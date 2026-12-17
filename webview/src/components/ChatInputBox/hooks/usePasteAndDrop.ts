@@ -1,4 +1,4 @@
-import { readImage } from '../../../../../vscode-webview/imageAttachment';
+import { readDraftFile } from '../../../../../vscode-webview/imageAttachment';
 import { insertDroppedReferences } from '../../../../../vscode-webview/dropReferences';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { Attachment } from '../types.js';
@@ -41,6 +41,7 @@ interface UsePasteAndDropOptions {
 interface UsePasteAndDropReturn {
   /** Handle paste event - detect images and plain text */
   handlePaste: (e: React.ClipboardEvent) => void;
+  addDraftFiles: (files: FileList) => void;
   /** Handle drag over event */
   handleDragOver: (e: React.DragEvent) => void;
   /** Handle drop event - detect images and file paths */
@@ -216,10 +217,12 @@ export function usePasteAndDrop({
 
   // The VS clipboard API is text-only. Snapshot the gesture's File here and
   // never reread the system clipboard or accept a later native offer.
-  const attachImage = useCallback((file: File | undefined) => {
+  const attachFile = useCallback((file: File | undefined) => {
     const { signal } = imageReads.current ??= new AbortController();
-    queuePastedImage(() => readImage(file, signal), null);
+    queuePastedImage(() => readDraftFile(file, signal), null);
   }, [queuePastedImage]);
+
+  const addDraftFiles = useCallback((files: FileList) => Array.from(files).forEach(attachFile), [attachFile]);
 
   const requestNativeImage = useCallback((snapshotId?: string) => {
     if (window.__ccguiPageState) return;
@@ -250,8 +253,8 @@ export function usePasteAndDrop({
         const images = Array.from(items ?? []).filter(item => item.type.startsWith('image/'));
         if (files.length || images.length) {
           e.preventDefault();
-          if (files.length) files.forEach(attachImage);
-          else images.forEach(item => attachImage(item.getAsFile() ?? undefined));
+          if (files.length) files.forEach(attachFile);
+          else images.forEach(item => attachFile(item.getAsFile() ?? undefined));
           return;
         }
       }
@@ -419,7 +422,7 @@ export function usePasteAndDrop({
       pathMappingRef,
       renderFileTags,
       queuePastedImage,
-      attachImage,
+      attachFile,
       requestNativeImage,
       handleInput,
       flushInput,
@@ -460,7 +463,7 @@ export function usePasteAndDrop({
           if (file.type.startsWith('image/')) {
             hasImageFile = true;
             if (window.__ccguiPageState) {
-              attachImage(file);
+              attachFile(file);
               continue;
             }
             // Deliberate drops share lifecycle protection, but never clipboard replay suppression.
@@ -569,7 +572,7 @@ export function usePasteAndDrop({
       renderFileTags,
       setHasContent,
       queuePastedImage,
-      attachImage,
+      attachFile,
       onInput,
       closeAllCompletions,
     ]
@@ -613,6 +616,7 @@ export function usePasteAndDrop({
 
   return {
     handlePaste,
+    addDraftFiles,
     handleDragOver,
     handleDrop,
     isPreparingImages,

@@ -1,5 +1,5 @@
 import { notificationFields, notificationKey, type NotificationKey } from '../src/bridge/chatPreferences';
-import i18n from '../webview/src/i18n/config';
+import { showChatError } from '../webview/src/utils/chatFeedback';
 import { isRecord } from './pageState';
 
 export type Choices = Partial<Record<NotificationKey, boolean>>;
@@ -14,11 +14,11 @@ export const labels: Record<NotificationKey,string> = {
 
 export const keys = Object.keys(notificationFields).filter(notificationKey);
 
-export async function confirmChange(payload: string, error = 'retry') {
+export async function confirmChange(payload: string, error: 'retry' | 'link' = 'retry') {
   const binding = window.__ccguiBinding;
   const ok = await window.__ccguiRequest?.(payload).catch(() => false);
   if (window.__ccguiBinding !== binding) return false;
-  if (!ok) window.addToast?.(i18n.t('chatPreferences.' + error), 'error');
+  if (!ok) showChatError(error);
   return !!ok;
 }
 

@@ -47,7 +47,8 @@ export function notifyChat(raw: vscode.Webview, kind: Notice) {
     ? 'task_completion_notification_enabled' : 'ask_user_question_notification_enabled');
   const sound = notificationEnabled(state, complete
     ? 'sound_notification_enabled' : 'ask_user_question_sound_notification_enabled');
-  const focused = vscode.window.state.focused;
+  if (!enabled && !sound) return;
+  const focused = vscode.window.state?.focused !== false;
   if (enabled && (!focused || !notificationEnabled(state, 'system_notification_only_when_unfocused'))) {
     // Keep source text, titles and file names out of native notifications.
     const action = 'Open chat';

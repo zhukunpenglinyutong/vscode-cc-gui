@@ -34,6 +34,7 @@ import type { UiFontConfig, CodeFontConfig } from './types/uiFontConfig';
 import { getFontSizeLevel, restoreFontSizeLevel } from './utils/fontSizePreference';
 import { handlePageZoomReset, installChatZoomPageGuard } from './utils/chatZoomPageGuard';
 import { restoreChatZoom } from './utils/chatZoomPreference';
+import { isRecord } from '../../vscode-webview/pageState';
 
 // Silence noisy console output in production (including third-party libs).
 // console.error is preserved so ErrorBoundary and unhandled exceptions still
@@ -746,14 +747,18 @@ if (typeof window !== 'undefined') {
   };
 }
 
-// If a gesture still changes the page zoom, Java resets it and the change becomes a zoom step.
 if (window.__ccguiPageState) {
-  const display = '__ccguiDisplay' in window ? window.__ccguiDisplay : undefined;
-  if (display && typeof display === 'object') {
-    restoreChatZoom('chatZoom' in display ? display.chatZoom : undefined, true);
-    restoreFontSizeLevel('fontSizeLevel' in display ? display.fontSizeLevel : undefined, true);
+  function restoreDisplay(display: unknown) {
+    if (!isRecord(display)) return;
+    restoreChatZoom(display.chatZoom, true);
+    restoreFontSizeLevel(display.fontSizeLevel, true);
   }
+  restoreDisplay('__ccguiDisplay' in window ? window.__ccguiDisplay : undefined);
+  window.addEventListener('message', ({ data }: MessageEvent<unknown>) => {
+    if (isRecord(data) && data.type === 'chat_display') restoreDisplay(data);
+  });
 } else {
+  // If a gesture still changes the page zoom, Java resets it and applies a zoom step.
   window.onPageZoomReset = handlePageZoomReset;
   installChatZoomPageGuard();
 }

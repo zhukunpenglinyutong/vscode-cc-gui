@@ -45,6 +45,16 @@ test('the preview validates display preferences and refuses stale settings from 
   assert.deepEqual([...state], snapshot);
 });
 
+test('a Webview reload receives current display preferences even if it reuses old HTML', async t => {
+  const { send, messages, bridge, webview } = await preview(t);
+  assert.equal(await send('set_chat_zoom:{"chatZoom":1.25,"chatZoomRequestId":"zoom"}'), true);
+  assert.equal(await send('set_font_size_level:{"fontSizeLevel":3,"fontSizeRequestId":"font"}'), true);
+  await bridge.handleWebviewMessage({ type:'page_open', epoch:2 }, webview);
+  await bridge.handleWebviewMessage({ type:'bridge', epoch:2, revision:2, payload:'frontend_ready:' }, webview);
+  assert.deepEqual(messages.findLast(m => m.type === 'chat_display'),
+    { type:'chat_display', epoch:2, chatZoom:1.25, fontSizeLevel:3 });
+});
+
 test('notification getters and acknowledgements use the requesting page and preserve unrelated sound options', async t => {
   const {send, state, bridge, messages} = await preview(t);
   state.set('ccg.soundConfig', {selectedSound:'bell', keep:true});

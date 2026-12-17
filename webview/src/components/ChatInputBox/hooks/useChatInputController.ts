@@ -139,8 +139,16 @@ export function useChatInputController({
     setInternalAttachments([]);
     clearAttachmentsDraft?.();
   }, [setInternalAttachments, clearAttachmentsDraft]);
+  // Assigning the first native ID must not cancel a paste in the next draft.
+  // Only VS binding replacement retires attachments on this platform.
+  const attachmentSessionId = window.__ccguiPageState ? null : sessionCtx?.currentSessionId ?? null;
+  useEffect(() => {
+    if (!window.__ccguiPageState || externalAttachments !== undefined) return;
+    window.addEventListener('ccgui-binding', clearInternalAttachments);
+    return () => window.removeEventListener('ccgui-binding', clearInternalAttachments);
+  }, [clearInternalAttachments, externalAttachments]);
   useResetAttachmentsOnSessionChange({
-    currentSessionId: sessionCtx?.currentSessionId ?? null,
+    currentSessionId: attachmentSessionId,
     isControlled: externalAttachments !== undefined,
     clearInternalAttachments,
   });
@@ -201,6 +209,7 @@ export function useChatInputController({
   // Paste ownership and readiness must be available to every submit entry point.
   const {
     handlePaste,
+    addDraftFiles,
     handleDragOver,
     handleDrop,
     isPreparingImages,
@@ -214,7 +223,7 @@ export function useChatInputController({
     renderFileTags: renderTagsNowIfSafe,
     setHasContent,
     setInternalAttachments,
-    currentSessionId: sessionCtx?.currentSessionId ?? null,
+    currentSessionId: attachmentSessionId,
     onInput: notifyInput,
     closeAllCompletions,
     handleInput,
@@ -441,7 +450,7 @@ export function useChatInputController({
   return {
     artifactReviews,
     attachments,
-    handleAddAttachment,
+    handleAddAttachment: window.__ccguiPageState && externalAttachments === undefined ? addDraftFiles : handleAddAttachment,
     handleRemoveAttachment,
     showOpenSourceBanner,
     handleDismissOpenSourceBanner,
