@@ -83,15 +83,8 @@ export class CcGuiPanel implements vscode.WebviewViewProvider {
     return undefined;
   }
 
-  openTabFromSidebar(viewType: string): void {
-    const view = Array.from(this._sidebarViews).find(view => view.viewType === viewType && view.visible);
-    if (view) this.openChatTab(undefined, undefined, view.webview);
-  }
-
   openChatTab(title?: string, template?: SessionTemplate, source = this._activeWebview): void {
-    // Prefer the same editor group as the current chat panel so "+" opens a
-    // native stacked tab (like Claude Code / editor tabs), not a side-by-side
-    // split. Fall back to Active when the first tab is opened from the sidebar.
+    // Keep new chat tabs in the current chat's editor group when available.
     const viewColumn = this._activePanel?.viewColumn ?? vscode.ViewColumn.Active;
     if (template && template.provider !== 'claude') {
       void vscode.window.showWarningMessage('Choose a Claude template for this preview.');

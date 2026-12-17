@@ -49,16 +49,19 @@ function tabSurfaces(p) {
     return tab;
   };
   const sidebar = (id, page) => p.providers.get(id).resolveWebviewView(surface(id, page.binding().webview));
-  const titleButton = id => {
-    const item = manifest.contributes.menus['view/title'].find(entry => entry.group === 'navigation' && entry.when.includes(id));
-    p.commands.get(item.command)();
-  };
-  return { tabs, sidebar, titleButton };
+  return { tabs, sidebar };
 }
+
+test('sidebar titles omit the duplicate add button', () => {
+  const { commands, menus } = manifest.contributes;
+  const addButtons = menus['view/title'].filter(item =>
+    commands.some(entry => entry.command === item.command && entry.icon === '$(add)'));
+  assert.deepEqual(addButtons, []);
+});
 
 test('new tabs use their issuing page and saved Codex options without joining its running turn', async t => {
   const p = await nativePage(t, false, workspacePreferences());
-  const { tabs, sidebar, titleButton } = tabSurfaces(p);
+  const { tabs, sidebar } = tabSurfaces(p);
   sidebar('ccGui.mainView', p);
   assert.ok(await p.send('set_model', 'gpt-6.3-astra'));
   assert.ok(await p.send('set_reasoning_effort', 'xhigh'));
@@ -92,9 +95,9 @@ test('new tabs use their issuing page and saved Codex options without joining it
   await checkTab(tabs[0]);
   p.commands.get('ccGui.newSession')();
   await checkTab(tabs[1]);
-  titleButton('ccGui.secondaryView');
+  assert.ok(await other.send('create_new_tab'));
   assert.equal(p.bridge._sessions.get(tabs[2].webview).provider, 'claude');
-  titleButton('ccGui.mainView');
+  assert.ok(await p.send('create_new_tab'));
   await checkTab(tabs[3]);
   assert.equal(p.binding(), original);
   assert.deepEqual(p.active(), pending);
