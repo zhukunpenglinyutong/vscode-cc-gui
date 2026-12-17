@@ -1,4 +1,5 @@
 import { listEvidence, regenerateTitle } from '../../../vscode-webview/historyAnnotations';
+import { hasCliHistory } from '../../../vscode-webview/cliHistory';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { TFunction } from 'i18next';
 import type { ClaudeMessage, HistoryData, SubagentHistoryResponse, TaskEventMap } from '../types';
@@ -446,9 +447,12 @@ export function useSessionManagement({
   ) => {
     const session = historyDataRef.current?.sessions?.find(s => s.sessionId === sessionId);
     const effectiveProvider = provider || session?.provider || currentProvider || 'claude';
+    const cli = hasCliHistory(effectiveProvider);
     if (window.__ccguiPageState && (effectiveProvider !== currentProvider
-      || (effectiveProvider !== 'claude' && effectiveProvider !== 'codex' && !window.__ccguiCliModes?.[effectiveProvider]))) return;
-    const effectiveModel = (model || session?.model || '').trim();
+      || (effectiveProvider !== 'claude' && effectiveProvider !== 'codex' && !cli))) return;
+    // CLI lists can predate a manual model change. Only the host's newly read
+    // transcript may restore the model, and reopening the active chat keeps it.
+    const effectiveModel = cli ? '' : (model || session?.model || '').trim();
     const effectiveAgent = (agent || session?.agent || '').trim();
 
     const applyTargetModel = () => {

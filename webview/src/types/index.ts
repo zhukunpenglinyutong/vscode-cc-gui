@@ -192,6 +192,7 @@ export interface HistorySessionSummary {
 
 export interface HistoryData {
   listId?: string;
+  cliRequestId?: string;
   provider?: string;
   success: boolean;
   error?: string;

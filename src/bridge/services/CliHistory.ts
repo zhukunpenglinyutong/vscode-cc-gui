@@ -102,7 +102,7 @@ export class CliHistory {
     return list?.listId === listId && list.provider === binding.provider && list.cwd === this.workspace() && list.ids.has(id);
   }
 
-  async list(provider: CliToolId, webview: Webview, current: () => boolean) {
+  async list(provider: CliToolId, webview: Webview, current: () => boolean, cliRequestId?: string) {
     const cwd = this.workspace();
     const controller = new AbortController();
     const list = {listId:randomUUID(),provider,cwd,controller,ids:new Set<string>()};
@@ -116,11 +116,11 @@ export class CliHistory {
       const annotations = new HistoryAnnotations(this.context.globalState,cwd,provider).read();
       const sessions = unique(result).map(entry=>summary(entry,provider,annotations));
       list.ids = new Set(sessions.map(row=>row.sessionId));
-      postJson(webview,'history_data',{provider,listId:list.listId,success:true,sessions,total:sessions.length,
+      postJson(webview,'history_data',{provider,cliRequestId,listId:list.listId,success:true,sessions,
         partial:result.partial || sessions.length !== result.sessions.length});
       return true;
     } catch (error) {
-      if (active()) postJson(webview,'history_data',{provider,success:false,error:error instanceof SQLiteUnavailable
+      if (active()) postJson(webview,'history_data',{provider,cliRequestId,success:false,error:error instanceof SQLiteUnavailable
         ? error.message : 'Could not read CLI history. Check the CLI, login and history directory, then refresh.'});
       return false;
     }

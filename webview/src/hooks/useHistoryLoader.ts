@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { hasCliHistory, loadCliHistory } from '../../../vscode-webview/cliHistory';
 import { sendBridgeEvent } from '../utils/bridge';
 import type { HistoryData, HistorySessionSummary } from '../types';
 import { isGuardianReviewThread } from '../utils/codexThreadVisibility';
@@ -26,13 +27,22 @@ export function useHistoryLoader(options: UseHistoryLoaderOptions): void {
   useEffect(() => {
     const reload = () => setRefresh(value => value + 1);
     window.addEventListener('ccgui-refresh-history', reload);
-    return () => window.removeEventListener('ccgui-refresh-history', reload);
-  }, []);
+    if (currentView === 'history' && hasCliHistory(currentProvider)) {
+      window.addEventListener('ccgui-binding', reload);
+      window.addEventListener('ccgui-workspace-changed', reload);
+    }
+    return () => {
+      window.removeEventListener('ccgui-refresh-history', reload);
+      window.removeEventListener('ccgui-binding', reload);
+      window.removeEventListener('ccgui-workspace-changed', reload);
+    };
+  }, [currentView, currentProvider]);
 
   useEffect(() => {
     if (currentView !== 'history') {
       return;
     }
+    if (hasCliHistory(currentProvider)) return loadCliHistory(currentProvider);
 
     let historyRetryCount = 0;
     const MAX_HISTORY_RETRIES = 30;

@@ -167,6 +167,23 @@ test('a superseded history query cannot publish over its replacement',async t=>{
   assert.equal(JSON.parse(data[0].content).success,true);
 });
 
+test('confirmed CLI history returns only this request and leaves message totals to the rows',async t=>{
+  const {list,home}=setup(t);
+  const requestId='11111111-1111-4111-8111-111111111111';
+  const request=provider=>JSON.stringify({provider,requestId});
+  const result=await list('pi',request('pi'));
+  assert.equal(result?.cliRequestId,requestId);
+  assert.ok(result.sessions.every(row=>row.messageCount>1));
+  assert.equal(result.total,undefined);
+  assert.equal(await list('pi',request('grok')),undefined);
+  assert.equal(await list('pi',JSON.stringify({provider:'pi',requestId:17})),undefined);
+  writeFileSync(join(home,'.local/share/opencode/opencode.db'),'broken');
+  rmSync(join(home,'.local/share/opencode/storage'),{recursive:true});
+  const failure=await list('opencode',request('opencode'));
+  assert.equal(failure.success,false);
+  assert.equal(failure.cliRequestId,requestId);
+});
+
 test('a CLI bookmark is scoped to the workspace and actual provider home',async t=>{
   const {binding,home,workspace}=setup(t);
   const {HistoryRecovery}=loadHost('src/bridge/services/HistoryRecovery.ts');

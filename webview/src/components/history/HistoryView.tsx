@@ -1,4 +1,5 @@
 import { HistoryOptions } from './HistoryOptions';
+import { hasCliHistory } from '../../../../vscode-webview/cliHistory';
 import { RepositoryPreview } from './RepositoryPreview';
 import ConfirmDialog from '../ConfirmDialog';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -237,7 +238,8 @@ const ProviderHistory = ({
   const handleDeepSearch = useCallback(() => {
     if (isDeepSearching) return;
 
-    sendBridgeEvent('deep_search_history', currentProvider || 'claude');
+    if (hasCliHistory(currentProvider || '')) window.dispatchEvent(new Event('ccgui-refresh-history'));
+    else sendBridgeEvent('deep_search_history', currentProvider || 'claude');
 
     clearTimeout(deepSearchTimeoutRef.current ?? undefined);
 
@@ -342,7 +344,7 @@ const ProviderHistory = ({
       />
       {window.__ccguiPageState && <HistoryOptions />}
       {!historyData ? <HistoryLoadingState t={t} /> : !historyData.success ? (
-        <HistoryErrorState error={historyData.error} t={t} />
+        <HistoryErrorState error={historyData.error ?? (historyData.cliRequestId ? t('startupHistory.unreadable') : undefined)} t={t} />
       ) : (
         <>
           <HistorySessionList
