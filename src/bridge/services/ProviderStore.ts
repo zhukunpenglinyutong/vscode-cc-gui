@@ -11,7 +11,7 @@ import {
   type Provider, type ProviderChange, type ProviderKind, type ProviderSection,
 } from './providerChanges.ts';
 
-function readSection(value: unknown): ProviderSection {
+export function readSection(value: unknown): ProviderSection {
   const section = value === undefined ? {} : value;
   if (!isRecord(section) || (section.current !== undefined && typeof section.current !== 'string')
     || (section.providerOrder !== undefined && (!Array.isArray(section.providerOrder)
