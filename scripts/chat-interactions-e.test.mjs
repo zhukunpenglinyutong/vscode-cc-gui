@@ -150,3 +150,13 @@ test('focus and sound are independent and delayed notification clicks cannot rev
   assert.deepEqual(opened,[q]);
   assert.equal(chatSurface(p),undefined);
 });
+
+test('relative image references follow the bound working directory inside the project', async t => {
+  const { bridge, webview, cwd, send, messages } = await preview(t);
+  const nested = join(cwd,'nested');
+  mkdirSync(nested);
+  bridge._sessions.get(webview).cwd = nested;
+  writeFileSync(join(nested,'plot.png'), Buffer.from('89504e470d0a1a0a','hex'));
+  await send('preview_local_image:{"requestId":"nested","path":"plot.png"}');
+  assert.ok(messages.findLast(m=>m.type==='local_image_preview').src);
+});

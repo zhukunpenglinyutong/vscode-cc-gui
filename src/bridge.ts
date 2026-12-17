@@ -1,3 +1,4 @@
+import { notifyChat, playChatSound } from './bridge/services/ChatNotifications';
 import * as vscode from 'vscode';
 import * as path from 'path';
 import * as fs from 'fs';
@@ -405,7 +406,7 @@ export class BridgeServer {
           if (binding && binding.cwd !== cwd) this._switch(binding, binding.provider, { cwd });
         },
         playSound: (content) => {
-          this._playSound(content);
+          playChatSound(content);
         },
         sendToBridge: (event, content, webview, message) => this._sendToBridge(event, content, webview, message),
         sendDaemonRequest: (event, method, params, webview) => {
@@ -517,7 +518,7 @@ export class BridgeServer {
     dispatcher.register(new SettingsHandler(bridgeContext, this._settingsStore));
     dispatcher.register(new AgentHandler(bridgeContext));
     dispatcher.register(new PromptHandler(bridgeContext));
-    dispatcher.register(new FileHandler(bridgeContext));
+    dispatcher.register(new FileHandler(bridgeContext, webview => this._sessions.get(webview)?.cwd ?? ''));
     dispatcher.register(new McpServerHandler(bridgeContext));
     dispatcher.register(new McpMarketplaceHandler(bridgeContext));
     dispatcher.register(new SkillHandler(bridgeContext));
@@ -874,6 +875,11 @@ export class BridgeServer {
       return;
     }
 
+    if (this._preview) {
+      const request = this._sessions.request(id);
+      if (request && !request.failure && request.phase !== 'stopping') notifyChat(request.binding.webview, 'complete');
+      return;
+    }
     this._maybeShowTaskCompletionNotification(id);
     this._maybePlayTaskCompletionSound();
   }
@@ -939,7 +945,7 @@ export class BridgeServer {
       return;
     }
 
-    this._playSound(JSON.stringify({
+    playChatSound(JSON.stringify({
       soundId: soundConfig.selectedSound ?? 'default',
       path: soundConfig.customSoundPath ?? '',
     }));
@@ -1986,34 +1992,6 @@ export class BridgeServer {
       return JSON.parse(trimmed);
     } catch {
       return null;
-    }
-  }
-
-  private _playSound(content: string) {
-    let soundId = 'default';
-    let customPath = '';
-    try { const p = JSON.parse(content); soundId = p.soundId ?? 'default'; customPath = p.path ?? ''; } catch { /* ignore */ }
-
-    // Built-in macOS system sounds
-    const SYSTEM_SOUNDS: Record<string, string> = {
-      default: '/System/Library/Sounds/Ping.aiff',
-      chime:   '/System/Library/Sounds/Glass.aiff',
-      bell:    '/System/Library/Sounds/Tink.aiff',
-      ding:    '/System/Library/Sounds/Pop.aiff',
-      success: '/System/Library/Sounds/Hero.aiff',
-    };
-
-    const soundFile = soundId === 'custom' ? customPath : (SYSTEM_SOUNDS[soundId] ?? SYSTEM_SOUNDS.default);
-    if (!soundFile) return;
-
-    // macOS: afplay, Linux: aplay/paplay, Windows: PowerShell
-    const platform = process.platform;
-    if (platform === 'darwin') {
-      cp.spawn('afplay', [soundFile], { detached: true, stdio: 'ignore' }).unref();
-    } else if (platform === 'linux') {
-      cp.spawn('paplay', [soundFile], { detached: true, stdio: 'ignore' }).unref();
-    } else if (platform === 'win32') {
-      cp.spawn('powershell', ['-c', `(New-Object Media.SoundPlayer "${soundFile}").PlaySync()`], { detached: true, stdio: 'ignore' }).unref();
     }
   }
 
