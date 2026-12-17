@@ -1,7 +1,24 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
+import manifest from '../package.json' with { type: 'json' };
 import { loadHost } from './test/load-host.mjs';
 import { bridgeFixture } from './test/bridge-fixture.mjs';
+
+test('the editor opens CC GUI with a color icon independent of the sidebar masks', () => {
+  const { commands, menus, viewsContainers } = manifest.contributes;
+  const open = commands.find(item => item.command === 'ccGui.openPanel');
+  assert.ok(menus['editor/title'].some(item => item.command === open.command));
+  const activity = viewsContainers.activitybar.find(item => item.id === 'cc-gui-activity');
+  const secondary = viewsContainers.secondarySidebar.find(item => item.id === 'cc-gui-secondary');
+  const svg = file => readFileSync(new URL('../' + file, import.meta.url), 'utf8');
+  assert.match(svg(activity.icon), /currentColor/);
+  for (const file of new Set(typeof open.icon === 'string' ? [open.icon] : [open.icon.light, open.icon.dark])) {
+    assert.notEqual(file, activity.icon);
+    assert.notEqual(file, secondary.icon);
+    assert.ok(new Set(svg(file).match(/fill="#[0-9a-f]{6}"/gi)).size >= 2, 'expected color facets');
+  }
+});
 
 function previewPanel() {
   const index = '<html><head><script type="module" src="./assets/index.js"></script>'

@@ -16,9 +16,9 @@ export function activate(context: vscode.ExtensionContext) {
 
   const webviewViewOptions = { webviewOptions: { retainContextWhenHidden: true } };
   context.subscriptions.push(
-    // Left Activity Bar (solid icon)
+    // Left Activity Bar
     vscode.window.registerWebviewViewProvider('ccGui.mainView', panel, webviewViewOptions),
-    // Right Secondary Side Bar (outline icon)
+    // Right Secondary Side Bar
     vscode.window.registerWebviewViewProvider('ccGui.secondaryView', panel, webviewViewOptions)
   );
 

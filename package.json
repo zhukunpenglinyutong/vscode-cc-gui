@@ -95,10 +95,7 @@
         "command": "ccGui.openPanel",
         "title": "%ccGui.command.openPanel.title%",
         "category": "%ccGui.command.category%",
-        "icon": {
-          "light": "media/icon-outline.svg",
-          "dark": "media/icon-outline.svg"
-        }
+        "icon": "media/icon-editor.svg"
       },
       {
         "command": "ccGui.newSession",
