@@ -3,7 +3,7 @@ import { basename, dirname, join } from 'node:path';
 import { mkdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { database } from './cli-history-f.mjs';
 
-export function seedSettings(home,workspace) {
+export function seedSettings(home,workspace,center=false) {
   const root=dirname(home);
   if (!basename(root).startsWith('ccgui-repair-') || home!==join(root,'home') || workspace!==join(root,'P')
       || ![home,workspace,join(home,'.claude'),join(home,'.codex')].every(dir=>realpathSync(dir)===dir)) {
@@ -16,6 +16,12 @@ export function seedSettings(home,workspace) {
     if(realpathSync(dirname(target))!==dirname(target)) throw new Error('Unsafe fixture directory');
     writeFileSync(target,typeof data==='string'?data:JSON.stringify(data,null,2),{flag:'wx',mode:0o600});
   };
+  if (center) {
+    file('P/.codemoss/prompt.json',{prompts:{example:{name:'G+ prompt',content:'Summarize this example.'}},keep:true});
+    file('home/.codemoss/agent.json',{agents:{sample:{name:'G+ agent',prompt:'Review this example.'}},keep:true});
+    file('P/.claude/skills/demo/SKILL.md','---\nname: demo\ndescription: G+ offline sample\n---\nDescribe the sample.\n');
+    file('P/review-skill.md','---\nname: review-skill\ndescription: Local import example\n---\nList the changes.\n');
+  }
   const lines=(...rows)=>rows.map(row=>JSON.stringify({timestamp,...row})+'\n').join('');
   const hooks={PreToolUse:[{matcher:'Bash',hooks:['offline-first','offline-second'].map(command=>({type:'command',command}))}]};
   file('P/.claude/settings.json',{other:1,hooks});

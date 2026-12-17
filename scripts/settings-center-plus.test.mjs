@@ -1,11 +1,23 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { join } from 'node:path';
+import { launchOptions } from './test/launch-options.mjs';
+import { seedSettings } from './test/settings-profile.mjs';
+import { join,resolve } from 'node:path';
 import { installCliF } from './test/cli-f.mjs';
 import { activatePreview, openPage } from './test/runtime-c-host.mjs';
 
+test('G+ owns a distinct preview and includes the offline legacy fixtures',()=>{
+  const options=launchOptions(['--center','--legacy','--install-only']);
+  assert.equal(options.vsix,resolve('ccgui-phase-gplus-preview.vsix'));
+  assert.ok(options.center && options.settings && options.cli && options.legacy && options.installOnly);
+  for(const flag of ['settings','cli','history','sessions','preview','codex']) {
+    assert.throws(()=>launchOptions(['--center','--'+flag]));
+  }
+});
+
 test('G+ settings sections reply only to the initiating page and reject expired evidence', async t => {
-  const { bridge, vscode, root } = activatePreview(t,process.env.CCGUI_PACKAGED,false,installCliF);
+  const { bridge, vscode, root, env } = activatePreview(t,process.env.CCGUI_PACKAGED,false,installCliF);
+  seedSettings(env.HOME,join(root,'P'),true);
   vscode.workspace.isTrusted=true;
   vscode.workspace.workspaceFolders=[{uri:{scheme:'file',fsPath:join(root,'P')}}];
   vscode.workspace.textDocuments=[];
@@ -27,6 +39,7 @@ test('G+ settings sections reply only to the initiating page and reject expired 
     assert.ok(result,event);
     assert.ok(result.ok===true || result.success===true || result.status==='success',event+' '+(result.code || result.status));
     assert.doesNotMatch(JSON.stringify(result),/demo-only|OPENAI_API_KEY|ANTHROPIC_AUTH_TOKEN/);
+    if(event==='ecosystem_settings') assert.equal(result.rows[0].name,'G+ prompt');
     if(event==='managed_sdk'){
       assert.equal(result.offline,true);
       assert.equal(result.version,'0.3.311');
