@@ -8,11 +8,11 @@
 
 ## 执行文档
 
-**A–F 已完成开发。G1–G5 与 G+ 设置中心已分别打包，等待人工验收。H 未启动。**
+**A–G+ 已开发，H 已生成 0.2.1 候选，结论为仅供预览。** 真实宿主完成 macOS 和 Linux 容器的最低版与稳定版检查。Windows、远程宿主与部分交互尚待验收。未发布，未推进上游验收点。
 
-当前验收请用 [G+ 设置中心](phases/07b-settings-center.md)、[19 步离线自测与回退](verify-settings-center.md)、[设置协议](v0.7-events.md#设置中心-g-补充协议)。根目录保留 G 和 G+ 两包，扩展版本仍为 0.2.0。新环境执行 `npm run try:center`。
+先看 [H 验收记录、制品与回退](verify-release.md)、[协议去向](contracts.md)、[跟版步骤](sync.md#h-只读跟版)。本地隔离试用执行 `npm run try:center`，参见 [19 步离线自测](verify-settings-center.md)。安装器只选与当前清单版本一致的包。此前 [G+ 设置中心](phases/07b-settings-center.md) 仍保留当时的预览证据。
 
-此前阶段见 [G 技术方案与验证](phases/07-settings-usage.md#执行记录)、[G 离线自测与回退](verify-settings-usage.md)、[G 的 14 项协议](v0.7-events.md#g-预览协议实测范围)。 F 保留 Claude 与 Codex，恢复八个 CLI 渠道并新增 Antigravity。见 [F 执行与验证](phases/06-cli-providers.md#执行记录)、[离线人工自测与回退](verify-cli-providers.md)、[F 的十项协议](v0.7-events.md#f-预览协议实测范围)、[E 实现与实测](phases/05-history-chat.md#执行记录)、[20 步隔离自测](verify-history-chat.md)、[27 项协议及评审回执](v0.7-events.md#e-预览协议实测范围)、[D 执行记录](phases/04-codex.md#执行记录)、[离线手测及回退](verify-codex.md)、[24 项协议](v0.7-events.md#d-预览协议实测范围)、[固定来源与补丁](candidate/README.md)、[C 回退包](verify-claude-preview.md)、[B 双页验证](verify-sessions.md)和 [A 数据保护](phases/01-baseline.md#执行记录)。H 未开始。`lastVerified` 与 `lastPublished` 保持空值。
+此前阶段见 [G 技术方案与验证](phases/07-settings-usage.md#执行记录)、[G 离线自测与回退](verify-settings-usage.md)、[G 的 14 项协议](v0.7-events.md#g-预览协议实测范围)。 F 保留 Claude 与 Codex，恢复八个 CLI 渠道并新增 Antigravity。见 [F 执行与验证](phases/06-cli-providers.md#执行记录)、[离线人工自测与回退](verify-cli-providers.md)、[F 的十项协议](v0.7-events.md#f-预览协议实测范围)、[E 实现与实测](phases/05-history-chat.md#执行记录)、[20 步隔离自测](verify-history-chat.md)、[27 项协议及评审回执](v0.7-events.md#e-预览协议实测范围)、[D 执行记录](phases/04-codex.md#执行记录)、[离线手测及回退](verify-codex.md)、[24 项协议](v0.7-events.md#d-预览协议实测范围)、[固定来源与补丁](candidate/README.md)、[C 回退包](verify-claude-preview.md)、[B 双页验证](verify-sessions.md)和 [A 数据保护](phases/01-baseline.md#执行记录)。`lastVerified` 与 `lastPublished` 保持空值。
 
 下文的差距、工期与初始实测保留为规划时的历史基准。当前安装和检查命令以 [跟版流程](sync.md) 与各阶段执行记录为准。
 

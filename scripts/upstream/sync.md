@@ -2,7 +2,31 @@
 
 [迁移主方案](README.md) · [首版消息清单](v0.7-events.md) · [只读审计脚本](audit.mjs)
 
-目标是每个上游版本都有去向。日常让机器发现、比对、准备候选改动和跑测试，人负责行为差异、数据风险和发布。已实现本地只读比对、候选补丁回放校验、基线检查和预览打包工作流。自动发现、自动导入、草稿 PR、发布和长期共享包仍为建议。
+目标是每个上游版本都有去向。日常让机器发现、比对、准备候选改动和跑测试，人负责行为差异、数据风险和发布。已实现本地只读比对、候选补丁回放校验、基线检查和预览打包工作流。已增加只读定时报告和手动补丁预演。工作流尚未推送或在远端执行。自动导入、草稿 PR 与发布保持关闭。
+
+## H 只读跟版
+
+[工作流](../../.github/workflows/upstream.yml) 配置为每六小时对账一次。定时只出报告。手动输入完整 SHA，可另选 prepare 导出待审补丁。只读获取公开仓库的裸镜像和正式 Release 清单，不安装上游依赖，不执行上游脚本。未签收时使用 [candidate.sha](candidate/source.json) 做演练，`verified` 保持 false。切换验收点前需同步更新干净导入和已审补丁，基准树不匹配时拒绝生成。
+
+从 VS 仓库根目录复演本轮。以下命令用已有的 JetBrains Git 副本和公开发布元数据。GitHub CLI 只在下载元数据时使用，已有数组文件时可跳过该步。
+
+```sh
+jb="../jetbrains-cc-gui"
+out="$(mktemp -d)"
+node --test scripts/upstream/*.test.mjs
+node scripts/upstream/contracts.mjs "$jb"
+node scripts/upstream/candidate/check-patches.mjs
+gh api --paginate 'repos/zhukunpenglinyutong/jetbrains-cc-gui/releases?per_page=100' |
+  jq -s 'add | map({tag_name,draft,prerelease})' > "$out/releases.json"
+node scripts/upstream/watch.mjs "$jb" "$out/releases.json" "$out/first"
+node scripts/upstream/watch.mjs "$jb" "$out/releases.json" "$out/trial" "$out/first/tags.json" \
+  768d91f6e379ffccdf7acd849314568cbff7574c --prepare
+```
+
+- `inventory.json` 列无稳定发布的标签、缺失标签、改指、分叉以及所有待处理目标。同 SHA 的多个标签合并。对照上次成功保存的 tags.json，异常时中止。定时任务缓存被清理时只能核对仓库中固定的标签。不要把首次无缓存当成完整历史核对。
+- 报告目录按操作、基准、目标和 VS 提交命名。相同输入再次执行复用已有目录。新一轮元数据使用空输出目录。报告中 `changed` 是完整的 Git name-status 按 NUL 拆出的字段，`reviewHost` 独立标记生产 Java 的变动。
+- `--prepare` 使用临时裸仓库和独立索引，把 VS 已审适配应用到目标树。只导出相对 VS 当前提交的共享目录差异。冲突时仅写报告和冲突清单，退出非零。未改动两端工作树、验收基准或远端。先审查依赖和路径，再在独立副本用 `git apply --check` 复核。没有共享目录差异仍需审查宿主。
+- 对照 [H 记录](verify-release.md) 核对未测项。实际验收通过后才可写 lastVerified，核对已发布制品后才写 lastPublished。
 
 ## 1. 今天就能复核
 
@@ -135,7 +159,7 @@ E 的 `package:history` 调用 `npm run package`，独立输出 `ccgui-phase-e-p
 | 平台 | macOS、Windows、Linux 的 VSIX 安装和冷启动。验证 Windows .cmd 及带空格、多行、非 ASCII 路径，远程 WSL/SSH/容器及多根工作区。最低 VS Code 1.85 和当前稳定版分别验证，类型包锁在 1.110.0，尤其检查 `RuntimeContextService.ts` 的终端事件，缺失时降级 |
 | 打包 | 解压成品检查 dist、ESM 分块、字体、内联 Worker、`smol-toml@1.9.0`、`yaml@2.9.1` 和 `sql.js` WASM 均可加载，排除测试、夹具和调试资源。外部 Node 20 验证基本聊天和能力降级，Node 22.12+ 验证 SQLite，Zstd 单独探测 |
 | 数据 | 用合成 HOME 和项目副本跑旧版升级、设置并发、失效写者、精确删除、脏文件撤销、持久化失败与整包回退。统计六源按上游 `docs/testing/usage-statistics.md` 对账，Hooks 按 `docs/testing/hooks-management.md` 逐项核对 |
-| 产品行为 | 真实扩展宿主检查 13 个命令、两个侧栏和编辑器页。模拟浏览器测试不能证明 CSP、VS 资源路径、权限交互与成品安装正常。主流程不允许未知消息静默成功，平台豁免必须有隐藏入口及原因 |
+| 产品行为 | 真实扩展宿主检查 15 个命令、两个侧栏和编辑器页。模拟浏览器测试不能证明 CSP、VS 资源路径、权限交互与成品安装正常。主流程不允许未知消息静默成功，平台豁免必须有隐藏入口及原因 |
 
 ### 首批可以直接拆出的三个改动
 

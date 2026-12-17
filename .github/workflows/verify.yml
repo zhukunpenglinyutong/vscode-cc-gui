@@ -5,7 +5,7 @@ permissions:
 jobs:
   candidate:
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4.2.2
         with:
@@ -21,8 +21,48 @@ jobs:
       - run: npm --prefix webview ci
       - run: npm run check:baseline
       - run: npm run package
+      - run: npm run package:previous
+      - run: npm run package:repair
+      - uses: actions/setup-node@v4.4.0
+        with:
+          node-version: '20.20.2'
+      - name: Verify the same package with external Node 20
+        run: node scripts/inspect-vsix.mjs "vscode-cc-gui-$(node -p 'require("./package.json").version').vsix"
       - uses: actions/upload-artifact@v4.6.2
         with:
           name: ccgui-vsix
           path: '*.vsix'
           if-no-files-found: error
+
+  desktop:
+    needs: candidate
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2022, macos-15]
+        version: ['1.85.0', stable]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4.4.0
+        with:
+          node-version: '24.22.0'
+      - run: npm ci
+      - if: runner.os == 'Linux' && matrix.version == 'stable'
+        run: npm --prefix webview ci
+      - if: runner.os == 'Windows' && matrix.version == 'stable'
+        run: |
+          npm --prefix ai-bridge ci
+          node scripts/check.mjs --launchers
+      - uses: actions/download-artifact@v4
+        with:
+          name: ccgui-vsix
+          path: packages
+      - name: Cold start installed extension in a disposable workspace
+        shell: bash
+        env:
+          HOST_VERSION: ${{ matrix.version }}
+        run: bash scripts/upstream/desktop-ci.sh

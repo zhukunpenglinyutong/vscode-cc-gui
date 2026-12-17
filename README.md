@@ -25,6 +25,12 @@
 
 ---
 
+## 0.2.1 preview
+
+This candidate adapts JetBrains v0.7 for VS Code. It adds independent chat tabs, native Codex threads, paged history, per-chat providers and a settings center with local usage statistics. The setup wizard, SCM generation, legacy history deletion and file undo remain disabled. Desktop pets and IDEA-specific UI are out of scope.
+
+Use a disposable profile with synthetic projects. Keep the previous VSIX and back up settings separately. To roll back, stop all chats, close the test window and reinstall the previous VSIX in the same test profile. Downgrading does not restore settings. Never overwrite the workspace or native session logs. See the [acceptance report](./scripts/upstream/verify-release.md) for tested environments and gaps.
+
 ## Build and Package the VSIX
 
 Run these commands in a clean checkout with Node 24.22.0, npm 11.19.1 and `unzip` on macOS or Linux.

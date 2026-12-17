@@ -2,7 +2,7 @@
   "name": "vscode-cc-gui",
   "displayName": "CCGUI / CC GUI（Claude Codex OpenCode Kimi）",
   "description": "CCGUI / CC GUI — independent open-source GUI for Claude Code, Codex, OpenCode, Kimi, Grok and more (unofficial)",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "publisher": "MossX",
   "author": {
     "name": "MossX"
@@ -305,6 +305,8 @@
     "package:center": "npm run package",
     "package:preview": "npm run package",
     "check:baseline": "node scripts/upstream/rollback.mjs check",
+    "package:previous": "node scripts/upstream/rollback.mjs previous",
+    "test:desktop": "node scripts/upstream/verify-install.mjs",
     "package:repair": "node scripts/upstream/rollback.mjs repair",
     "try:repair": "node scripts/try-repair.mjs",
     "package:sessions": "node scripts/upstream/rollback.mjs sessions",

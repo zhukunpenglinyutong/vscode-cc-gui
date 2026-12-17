@@ -1,8 +1,8 @@
 {
   "raw": "25c7d523a8d7352ca5e73f0e1436929015a6a1f7",
   "patched": {
-    "webview": "52a463ba498197dd616f49f80c2f43ec06fcd1a1",
-    "ai-bridge": "24937dfd79e5b427bf76265579594f41a045eecf"
+    "webview": "8a5e212af30ba8687934801796f12e6bdf8d96e4",
+    "ai-bridge": "d1198d388b5621286c580c6e1016dfe6a8a78002"
   },
   "samples": {
     "path": "docs/opencode/samples/opencode-1.18.32",
@@ -73,9 +73,10 @@
         "webview/src/hooks/windowCallbacks/registerCallbacks/sessionCallbacks.ts",
         "webview/src/hooks/windowCallbacks/registerCallbacks/steerCallbacks.ts",
         "webview/src/hooks/windowCallbacks/registerCallbacks/usageModeCallbacks.ts",
-        "webview/src/useAppChatController.ts"
+        "webview/src/useAppChatController.ts",
+        "webview/src/global.d.ts"
       ],
-      "tests": "chat、messageQueue、stream.integration、stream-c、steer-c、history-c、codex-runtime-d、codexModes、codexHistory、longHistory、historyAnnotations、historyPages。F 复测 cliHistory、cli-runtime-history-f、cli、cliOptions、cli-models-f",
+      "tests": "chat、messageQueue、stream.integration、stream-c、steer-c、history-c、codex-runtime-d、codexModes、codexHistory、longHistory、historyAnnotations、historyPages。F 复测 cliHistory、cli-runtime-history-f、cli、cliOptions、cli-models-f、cli-runtime-once-f、codex.test（工作区切换失败回执）",
       "retireWhen": "上游支持有代次的确认、恢复、停止与插入协议"
     },
     {
@@ -390,6 +391,45 @@
       ],
       "tests": "advancedSettings、ManagedSdk、basicSettings、interactions",
       "retireWhen": "上游允许为 VS Code 注入项目与反馈链接、平台名称和通知说明，并支持窄栏展示社区和 SDK 卡片"
+    },
+    {
+      "responsibility": "Claude 运行时日志及 IDE 上下文去重",
+      "paths": [
+        "ai-bridge/services/claude/persistent-query-service.ide-context.test.mjs",
+        "ai-bridge/services/claude/runtime-lifecycle.js"
+      ],
+      "tests": "persistent-query-service.ide-context、runtime-c-integration",
+      "retireWhen": "上游不再记录会话签名且保留 VS 已提供的 IDE 上下文"
+    },
+    {
+      "responsibility": "欢迎页图标、选择器与滚动条",
+      "paths": [
+        "webview/e2e/chat-scrollbar.spec.ts",
+        "webview/e2e/welcome-picker.spec.ts",
+        "webview/src/components/BlinkingLogo/index.tsx",
+        "webview/src/styles/less/components/message.less"
+      ],
+      "tests": "welcome-picker、chat-scrollbar",
+      "retireWhen": "上游提供适合 VS 侧栏的选择器与滚动条"
+    },
+    {
+      "responsibility": "快捷菜单、进程、渠道可见性与 Codex 偏好",
+      "paths": [
+        "webview/src/components/ChatInputBox/selectors/AgentMenuItem.tsx",
+        "webview/src/components/ChatInputBox/selectors/ConfigSwitchOption.tsx",
+        "webview/src/components/ChatInputBox/selectors/NodeProcessList.tsx",
+        "webview/src/components/ChatInputBox/selectors/NodeProcessSelect.tsx",
+        "webview/src/components/ChatInputBox/selectors/NodeProcessesMenuItem.tsx",
+        "webview/src/components/ChatInputBox/selectors/OfficialDocsOption.tsx",
+        "webview/src/components/ChatInputBox/selectors/ProviderSelect.cliFooter.test.tsx",
+        "webview/src/components/ChatInputBox/styles/selectors.css",
+        "webview/src/components/settings/CliSection/CodexThreadActions.tsx",
+        "webview/src/hooks/providers/useCodexProvider.ts",
+        "webview/src/hooks/useCliProviderVisibility.ts",
+        "webview/vitest.config.ts"
+      ],
+      "tests": "chat-menu、chatMenu、codex-modes-integration-d、ProviderSelect.cliFooter",
+      "retireWhen": "上游可注入 VS 进程和工作区偏好、共用 React 实例及受支持的渠道列表"
     }
   ]
 }

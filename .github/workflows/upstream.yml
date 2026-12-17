@@ -1,0 +1,69 @@
+name: Review upstream releases
+on:
+  schedule:
+    - cron: '27 */6 * * *'
+  workflow_dispatch:
+    inputs:
+      target:
+        description: Optional full upstream commit SHA
+        type: string
+      prepare:
+        description: Export a patch for review without running upstream code
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: upstream-inventory
+  cancel-in-progress: false
+jobs:
+  report:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4.2.2
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4.4.0
+        with:
+          node-version: '24.22.0'
+      - uses: actions/cache/restore@v4
+        with:
+          path: .cache/tags.json
+          key: upstream-tags-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: upstream-tags-
+      - name: Fetch public history without checking out upstream
+        run: git clone --bare https://github.com/zhukunpenglinyutong/jetbrains-cc-gui.git "$RUNNER_TEMP/upstream.git"
+      - name: Read released tags
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eo pipefail
+          gh api --paginate 'repos/zhukunpenglinyutong/jetbrains-cc-gui/releases?per_page=100' |
+            jq -s 'add | map({tag_name, draft, prerelease})' > "$RUNNER_TEMP/releases.json"
+      - name: Verify both baselines and compare tags
+        shell: bash
+        env:
+          TARGET: ${{ inputs.target }}
+          PREPARE: ${{ inputs.prepare }}
+        run: |
+          node scripts/upstream/candidate/check-patches.mjs
+          node scripts/upstream/contracts.mjs "$RUNNER_TEMP/upstream.git"
+          extra=()
+          if [[ "$PREPARE" == true ]]; then extra+=(--prepare); fi
+          node scripts/upstream/watch.mjs "$RUNNER_TEMP/upstream.git" "$RUNNER_TEMP/releases.json" \
+            "$RUNNER_TEMP/report" .cache/tags.json "$TARGET" "${extra[@]}"
+      - uses: actions/upload-artifact@v4.6.2
+        if: always()
+        with:
+          name: upstream-report
+          path: ${{ runner.temp }}/report
+          if-no-files-found: error
+      - if: github.event_name == 'schedule'
+        run: mkdir -p .cache && cp "$RUNNER_TEMP/report/tags.json" .cache/tags.json
+      - uses: actions/cache/save@v4
+        if: github.event_name == 'schedule'
+        with:
+          path: .cache/tags.json
+          key: upstream-tags-${{ github.run_id }}-${{ github.run_attempt }}

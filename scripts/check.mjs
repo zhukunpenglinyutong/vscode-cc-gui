@@ -4,7 +4,8 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-const bridgeOnly = process.argv[2] === '--bridge';
+const launchers = process.argv[2] === '--launchers';
+const bridgeOnly = launchers || process.argv[2] === '--bridge';
 // The Gemini fixture tests a non-temporary HOME distinct from its temporary
 // workspace. Create a private, short-lived directory even in an archived checkout.
 function bridgeHome() {
@@ -42,8 +43,13 @@ try {
     for (const key of ['CLAUDE_COMMAND_TEST_SDK_PATH', 'CLAUDE_IMAGE_TEST_SDK_PATH']) {
       if (process.env[key]) env[key] = realpathSync(process.env[key]);
     }
-    const child = spawnSync(process.execPath, ['--experimental-sqlite', '--test',
-      'ai-bridge/**/*.test.js', 'ai-bridge/**/*.test.mjs'], { env, stdio: 'inherit' });
+    const suites = launchers ? [
+      'ai-bridge/utils/cli-path.test.js', 'ai-bridge/utils/claude-cli-path.test.js',
+      'ai-bridge/services/commit-message.test.js', 'ai-bridge/services/codex/codex-cli-resolver.test.js',
+      'ai-bridge/services/claude/mcp-status/process-launcher.test.js',
+      'ai-bridge/services/claude/message-rewind.options.test.mjs',
+    ] : ['ai-bridge/**/*.test.js', 'ai-bridge/**/*.test.mjs'];
+    const child = spawnSync(process.execPath, ['--experimental-sqlite', '--test', ...suites], { env, stdio: 'inherit' });
     if (child.error) throw child.error;
     process.exitCode = child.status ?? 1;
   } else for (const args of [
