@@ -19,6 +19,7 @@ import {
 import styles from './style.module.less';
 
 interface CliSectionProps {
+  activeProvider?: string;
   addToast?: (message: string, type: 'info' | 'success' | 'warning' | 'error') => void;
 }
 
@@ -56,7 +57,7 @@ const parseCliStatusPayload = (json: string): CliStatusMap | null => {
   }
 };
 
-const CliSection = ({ addToast }: CliSectionProps) => {
+const CliSection = ({ addToast, activeProvider }: CliSectionProps) => {
   const { t } = useTranslation();
   const [statusMap, setStatusMap] = useState<CliStatusMap>({});
   const [loading, setLoading] = useState(true);
@@ -91,13 +92,13 @@ const CliSection = ({ addToast }: CliSectionProps) => {
     clearStatusTimeout();
     setLoading(true);
     setStatusError(false);
-    sendToJava('get_cli_status:');
+    sendToJava(activeProvider ? 'get_cli_status:catalog' : 'get_cli_status:');
     statusTimeoutRef.current = setTimeout(() => {
       statusTimeoutRef.current = null;
       setStatusError(true);
       setLoading(false);
     }, CLI_STATUS_TIMEOUT_MS);
-  }, [clearStatusTimeout]);
+  }, [activeProvider, clearStatusTimeout]);
 
   useEffect(() => {
     const previous = window.updateCliStatus;
@@ -206,6 +207,7 @@ const CliSection = ({ addToast }: CliSectionProps) => {
 
       <CliUpdateNotice />
       <CliToolList
+        activeProvider={activeProvider}
         loading={loading}
         statusError={statusError}
         statusMap={statusMap}

@@ -12,6 +12,7 @@ import {
 import styles from './style.module.less';
 
 interface CliToolListProps {
+  activeProvider?: string;
   loading: boolean;
   statusError: boolean;
   statusMap: CliStatusMap;
@@ -23,6 +24,7 @@ interface CliToolListProps {
 }
 
 const CliToolList = ({
+  activeProvider,
   loading,
   statusError,
   statusMap,
@@ -70,13 +72,14 @@ const CliToolList = ({
       key={tool.id}
       tool={tool}
       status={statusMap[tool.id]}
+      allowUpdate={!activeProvider || activeProvider === tool.id}
       onOpenInstall={onOpenInstall}
       onOpenDocs={onOpenDocs}
       switcherHidden={hiddenProviders.has(tool.id)}
       onToggleSwitcherVisibility={onToggleSwitcherVisibility}
       // Only installed tools carry live extras: the DSH host and Gemini's idle-reap window.
-      subRow={tool.id === 'dsh' && isInstalled(tool) ? <DshConnectionCard nested /> : undefined}
-      extraDetails={tool.id === 'gemini' && isInstalled(tool) ? <GeminiIdleReapCard /> : undefined}
+      subRow={!activeProvider && tool.id === 'dsh' && isInstalled(tool) ? <DshConnectionCard nested /> : undefined}
+      extraDetails={(!activeProvider || activeProvider === tool.id) && tool.id === 'gemini' && isInstalled(tool) ? <GeminiIdleReapCard /> : undefined}
     />
   );
 

@@ -14,6 +14,7 @@ import styles from './style.module.less';
 interface CliToolCardProps {
   tool: CliToolDefinition;
   status?: CliToolStatus;
+  allowUpdate?: boolean;
   onOpenInstall: (id: CliToolId) => void;
   onOpenDocs: (url: string) => void;
   /** Hidden from the provider switcher dropdown */
@@ -29,6 +30,7 @@ interface CliToolCardProps {
 const CliToolCard = ({
   tool,
   status,
+  allowUpdate = true,
   onOpenInstall,
   onOpenDocs,
   switcherHidden,
@@ -69,7 +71,7 @@ const CliToolCard = ({
       </div>
       <CliCardDetails id={detailsId} expanded={expanded} description={description} path={path}>
         {extraDetails}
-        {installed && <CliUpdateControl key={status?.version} tool={tool} />}
+        {installed && allowUpdate && <CliUpdateControl key={status?.version} tool={tool} />}
         <div className={styles.cliLinks}>
           {installed ? (
             <button type="button" className={styles.linkBtn} onClick={() => onOpenInstall(tool.id)}>

@@ -186,3 +186,16 @@ test('F5 verifies agy and fences sandbox rejection, idle limits and quota by bin
   assert.equal(await send('send_message',{text:'blocked'}),false);
   assert.equal(writes.length,0);
 });
+
+test('G8 complete catalog includes the native Codex probe without changing F1', async t => {
+  const { send, messages, root } = await setupCli(t);
+  process.env.CODEX_BIN = join(root, 'home', 'codex');
+  writeFileSync(process.env.CODEX_BIN, '#!/bin/sh\necho "codex-cli 0.151.0"\n', { mode: 0o700 });
+  assert.equal(await send('get_cli_status','catalog'),true);
+  const status = JSON.parse(messages.findLast(row=>row.name==='updateCliStatus').args[0]);
+  assert.equal(Object.keys(status).length,10);
+  assert.equal(status.codex.id,'codex');
+  assert.equal(status.codex.installed,true);
+  assert.equal(status.codex.version,'0.151.0');
+  assert.equal(status.grok.installed,true);
+});
