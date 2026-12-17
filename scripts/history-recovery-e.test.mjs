@@ -121,3 +121,36 @@ test('restore timeout releases only the owned read and the next retry succeeds',
   bridge._historyService.readClaudePreview = read;
   assert.ok(await page.send('load_session',target));
 });
+
+test('reload starts its own automatic recovery before the previous read unwinds', async t => {
+  const { page, restore, bridge } = fixture(t);
+  await page.reload();
+  assert.ok(await page.send('load_session', target));
+  const next = restore();
+  const reads = [];
+  bridge._historyService.readClaudePreview = (id, signal) => new Promise(resolve => {
+    reads.push({ id, signal, resolve });
+  });
+  await next.reload();
+  const old = status(next);
+  await next.reload();
+  assert.equal(reads.length, 2);
+  assert.ok(reads[0].signal.aborted);
+  assert.equal(reads[1].signal.aborted, false);
+  assert.equal(reads[1].id, target.sessionId);
+  const active = status(next);
+  assert.notEqual(active.requestId, old.requestId);
+  assert.equal(await next.send('cancel_restored_history', old.requestId), false);
+  reads[0].resolve({ title: 'obsolete title', rows: [{ type: 'user', content: 'obsolete row' }] });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(status(next), active);
+  assert.equal(next.binding().sessionId, '');
+  reads[1].resolve({ title: 'current', rows: [{ type: 'user', content: 'recovered' }] });
+  await waitFor('latest recovery', () => next.binding().sessionId === target.sessionId);
+  const { info } = next.messages.findLast(m => m.type === 'history_window');
+  assert.ok(await next.send('history_dom_committed', info));
+  assert.ok(await next.send('history_render_complete', info));
+  assert.equal(status(next).status, 'loaded');
+  assert.equal(status(next).requestId, active.requestId);
+  assert.doesNotMatch(JSON.stringify(next.messages), /obsolete/);
+});

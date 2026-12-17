@@ -79,6 +79,8 @@ export class ChatSessions {
   open(binding: ChatBinding, epoch: unknown) {
     if (binding.page.open(epoch)) {
       binding.cancelTransition?.();
+      // frontend_ready can start another restore before the cancelled read reaches its finally block.
+      binding.cancelTransition = undefined;
       this.aliases.set(binding.page.view, binding);
     }
   }
