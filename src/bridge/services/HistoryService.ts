@@ -759,8 +759,12 @@ export class HistoryService {
       const root = workspace && fs.realpathSync(workspace);
       if (!root || root !== fs.realpathSync(binding.cwd)) return;
       const result = await history.read(binding, sessionId, signal);
-      if (!signal.aborted && binding.page.view === view && evidenceOwner(view)
-          && workspace === this.getWorkspacePath() && root === fs.realpathSync(binding.cwd)) return result;
+      if (result && !signal.aborted && binding.page.view === view && evidenceOwner(view)
+          && workspace === this.getWorkspacePath() && root === fs.realpathSync(binding.cwd)) {
+        // A cold bookmark has no native list from which to inherit the scoped name.
+        const manual = this.annotations('codex').read().vscTitles[sessionId];
+        return { ...result, title: manual || result.title, generated: !manual };
+      }
     } catch {
       this.log.appendLine('[HISTORY] Codex session unavailable');
     }

@@ -767,13 +767,17 @@ export class BridgeServer {
     else if (this._preview) this._claudeStream.restore(binding);
     binding.turns?.restore(binding);
     if (binding.resumeId && this.recovery.ready(binding)) void this._resume(binding);
-    if (binding.titleSource === 'generated' && binding.title) {
-      callWindowArgs(webview, 'updateSessionTitle', [binding.sessionId, binding.title]);
-    }
+    this._replayTitle(binding);
     this._permissionIpc.replayPendingDialogs(binding.webview);
     this._refreshSlashCommands(webview);
     webview.postMessage({ type: 'mode_received', content: this._sessions.get(webview)?.mode });
     this._pushActiveFile(vscode.window.activeTextEditor, webview);
+  }
+
+  private _replayTitle(binding: ChatBinding) {
+    if (!binding.sessionId || !binding.title) return;
+    const callback = binding.titleSource === 'manual' ? 'restoreSessionTitle' : 'updateSessionTitle';
+    callWindowArgs(binding.page.view, callback, [binding.sessionId, binding.title]);
   }
 
   private _readHistory(binding: ChatBinding, id: string, startup: boolean) {
@@ -819,6 +823,7 @@ export class BridgeServer {
       this._codex.transcript(next).load(recent, token, startup);
       this._codex.options(next);
     } else this._claudeStream.load(next, recent, token, startup);
+    if (startup) this._replayTitle(next);
     next.turns?.restore(next);
   }
 

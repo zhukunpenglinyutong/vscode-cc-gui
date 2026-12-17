@@ -183,3 +183,28 @@ test('an unaccepted prompt does not consume the bookmark or block a manual retry
   assert.equal(status(next).status, 'loaded');
   assert.doesNotMatch(JSON.stringify(next.messages), /obsolete/);
 });
+
+for (const provider of ['claude','codex']) {
+  test('cold restore and Webview replay keep the manual '+provider+' title on the correct page',async t=>{
+    const {page,restore}=fixture(t);
+    await page.reload();
+    const sessionId=provider==='codex'?'codex-demo':'demo-target';
+    if (provider==='codex') {
+      assert.ok(await page.send('create_new_session',{provider,transitionToken:'change'}));
+      assert.ok(await page.send('codex_native_list_threads',{requestId:'list'}));
+    }
+    assert.ok(await page.send('load_session',{sessionId,provider,transitionToken:'load'}));
+    const title = 'Manual '+provider;
+    assert.ok(await page.send('update_title',{sessionId,provider,title}));
+    const next=restore();
+    for (const i of [1,2]) {
+      await next.reload();
+      await waitFor('title replay',()=>next.messages.filter(m=>m.type==='history_window').length===i);
+      assert.equal(next.binding().title,title);
+      assert.equal(next.binding().titleSource,'manual');
+      const titles = next.messages.filter(m=>m.name==='restoreSessionTitle');
+      assert.equal(titles.length,i);
+      assert.deepEqual(titles.at(-1).args,[sessionId,title]);
+    }
+  });
+}

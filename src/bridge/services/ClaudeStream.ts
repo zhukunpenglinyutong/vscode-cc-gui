@@ -75,9 +75,6 @@ export class ClaudeStream {
     const state = this.get(binding);
     const { active, transcript } = state;
     if (binding.sessionId) callback(binding, 'setSessionId', binding.sessionId);
-    if (binding.titleSource === 'manual' && binding.title) {
-      callback(binding, 'restoreSessionTitle', binding.sessionId, binding.title);
-    }
     const sequence = ++this.sequence;
     if (active) callback(binding, 'onStreamStart', 'replay', transcript.baseline(), sequence, active);
     if (transcript.length) this.snapshot(binding, transcript, sequence);
