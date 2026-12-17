@@ -66,6 +66,7 @@ export const callbackNames = [
   'sessionTransitionFailed',
   'clearMessages',
   'historyLoadComplete',
+  'receiveHistoryDirectory',
   'updateStartupHistoryLoadState',
   'onSteerCapabilities',
   'onSteerReceipt',

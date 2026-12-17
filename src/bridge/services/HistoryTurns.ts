@@ -1,4 +1,5 @@
 import { randomUUID } from 'crypto';
+import { callWindowArgs } from '../handlers/helpers';
 import type { ChatBinding } from './ChatSessions';
 import { isRecord } from './fileUndoPlan';
 import { requestObject } from './chatRequest';
@@ -57,6 +58,33 @@ export class HistoryTurns {
     binding.history = 'rendered';
     this.before = this.offered.from;
     this.offered = undefined;
+    return true;
+  }
+
+  directory(binding: ChatBinding, content: string, seek: boolean) {
+    const input = requestObject(content);
+    if (!input || input.provider !== binding.provider || input.sessionId !== binding.sessionId
+      || typeof input.requestId !== 'string' || !input.requestId || input.requestId.length > 128) return false;
+    let result: unknown;
+    if (seek) {
+      const { turn, id } = input;
+      if (typeof turn !== 'number' || !Number.isSafeInteger(turn) || turn < 0 || turn >= this.initial) return false;
+      const raw = this.rows[this.starts[turn]].raw;
+      if (!isRecord(raw) || typeof id !== 'string' || raw.uuid !== id) return false;
+      result = this.range(turn, turn + 1);
+    } else {
+      result = this.starts.slice(0, this.initial).map((index, turn) => {
+        const { raw, content } = this.rows[index];
+        const text = typeof content === 'string' ? content.trim().slice(0, 512) : '';
+        return { turn, id: isRecord(raw) ? raw.uuid : undefined, text };
+      });
+    }
+    const json = JSON.stringify(result);
+    const count = Math.ceil(json.length / partSize);
+    for (let index = 0; index < count; ++index) {
+      callWindowArgs(binding.page.view, 'receiveHistoryDirectory',
+        [input.requestId, index, count, json.slice(index * partSize, (index + 1) * partSize)]);
+    }
     return true;
   }
 

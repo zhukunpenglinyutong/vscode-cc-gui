@@ -54,3 +54,23 @@ test('E1 real preview keeps old turns out of live snapshots and requires matchin
   assert.equal(snapshot().length,60);
   assert.equal(page.messages.findLast(m=>m.type==='history_window').info.fromTurn,35);
 });
+
+test('the question directory can read an unloaded turn without consuming its normal page cursor', async t=>{
+  const {page,target} = await longHistory(t);
+  const read = async (event,payload) => {
+    const start = page.messages.length;
+    assert.ok(await page.send(event,{...target,...payload}));
+    const replies = page.messages.slice(start).filter(m=>m.name==='receiveHistoryDirectory');
+    assert.ok(replies.every(m=>m.args[0]===payload.requestId));
+    return JSON.parse(replies.map(m=>m.args[3]).join(''));
+  };
+  const prompts = await read('load_turn_directory',{requestId:'directory'});
+  assert.equal(prompts.length,35);
+  assert.equal(prompts[27].text,'line-54');
+  const rows = await read('load_history_turn',{...prompts[27],requestId:'jump'});
+  assert.equal(rows[1].content.length,140000);
+  assert.equal(await page.send('load_history_turn',{...target,turn:1,id:prompts[0].id,requestId:'wrong'}),false);
+  assert.equal(await page.send('load_turn_directory',{...target,provider:'codex',requestId:'wrong'}),false);
+  assert.ok(await page.send('load_claude_history_page',{...target,requestId:'next',beforeTurn:35}));
+  assert.equal(page.messages.filter(m=>m.name==='updateMessages').length,1);
+});

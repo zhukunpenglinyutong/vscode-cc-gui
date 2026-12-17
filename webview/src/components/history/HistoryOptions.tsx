@@ -32,7 +32,10 @@ export function HistoryOptions() {
     if (generation !== window.__ccguiBinding) return;
     setBusy(false);
     setFailed(!accepted);
-    if (accepted) set(next);
+    if (accepted) {
+      set(next);
+      if (settings?.remote !== next?.remote) window.dispatchEvent(new Event('ccgui-refresh-history'));
+    }
   }
   if (!settings) return failed ? <span role="alert">{t('chatPreferences.read')}</span> : null;
   const {auto,seconds} = settings;
@@ -48,6 +51,11 @@ export function HistoryOptions() {
         if (!Number.isInteger(value) || value<5 || value>120) return setFailed(true);
         if (value!==seconds) void save('history_load_timeout',{historyLoadTimeoutSeconds:value},{...settings,seconds:value});
       }}/> {t('settings.basic.historyLoadTimeout.unit')}</label>
+    <label style={{display:'block'}} title={t('settings.basic.sessionGitRepositoryMatching.hint')}>
+      <input type="checkbox" disabled={busy} checked={settings.remote}
+        onChange={()=>void save('session_git_repository_matching_enabled',
+          {sessionGitRepositoryMatchingEnabled:!settings.remote},{...settings,remote:!settings.remote})} />
+      {t('settings.basic.sessionGitRepositoryMatching.label')}</label>
     {failed && <div role="alert">{t('chatPreferences.retry')}</div>}
   </details>;
 }

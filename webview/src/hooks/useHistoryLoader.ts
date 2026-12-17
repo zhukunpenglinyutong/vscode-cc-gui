@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { sendBridgeEvent } from '../utils/bridge';
 import type { HistoryData, HistorySessionSummary } from '../types';
 import { isGuardianReviewThread } from '../utils/codexThreadVisibility';
@@ -22,6 +22,12 @@ export interface UseHistoryLoaderOptions {
 
 export function useHistoryLoader(options: UseHistoryLoaderOptions): void {
   const { currentView, currentProvider } = options;
+  const [refresh, setRefresh] = useState(0);
+  useEffect(() => {
+    const reload = () => setRefresh(value => value + 1);
+    window.addEventListener('ccgui-refresh-history', reload);
+    return () => window.removeEventListener('ccgui-refresh-history', reload);
+  }, []);
 
   useEffect(() => {
     if (currentView !== 'history') {
@@ -220,6 +226,7 @@ export function useHistoryLoader(options: UseHistoryLoaderOptions): void {
           cwd: typeof row.cwd === 'string' ? row.cwd : undefined,
           requiresCwdConfirmation: row.requiresCwdConfirmation === true,
           isFavorited: row.isFavorited === true,
+          hasCustomTitle: row.hasCustomTitle === true,
           favoritedAt: typeof row.favoritedAt === 'number' ? row.favoritedAt : undefined,
           running: active || row.running === true,
           ownedElsewhere: row.ownedElsewhere === true,
@@ -232,7 +239,7 @@ export function useHistoryLoader(options: UseHistoryLoaderOptions): void {
           lastTimestamp: timestamp,
           entrypoint: 'app-server',
         };
-        if (session.messageCount === undefined) {
+        if (session.messageCount === undefined && (!window.__ccguiPageState || !session.requiresCwdConfirmation)) {
           countJobs.push({ session, params });
         }
         return [session];
@@ -323,5 +330,5 @@ export function useHistoryLoader(options: UseHistoryLoaderOptions): void {
       clearCounts();
       window.loadCodexHistoryPage = undefined;
     };
-  }, [currentView, currentProvider]);
+  }, [currentView, currentProvider, refresh]);
 }

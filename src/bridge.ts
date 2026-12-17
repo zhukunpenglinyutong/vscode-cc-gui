@@ -120,7 +120,8 @@ export class BridgeServer {
   private _nativeHistory?: CodexHistory;
   private get _codexHistory() {
     return this._nativeHistory ??= new CodexHistory(this._codex.call,
-      (binding, id) => this._codex.ownedElsewhere(binding, id));
+      (binding, id) => this._codex.ownedElsewhere(binding, id),
+      () => vscode.workspace.isTrusted && this.recovery.options.sessionGitRepositoryMatchingEnabled);
   }
   private _stream?: ClaudeStream;
   private get _claudeStream() {
@@ -656,8 +657,17 @@ export class BridgeServer {
         }
         const review = this.reviews.handle(incoming, binding);
         if (review !== undefined) return incoming.reply?.(await review);
+        if (incoming.event === 'load_turn_directory' || incoming.event === 'load_history_turn') {
+          return incoming.reply?.(vscode.workspace.isTrusted && !!binding.turns?.directory(binding,
+            incoming.content, incoming.event === 'load_history_turn'));
+        }
         if (incoming.event === 'load_' + binding.provider + '_history_page') {
           return incoming.reply?.(vscode.workspace.isTrusted && !!binding.turns?.earlier(binding, incoming.content));
+        }
+        if (incoming.event === 'read_repository_history') {
+          const trusted = trustedClaudeDirectory(binding.workspace, binding.cwd, vscode.workspace.isTrusted);
+          return incoming.reply?.(!!trusted && await this._historyFor(incoming.webview)
+            .previewRepository(incoming, binding, this._codexHistory));
         }
         if (binding.provider === 'codex') {
           if (this._codexHistory.supports(incoming.event)) {
