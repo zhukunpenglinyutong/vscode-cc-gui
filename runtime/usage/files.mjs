@@ -15,6 +15,11 @@ export function inspect(path) {
 // its predecessor in one transaction, even if its filename and encoding changed.
 export function discover(source,roots,progress) {
   const groups=new Map();
+  const root = source === 'Antigravity' ? 'gemini' : source.toLowerCase();
+  if (roots[root] === null) {
+    progress.failed++;
+    return groups.values();
+  }
   function walk(path,parts,logical) {
     try {
       const stat=lstatSync(path,{throwIfNoEntry:false});

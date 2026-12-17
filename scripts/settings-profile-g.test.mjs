@@ -51,3 +51,26 @@ test('installed host routes Hooks, two import previews and real six-source child
   assert.deepEqual(resultCounts,{Claude:155,Codex:60,DSH:24,OpenCode:15,Antigravity:30,Gemini:14});
   assert.ok(!b.messages.some(m=>m.name==='onUsageStatistics' || m.name==='onHookResult' || m.type==='provider_backup_result'));
 });
+
+test('an invalid explicit Claude directory never falls back to HOME or blocks the other five sources', async t => {
+  const {bridge, vscode, root, env} = activatePreview(t, process.env.CCGUI_PACKAGED, false, installCliF);
+  bridge.context.globalStorageUri = {fsPath:join(root,'storage')};
+  seedSettings(env.HOME, join(root,'P'));
+  vscode.workspace.isTrusted = true;
+  const page = openPage(bridge);
+  await page.reload();
+  const previous = process.env.CLAUDE_CONFIG_DIR;
+  process.env.CLAUDE_CONFIG_DIR = join(root, 'missing-profile');
+  t.after(() => {
+    if (previous === undefined) delete process.env.CLAUDE_CONFIG_DIR;
+    else process.env.CLAUDE_CONFIG_DIR = previous;
+  });
+  await page.send('usage_sync',{id:'missing'});
+  const updates = () => page.messages.filter(m=>m.name==='onUsageStatistics').map(m=>m.args[1]);
+  await waitFor('partial scan', () => ['done','error','failed'].includes(updates().at(-1)?.phase));
+  const result = updates().at(-1);
+  assert.equal(result.phase, 'error');
+  assert.equal(result.sources.Claude.failed, 1);
+  const sources = new Set(updates().flatMap(m=>m.batch || []).map(row=>row[0]));
+  assert.deepEqual(sources, new Set(['Codex','Gemini','Antigravity','DSH','OpenCode']));
+});

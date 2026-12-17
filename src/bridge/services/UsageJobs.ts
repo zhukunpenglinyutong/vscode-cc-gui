@@ -48,8 +48,14 @@ function updateFor(raw: unknown) {
   return { phase, updated, sources: progress };
 }
 
-function profileRoot(path: string) {
-  if (!isAbsolute(path)) throw new Error('invalid_profile');
+function profileRoot(resolve: () => string) {
+  let path: string;
+  try { path = resolve(); }
+  catch {
+    // An invalid explicit profile excludes only its own sources. Never try a default account.
+    return null;
+  }
+  if (!isAbsolute(path)) return null;
   try { return realpathSync(path); }
   catch {
     // Keep missing or inaccessible paths distinct. Discovery reports unreadable sources.
@@ -71,9 +77,9 @@ export class UsageJobs {
       if (!execPath || !isAbsolute(execPath)) throw new Error('missing_node');
       const roots = {
         cache: join(this.context.globalStorageUri.fsPath,'usage'),
-        codex: profileRoot(codexConfigDirectory()), claude: profileRoot(claudeConfigDirectory()),
-        gemini: profileRoot(join(homedir(),'.gemini')),
-        dsh: profileRoot(cliHistoryRoot('dsh')), opencode: profileRoot(cliHistoryRoot('opencode')),
+        codex: profileRoot(codexConfigDirectory), claude: profileRoot(claudeConfigDirectory),
+        gemini: profileRoot(() => join(homedir(),'.gemini')),
+        dsh: profileRoot(() => cliHistoryRoot('dsh')), opencode: profileRoot(() => cliHistoryRoot('opencode')),
       };
       const { HOME, USERPROFILE, SystemRoot, TMPDIR, TEMP, TMP, TZ, LANG } = process.env;
       const child = fork(join(this.context.extensionPath,'runtime/usage/job.mjs'),[],{

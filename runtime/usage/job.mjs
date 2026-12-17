@@ -7,7 +7,9 @@ process.once('disconnect',()=>process.exit());
 process.once('message',async input=>{
   const roots=input?.roots;
   try {
-    if(!['cache','claude','codex','gemini','opencode','dsh'].every(k=>typeof roots?.[k]==='string' && isAbsolute(roots[k]))
+    const absolute = value => typeof value === 'string' && isAbsolute(value);
+    if(!absolute(roots?.cache) ||
+      !['claude','codex','gemini','opencode','dsh'].every(k=>roots[k] === null || absolute(roots[k]))
       || input.source!==undefined && !sources.includes(input.source)) throw new Error('invalid_scan');
     await scan(roots,update=>process.send(update),{source:input.source});
   } catch {
