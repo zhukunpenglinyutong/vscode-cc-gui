@@ -1,4 +1,7 @@
 import * as vscode from 'vscode';
+import type { DaemonPool } from '../services/DaemonPool';
+import type { ChatBinding } from '../services/ChatSessions';
+import { requestObject } from '../services/chatRequest';
 import { BridgeContext, BridgeHandler, BridgeMessage } from '../types';
 import { callWindowFunction, parseJson } from './helpers';
 import {
@@ -13,6 +16,22 @@ export type { ProcessSnapshotRow } from './nodeProcessUtils';
 const OWNED_PROCESS_HINTS = ['daemon.js', 'channel-manager.js'];
 
 export class NodeProcessHandler implements BridgeHandler {
+  // The VS Code chat menu can only address the child held by this binding.
+  // Never fall back to the legacy system-wide process scan or PID-based cleanup.
+  static async session(message: BridgeMessage, binding: ChatBinding, pool: DaemonPool) {
+    if (!message.confirmed || message.webview !== binding.page.view || binding.cancelTransition
+      || (binding.provider !== 'claude' && binding.provider !== 'codex')) return false;
+    const data = requestObject(message.content);
+    if (!data) return false;
+    const { action, requestId, id, pid } = data;
+    if (action === 'list' && typeof requestId === 'string' && /^[\w-]{1,96}$/.test(requestId)) {
+      return !!(await message.webview.postMessage({ type: 'chat_process_snapshot', requestId, process: pool.describe(binding) }));
+    }
+    // Restart is lazy: the next request launches a fresh daemon.
+    return (action === 'kill' || action === 'restart') && typeof id === 'string'
+      && typeof pid === 'number' && Number.isSafeInteger(pid) && pid > 0 && pool.stopObserved(binding, id, pid);
+  }
+
   readonly supportedEvents = [
     'get_node_processes',
     'kill_node_process',

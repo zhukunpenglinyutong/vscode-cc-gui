@@ -27,7 +27,7 @@ function send(action: string, attrs: object) {
   return ok ? requestId : undefined;
 }
 
-export function useEcosystem(tab: Tab, engine: string, scope: string) {
+export function useEcosystem(tab: Tab, engine: string, scope: string, enabled = true) {
   const [rows, setRows] = useState<Row[]>([]);
   const [market, setMarket] = useState<Row[]>([]);
   const [draft, setDraft] = useState<{ id?: string; name: string; body: string }>();
@@ -60,6 +60,7 @@ export function useEcosystem(tab: Tab, engine: string, scope: string) {
   }, [tab, engine, scope, cancel]);
 
   useEffect(() => {
+    if (!enabled) return;
     const receive = ({ data }: MessageEvent<unknown>) => {
       const p = pending.current;
       if (!p || !isRecord(data) || data.type !== 'ecosystem_settings_result' || data.requestId !== p.id) return;
@@ -84,7 +85,7 @@ export function useEcosystem(tab: Tab, engine: string, scope: string) {
       window.removeEventListener('message', receive);
       cancel();
     };
-  }, [run, cancel]);
+  }, [run, cancel, enabled]);
 
   return {
     rows, online, market, setMarket, draft, setDraft, busy, error, setError, version,

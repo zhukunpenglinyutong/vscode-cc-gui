@@ -23,7 +23,7 @@ it.each(['claude','codex'])('binds only the %s configuration menu and ignores ol
   });
   await waitFor(() => expect(lines().length).toBeGreaterThan(0));
   reply({});
-  const trigger = view.container.querySelector('.button-area .codicon-vm-connect');
+  const trigger = view.container.querySelector('.button-area-left .codicon-settings');
   if (!trigger) throw new Error('Missing conversation menu');
   fireEvent.click(trigger);
   fireEvent.click(view.getByTestId('config-option-runtime-provider'));

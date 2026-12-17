@@ -292,6 +292,7 @@ export class CodexRuntime {
       return warn(binding, 'Check the Codex access settings before sending.');
     }
     const input = { text:params.text, message:params.text, attachments:params.attachments, model,
+      agent: params.agent, streaming: params.streaming,
       fileTags: params.fileTags, contextBarFile: params.contextBarFile,
       clientMessageId: params.clientMessageId, reasoningEffort: effort || undefined, skills,
       serviceTier: params.codexFastMode === 'fast' ? 'fast' : '', ...options };
@@ -340,6 +341,9 @@ export class CodexRuntime {
     // The native API takes a single IDE block. Keep private selection text
     // out of transcript rows and never forward unverified page-supplied paths.
     const context: Data = { fileTags: params.fileTags, contextBarFile: params.contextBarFile, text: params.text };
+    const prompt = isRecord(params.agent) ? params.agent.prompt : undefined;
+    delete params.agent;
+    delete params.streaming;
     delete params.fileTags;
     delete params.contextBarFile;
     this.enrich(context);
@@ -351,6 +355,12 @@ export class CodexRuntime {
         typeof vscodeContext === 'string' && vscodeContext,
       ].filter(Boolean).join('\n\n');
       if (value) params.additionalContext = { ide_context: { kind: 'application', value } };
+    }
+    if (typeof prompt === 'string' && prompt.trim()) {
+      params.additionalContext = {
+        ...(isRecord(params.additionalContext) ? params.additionalContext : {}),
+        agent_prompt: { kind: 'application', value: prompt },
+      };
     }
     if (params.attachments === undefined) return;
     const files = claudeAttachments(params.attachments);

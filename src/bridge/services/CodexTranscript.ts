@@ -11,6 +11,7 @@ export class CodexTranscript {
   private rows: Data[] = [];
   private readonly items = new Map<string, number>();
   private active?: string;
+  private bufferedFrom?: number;
   private timer?: ReturnType<typeof setTimeout>;
 
   constructor(private readonly binding: ChatBinding, private readonly sequence: () => number) {}
@@ -46,13 +47,15 @@ export class CodexTranscript {
     this.active = id;
     this.items.clear();
     if (prompt) this.rows.push(userRow(prompt));
+    this.bufferedFrom = prompt?.streaming === false ? this.rows.length : undefined;
     this.snapshot();
     this.post('onStreamStart', 'live', '', undefined, id);
   }
 
   private snapshot(sequence = this.sequence()) {
     this.dispose();
-    this.post('updateMessages', JSON.stringify(this.rows), sequence);
+    const visible = this.bufferedFrom === undefined ? this.rows : this.rows.slice(0, this.bufferedFrom);
+    this.post('updateMessages', JSON.stringify(visible), sequence);
   }
 
   dispose() {
@@ -77,6 +80,8 @@ export class CodexTranscript {
     const content = blocks.map(b => typeof b.text === 'string' ? b.text : '').join('');
     this.items.set(key, position);
     this.rows[position] = { type: raw.type, content, raw, timestamp: prior?.timestamp ?? new Date().toISOString() };
+    // Keep approvals live, but defer the transcript until the native turn finishes.
+    if (this.bufferedFrom !== undefined) return;
     this.timer ??= setTimeout(() => this.snapshot(), 32);
   }
 
@@ -84,6 +89,7 @@ export class CodexTranscript {
     if (!this.active) return;
     if (error) this.rows.push({type:'error',content:error,raw:{},timestamp:new Date().toISOString()});
     this.active = undefined;
+    this.bufferedFrom = undefined;
     const seq = this.sequence();
     this.post('onStreamEnd', seq);
     this.snapshot(seq);

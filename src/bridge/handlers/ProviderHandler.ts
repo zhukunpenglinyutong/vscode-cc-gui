@@ -52,7 +52,7 @@ export class ProviderHandler implements BridgeHandler {
     const { event, content, webview } = message;
     const data = requestObject(content);
     if (!data || typeof data.requestId !== 'string' || !/^[a-zA-Z0-9_.-]{1,128}$/.test(data.requestId)) return false;
-    const { requestId, provider, supplierId, sessionId, bindingToken } = data;
+    const { requestId, provider, supplierId, sessionId, bindingToken, thinkingEnabled } = data;
     if (provider !== 'claude' && provider !== 'codex') return false;
     const respond = (result: object) => callWindowFunction(webview, 'onSessionSuppliers', { requestId, provider, ...result });
     try {
@@ -60,11 +60,12 @@ export class ProviderHandler implements BridgeHandler {
         || !trustedClaudeDirectory(binding.workspace,binding.cwd,vscode.workspace.isTrusted)) throw new Error('invalid_owner');
       if (event === 'get_session_suppliers') respond(service.menu(binding,busy));
       else {
-        if (event !== 'set_session_supplier' || !validProviderId(supplierId) || data.thinkingEnabled !== undefined
+        if (event !== 'set_session_supplier' || !validProviderId(supplierId)
+          || (thinkingEnabled !== undefined && typeof thinkingEnabled !== 'boolean')
           || typeof bindingToken !== 'string' || (sessionId !== null && typeof sessionId !== 'string')) {
           throw new Error('invalid_choice');
         }
-        respond(service.menu(binding,busy,{ id:supplierId, token:bindingToken, session:sessionId }));
+        respond(service.menu(binding,busy,{ id:supplierId, token:bindingToken, session:sessionId, thinkingEnabled }));
       }
       return true;
     } catch {

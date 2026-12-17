@@ -56,6 +56,7 @@ export class SessionSuppliers {
   restore(binding: ChatBinding) {
     if (binding.provider !== 'claude' && binding.provider !== 'codex') return;
     binding.supplierId = undefined;
+    binding.claudeThinking = undefined;
     this.menus.delete(binding);
     try {
       binding.supplierId = bookmark(this.context,binding)?.id;
@@ -71,7 +72,7 @@ export class SessionSuppliers {
     if (!before?.id) remember(before,binding.supplierId);
   }
 
-  menu(binding: ChatBinding, busy: boolean, choice?: { id:string; token:string; session:string | null }) {
+  menu(binding: ChatBinding, busy: boolean, choice?: { id:string; token:string; session:string | null; thinkingEnabled?:boolean }) {
     const { provider, sessionId, page } = binding;
     if (provider !== 'claude' && provider !== 'codex') throw new Error('unsupported_supplier');
     const catalog = supplierCatalog(provider);
@@ -87,13 +88,20 @@ export class SessionSuppliers {
     const id = choice?.id ?? (binding.supplierId || catalog.current);
     if (choice) checkedRoute(catalog,id);
     const display = provider === 'claude' ? claudeDisplay(catalog,id) : {};
-    const version = choice ? remember(before,id) : before?.snapshot.version;
+    const toggle = choice?.thinkingEnabled;
+    if (toggle !== undefined && (provider !== 'claude' || id !== binding.supplierId)) {
+      throw new Error('invalid_thinking_target');
+    }
+    const version = choice && toggle === undefined ? remember(before,id) : before?.snapshot.version;
+    if (id !== binding.supplierId) binding.claudeThinking = undefined;
+    if (toggle !== undefined) binding.claudeThinking = toggle;
     binding.supplierId = id;
     const token = fresh && !choice ? prior.token : randomUUID();
     this.menus.set(binding, { token, view:page.view, session:sessionId, version:catalog.version,
       nativeVersion:catalog.nativeVersion, expires:Date.now()+300000, root, bookmark:version });
     return { sessionId:sessionId || null, bindingToken:token, suppliers:catalog.suppliers, supplierId:id,
-      busy, activeSupplierId:busy ? binding.activeSupplier?.supplierId : id, ...display };
+      busy, activeSupplierId:busy ? binding.activeSupplier?.supplierId : id, ...display,
+      ...(provider === 'claude' && binding.claudeThinking !== undefined && { thinkingEnabled:binding.claudeThinking }) };
   }
 }
 

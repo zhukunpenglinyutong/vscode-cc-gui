@@ -1,5 +1,9 @@
 {
   "chatPreferences": {
+    "restartConfirm": "重启会中断当前会话正在执行的任务。下次请求时会自动启动新进程。继续吗？",
+    "sessionProcesses": "当前会话 · {{total}} 个进程",
+    "showThinking": "显示思考",
+    "thinkingHint": "仅控制思考摘要的显示。推理强度在模型菜单中设置。",
     "title": "显示与通知",
     "zoom": "消息缩放",
     "retry": "未能确认更改，请重新打开设置后重试。",

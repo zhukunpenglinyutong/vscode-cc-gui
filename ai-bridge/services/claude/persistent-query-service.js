@@ -129,7 +129,7 @@ function resolveThinkingTokens(params, settings) {
     || 10000;
 
   if (params.disableThinking === true) return 0;
-  if (alwaysThinkingEnabled) return configuredMax;
+  if (params.disableThinking === false || alwaysThinkingEnabled) return configuredMax;
   return undefined;
 }
 
@@ -291,9 +291,7 @@ async function buildRequestContext(params, withAttachments, overrides = {}) {
   const runtimeSignature = buildRuntimeSignature(
     options, systemPromptAppend, streamingEnabled, runtimeSessionEpoch, modelId, supplier?.revision ?? params.supplierRevision
   );
-  console.log('[LIFECYCLE] buildRequestContext sessionId=' + (requestedSessionId || '(new)')
-    + ' epoch=' + (runtimeSessionEpoch || '(none)')
-    + ' signature=' + runtimeSignature);
+  console.log('[LIFECYCLE] buildRequestContext');
 
   return {
     requestedSessionId,

@@ -32,6 +32,7 @@ export interface ChatBinding {
   dshPreset?: string;
   cliOptionPending?: boolean;
   claudeUltracode?: boolean;
+  claudeThinking?: boolean;
   codexArchived?: boolean;
   codexFastMode?: 'normal' | 'fast';
   cancelTransition?: () => void;

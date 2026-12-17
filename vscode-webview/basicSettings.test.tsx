@@ -104,3 +104,30 @@ it('offers Follow VS Code and waits for the host before replacing a manual selec
   expect(language.textContent).toBe('English');
   expect(localStorage.getItem('languageSelectionMode')).toBe('manual');
 });
+
+it('shares the confirmed streaming preference with the quick menu and preserves it on conflict', async () => {
+  const { StreamingOption } = await import('./QuickSettings');
+  const view = render(<StreamingOption label="Stream" icon="codicon-sync" defaultChecked onMouseEnter={() => {}} />);
+  const latest = () => {
+    const raw = sent.mock.calls.at(-1)?.[0] ?? '';
+    expect(raw).toMatch(/^basic_settings:/);
+    const item: unknown = JSON.parse(raw.slice(raw.indexOf(':') + 1));
+    if (!isRecord(item)) throw Error('Malformed request');
+    return item;
+  };
+  const confirm = (fields: object) => act(() => {
+    window.dispatchEvent(new MessageEvent('message', {
+      data: { type: 'basic_settings_result', values, ok: true, ...fields },
+    }));
+  });
+  confirm({ ...latest(), revision: 'r' });
+  const toggle = view.getByRole('switch');
+  fireEvent.click(toggle);
+  const save = latest();
+  expect(save).toMatchObject({ key: 'streamingEnabled', revision: 'r', value: false });
+  confirm({ ...save, requestId: 'other', values: { ...values, streamingEnabled: false } });
+  expect(toggle.getAttribute('aria-checked')).toBe('true');
+  confirm({ ...save, ok: false, reason: 'conflict' });
+  expect(toggle.getAttribute('aria-checked')).toBe('true');
+  expect(toggle.hasAttribute('disabled')).toBe(true);
+});

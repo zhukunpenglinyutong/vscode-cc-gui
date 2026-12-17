@@ -740,6 +740,10 @@ export class BridgeServer {
           const action = handler.handle(incoming, binding);
           if (action !== undefined) return incoming.reply?.(await action);
         }
+        if (incoming.event === 'chat_process') {
+          const ok = await NodeProcessHandler.session(incoming, binding, this._daemons);
+          return incoming.reply?.(ok, ok ? 'accepted' : 'refresh_processes');
+        }
         const usage = (this._localUsage ??= new LocalUsageHandler(this.context)).handle(incoming);
         if (usage !== undefined) return incoming.reply?.(await usage);
         if (incoming.event === 'get_session_suppliers' || incoming.event === 'set_session_supplier') {

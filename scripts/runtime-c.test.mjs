@@ -125,6 +125,15 @@ test('freeze only trusted Claude settings and reject stale or out-of-root worksp
   assert.equal(params.projectTrusted, true);
   assert.equal(params.streaming, true);
   assert.equal(params.ultracode, false);
+  const off = { reasoningEffort: 'high' };
+  assert.ok(prepareClaudeRuntime({ ...binding, claudeThinking: false }, off, true, true));
+  assert.equal(off.disableThinking, true);
+  assert.equal(off.reasoningEffort, undefined);
+  const on = {};
+  assert.ok(prepareClaudeRuntime({ ...binding, claudeThinking: true }, on, true, true));
+  assert.equal(on.disableThinking, false);
+  assert.equal(on.reasoningEffort, 'low');
+  assert.equal(params.disableThinking, undefined);
   assert.equal(chatRequest('send_message', '{"text":"x","claudeUltracode":"yes"}', binding), undefined);
   assert.equal(prepareClaudeRuntime(binding, { permissionMode: 'unknown' }, true, true), false);
   const manifest = join(base, '.codemoss/dependencies/claude-sdk/node_modules/@anthropic-ai/claude-agent-sdk/manifest.json');

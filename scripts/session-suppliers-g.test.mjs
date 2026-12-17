@@ -272,3 +272,31 @@ test('Codex native fallback never authorizes a managed fragment to select a shel
   change(section => { section.providers.demo.configToml = 'model_provider="relay"'; });
   assert.equal((await menu(p)).suppliers.find(row => row.id === 'demo').available, false);
 });
+
+test('thinking follows the acknowledged Claude session only and never overwrites the supplier', async t => {
+  const { page, unchanged } = await fixture(t);
+  const a = await page(), b = await page();
+  const first = await menu(a);
+  assert.equal(typeof first.thinkingEnabled, 'boolean');
+  const toggle = { ...choose(first, first.supplierId), thinkingEnabled: !first.thinkingEnabled };
+  assert.ok((await menu(a, { ...toggle, supplierId: 'demo' })).error);
+  assert.ok((await menu(b, toggle)).error);
+  assert.equal((await menu(a, toggle)).thinkingEnabled, !first.thinkingEnabled);
+  assert.ok((await menu(a, toggle)).error);
+  assert.equal((await menu(b)).thinkingEnabled, first.thinkingEnabled);
+  const current = await menu(a);
+  assert.equal(current.thinkingEnabled, !first.thinkingEnabled);
+  assert.equal(current.supplierId, first.supplierId);
+  unchanged();
+});
+
+test('Codex rejects Claude thinking changes without altering model effort or supplier', async t => {
+  const { page, unchanged } = await fixture(t, 'codex');
+  const a = await page();
+  const first = await menu(a);
+  const effort = a.binding().effort;
+  assert.ok((await menu(a, { ...choose(first, first.supplierId), thinkingEnabled: false })).error);
+  assert.equal(a.binding().effort, effort);
+  assert.equal((await menu(a)).supplierId, first.supplierId);
+  unchanged();
+});

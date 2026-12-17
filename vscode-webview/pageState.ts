@@ -18,6 +18,7 @@ export interface QueueEdit {
 }
 
 interface PageDraft {
+  showThinking: boolean;
   queue: QueuedMessage[];
   queueEdit: QueueEdit | null;
   handoff: QueuedMessage | null;

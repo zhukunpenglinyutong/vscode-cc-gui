@@ -13,7 +13,8 @@ it('closes unadapted writes and channel pickers at their actual controls', async
   const view = render(<App />, { wrapper: Providers });
   await act(async () => {});
   expect(view.container.querySelector('.submit-button')).toBeTruthy();
-  expect(view.container.querySelector('.codicon-settings,.enhance-prompt-button')).toBeNull();
+  expect(view.container.querySelector('.button-area-left .codicon-settings')).toBeTruthy();
+  expect(view.container.querySelector('.enhance-prompt-button')).toBeNull();
   expect(view.container.querySelector('.header-right .codicon-settings-gear')).toBeTruthy();
   expect(view.container.querySelector('.sdk-install-btn')).toBeNull();
   expect(view.container.querySelector('.button-area')?.getAttribute('data-provider')).toBe('claude');

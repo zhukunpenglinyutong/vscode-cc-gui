@@ -1,3 +1,4 @@
+import { randomUUID } from 'crypto';
 import type { ChildProcess } from 'child_process';
 import type { ChatBinding } from './ChatSessions';
 import { isRecord } from './fileUndoPlan';
@@ -45,6 +46,8 @@ function decode(text: string): DaemonPacket | undefined {
 
 interface Connection {
   child: ChildProcess;
+  startedAt: number;
+  observation?: { id: string; work: string; view: object };
   owner: Owner;
   pending: Set<string>;
   confirmations: Set<string>;
@@ -89,6 +92,44 @@ export class DaemonPool {
   ) {}
 
   pid(owner: ChatBinding) { return this.current.get(owner)?.child.pid; }
+
+  describe(owner: ChatBinding) {
+    const connection = this.current.get(owner);
+    if (!connection?.child.pid) return null;
+    const { child, pending, controls, startedAt } = connection;
+    const view = owner.page.view;
+    // Reused PIDs and a new turn on the same daemon both invalidate a confirmation.
+    const work = JSON.stringify([[...pending], [...controls.keys()], owner.followUpId, owner.sessionId]);
+    if (connection.observation?.work !== work || connection.observation.view !== view) {
+      connection.observation = { id: randomUUID(), work, view };
+    }
+    return { id: connection.observation.id, pid: child.pid, provider: owner.provider,
+      startedAt, activeRequestCount: pending.size + Number(!!owner.followUpId) };
+  }
+
+  stopObserved(owner: ChatBinding, id: string, pid: number) {
+    const connection = this.current.get(owner);
+    const current = this.describe(owner);
+    if (!connection || !current || current.id !== id || current.pid !== pid || connection.child.killed) return false;
+    const { child } = connection;
+    if (!child.kill()) return false;
+    this.fail(connection);
+    // A signal only acknowledges delivery. Watch the exact child, including
+    // the pool's five-second forced shutdown, before confirming completion.
+    return new Promise<boolean>(resolve => {
+      const exited = () => finish(true);
+      const timer = setTimeout(() => finish(false), 7000);
+      function finish(ok: boolean) {
+        clearTimeout(timer);
+        child.off('exit', exited);
+        child.off('close', exited);
+        resolve(ok);
+      }
+      child.once('exit', exited);
+      child.once('close', exited);
+      if (child.exitCode != null || child.signalCode != null) exited();
+    });
+  }
 
   // Settings apply to the next daemon. Do not kill a turn from a different tab.
   invalidate(busy: (owner: Owner) => boolean) {
@@ -152,7 +193,10 @@ export class DaemonPool {
       }
       if (isRecord(packet) && typeof packet.id === 'string' && packet.method !== 'heartbeat' && packet.method !== 'status') {
         if (connection.idleToken) this.respondToIdle(connection, false);
-        if (typeof packet.method === 'string' && !outOfBand.has(packet.method)) pending.add(packet.id);
+        if (typeof packet.method === 'string' && !outOfBand.has(packet.method)) {
+          connection.observation = undefined;
+          pending.add(packet.id);
+        }
         if (packet.confirm === true && (packet.method === 'claude.send' || packet.method === 'claude.sendWithAttachments')) {
           confirmations.add(packet.id);
         }
@@ -228,7 +272,7 @@ export class DaemonPool {
 
   private watch(owner: Owner, child: ChildProcess): Connection {
     const connection: Connection = {
-      child, owner, pending: new Set(), confirmations: new Set(), controls: new Map(), lastToken: 0,
+      child, owner, startedAt: Date.now(), pending: new Set(), confirmations: new Set(), controls: new Map(), lastToken: 0,
     };
     this.current.set(owner, connection);
     const fail = () => this.fail(connection);

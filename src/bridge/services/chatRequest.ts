@@ -48,7 +48,8 @@ function validSend(data: Record<string, unknown>, multimodal: boolean) {
   if (data.fileTags != null && (!Array.isArray(data.fileTags) || !data.fileTags.every((item: unknown) =>
     isRecord(item) && typeof item.displayPath === 'string' && typeof item.absolutePath === 'string'))) return false;
   if (data.agent != null && (!isRecord(data.agent) || typeof data.agent.name !== 'string'
-    || (data.agent.prompt !== undefined && typeof data.agent.prompt !== 'string'))) return false;
+    || (data.agent.prompt !== undefined && (typeof data.agent.prompt !== 'string'
+      || data.agent.prompt.length > 100000 || data.agent.prompt.includes('\0'))))) return false;
   if (!multimodal) return data.attachments === undefined;
   return Array.isArray(data.attachments) && data.attachments.length > 0 && data.attachments.every((item: unknown) =>
     isRecord(item) && typeof item.fileName === 'string' && typeof item.mediaType === 'string'
@@ -91,7 +92,11 @@ export function chatRequest(event: string, content: string, binding: ChatBinding
     params.text ??= params.message;
     params.message = params.text;
     if (typeof data.streaming === 'boolean') params.streaming = data.streaming;
-    for (const key of ['agent', 'attachments', 'fileTags']) if (data[key]) params[key] = data[key];
+    if (isRecord(data.agent)) {
+      const { id, name, prompt } = data.agent;
+      params.agent = { name, ...(typeof id === 'string' && { id }), ...(typeof prompt === 'string' && { prompt }) };
+    }
+    for (const key of ['attachments', 'fileTags']) if (data[key]) params[key] = data[key];
     if (provider === 'gemini' && data.geminiSandbox !== undefined) params.geminiSandbox = data.geminiSandbox;
     if (provider === 'omp' && data.ompApprovalMode !== undefined) params.ompApprovalMode = data.ompApprovalMode;
     if (provider === 'dsh') {

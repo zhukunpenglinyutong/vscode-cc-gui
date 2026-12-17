@@ -1,5 +1,9 @@
 {
   "chatPreferences": {
+    "restartConfirm": "Stop this chat’s daemon and start a new one on the next request? This interrupts the current turn.",
+    "sessionProcesses": "This chat · {{total}}",
+    "showThinking": "Show thinking",
+    "thinkingHint": "Show reasoning summaries. Change reasoning effort in the model menu.",
     "title": "Display and notifications",
     "zoom": "Message zoom",
     "retry": "Change unconfirmed. Reopen settings and try again.",

@@ -94,7 +94,6 @@ function buildIDEContextPrompt(openedFiles, agentPrompt = null) {
 
   if (agentPrompt && typeof agentPrompt === 'string' && agentPrompt.trim() !== '') {
     console.log('[Agent] [OK] buildIDEContextPrompt: Adding agent prompt to system context');
-    console.log('[Agent] [OK] Agent prompt preview:', agentPrompt.length > 100 ? agentPrompt.substring(0, 100) + '...' : agentPrompt);
     prompt += '\n\n## Agent Role and Instructions\n\n';
     prompt += 'You are acting as a specialized agent with the following role and instructions:\n\n';
     prompt += agentPrompt.trim();

@@ -1,4 +1,10 @@
 {
+  "chatPreferences": {
+    "restartConfirm": "重新啟動會中斷目前對話正在執行的工作。下次請求時會自動啟動新處理程序。要繼續嗎？",
+    "sessionProcesses": "目前對話 · {{total}} 個處理程序",
+    "showThinking": "顯示思考",
+    "thinkingHint": "僅控制思考摘要的顯示。推理強度在模型選單中設定。"
+  },
   "startupHistory": {
     "unloaded": "此還原工作階段的歷史訊息尚未載入。",
     "loading": "正在載入工作階段歷史…",

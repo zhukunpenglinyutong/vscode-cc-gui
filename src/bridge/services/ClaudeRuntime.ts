@@ -92,6 +92,10 @@ export function prepareClaudeRuntime(
   const effort = params.reasoningEffort ?? binding.effort;
   if (typeof effort === 'string' && efforts.has(effort)) params.reasoningEffort = effort;
   else delete params.reasoningEffort;
+  if (binding.claudeThinking !== undefined) {
+    params.disableThinking = !binding.claudeThinking;
+    if (!binding.claudeThinking) delete params.reasoningEffort;
+  }
   if (attachments) params.attachments = attachments;
   Object.assign(params, {
     cwd, workspacePath: cwd, projectTrusted: true, permissionMode, ultracode,
