@@ -2,15 +2,14 @@
 import assert from 'node:assert/strict';
 import { spawnSync, execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, copyFileSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
-import { dirname, join, resolve, sep, delimiter } from 'node:path';
+import { copyFileSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { dirname, join, resolve, sep } from 'node:path';
 import { sessionProfile } from '../test/session-profile.mjs';
 import { installCliF } from '../test/cli-f.mjs';
+import { checkDesktopExit, desktopOptions } from './desktop-platform.mjs';
 import manifest from '../../package.json' with { type: 'json' };
 
-const unzip = process.platform === 'win32' ? process.env.PATH.split(delimiter)
-  .map(dir => join(dir, 'unzip.exe')).find(file => existsSync(file)) : 'unzip';
-assert.ok(unzip, 'unzip must be on PATH');
+const { reader:[extractor, readFlag], launchArgs } = desktopOptions(process.platform, process.env);
 const inputs = process.argv.slice(2).map(name => realpathSync(resolve(name)));
 assert.ok([2,4].includes(inputs.length), 'Expected Code executable, candidate and optionally old + repair VSIX');
 const [code, candidate, old, repair] = inputs;
@@ -47,16 +46,11 @@ function setup() {
 
 function run(args, extra = {}) {
   const child = spawnSync(code, args, { cwd, env: { ...env, ...extra }, timeout: 90000, encoding:'utf8' });
-  if (child.error) throw child.error;
-  if (child.status !== 0) {
-    // Only test-driver assertion names and source locations are suitable for CI.
-    const frame = child.stdout.concat(child.stderr).match(/probe\.cjs:\d+:\d+/)?.[0];
-    throw new Error('VS Code failed at ' + (frame ?? 'launch or install') + ' with exit ' + child.status);
-  }
+  checkDesktopExit(child, extra.ELECTRON_RUN_AS_NODE ? 'install' : 'launch');
 }
 
 function install(archive) {
-  const read = file => execFileSync(unzip, ['-p',archive,'extension/' + file], { cwd, env, maxBuffer:32*1024*1024 });
+  const read = file => execFileSync(extractor, [readFlag,archive,'extension/' + file], { cwd, env, maxBuffer:32*1024*1024 });
   const pkg = JSON.parse(read('package.json'));
   assert.equal(pkg.name, manifest.name);
   assert.equal(pkg.publisher, manifest.publisher);
@@ -76,7 +70,7 @@ try {
   for (const archive of old ? [old,repair,candidate,repair] : [candidate]) {
     const folder = install(archive);
     rmSync(result, { force:true });
-    const args = [...codeArgs, '--skip-welcome', '--skip-release-notes', '--disable-updates', '--disable-workspace-trust',
+    const args = [...codeArgs, ...launchArgs, '--skip-welcome', '--skip-release-notes', '--disable-updates', '--disable-workspace-trust',
       '--disable-gpu', '--disable-telemetry', '--new-window', '--extensionDevelopmentPath=' + driver,
       '--extensionTestsPath=' + join(driver,'probe.cjs'), cwd];
     const probe = { CCGUI_EXPECTED_EXTENSION: folder, CCGUI_TEST_CANDIDATE: archive === candidate ? 'yes' : 'no' };
