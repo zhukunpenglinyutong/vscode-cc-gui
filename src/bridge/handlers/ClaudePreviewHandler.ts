@@ -48,7 +48,7 @@ export function previewRoute(message: BridgeMessage, binding: ChatBinding, cli: 
       binding.codexFastMode = content;
       return true;
     }
-    if (!shared.has(event) && !['set_model','set_reasoning_effort','open_browser','load_session',
+    if (!shared.has(event) && !['open_browser','load_session',
       'open_file','open_class','list_files','resolve_file_path','resolve_drop_paths','refresh_slash_commands'].includes(event)) return false;
   }
   if (event === 'sync_loading_state' && !content) {
@@ -78,8 +78,7 @@ export function previewRoute(message: BridgeMessage, binding: ChatBinding, cli: 
     binding.mode = content;
     return true;
   }
-  if (event === 'set_reasoning_effort' && (['low','medium','high','xhigh','max'].includes(content)
-    || (binding.provider === 'codex' && content === 'ultra'))) {
+  if (event === 'set_reasoning_effort' && ['low','medium','high','xhigh','max'].includes(content)) {
     binding.effort = content;
     return true;
   }

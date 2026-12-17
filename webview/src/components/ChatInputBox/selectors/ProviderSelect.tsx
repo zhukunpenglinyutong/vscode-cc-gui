@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { AVAILABLE_PROVIDERS } from '../types';
 import { ProviderModelIcon } from '../../shared/ProviderModelIcon';
 import { useDropdownPosition } from '../../../hooks/useDropdownPosition';
-import { useHiddenCliProviders } from '../../../hooks/useCliProviderVisibility';
+import { useVisibleProviders } from '../../../hooks/useCliProviderVisibility';
 import { CodexQuotaSubmenu } from './CodexQuotaSubmenu';
 import { GeminiQuotaSubmenu } from './GeminiQuotaSubmenu';
 import { hasProviderQuota, ProviderOptionRow, type QuotaProvider } from './ProviderOptionRow';
@@ -55,9 +55,7 @@ export const ProviderSelect = ({ value, onChange, compact = false, onOpenCliSett
   const currentProvider = AVAILABLE_PROVIDERS.find(p => p.id === value) || AVAILABLE_PROVIDERS[0];
   // Hidden CLI providers stay usable when already active; they are only
   // removed from the switcher menu below.
-  const hiddenProviders = useHiddenCliProviders();
-  const visibleProviders = AVAILABLE_PROVIDERS.filter((p) => window.__ccguiPageState
-    ? p.id === 'claude' || p.id === 'codex' || !!window.__ccguiCliModes?.[p.id] : !hiddenProviders.has(p.id));
+  const visibleProviders = useVisibleProviders();
 
   // Helper function to get translated provider label
   const getProviderLabel = (providerId: string) => {

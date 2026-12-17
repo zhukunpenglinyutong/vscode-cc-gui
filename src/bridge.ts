@@ -133,7 +133,8 @@ export class BridgeServer {
       data => this._runtimeContext.enrichSendParams(data, {
         includeEditorContext: this._settingsStore.getAutoOpenFileEnabled(),
       }), () => this._settingsStore.getPermissionDialogTimeoutSeconds() * 1000,
-      this._fileUndo, this._diffService, () => this._providerStore.isCodexLocalConfigAuthorized());
+      this._fileUndo, this._diffService, () => this._providerStore.isCodexLocalConfigAuthorized(),
+      this.context.workspaceState);
   }
   private _reviews?: MarkdownReviews;
   get reviews() {
@@ -679,7 +680,8 @@ export class BridgeServer {
     if (workspace === this._workspacePath) return;
     this._workspacePath = workspace;
     for (const binding of this._sessions.pages) {
-      this._switch(binding, binding.provider, { workspace, cwd: this._state('working_directory', '') || workspace });
+      const next = this._switch(binding, binding.provider, { workspace, cwd: this._state('working_directory', '') || workspace });
+      if (this._preview && next.provider === 'codex') this._codex.options(next);
     }
   }
 

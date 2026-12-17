@@ -36,7 +36,10 @@ npm --prefix webview ci
 npm run package
 ```
 
-以后打包只需运行 `npm run package`。命令会完成类型检查、测试、构建和包内运行验证，将 `vscode-cc-gui-<版本号>.vsix` 放在仓库根目录。同一版本重复打包会自动加上 `-2`、`-3` 等序号，保留原文件。
+- 本地试用时运行 `npm run package:fast`。它构建一次并检查 VSIX 文件清单，跳过全量检查和解包后的运行验证。
+- 发布前运行 `npm run package`。它执行完整的类型检查、测试和构建，再解包验证扩展及其运行环境。
+
+两条命令都会在仓库根目录生成 `vscode-cc-gui-<版本号>.vsix`。同一版本重复打包会自动加上 `-2`、`-3` 等序号，保留原文件。
 
 单独运行检查和构建可用 `npm run check`。在 macOS 上运行 `npm run try:center`，可在独立的 VS Code 窗口中测试当前版本序号最大的包。详见[自测指南](./scripts/upstream/verify-settings-center.md)。
 

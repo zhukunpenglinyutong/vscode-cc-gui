@@ -36,7 +36,10 @@ npm --prefix webview ci
 npm run package
 ```
 
-For subsequent builds, run `npm run package`. It runs the type checks, tests and build, then verifies the VSIX and its runtime before saving `vscode-cc-gui-<version>.vsix` in the repository root. Repeat builds of the same version add `-2`, `-3`, and so on to preserve previous packages. Use `npm run check` for verification without packaging.
+- For local testing, run `npm run package:fast`. It builds once and checks the VSIX file list, skipping the full test suite and runtime verification.
+- Before release, run `npm run package`. It runs the full type checks, tests and build, then extracts the VSIX to verify the packaged extension and its runtime.
+
+Both commands save `vscode-cc-gui-<version>.vsix` in the repository root. Repeat builds of the same version add `-2`, `-3`, and so on to preserve previous packages. Use `npm run check` for verification without packaging.
 
 On macOS, `npm run try:center` installs the latest build of the current version in a new VS Code profile with temporary CLI settings and sample projects. See the [test guide](./scripts/upstream/verify-settings-center.md) for details.
 

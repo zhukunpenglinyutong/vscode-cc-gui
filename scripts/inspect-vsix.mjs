@@ -7,11 +7,10 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { posix } from 'node:path';
 import { createRequire } from 'node:module';
-import { checkEntries } from './vsix.mjs';
+import { checkArchiveEntries } from './vsix.mjs';
 
 const archive = resolve(process.argv[2]);
-const entries = execFileSync('unzip', ['-Z1', archive], { encoding: 'utf8' }).trim().split(/\r?\n/);
-checkEntries(entries);
+const entries = checkArchiveEntries(archive);
 
 async function inspectWebview(cwd) {
   const { init, parse } = createRequire(new URL('../webview/package.json', import.meta.url))('es-module-lexer');

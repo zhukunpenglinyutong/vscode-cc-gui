@@ -1,5 +1,10 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { copyFileSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { delimiter, join } from 'node:path';
 import test from 'node:test';
+import manifest from '../package.json' with { type: 'json' };
+import { repairProfile } from './test/repair-profile.mjs';
 import { checkEntries } from './vsix.mjs';
 
 const runtime = [
@@ -18,6 +23,40 @@ const runtime = [
   'ai-bridge/node_modules/sql.js/package.json', 'ai-bridge/node_modules/sql.js/dist/sql-wasm.js',
   'ai-bridge/node_modules/sql.js/dist/sql-wasm.wasm',
 ].map(file => 'extension/' + file);
+
+test('package:fast checks the file list without extracting, preserves earlier builds and rejects incomplete packages', t => {
+  const { root, env } = repairProfile();
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  mkdirSync(join(root, 'scripts'));
+  for (const script of ['package-preview.mjs', 'inspect-vsix.mjs', 'vsix.mjs']) {
+    copyFileSync(new URL(script, import.meta.url), join(root, 'scripts', script));
+  }
+  writeFileSync(join(root, 'package.json'), JSON.stringify(manifest));
+  writeFileSync(join(root, 'README.md'), 'Preview');
+  // The stand-in archive is a list of paths. Only listing it is allowed.
+  writeFileSync(join(root, 'vsce'), `#!/bin/sh
+while [ "$#" -gt 0 ] && [ "$1" != "--out" ]; do shift; done
+cp entries.txt "$2"
+`, { mode: 0o755 });
+  writeFileSync(join(root, 'unzip'), '#!/bin/sh\n[ "$1" = "-Z1" ] && cat "$2"\n', { mode: 0o755 });
+  env.PATH = root + delimiter + env.PATH;
+  const run = (...args) => spawnSync('npm', ['run', 'package:fast', '--', ...args], { cwd: root, env, encoding: 'utf8' });
+  const name = `${manifest.name}-${manifest.version}`;
+  writeFileSync(join(root, name + '.vsix'), 'original');
+  writeFileSync(join(root, 'entries.txt'), runtime.join('\n'));
+  const result = run();
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(readFileSync(join(root, name + '-2.vsix'), 'utf8'), runtime.join('\n'));
+  assert.match(run(name + '.vsix').stderr, /Refusing to overwrite/);
+  assert.equal(readFileSync(join(root, name + '.vsix'), 'utf8'), 'original');
+
+  writeFileSync(join(root, 'entries.txt'), 'extension/package.json');
+  const incomplete = run('incomplete.vsix');
+  assert.notEqual(incomplete.status, 0);
+  assert.match(incomplete.stderr, /Missing dist\/extension\.js/);
+  assert.equal(readdirSync(root).includes('incomplete.vsix'), false);
+  assert.deepEqual(readdirSync(join(root, 'scripts')).filter(file => file.startsWith('vsix-')), []);
+});
 
 test('VSIX requires the complete standalone runtime', () => {
   checkEntries(runtime);

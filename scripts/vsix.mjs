@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { readdirSync } from 'node:fs';
 import manifest from '../package.json' with { type: 'json' };
 
@@ -37,6 +38,12 @@ const required = [
   'ai-bridge/node_modules/sql.js/dist/sql-wasm.js',
   'ai-bridge/node_modules/sql.js/dist/sql-wasm.wasm',
 ];
+
+export function checkArchiveEntries(archive) {
+  const entries = execFileSync('unzip', ['-Z1', archive], { encoding: 'utf8' }).trim().split(/\r?\n/);
+  checkEntries(entries);
+  return entries;
+}
 
 export function checkEntries(entries) {
   const files = new Set(entries);

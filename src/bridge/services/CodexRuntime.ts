@@ -15,6 +15,7 @@ import { claudeAttachments, trustedClaudeDirectory } from './ClaudeRuntime';
 import { CodexInteractions } from './CodexInteractions';
 import { CodexTranscript } from './CodexTranscript';
 import { CodexModes, effectiveSettings } from './CodexModes';
+import { CodexPreferences, validCodexEffort } from './CodexPreferences';
 import type { FileUndoService } from './FileUndoService';
 import type { DiffService } from './DiffService';
 import { CodexCatalog } from './CodexCatalog';
@@ -98,8 +99,9 @@ export class CodexRuntime {
   constructor(private readonly sessions: ChatSessions, private readonly pool: DaemonPool,
     private readonly extension: string, private readonly node: () => string | undefined,
     private readonly sequence: () => number, private readonly enrich: (data: Data) => void,
-    private readonly dialogTimeout: () => number, undo: FileUndoService, diff: DiffService, authorized: () => boolean) {
-    this.modes = new CodexModes(this.call, this.run.bind(this), undo, diff);
+    private readonly dialogTimeout: () => number, undo: FileUndoService, diff: DiffService, authorized: () => boolean,
+    workspaceState: vscode.Memento) {
+    this.modes = new CodexModes(this.call, this.run.bind(this), undo, diff, new CodexPreferences(workspaceState));
     this.catalog = new CodexCatalog(this.call, authorized);
   }
 
@@ -239,11 +241,11 @@ export class CodexRuntime {
   }
 
   options(binding: ChatBinding) {
+    this.modes.restore(binding);
     callWindowFunction(binding.page.view, 'applyBackendTabState', {
       provider: binding.provider, model: binding.model, permissionMode: binding.mode,
       reasoningEffort: binding.effort, codexFastMode: binding.codexFastMode ?? 'normal',
     });
-    this.modes.restore(binding);
   }
 
   restore(binding: ChatBinding) {
@@ -276,7 +278,7 @@ export class CodexRuntime {
     const model = params.model || binding.model;
     if (typeof model !== 'string' || /[\s\x00-\x1F]/.test(model)) return false;
     const effort = params.reasoningEffort ?? binding.effort;
-    if (typeof effort !== 'string' || !['','low','medium','high','xhigh','max','ultra'].includes(effort)) return false;
+    if (effort !== '' && !validCodexEffort(effort)) return false;
     const skills = this.catalog.skills(binding, params.skills);
     if (!skills || !this.catalog.allowsEffort(binding, model, effort)) {
       return warn(binding, 'Refresh the Codex catalog and check the selected model and skills.');

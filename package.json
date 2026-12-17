@@ -306,6 +306,7 @@
     "test:bridge": "node scripts/check.mjs --bridge",
     "check": "node scripts/check.mjs",
     "package": "npm run check && node scripts/package-preview.mjs",
+    "package:fast": "node scripts/package-preview.mjs --fast",
     "package:center": "npm run package",
     "package:preview": "npm run package",
     "check:baseline": "node scripts/upstream/rollback.mjs check",

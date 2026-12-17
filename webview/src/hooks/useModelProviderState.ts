@@ -132,7 +132,8 @@ export function useModelProviderState({ addToast, t }: UseModelProviderStateOpti
 
   // ── Provider-specific sub-hooks ──
   const claude = useClaudeProvider();
-  const codex = useCodexProvider();
+  const codexSaveFailed = useCallback(() => addToast(t('toast.codexSettingsUpdateFailed'), 'error'), [addToast, t]);
+  const codex = useCodexProvider(window.__ccguiPageState && currentProvider === 'codex' ? codexSaveFailed : undefined);
   const grok = useGrokProvider();
   const kimi = useKimiProvider();
   const miniMax = useMiniMaxProvider();
@@ -560,6 +561,10 @@ export function useModelProviderState({ addToast, t }: UseModelProviderStateOpti
   }, [codexCollaborationMode, codexApprovalPreset, codexPermissionMode, submitCodexSettings, setCodexSandboxSelection, setCodexSandboxSource]);
 
   const handleModelSelect = useCallback((modelId: string) => {
+    if (window.__ccguiPageState && currentProvider === 'codex') {
+      void changeCliOption('set_model', modelId, () => setSelectedCodexModel(modelId), codexSaveFailed);
+      return;
+    }
     if (currentProvider === 'gemini') {
       setSelectedGeminiModel(modelId);
       sendBridgeEvent('set_model', modelId);
@@ -581,6 +586,7 @@ export function useModelProviderState({ addToast, t }: UseModelProviderStateOpti
     });
   }, [
     currentProvider,
+    codexSaveFailed,
     longContextEnabled,
     ompRoles,
     setSelectedClaudeModel,
@@ -600,6 +606,9 @@ export function useModelProviderState({ addToast, t }: UseModelProviderStateOpti
   const handleProviderSelect = useCallback((providerId: string) => {
     pendingCodexSettingsRequest.current = null;
     setCurrentProvider(providerId);
+    // VS Code supplies the new binding's selections. Echoing the previous
+    // render's placeholder model here would overwrite the restored choice.
+    if (window.__ccguiPageState && providerId === 'codex') return;
     sendBridgeEvent('set_provider', providerId);
 
     const modeToSet = resolveProviderPermissionMode(providerId, {

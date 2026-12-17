@@ -1,8 +1,10 @@
 import { act, fireEvent, render, renderHook } from '@testing-library/react';
 import { useTranslation } from 'react-i18next';
 import '../webview/src/i18n/config';
-import { sent } from './testPage';
+import { Providers, sent } from './testPage';
 import { ModeSelect } from '../webview/src/components/ChatInputBox/selectors/ModeSelect';
+import { CODEX_MODELS } from '../webview/src/components/ChatInputBox/types';
+import { useAppChatController } from '../webview/src/useAppChatController';
 import { useModelProviderState } from '../webview/src/hooks/useModelProviderState';
 import { useFileUndo } from '../webview/src/hooks/useFileUndo';
 import { useCodexWorkspaceDiff } from '../webview/src/hooks/useCodexWorkspaceDiff';
@@ -20,6 +22,77 @@ const request = (event: string) => {
   if (!line) throw new Error('Missing outgoing ' + event);
   return JSON.parse(line.slice(event.length + 1));
 };
+
+it('applies the host selection and clears old model and effort when the next workspace has none', async () => {
+  const addToast = vi.fn();
+  const view = renderHook(() => {
+    const model = useModelProviderState({ addToast, t: useTranslation().t });
+    useAppChatController({ model, applyHistoryModel: vi.fn(), setPermissionDialogTimeoutSeconds: vi.fn() });
+    return model;
+  }, { wrapper: Providers });
+  await act(async () => {});
+  const restore = (model: string, reasoningEffort: string, permissionMode: string) => act(() => {
+    window.applyBackendTabState?.(JSON.stringify({ provider: 'codex', model, reasoningEffort, permissionMode }));
+  });
+  receive({ requestType: 'codex_mode_snapshot', selection: { permissionMode: 'bypassPermissions',
+    approvalPreset: 'full-access', sandboxSource: 'user', sandboxSelection: 'danger-full-access', collaborationMode: 'default' } });
+  restore('gpt-6.3-astra', 'xhigh', 'bypassPermissions');
+  expect(view.result.current).toMatchObject({ selectedModel: 'gpt-6.3-astra', reasoningEffort: 'xhigh',
+    permissionMode: 'bypassPermissions', codexSandboxSelection: 'danger-full-access' });
+  rebind();
+  restore('', '', 'default');
+  expect(view.result.current).toMatchObject({ selectedModel: CODEX_MODELS[0].id, reasoningEffort: 'high',
+    permissionMode: 'default', codexSandboxSelection: 'workspace-write' });
+  expect(sent.mock.calls.some(([line]) => /^(set_model|set_reasoning_effort|codex_update_settings):/.test(line))).toBe(false);
+});
+
+it('does not echo placeholder selections on Codex entry and waits for model and effort receipts', async () => {
+  const addToast = vi.fn();
+  const send = window.sendToJava = vi.fn<(line: string) => void>();
+  const model = renderHook(() => useModelProviderState({ addToast, t: useTranslation().t }));
+  act(() => model.result.current.handleProviderSelect('codex'));
+  expect(send.mock.calls.some(([line]) => /^set_(model|mode):/.test(line))).toBe(false);
+  const before = model.result.current.selectedModel;
+  sent.mockResolvedValueOnce(false);
+  await act(async () => model.result.current.handleModelSelect('gpt-6.3-astra'));
+  expect(sent).toHaveBeenCalledWith('set_model:gpt-6.3-astra');
+  expect(model.result.current.selectedModel).toBe(before);
+  expect(addToast).toHaveBeenCalledWith(expect.any(String), 'error');
+  await act(async () => model.result.current.handleModelSelect('gpt-6.3-astra'));
+  expect(model.result.current.selectedModel).toBe('gpt-6.3-astra');
+  let settle: ((result: boolean) => void) | undefined;
+  sent.mockImplementationOnce(() => new Promise(resolve => { settle = resolve; }));
+  act(() => model.result.current.handleReasoningChange('medium'));
+  expect(model.result.current.reasoningEffort).toBe('high');
+  await act(async () => model.result.current.handleReasoningChange('xhigh'));
+  expect(sent).toHaveBeenCalledWith('set_reasoning_effort:xhigh');
+  await act(async () => { settle?.(true); });
+  expect(model.result.current.reasoningEffort).toBe('xhigh');
+});
+
+it('keeps the five Codex modes separate from the /approvals controls', () => {
+  const change = vi.fn();
+  const view = render(<ModeSelect provider="codex" value="bypassPermissions" onChange={change} />);
+  const trigger = view.getByRole('button');
+  fireEvent.click(trigger);
+  const options = () => Array.from(view.container.querySelectorAll('.selector-option'));
+  expect(options().map(row => row.getAttribute('data-testid'))).toEqual([
+    'mode-option-default', 'mode-option-plan', 'mode-option-acceptEdits', 'mode-option-auto', 'mode-option-bypassPermissions',
+  ]);
+  expect(view.container.querySelector('.selected .check-mark')?.closest('.selector-option')).toBe(options()[4]);
+  expect(view.queryByRole('combobox')).toBeNull();
+  expect(view.queryByRole('status')).toBeNull();
+  fireEvent.click(options()[1]);
+  expect(change).toHaveBeenCalledWith('plan');
+  expect(view.container.querySelector('.selector-dropdown')).toBeNull();
+  act(() => { window.dispatchEvent(new Event('ccgui-approvals')); });
+  expect(options()).toHaveLength(0);
+  expect(view.getAllByRole('combobox')).toHaveLength(3);
+  fireEvent.click(trigger);
+  fireEvent.click(trigger);
+  expect(options()).toHaveLength(5);
+  expect(view.queryByRole('combobox')).toBeNull();
+});
 
 it('sends the three independent controls and shows only confirmed Codex selections and runtime values', async () => {
   const view = render(<ModeSelect provider="codex" value="default" onChange={vi.fn()} />);

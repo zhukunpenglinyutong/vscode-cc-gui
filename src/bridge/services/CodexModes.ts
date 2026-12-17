@@ -5,6 +5,7 @@ import type { ChatBinding } from './ChatSessions';
 import { trustedClaudeDirectory } from './ClaudeRuntime';
 import { requestObject } from './chatRequest';
 import { CodexEdits } from './CodexEdits';
+import { CodexPreferences } from './CodexPreferences';
 import { workspaceDiff } from './CodexWorkspaceDiff';
 import type { DiffService } from './DiffService';
 import type { FileUndoService } from './FileUndoService';
@@ -42,6 +43,10 @@ function readSettings(event: string, content: string, data: Record<string, unkno
   if (event === 'set_codex_collaboration_mode') patch = { collaborationMode: content };
   if (event === 'set_codex_approval_preset') patch = { approvalPreset: content };
   if (event === 'set_codex_sandbox_selection') patch = { sandboxSelection: data.selection, sandboxSource: 'user' };
+  return mergeSettings(prior, patch);
+}
+
+function mergeSettings(prior: Settings, patch: unknown) {
   if (!isRecord(patch) || !Object.keys(patch).length || Object.entries(patch).some(([key, value]) =>
     !Object.prototype.hasOwnProperty.call(choices, key) || typeof value !== 'string' || !choices[key].has(value))) return;
   const next = { ...prior, ...patch };
@@ -79,21 +84,26 @@ export class CodexModes {
   private readonly edits: CodexEdits;
 
   constructor(private readonly call: NativeCall<unknown>, private readonly run: NativeCall<boolean | 'cancelled'>,
-    undo: FileUndoService, diff: DiffService) {
+    undo: FileUndoService, diff: DiffService, private readonly preferences = new CodexPreferences()) {
     this.edits = new CodexEdits(undo, diff);
   }
 
   private get(binding: ChatBinding) {
     let state = this.states.get(binding);
     if (!state) {
-      state = { selection: { ...defaults } };
+      const saved = this.preferences.restore(binding);
+      const selection = isRecord(saved) && Object.keys(saved).length === Object.keys(defaults).length
+        ? mergeSettings(defaults, saved) : undefined;
+      state = { selection: selection ?? { ...defaults } };
+      binding.mode = state.selection.permissionMode;
       this.states.set(binding, state);
     }
     return state;
   }
 
   supports(event: string) {
-    return settingEvents.has(event) || operations.has(event) || editEvents.has(event) || event === 'codex_read_workspace_diff';
+    return settingEvents.has(event) || operations.has(event) || editEvents.has(event) || event === 'codex_read_workspace_diff'
+      || event === 'set_model' || event === 'set_reasoning_effort';
   }
 
   async ready(binding: ChatBinding) {
@@ -160,6 +170,9 @@ export class CodexModes {
     const { event, content, webview } = message;
     if (binding.provider !== 'codex' || binding.page.view !== webview || !this.supports(event)) return false;
     const trusted = trustedClaudeDirectory(binding.workspace, binding.cwd, vscode.workspace.isTrusted);
+    if (event === 'set_model' || event === 'set_reasoning_effort') {
+      return !!trusted && this.preferences.select(binding, message, event === 'set_model' ? 'model' : 'effort');
+    }
     const data = requestObject(content) ?? {};
     if (editEvents.has(event)) return !!trusted && this.edits.handle(message, binding, data);
     const state = this.get(binding);
@@ -184,14 +197,15 @@ export class CodexModes {
       this.report(binding, { requestType: 'codex_update_settings', requestId, error: 'Codex settings update failed' });
       return false;
     }
-    state.pending = this.update(binding, state, settings, requestId);
+    state.pending = this.update(binding, state, settings, requestId, message.confirmed);
     try { return await state.pending; }
     finally { state.pending = undefined; }
   }
 
-  private async update(binding: ChatBinding, state: State, settings: Settings, requestId?: string) {
+  private async update(binding: ChatBinding, state: State, settings: Settings, requestId?: string, confirmed?: boolean) {
     const response = { requestType: 'codex_update_settings', requestedSettings: settings, requestId };
     const owner = evidenceOwner(binding.page.view);
+    const remember = confirmed ? this.preferences.beginAccess(binding) : undefined;
     let result: unknown;
     try {
       result = await this.call(binding, 'codex.updateSettings', {
@@ -202,12 +216,15 @@ export class CodexModes {
     }
     state.blocked = true;
     if (!owner || owner !== evidenceOwner(binding.page.view)) return false;
-    if (isRecord(result) && typeof result.revision === 'number' && Number.isSafeInteger(result.revision)
-      && result.revision > 0 && result.applied === false) {
+    const revision = isRecord(result) && result.applied === false && typeof result.revision === 'number'
+      && Number.isSafeInteger(result.revision) && result.revision > 0 ? result.revision : undefined;
+    const accepted = revision && (!remember || await remember(settings));
+    if (owner !== evidenceOwner(binding.page.view)) return false;
+    if (accepted) {
       state.selection = settings;
       state.blocked = false;
       binding.mode = settings.permissionMode;
-      this.report(binding, { ...response, revision: result.revision, applied: false });
+      this.report(binding, { ...response, revision, applied: false });
       return true;
     }
     this.report(binding, { ...response, error: 'Codex settings update failed' });

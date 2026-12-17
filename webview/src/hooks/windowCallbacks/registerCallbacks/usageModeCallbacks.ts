@@ -10,6 +10,7 @@
 import type { UseWindowCallbacksOptions } from '../../useWindowCallbacks';
 import type { CodexFastMode, PermissionMode, ReasoningEffort } from '../../../components/ChatInputBox/types';
 import {
+  CODEX_MODELS,
   has1MContextSuffix,
   isValidPermissionMode,
   normalizeClaudeModelId,
@@ -19,6 +20,7 @@ import { drainPendingSettings, startInitialSettingsRequest } from '../settingsBo
 import { clampPermissionDialogTimeoutSeconds } from '../../../utils/permissionDialogTimeout';
 import { readCustomClaudeModelIds } from '../../../utils/customClaudeModels';
 import { normalizeCliPermissionMode } from '../../providers/cliProviders';
+import { DEFAULT_CODEX_EFFORT } from '../../providers/useCodexProvider';
 
 export function registerUsageModeCallbacks(options: UseWindowCallbacksOptions): void {
   const {
@@ -169,7 +171,10 @@ export function registerUsageModeCallbacks(options: UseWindowCallbacksOptions): 
       currentProviderRef.current = provider;
       setCurrentProvider(provider);
 
-      if (typeof state.model === 'string' && state.model.length > 0) {
+      const codexWorkspace = provider === 'codex' && window.__ccguiPageState;
+      if (codexWorkspace && state.model === '') {
+        setSelectedCodexModel(CODEX_MODELS[0].id);
+      } else if (typeof state.model === 'string' && state.model.length > 0) {
         if (provider === 'claude') {
           setSelectedClaudeModel(normalizeClaudeModelId(strip1MContextSuffix(state.model), readCustomClaudeModelIds()));
           setLongContextEnabled(has1MContextSuffix(state.model));
@@ -188,9 +193,9 @@ export function registerUsageModeCallbacks(options: UseWindowCallbacksOptions): 
       }
 
       const reasoningValues: ReasoningEffort[] = ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'];
-      if (reasoningValues.includes(state.reasoningEffort as ReasoningEffort)) {
-        setReasoningEffort(state.reasoningEffort as ReasoningEffort);
-      }
+      const effort = reasoningValues.find(value => value === state.reasoningEffort);
+      if (effort) setReasoningEffort(effort);
+      else if (codexWorkspace && state.reasoningEffort === '') setReasoningEffort(DEFAULT_CODEX_EFFORT);
       if (typeof state.claudeUltracode === 'boolean') {
         setClaudeUltracode?.(state.claudeUltracode);
       }

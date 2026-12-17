@@ -3,10 +3,12 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
+import { delayedReply } from './test/delayed-reply.mjs';
 import { activatePreview, openPage, waitFor } from './test/runtime-c-host.mjs';
 
-async function nativePage(t, legacy) {
+async function nativePage(t, legacy, workspaceState) {
   const { bridge, vscode, root, children } = activatePreview(t, process.env.CCGUI_PACKAGED, legacy);
+  if (workspaceState) bridge.context.workspaceState = workspaceState;
   vscode.workspace.isTrusted = true;
   const page = openPage(bridge);
   await page.reload();
@@ -17,6 +19,138 @@ async function nativePage(t, legacy) {
   const done = () => waitFor('native operation to finish', () => !page.active().length);
   return { ...page, events, receipts, done, native: bridge._codex, children, bridge, cwd: join(root, 'P') };
 }
+
+const fullAuto = { permissionMode: 'bypassPermissions', collaborationMode: 'default',
+  approvalPreset: 'full-access', sandboxSelection: 'danger-full-access', sandboxSource: 'user' };
+
+function workspacePreferences() {
+  const values = new Map();
+  return { get: key => values.get(key), update: async (key, value) => values.set(key, structuredClone(value)) };
+}
+
+test('Codex restores workspace choices on entry and new chats without mutating open pages', async t => {
+  const p = await nativePage(t, false, workspacePreferences());
+  const other = openPage(p.bridge);
+  await other.reload();
+  assert.ok(await other.send('create_new_session', { provider: 'codex' }));
+  assert.ok(await p.send('set_model', 'gpt-6.3-astra'));
+  assert.ok(await p.send('set_reasoning_effort', 'xhigh'));
+  assert.ok(await p.send('codex_update_settings', { requestId: 'mode', settings: fullAuto }));
+  const check = () => {
+    const tab = p.events('applyBackendTabState').at(-1);
+    assert.equal(tab.permissionMode, fullAuto.permissionMode);
+    assert.equal(tab.model, 'gpt-6.3-astra');
+    assert.equal(tab.reasoningEffort, 'xhigh');
+    assert.deepEqual(p.receipts().at(-1).selection, fullAuto);
+    assert.equal(p.receipts().at(-1).effective, undefined);
+  };
+  await p.reload();
+  check();
+  assert.ok(await p.send('create_new_session'));
+  check();
+  assert.ok(await p.send('create_new_session', { provider: 'claude' }));
+  assert.equal(p.binding().mode, 'default');
+  assert.ok(await p.send('create_new_session', { provider: 'codex' }));
+  check();
+  await other.reload();
+  assert.equal(other.binding().mode, 'default');
+  assert.equal(other.binding().model, '');
+  assert.equal(other.binding().effort, '');
+  assert.ok(await p.send('send_message', { text: 'hello', permissionMode: fullAuto.permissionMode }));
+  await p.done();
+  assert.ok(p.receipts().some(r => r.effective?.sandbox === 'danger-full-access'));
+  const { panelId, webview } = p.binding();
+  assert.ok(await p.send('set_load_history_on_startup', { loadHistoryOnStartup: false }));
+  p.bridge.unregisterWebview(webview);
+  const reopened = openPage(p.bridge);
+  assert.equal(p.bridge.restorePage(reopened.binding().webview, { ccguiPanel: panelId }), 'codex');
+  await reopened.reload();
+  assert.equal(reopened.binding().mode, fullAuto.permissionMode);
+  assert.equal(reopened.binding().model, 'gpt-6.3-astra');
+  assert.equal(reopened.binding().effort, 'xhigh');
+});
+
+test('switching workspace roots clears the Codex selection and only restores a complete valid scope', async t => {
+  const store = workspacePreferences();
+  const p = await nativePage(t, false, store);
+  assert.ok(await p.send('set_model', 'gpt-6.3-astra'));
+  assert.ok(await p.send('set_reasoning_effort', 'xhigh'));
+  assert.ok(await p.send('codex_update_settings', { settings: fullAuto }));
+  p.bridge._changeWorkspace(join(p.cwd, '..', 'Q'));
+  const tab = () => p.events('applyBackendTabState').at(-1);
+  assert.equal(tab().permissionMode, 'default');
+  assert.equal(tab().model, '');
+  assert.equal(tab().reasoningEffort, '');
+  assert.equal(p.receipts().at(-1).selection.sandboxSelection, 'workspace-write');
+  p.bridge._changeWorkspace(p.cwd);
+  assert.deepEqual(p.receipts().at(-1).selection, fullAuto);
+  assert.equal(tab().model, 'gpt-6.3-astra');
+  const read = store.get;
+  store.get = key => typeof read(key) === 'object' ? { permissionMode: 'bypassPermissions' } : 'bad value';
+  assert.ok(await p.send('create_new_session'));
+  assert.equal(tab().permissionMode, 'default');
+  assert.equal(tab().model, '');
+  assert.equal(tab().reasoningEffort, '');
+});
+
+test('failed workspace writes do not promote a rejected Codex selection', async t => {
+  const store = workspacePreferences();
+  const p = await nativePage(t, false, store);
+  assert.ok(await p.send('set_model', 'gpt-5.4'));
+  assert.ok(await p.send('set_reasoning_effort', 'medium'));
+  store.update = async () => { throw new Error('write failed'); };
+  assert.equal(await p.send('set_model', 'gpt-6.3-astra'), false);
+  assert.equal(await p.send('set_reasoning_effort', 'xhigh'), false);
+  assert.equal(await p.send('codex_update_settings', { settings: fullAuto }), false);
+  assert.equal(p.binding().mode, 'default');
+  assert.equal(p.binding().model, 'gpt-5.4');
+  assert.equal(p.binding().effort, 'medium');
+  assert.equal(p.receipts().at(-1).blocked, true);
+  assert.ok(await p.send('create_new_session'));
+  assert.equal(p.binding().mode, 'default');
+  assert.equal(p.binding().model, 'gpt-5.4');
+  assert.equal(p.binding().effort, 'medium');
+});
+
+test('pending storage and out-of-order native receipts never give another page unintended full access', async t => {
+  const store = workspacePreferences();
+  const p = await nativePage(t, false, store);
+  const enter = async () => {
+    const page = openPage(p.bridge);
+    await page.reload();
+    assert.ok(await page.send('create_new_session', { provider: 'codex' }));
+    return page;
+  };
+  const q = await enter();
+  const update = store.update;
+  const writing = delayedReply();
+  const finish = delayedReply();
+  store.update = async (key, value) => {
+    await update(key, value);
+    if (value?.permissionMode === 'bypassPermissions') {
+      writing.resolve();
+      await finish.promise;
+    }
+  };
+  const pending = p.send('codex_update_settings', { settings: fullAuto });
+  await writing.promise;
+  const during = await enter();
+  finish.resolve();
+  assert.ok(await pending);
+  assert.equal(during.binding().mode, 'default');
+  const earlier = delayedReply();
+  const later = delayedReply();
+  p.native.modes.call = owner => owner === p.binding() ? earlier.promise : later.promise;
+  const old = p.send('codex_update_settings', { settings: fullAuto });
+  const latest = q.send('codex_update_settings', { settings: { permissionMode: 'plan', collaborationMode: 'plan' } });
+  later.resolve({ revision: 1, applied: false });
+  assert.ok(await latest);
+  earlier.resolve({ revision: 2, applied: false });
+  assert.ok(await old);
+  assert.equal(p.binding().mode, 'bypassPermissions');
+  assert.equal(q.binding().mode, 'plan');
+  assert.equal((await enter()).binding().mode, 'plan');
+});
 
 test('native plan, execution, review and compact travel through the daemon with matching receipts', async t => {
   const p = await nativePage(t, false);

@@ -21,6 +21,51 @@ function request() {
   return { provider: payload.provider, requestId: payload.requestId };
 }
 
+it('opens the welcome logo picker with the host list and switches only on an accepted transition', async () => {
+  window.__ccguiCliModes = { grok: ['default'], zcode: ['default'] };
+  const view = render(<App />, { wrapper: Providers });
+  await act(async () => {});
+  const trigger = view.container.querySelector('.messages-container [aria-expanded]');
+  if (!trigger) throw new Error('Missing interactive welcome logo');
+  const current = () => view.container.querySelector('.button-area')?.getAttribute('data-provider');
+  const menu = () => view.container.querySelector('.messages-container .provider-dropdown');
+  const rows = () => Array.from(menu()?.querySelectorAll('[data-provider-id]') ?? []);
+  const requests = () => outgoing.mock.calls.map(([line]) => line).filter(line => line.startsWith('create_new_session:'));
+  fireEvent.click(trigger);
+  expect(rows().map(row => row.getAttribute('data-provider-id'))).toEqual(['claude', 'codex', 'grok', 'zcode']);
+  expect(menu()?.querySelector('.selected')).toBe(rows()[0]);
+  fireEvent.click(rows()[0]);
+  expect(menu()).toBeNull();
+  expect(requests()).toHaveLength(0);
+  fireEvent.click(trigger);
+  fireEvent.click(rows()[2]);
+  expect(menu()).toBeNull();
+  expect(requests()).toHaveLength(1);
+  expect(requests()[0]).toContain('"provider":"grok"');
+  expect(current()).toBe('claude');
+  act(() => window.sessionTransitionFailed?.('Unavailable', window.__sessionTransitionToken ?? undefined));
+  expect(current()).toBe('claude');
+  fireEvent.keyDown(trigger, { key: 'Enter' });
+  fireEvent.keyDown(rows()[1], { key: 'Enter' });
+  expect(requests()).toHaveLength(2);
+  expect(requests()[1]).toContain('"provider":"codex"');
+  const token = window.__sessionTransitionToken;
+  if (!token) throw new Error('Missing transition token');
+  act(() => {
+    window.sessionTransitionStarted?.('', '', token);
+    window.clearMessages?.(10, token);
+    window.setSessionId?.('', token);
+    window.historyLoadComplete?.(0, token);
+    window.applyBackendTabState?.(JSON.stringify({ provider: 'codex', permissionMode: 'default' }));
+  });
+  expect(current()).toBe('codex');
+  fireEvent.click(trigger);
+  expect(menu()?.querySelector('.selected')).toBe(rows()[1]);
+  fireEvent.keyDown(trigger, { key: 'Escape' });
+  expect(menu()).toBeNull();
+  expect(requests()).toHaveLength(2);
+});
+
 it('uses the host CLI list and restores Grok without reissuing a provider transition', async () => {
   window.__ccguiCliModes = { grok:['default','acceptEdits'], zcode:['default'] };
   const view = render(<App />, {wrapper: Providers});
