@@ -52,7 +52,7 @@ import { TokenTrackerHandler } from './bridge/handlers/TokenTrackerHandler';
 import { CustomModelPricingHandler } from './bridge/handlers/CustomModelPricingHandler';
 import { RuntimeContextService } from './bridge/services/RuntimeContextService';
 import { previewRoute, restoreClaudeOptions } from './bridge/handlers/ClaudePreviewHandler';
-import { canRequestUltracode, prepareClaudeRuntime, trustedClaudeDirectory } from './bridge/services/ClaudeRuntime';
+import { canRequestUltracode, prepareClaudeRuntime, resolveWorkspaceDirectory, trustedClaudeDirectory } from './bridge/services/ClaudeRuntime';
 import { claudeConfigDirectory, captureClaudeConfig, freezeClaudeConfig, bindClaudeConfig, boundClaudeConfig } from './bridge/services/claudeConfigDirectory';
 import { HistoryRecovery, type HistorySnapshot } from './bridge/services/HistoryRecovery';
 import { HistoryTurns } from './bridge/services/HistoryTurns';
@@ -944,7 +944,7 @@ export class BridgeServer {
     const target = transitionTarget(content, load, binding.provider);
     const failed = (reason: string) => {
       if (this._preview && target?.token) callWindowArgs(webview, 'sessionTransitionFailed',
-        ['Cannot open this conversation. Check pending work and refresh history before retrying.', target.token]);
+        ['Cannot open this conversation. Check pending work and refresh history before retrying.', target.token, reason]);
       reply?.(false, reason);
     };
     if (!target || (this._preview && isCliOnlyProvider(target.provider) && !cliEnabled(target.provider)) || (target.token && target.token === binding.previousToken)) {
@@ -953,8 +953,10 @@ export class BridgeServer {
     if (this._preview) {
       if (load && target.provider !== binding.provider) return failed('wrong_provider');
       if (load && !target.token && binding.sessionId === target.sessionId) return reply?.(true, 'unchanged');
-      if (target.provider === 'codex' &&
-        !trustedClaudeDirectory(binding.workspace, binding.cwd, vscode.workspace.isTrusted)) return failed('unavailable');
+      if (target.provider === 'codex' || cliEnabled(target.provider)) {
+        const { error } = resolveWorkspaceDirectory(binding.workspace, binding.cwd, vscode.workspace.isTrusted);
+        if (error) return failed(error);
+      }
       if (binding.provider !== target.provider && this._sessions.hasWriter(binding)) return failed('busy');
       let cliPath: string | undefined;
       if (cliEnabled(target.provider)) {

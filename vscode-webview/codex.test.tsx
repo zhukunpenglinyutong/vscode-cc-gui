@@ -3,6 +3,35 @@ import { Providers, sent } from './testPage';
 import App from '../webview/src/App';
 import i18n from '../webview/src/i18n/config';
 
+it('shows the workspace fix only for the current provider switch and keeps Claude selected', async () => {
+  const previousLanguage = i18n.language;
+  await i18n.changeLanguage('zh');
+  try {
+    const view = render(<App />, { wrapper: Providers });
+    await act(async () => {});
+    const picker = view.container.querySelector('button.provider-compact');
+    if (!picker) throw new Error('Missing provider picker');
+    for (const [reason, hint] of [
+      ['workspace_missing', '打开文件夹'],
+      ['workspace_untrusted', '工作区信任'],
+      ['working_directory_unavailable', '工作目录'],
+    ]) {
+      fireEvent.click(picker);
+      fireEvent.click(view.getAllByRole('menuitemradio')[1]);
+      const token = window.__sessionTransitionToken;
+      if (!token) throw new Error('Missing transition token');
+      act(() => window.sessionTransitionFailed?.('fallback', 'stale', reason));
+      expect(view.container.textContent.includes(hint)).toBe(false);
+      act(() => window.sessionTransitionFailed?.('fallback', token, reason));
+      expect(view.container.textContent).toContain(hint);
+      expect(view.container.textContent.includes('fallback')).toBe(false);
+      expect(view.container.querySelector('.button-area')?.getAttribute('data-provider')).toBe('claude');
+    }
+  } finally {
+    await act(async () => { await i18n.changeLanguage(previousLanguage); });
+  }
+});
+
 it('opens a fresh Codex tab with the matching welcome logo and accepts the saved controls', async () => {
   window.__INITIAL_TAB_PROVIDER__ = 'codex';
   const outgoing = window.sendToJava = vi.fn<(line: string) => void>();

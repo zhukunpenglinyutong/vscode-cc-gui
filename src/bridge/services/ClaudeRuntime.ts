@@ -17,14 +17,22 @@ export function inWorkspace(root: string, target: string): boolean {
 
 /** Check the same physical directory that the child and SDK will use.
  * Missing trust API or an unresolvable path must never grant project settings. */
-export function trustedClaudeDirectory(root: string, cwd: string, trusted: boolean) {
-  if (trusted !== true || !isAbsolute(root) || !isAbsolute(cwd)) return;
-  try {
-    const directory = realpathSync(cwd);
-    if (statSync(directory).isDirectory() && inWorkspace(realpathSync(root), directory)) return directory;
-  } catch {
-    // A removed directory or broken symlink is not a valid launch target.
+export function resolveWorkspaceDirectory(root: string, cwd: string, trusted: boolean) {
+  if (!root) return { error: 'workspace_missing' };
+  if (trusted !== true) return { error: 'workspace_untrusted' };
+  if (isAbsolute(root) && isAbsolute(cwd)) {
+    try {
+      const directory = realpathSync(cwd);
+      if (statSync(directory).isDirectory() && inWorkspace(realpathSync(root), directory)) return { directory };
+    } catch {
+      // A removed directory or broken symlink is not a valid launch target.
+    }
   }
+  return { error: 'working_directory_unavailable' };
+}
+
+export function trustedClaudeDirectory(root: string, cwd: string, trusted: boolean) {
+  return resolveWorkspaceDirectory(root, cwd, trusted).directory;
 }
 
 /** Only a preflight. The actual CLI version and applied workflow setting

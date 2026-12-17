@@ -136,7 +136,7 @@ interface Window {
    */
   historyLoadComplete?: (expectedMessageCount?: string | number, transitionToken?: string) => void;
   /** A rejected session transition preserves the existing binding and draft/queue. */
-  sessionTransitionFailed?: (error: string, transitionToken?: string) => void;
+  sessionTransitionFailed?: (error: string, transitionToken?: string, reason?: string) => void;
   /** IDE-initiated transitions pause frontend sends before stopping the old session. */
   sessionTransitionStarted?: (nextSessionId: string, nextTitle: string, transitionToken?: string) => void;
   updateStartupHistoryLoadState?: (json: string) => void;
