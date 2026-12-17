@@ -20,19 +20,27 @@ export class CcGuiPanel implements vscode.WebviewViewProvider {
     private readonly context: vscode.ExtensionContext,
     private readonly bridge: BridgeServer
   ) {
+    if (vscode.window?.registerWebviewPanelSerializer) {
+      context.subscriptions.push(vscode.window.registerWebviewPanelSerializer('ccGui.chatTab', {
+        deserializeWebviewPanel: async (panel, state: unknown) => {
+          this._configureWebview(panel.webview);
+          this._bindTab(panel, undefined, state);
+        },
+      }));
+    }
     bridge.onCreateTab(() => {
       this.openChatTab();
     });
   }
 
-  resolveWebviewView(webviewView: vscode.WebviewView) {
+  resolveWebviewView(webviewView: vscode.WebviewView, context?: vscode.WebviewViewResolveContext<unknown>) {
     // Support both left and right entries without tearing down the other.
     const previous = this._sidebarDisposables.get(webviewView);
     previous?.forEach((disposable) => disposable.dispose());
 
     this._configureWebview(webviewView.webview);
     const disposables = this._bindWebview(webviewView.webview);
-    webviewView.webview.html = this._getHtml(webviewView.webview);
+    webviewView.webview.html = this._getHtml(webviewView.webview, undefined, context?.state);
     disposables.push(
       registerChatSurface(webviewView.webview, this.context.globalState, {
         current: () => this.bridge.capturePage(webviewView.webview),
@@ -92,6 +100,10 @@ export class CcGuiPanel implements vscode.WebviewViewProvider {
       { viewColumn, preserveFocus: false },
       { ...this._webviewOptions(), retainContextWhenHidden: true }
     );
+    this._bindTab(panel, template);
+  }
+
+  private _bindTab(panel: vscode.WebviewPanel, template?: SessionTemplate, state?: unknown) {
     panel.iconPath = vscode.Uri.joinPath(this.context.extensionUri, 'media', 'icon-small.svg');
     const initialTitle = panel.title;
     this.bridge.registerWebview(panel.webview, template, title => { panel.title = clampTitle(title || initialTitle); });
@@ -101,7 +113,7 @@ export class CcGuiPanel implements vscode.WebviewViewProvider {
       show: () => panel.reveal(panel.viewColumn, false),
       label: () => panel.title,
     }));
-    panel.webview.html = this._getHtml(panel.webview, template);
+    panel.webview.html = this._getHtml(panel.webview, template, state);
     const viewStateDisposable = panel.onDidChangeViewState((event) => {
       if (event.webviewPanel.active) {
         this._activateWebview(panel.webview, panel);
@@ -193,8 +205,9 @@ export class CcGuiPanel implements vscode.WebviewViewProvider {
     return resolveTabTitle(title, this._tabCounter);
   }
 
-  private _getHtml(webview: vscode.Webview, template?: SessionTemplate): string {
+  private _getHtml(webview: vscode.Webview, template?: SessionTemplate, state?: unknown): string {
     const panelId = this.bridge.registerWebview(webview, template);
+    const restoredProvider = state && !template ? this.bridge.restorePage(webview, state) : undefined;
     const indexPath = path.join(this.context.extensionPath, 'webview', 'dist', 'index.html');
     if (!fs.existsSync(indexPath)) {
       return this._getLoadingHtml();
@@ -204,7 +217,7 @@ export class CcGuiPanel implements vscode.WebviewViewProvider {
     const kind = vscode.window?.activeColorTheme?.kind;
     return webviewHtml(fs.readFileSync(indexPath, 'utf8'), uri.toString(), webview.cspSource, {
       display: this.context.globalState && chatDisplay(this.context.globalState),
-      panelId, template, ultracode: this.bridge.supportsUltracode?.(), language: this.bridge.getLanguageConfig(),
+      panelId, template, restoredProvider, ultracode: this.bridge.supportsUltracode?.(), language: this.bridge.getLanguageConfig(),
       dark: kind !== vscode.ColorThemeKind?.Light && kind !== vscode.ColorThemeKind?.HighContrastLight,
     });
   }

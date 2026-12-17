@@ -66,6 +66,7 @@ export const callbackNames = [
   'sessionTransitionFailed',
   'clearMessages',
   'historyLoadComplete',
+  'updateStartupHistoryLoadState',
   'onSteerCapabilities',
   'onSteerReceipt',
   'onInterTurnMessage',
@@ -242,6 +243,7 @@ export const pageBootstrap = `
             return;
           }
           if (msg.type === 'binding_changed' && Number.isSafeInteger(msg.generation)) {
+            revision = msg.revision;
             const changed = window.__ccguiBinding !== msg.generation;
             window.__ccguiBinding = msg.generation;
             vscode.setState({ ...vscode.getState(), ccguiPanel: window.__CCGUI_DRAFT_CACHE_KEY__, ccguiBinding: msg.generation });
@@ -268,6 +270,10 @@ export const pageBootstrap = `
               turnId = undefined;
             }
             settle(msg.requestId, msg.success === true);
+            return;
+          }
+          if (msg.type === 'history_preferences') {
+            window.dispatchEvent(new CustomEvent('ccgui-history-options', { detail: msg }));
             return;
           }
           if (msg.type === 'history_window' || msg.type === 'history_part') {

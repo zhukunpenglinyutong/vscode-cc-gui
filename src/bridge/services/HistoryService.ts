@@ -726,17 +726,21 @@ export class HistoryService {
 
   // Preview callbacks need typed rows, not the legacy session_messages envelope.
   // Perform all fallible reads before retiring the previous panel binding.
-  readClaudePreview(sessionId: string) {
+  async readClaudePreview(sessionId: string, signal?: AbortSignal) {
     const workspace = this.getWorkspacePath();
     if (!this.claudeDirectory || !workspace || !isValidSessionId(sessionId)) return;
-    try {
-      const rows = this.readClaudeHistory(sessionId, workspace);
-      if (!rows.length || !rows.every(isRecord)) return;
-      const title = this.annotations('claude').read().vscTitles[sessionId];
-      return { rows, title: typeof title === 'string' ? title : '' };
-    } catch {
-      this.log.appendLine('[HISTORY] Claude session unavailable');
-    }
+    const root = this.getClaudeProjectsDir();
+    const file = path.join(root, sanitizeProjectPath(workspace), sessionId + '.jsonl');
+    await fs.promises.access(file, fs.constants.R_OK);
+    const before = captureListedFile(root, file);
+    if (!before || signal?.aborted) return;
+    const text = await fs.promises.readFile(file, { encoding:'utf8', signal });
+    if (signal?.aborted || workspace !== this.getWorkspacePath() || root !== this.getClaudeProjectsDir()
+        || before.version !== captureListedFile(root, file)?.version) return;
+    const rows = this.readClaudeSessionFile(file, sessionId, workspace, text);
+    if (!rows.length || !rows.every(isRecord)) return;
+    const title = this.annotations('claude').read().vscTitles[sessionId];
+    return { rows, title: typeof title === 'string' ? title : '' };
   }
 
   // Never let a native preview read fall back to the shared legacy transcript cache.
@@ -1293,7 +1297,7 @@ export class HistoryService {
     });
   }
 
-  private readClaudeSessionFile(filePath: string, sessionId: string, resumeWorkspace?: string) {
+  private readClaudeSessionFile(filePath: string, sessionId: string, resumeWorkspace?: string, snapshot?: string) {
     const restoreUserInput = !!resumeWorkspace;
     const messages: unknown[] = [];
     // Resumed sessions and inserted prompts break B's positional correspondence.
@@ -1301,11 +1305,14 @@ export class HistoryService {
     let userInputIdx = 0;
 
     const rawEntries: unknown[] = [];
-    for (const line of fs.readFileSync(filePath, 'utf8').split('\n')) {
+    for (const line of (snapshot ?? fs.readFileSync(filePath, 'utf8')).split('\n')) {
       if (!line) continue;
       try {
         rawEntries.push(JSON.parse(line));
-      } catch { /* skip */ }
+      } catch {
+        if (snapshot !== undefined) throw new Error('History is incomplete. Retry after the writer finishes.');
+        // The legacy reader tolerates incomplete lines.
+      }
     }
 
     if (resumeWorkspace && !matchesHistoryIdentity(rawEntries, 'claude', sessionId, fs.realpathSync(resumeWorkspace))) {

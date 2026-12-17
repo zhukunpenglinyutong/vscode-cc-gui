@@ -14,6 +14,8 @@
     "unavailable": "Supplier unavailable. Reopen this menu to retry or select another supplier."
   },
   "startupHistory": {
+    "denied": "Check workspace trust and file permissions before retrying.",
+    "unreadable": "History is temporarily unavailable. Check the log or CLI and retry.",
     "unloaded": "History for this restored session has not been loaded.",
     "loading": "Loading session history...",
     "loaded_one": "Loaded {{count}} history message.",

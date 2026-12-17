@@ -58,11 +58,13 @@ export class ClaudeStream {
     callback(binding, 'updateMessages', transcript.snapshot(), sequence);
   }
 
-  load(binding: ChatBinding, messages: unknown, token?: string) {
+  load(binding: ChatBinding, messages: unknown, token?: string, startup = false) {
     const { transcript } = this.get(binding);
     if (!transcript.load(messages)) return false;
-    callback(binding, 'sessionTransitionStarted', binding.sessionId, binding.title ?? '', token);
-    callback(binding, 'clearMessages', ++this.sequence, token);
+    if (!startup) {
+      callback(binding, 'sessionTransitionStarted', binding.sessionId, binding.title ?? '', token);
+      callback(binding, 'clearMessages', ++this.sequence, token);
+    }
     callback(binding, 'setSessionId', binding.sessionId, token);
     this.snapshot(binding, transcript);
     callback(binding, 'historyLoadComplete', transcript.length, token);

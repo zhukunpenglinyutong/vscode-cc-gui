@@ -46,6 +46,7 @@ import { RuntimeContextService } from './bridge/services/RuntimeContextService';
 import { previewRoute, restoreClaudeOptions } from './bridge/handlers/ClaudePreviewHandler';
 import { canRequestUltracode, prepareClaudeRuntime, trustedClaudeDirectory } from './bridge/services/ClaudeRuntime';
 import { claudeConfigDirectory, captureClaudeConfig, freezeClaudeConfig, bindClaudeConfig, boundClaudeConfig } from './bridge/services/claudeConfigDirectory';
+import { HistoryRecovery, type HistorySnapshot } from './bridge/services/HistoryRecovery';
 import { HistoryTurns } from './bridge/services/HistoryTurns';
 import { HistoryService } from './bridge/services/HistoryService';
 import { ChatSessions, inputKey, isSend, type ChatBinding, type BindingTarget } from './bridge/services/ChatSessions';
@@ -112,7 +113,7 @@ export class BridgeServer {
     return this._reviews ??= new MarkdownReviews(this._sessions, async (binding, id, signal) => {
       const service = this._historyFor(binding.page.view);
       return binding.provider === 'codex' ? service.readCodexPreview(this._codexHistory, binding, id, signal)
-        : service.readClaudePreview(id);
+        : service.readClaudePreview(id,signal);
     });
   }
 
@@ -139,7 +140,11 @@ export class BridgeServer {
   private _workspacePath: string;
   private _webview?: vscode.Webview;
   /** All live CC GUI webviews (sidebar + editor tabs) for multi-window routing. */
-  private readonly _sessions = new ChatSessions();
+  private _recovery?: HistoryRecovery;
+  private get recovery() { return this._recovery ??= new HistoryRecovery(this.context); }
+  private readonly _sessions = new ChatSessions(binding => {
+    if (this._preview) void this.recovery.remember(binding);
+  });
   private _log: vscode.OutputChannel;
   /** Underlying OutputChannel — never monkey-patched. */
   private _rawLog: vscode.OutputChannel;
@@ -471,7 +476,11 @@ export class BridgeServer {
         listRuntimeContextItems: (query) => this._runtimeContext.listItems(query),
         pageStatus: (event, content, webview) => {
           const binding = this._sessions.get(webview);
-          if (binding?.turns && event.startsWith('history_')) return binding.turns.acknowledge(binding, event, content);
+          if (binding?.turns && event.startsWith('history_')) {
+            const ok = binding.turns.acknowledge(binding, event, content);
+            if (ok) this.recovery.rendered(binding);
+            return ok;
+          }
           if (!binding || !applyPageStatus(binding, event, content)) return false;
           if (event === 'sync_loading_state' && binding.webview === this._webview) this._updateStatusBarItem();
           return true;
@@ -557,6 +566,18 @@ export class BridgeServer {
     return binding.panelId;
   }
 
+  restorePage(webview: vscode.Webview, state: unknown) {
+    const binding = this._sessions.get(webview);
+    if (!this._preview || !binding || binding.sessionId || binding.generation !== 1) return;
+    const item = this.recovery.bookmark(binding, state);
+    if (!item || (item.provider !== 'claude' && item.provider !== 'codex')) return;
+    const page = binding.provider === item.provider ? binding
+      : this._sessions.replace(binding, item.provider, { initialProvider:true });
+    page.resumeId = item.id;
+    void this.recovery.remember(page);
+    return item.provider;
+  }
+
   unregisterWebview(webview: vscode.Webview): void {
     const binding = this._sessions.get(webview);
     if (binding) this._release(binding);
@@ -626,6 +647,13 @@ export class BridgeServer {
         return incoming.reply?.(false, 'missing_identity');
       }
       try {
+        const setting = this.recovery.preference(incoming);
+        if (setting !== undefined) return incoming.reply?.(await setting);
+        if (incoming.event === 'cancel_restored_history') return incoming.reply?.(this.recovery.cancel(binding,incoming.content));
+        if (incoming.event === 'load_restored_history') return incoming.reply?.(await this._resume(binding));
+        if (isSend(incoming.event) && binding.resumeId) {
+          this.recovery.supersede(binding);
+        }
         const review = this.reviews.handle(incoming, binding);
         if (review !== undefined) return incoming.reply?.(await review);
         if (incoming.event === 'load_' + binding.provider + '_history_page') {
@@ -721,6 +749,7 @@ export class BridgeServer {
     if (this._preview && binding.provider === 'codex') this._codex.restore(binding);
     else if (this._preview) this._claudeStream.restore(binding);
     binding.turns?.restore(binding);
+    if (binding.resumeId && this.recovery.ready(binding)) void this._resume(binding);
     if (binding.titleSource === 'generated' && binding.title) {
       callWindowArgs(webview, 'updateSessionTitle', [binding.sessionId, binding.title]);
     }
@@ -730,22 +759,47 @@ export class BridgeServer {
     this._pushActiveFile(vscode.window.activeTextEditor, webview);
   }
 
-  private async _readCodexTarget(binding: ChatBinding, webview: vscode.Webview, sessionId: string) {
-    if (this._codex.busy(binding)) return;
-    const cancellation = new AbortController();
-    const cancel = () => cancellation.abort();
-    binding.cancelTransition = cancel;
-    const timeout = setTimeout(cancel, 25000);
-    try {
-      const cancelled = new Promise<undefined>(resolve =>
-        cancellation.signal.addEventListener('abort', () => resolve(undefined), { once: true }));
-      const read = this._historyFor(webview).readCodexPreview(this._codexHistory, binding, sessionId, cancellation.signal);
-      return await Promise.race([read, cancelled]);
-    } finally {
-      clearTimeout(timeout);
-      cancel();
-      if (binding.cancelTransition === cancel) binding.cancelTransition = undefined;
+  private _readHistory(binding: ChatBinding, id: string, startup: boolean) {
+    const service = this._historyFor(binding.page.view);
+    return this.recovery.read(binding, startup, async signal => {
+      if (!trustedClaudeDirectory(binding.workspace, binding.cwd, vscode.workspace.isTrusted)) {
+        throw Object.assign(new Error('Workspace unavailable'), { code:'EACCES' });
+      }
+      if (binding.provider === 'claude') return service.readClaudePreview(id,signal);
+      if (binding.provider === 'codex' && !this._codex.busy(binding)) {
+        return service.readCodexPreview(this._codexHistory,binding,id,signal);
+      }
+    });
+  }
+
+  private async _resume(binding: ChatBinding) {
+    const id = binding.resumeId;
+    const view = binding.page.view;
+    if (!id || binding.sessionId || this._sessions.ids(binding,true).length || binding.cancelTransition) return false;
+    const config = binding.provider === 'claude' && captureClaudeConfig(this._settingsStore.getClaudeCliPath());
+    const snapshot = await this._readHistory(binding,id,true);
+    if (!snapshot || this._sessions.get(view) !== binding || binding.resumeId !== id
+      || binding.sessionId || this._sessions.ids(binding,true).length) return false;
+    if (config) freezeClaudeConfig(binding,config);
+    binding.sessionId = id;
+    binding.resumeId = undefined;
+    this._displayHistory(binding,snapshot,true,undefined,true);
+    return true;
+  }
+
+  private _displayHistory(next: ChatBinding, history: HistorySnapshot, load: boolean, token?: string, startup = false) {
+    if (load) {
+      this._historyFor(next.page.view).recordSessionId(next.sessionId, next.page.view, next.provider);
+      next.turns = new HistoryTurns(history.rows);
     }
+    if (history.title) this.renameTab(next.page.view, history.title);
+    const recent = next.turns?.recent ?? history.rows;
+    if (next.provider === 'codex') {
+      next.codexArchived = history.archived === true;
+      this._codex.transcript(next).load(recent, token, startup);
+      this._codex.options(next);
+    } else this._claudeStream.load(next, recent, token, startup);
+    next.turns?.restore(next);
   }
 
   private async _transition(content: string, load: boolean, webview: vscode.Webview, reply?: Reply) {
@@ -768,9 +822,7 @@ export class BridgeServer {
       if (binding.provider !== target.provider && this._sessions.hasWriter(binding)) return failed('busy');
       binding.cancelTransition?.();
       const config = target.provider === 'claude' && captureClaudeConfig(this._settingsStore.getClaudeCliPath());
-      const history = !load ? { rows: [], title: '' }
-        : target.provider === 'codex' ? await this._readCodexTarget(binding, webview, target.sessionId)
-        : this._historyFor(webview).readClaudePreview(target.sessionId);
+      const history = !load ? { rows: [], title: '' } : await this._readHistory(binding,target.sessionId,false);
       if (!history || this._sessions.get(webview) !== binding
         || (target.provider === 'claude' && !config)) return failed('history_unavailable');
       if (binding.provider === 'codex' && (!await this._codex.release(binding)
@@ -780,19 +832,9 @@ export class BridgeServer {
       if (config) freezeClaudeConfig(next, config);
       next.previousToken = target.token;
       if (target.model) next.model = target.model;
-      if (load) this._historyFor(next.page.view).recordSessionId(next.sessionId, next.page.view, next.provider);
-      if (history.title) this.renameTab(next.page.view, history.title);
-      if (load) next.turns = new HistoryTurns(history.rows);
-      const recent = next.turns?.recent ?? history.rows;
-      if (next.provider === 'codex') {
-        next.codexArchived = 'archived' in history && history.archived === true;
-        this._codex.transcript(next).load(recent, target.token);
-        this._codex.options(next);
-      } else {
-        this._claudeStream.load(next, recent, target.token);
-        if (binding.provider !== next.provider) restoreClaudeOptions(next);
-      }
-      next.turns?.restore(next);
+      this._displayHistory(next,history,load,target.token);
+      void this.recovery.remember(next);
+      if (next.provider === 'claude' && binding.provider !== next.provider) restoreClaudeOptions(next);
       if (next.provider !== binding.provider) this._refreshSlashCommands(next.page.view);
       return;
     }

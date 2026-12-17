@@ -8,6 +8,7 @@ import type { SessionTemplate } from '../../sessionTemplate';
 export interface ChatBinding {
   readonly page: PageChannel;
   turns?: import('./HistoryTurns').HistoryTurns;
+  resumeId?: string;
   history?: 'committed' | 'rendered';
   readonly panelId: string;
   readonly webview: Webview;
@@ -62,6 +63,8 @@ export function inputKey(workspace: string, provider: string, sessionId: string)
 
 /** The panel persists across reloads. Switching sessions replaces its binding, never its neighbours. */
 export class ChatSessions {
+  constructor(private readonly onClaim?: (binding: ChatBinding) => void) {}
+
   private readonly bindings = new Map<Webview, ChatBinding>();
   private readonly aliases = new WeakMap<Webview, ChatBinding>();
   private readonly requests = new Map<string, Request>();
@@ -149,6 +152,7 @@ export class ChatSessions {
     if (request.sessionId && id !== request.sessionId) return false;
     if (this.hasWriter(request.binding, id, request)) return false;
     request.sessionId = request.binding.sessionId = id;
+    this.onClaim?.(request.binding);
     return true;
   }
 

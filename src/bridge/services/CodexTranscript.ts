@@ -19,11 +19,13 @@ export class CodexTranscript {
     callWindowArgs(this.binding.page.view, name, args);
   }
 
-  load(rows: Data[], token?: string) {
+  load(rows: Data[], token?: string, startup = false) {
     this.rows = [...rows];
     const { sessionId, title } = this.binding;
-    this.post('sessionTransitionStarted', sessionId, title ?? '', token);
-    this.post('clearMessages', this.sequence(), token);
+    if (!startup) {
+      this.post('sessionTransitionStarted', sessionId, title ?? '', token);
+      this.post('clearMessages', this.sequence(), token);
+    }
     this.post('setSessionId', sessionId, token);
     this.snapshot();
     this.post('historyLoadComplete', rows.length, token);

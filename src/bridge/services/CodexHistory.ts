@@ -201,7 +201,7 @@ export class CodexHistory {
   async read(binding: ChatBinding, threadId: string, signal?: AbortSignal) {
     const view = binding.page.view;
     const listed = this.listings.get(binding)?.rows.get(threadId);
-    if (binding.provider !== 'codex' || !nativeId(threadId) || (!listed && threadId !== binding.sessionId)) return;
+    if (binding.provider !== 'codex' || !nativeId(threadId) || (!listed && threadId !== binding.sessionId && threadId !== binding.resumeId)) return;
     const pages: Data[][] = [];
     const seen = new Set<string>();
     let cursor: string | null = null;

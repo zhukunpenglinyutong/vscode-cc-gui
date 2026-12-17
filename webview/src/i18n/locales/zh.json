@@ -14,6 +14,8 @@
     "unavailable": "供应商不可用，请重新打开菜单重试或选择其他供应商。"
   },
   "startupHistory": {
+    "denied": "无法访问历史记录，请检查工作区信任和文件权限后重试。",
+    "unreadable": "暂时无法读取历史记录，请检查日志或 CLI 状态后重试。",
     "unloaded": "该恢复会话的历史消息尚未加载。",
     "loading": "正在加载会话历史…",
     "loaded_one": "已加载 {{count}} 条历史消息。",

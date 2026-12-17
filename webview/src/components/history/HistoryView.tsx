@@ -1,3 +1,4 @@
+import { HistoryOptions } from './HistoryOptions';
 import ConfirmDialog from '../ConfirmDialog';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -338,6 +339,7 @@ const ProviderHistory = ({
         onDeepSearch={handleDeepSearch}
         onInputChange={value => { setInputValue(value); setCollapsed(new Set()); }}
       />
+      {window.__ccguiPageState && <HistoryOptions />}
       {!historyData ? <HistoryLoadingState t={t} /> : !historyData.success ? (
         <HistoryErrorState error={historyData.error} t={t} />
       ) : (

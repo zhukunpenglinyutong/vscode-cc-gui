@@ -16,10 +16,11 @@ test('preview resumes a scoped session once, preserves manual titles and does no
   assert.equal(await load('first'), true);
   const received = page.messages.slice(start).filter(m => m.type === 'callback');
   assert.deepEqual(received.map(m => m.name), [
-    'sessionTransitionStarted', 'clearMessages', 'setSessionId', 'updateMessages', 'historyLoadComplete',
+    'updateStartupHistoryLoadState', 'sessionTransitionStarted', 'clearMessages', 'setSessionId', 'updateMessages', 'historyLoadComplete',
   ]);
-  assert.match(received[3].args[0], /P target/);
-  assert.doesNotMatch(received[3].args[0], /Q target/);
+  assert.equal(JSON.parse(received[0].args[0]).status,'loading');
+  assert.match(received[4].args[0], /P target/);
+  assert.doesNotMatch(received[4].args[0], /Q target/);
   assert.equal(await page.send('update_title', { ...target, title: 'hand-written' }), true);
   assert.equal(await page.send('update_title', { ...target, title: 'bad', provider: 'codex' }), false);
   assert.equal(page.binding().title, 'hand-written');

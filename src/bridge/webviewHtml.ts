@@ -5,6 +5,7 @@ import { pageBootstrap } from './pageBootstrap';
 
 interface PageSeed {
   panelId: string;
+  restoredProvider?: 'claude' | 'codex';
   display?: { chatZoom?: number; fontSizeLevel?: number };
   language: LanguageConfigPayload;
   dark: boolean;
@@ -28,7 +29,7 @@ export function webviewHtml(index: string, uri: string, source: string, seed: Pa
         window.__pendingLanguageConfig = ${serialize(language)};
         window.__INITIAL_IDE_THEME__ = ${serialize(dark ? 'dark' : 'light')};
         window.__ccguiUltracodeSupported = ${serialize(seed.ultracode === true)};
-        window.__INITIAL_TAB_PROVIDER__ = 'claude';
+        window.__INITIAL_TAB_PROVIDER__ = '${seed.restoredProvider === 'codex' ? 'codex' : 'claude'}';
         window.__INITIAL_TAB_MODEL__ = ${serialize(template?.model ?? '')};
         window.__INITIAL_TAB_REASONING_EFFORT__ = ${serialize(template?.reasoningEffort ?? null)};
         window.__CCGUI_DRAFT_CACHE_KEY__ = ${serialize(panelId)};
