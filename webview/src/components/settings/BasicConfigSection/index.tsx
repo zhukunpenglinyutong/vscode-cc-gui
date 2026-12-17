@@ -132,7 +132,7 @@ interface BasicConfigSectionProps {
 }
 
 const BasicConfigSection = (props: BasicConfigSectionProps) => {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const [activeTab, setActiveTab] = useState<BasicTab>('appearance');
 
   return (
@@ -141,7 +141,7 @@ const BasicConfigSection = (props: BasicConfigSectionProps) => {
       <p className={styles.sectionDesc}>{t('settings.basic.description')}</p>
 
       {/* Tab selector */}
-      <div className={styles.basicTabSelector}>
+      <div className={styles.basicTabSelector + ' ccgui-settings-tabs'} lang={i18n.language}>
         {BASIC_TABS.map((tab) => (
           <button
             key={tab.key}

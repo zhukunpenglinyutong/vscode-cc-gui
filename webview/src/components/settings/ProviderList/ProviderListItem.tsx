@@ -1,6 +1,6 @@
 import { useTranslation } from 'react-i18next';
 import type { ProviderConfig } from '../../../types/provider';
-import { ProviderModelIcon } from '../../shared/ProviderModelIcon';
+import { ProviderModelIcon, type ProviderModelIconProps } from '../../shared/ProviderModelIcon';
 import styles from './style.module.less';
 
 /**
@@ -33,6 +33,7 @@ function pickModelId(provider: ProviderConfig): string | undefined {
 
 interface ProviderListItemProps {
   provider: ProviderConfig;
+  brand?: Pick<ProviderModelIconProps, 'baseUrl' | 'modelId' | 'providerId'>;
   isDragging: boolean;
   isDragOver: boolean;
   onSwitch: (id: string) => void;
@@ -49,6 +50,7 @@ interface ProviderListItemProps {
 
 export default function ProviderListItem({
   provider,
+  brand,
   isDragging,
   isDragOver,
   onSwitch,
@@ -91,8 +93,9 @@ export default function ProviderListItem({
         <div className={styles.name}>
           <span style={PROVIDER_LOGO_STYLE}>
             <ProviderModelIcon
-              baseUrl={provider.settingsConfig?.env?.ANTHROPIC_BASE_URL}
-              modelId={pickModelId(provider)}
+              providerId={brand?.providerId}
+              baseUrl={brand?.baseUrl ?? provider.settingsConfig?.env?.ANTHROPIC_BASE_URL}
+              modelId={brand?.modelId ?? pickModelId(provider)}
               size={18}
               colored
             />

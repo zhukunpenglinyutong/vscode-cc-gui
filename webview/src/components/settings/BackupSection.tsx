@@ -1,14 +1,14 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useProviderBackup, type Engine } from './useProviderBackup';
+import type { useProviderBackup } from './useProviderBackup';
 import '../../../../vscode-webview/providerBackup.css';
 
 const backup = 'settings.provider.backup.';
 const dialog = 'settings.provider.importDialog.';
 
-export function BackupActions({ engine }: { engine: Engine }) {
+export default function BackupSection({ transfer }: { transfer: ReturnType<typeof useProviderBackup> }) {
   const { t, i18n } = useTranslation();
-  const { busy, result, start } = useProviderBackup(engine);
+  const { busy, result, start, reset } = transfer;
   const [indices, setIndices] = useState<number[]>([]);
   const extra = (key: string, zh: string, en: string) => t('vscode.backup.' + key, {
     defaultValue: i18n.language.startsWith('zh') ? zh : en,
@@ -30,22 +30,8 @@ export function BackupActions({ engine }: { engine: Engine }) {
       default: return t(backup + key);
     }
   }
-  function select(action: 'select' | 'choose' | 'default' | 'export') {
-    setIndices([]);
-    start(action);
-  }
-
-  return <div aria-busy={busy}>
-    <p>{t(backup + 'scope')}</p>
-    <div className="backup-commands">
-      <button disabled={busy} onClick={() => select('select')}>{t(backup + 'importFile')}</button>
-      <button disabled={busy} onClick={() => select('export')}>{t(backup + 'exportTitle', { engine })}</button>
-      {engine === 'codex' && <>
-        <button disabled={busy} onClick={() => select('choose')}>{t('settings.provider.importFromCcSwitchFile')}</button>
-        <button disabled={busy} onClick={() => select('default')}>{t('settings.provider.importFromCcSwitch')}</button>
-      </>}
-    </div>
-    <p>{t(backup + 'passwordHint')}</p>
+  if (!busy && !result) return null;
+  return <div className="ccgui-backups" aria-busy={busy}>
     {busy && <p role="status">{t(backup + 'working')}</p>}
     {result && 'error' in result && <p role="alert">{failure(result.error)}</p>}
     {result && 'imported' in result && <p role="status">
@@ -74,16 +60,6 @@ export function BackupActions({ engine }: { engine: Engine }) {
         </button>
       </div>
     </>}
+    {!busy && <button type="button" onClick={reset}>{t(preview ? 'common.cancel' : 'common.close')}</button>}
   </div>;
-}
-
-export default function BackupSection() {
-  const [engine, setEngine] = useState<Engine>('claude');
-  return <section className="ccgui-backups">
-    <div className="backup-commands">
-      <button aria-pressed={engine === 'claude'} onClick={() => setEngine('claude')}>Claude Code</button>
-      <button aria-pressed={engine === 'codex'} onClick={() => setEngine('codex')}>Codex</button>
-    </div>
-    <BackupActions key={engine} engine={engine} />
-  </section>;
 }

@@ -96,6 +96,16 @@
   margin-bottom: 8px;
 }
 
+@media (max-width: 480px) {
+  :global(.ccgui-provider-settings) .formRow {
+    flex-direction: column;
+
+    input {
+      min-height: 30px;
+    }
+  }
+}
+
 .validationError {
   color: var(--error-color, #f44336);
   font-size: 12px;

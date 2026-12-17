@@ -1,6 +1,7 @@
-import { act, fireEvent, render } from '@testing-library/react';
+import { act, fireEvent, render, within } from '@testing-library/react';
 import '../webview/src/i18n/config';
 import './testPage';
+import { STORAGE_KEYS, SPECIAL_PROVIDER_IDS } from '../webview/src/types/provider';
 import ProviderSettings from './ProviderSettings';
 import { isRecord } from './pageState';
 
@@ -28,7 +29,7 @@ it('G8 keeps the draft until the matching host receipt and never requests a cred
   const read = last();
   expect(read).toMatchObject({ action: 'read', engine: 'codex' });
   reply({ ...read, revision: 'first' });
-  fireEvent.click(view.getByText('Add provider'));
+  fireEvent.click(view.getByRole('button', { name: 'Add' }));
   fireEvent.change(view.getByLabelText('Provider name'), { target: { value: 'Local test' } });
   expect(view.container.querySelector('input[type="password"]')).toBeNull();
   fireEvent.submit(view.getByRole('form'));
@@ -50,7 +51,7 @@ it('G8 cancels outstanding approvals on unmount and ignores cross-page or malfor
   const request = last();
   reply({ ...request, rows: [{ name: 'Unsafe' }] });
   expect(view.queryByText('Unsafe')).toBeNull();
-  fireEvent.click(view.getByText('Refresh'));
+  fireEvent.click(view.getByRole('button', { name: 'Refresh' }));
   const next = last();
   view.unmount();
   expect(last()).toMatchObject({ action: 'cancel', target: next.requestId });
@@ -74,4 +75,95 @@ it('G8 re-reads after timeout instead of repeating a deletion and rejects late s
   } finally {
     vi.useRealTimers();
   }
+});
+
+it('uses the Codex local card and brand fallback, hides endpoints and preserves remarks', () => {
+  const { view, last, reply } = setup();
+  const details = { auth: 'key', endpoint: 'https://example.test/v1', model: '', name: 'Example', remark: '' };
+  reply({ ...last(), rows: [
+    { id: SPECIAL_PROVIDER_IDS.CODEX_CLI_LOGIN, name: 'native', active: true, native: true },
+    { id: 'one', name: 'Example', active: false, details },
+    { id: 'two', name: 'With note', active: false, details: { ...details, remark: 'My note', model: 'mimo-v2.5-pro' } },
+  ] });
+  expect(view.getByText('Codex CLI Login')).toBeTruthy();
+  expect(view.container.querySelector('.codicon-key')).toBeTruthy();
+  expect(view.container.querySelector('[data-drag-sort-id="one"] svg title')?.textContent).toMatch(/OpenAI/i);
+  expect(view.container.querySelector('[data-drag-sort-id="two"] [aria-label="XiaomiMiMo"]')).toBeTruthy();
+  expect(view.queryByText(details.endpoint)).toBeNull();
+  expect(view.getByText('My note')).toBeTruthy();
+  expect(view.queryByText(/Changes affect global/)).toBeNull();
+  fireEvent.click(view.getByRole('button', { name: 'Global settings' }));
+  expect(view.getByText(/Changes affect global/)).toBeTruthy();
+  fireEvent.click(view.getByRole('button', { name: /Revoke/ }));
+  expect(last()).toMatchObject({ action: 'revoke', id: SPECIAL_PROVIDER_IDS.CODEX_CLI_LOGIN });
+  reply({ ...last(), status: 'cancelled' });
+  expect(view.getByRole('button', { name: /Revoke/ })).toBeTruthy();
+});
+
+it('manages custom models per engine with the same storage used by chat and keeps failed edits', () => {
+  const { view, last, reply } = setup();
+  const read = last();
+  reply({ ...read });
+  fireEvent.click(view.getByRole('button', { name: 'Manage Models' }));
+  const dialog = within(view.getByRole('dialog'));
+  fireEvent.click(dialog.getByRole('button', { name: 'Add Model' }));
+  const id = dialog.getByPlaceholderText(/Model ID/);
+  fireEvent.change(id, { target: { value: 'bad id' } });
+  fireEvent.click(dialog.getByText('Add'));
+  expect(dialog.getByRole('alert')).toBeTruthy();
+  expect(localStorage.getItem(STORAGE_KEYS.CODEX_CUSTOM_MODELS)).toBeNull();
+  fireEvent.change(id, { target: { value: 'my-codex' } });
+  fireEvent.change(dialog.getByPlaceholderText(/500/), { target: { value: '300' } });
+  fireEvent.click(dialog.getByText('Add'));
+  expect(JSON.parse(localStorage.getItem(STORAGE_KEYS.CODEX_CUSTOM_MODELS) ?? '[]')).toEqual([
+    { id: 'my-codex', label: 'my-codex', contextWindowTokens: 300000 },
+  ]);
+  expect(last()).toEqual(read);
+  fireEvent.click(dialog.getByRole('button', { name: 'Edit my-codex' }));
+  fireEvent.change(dialog.getByPlaceholderText(/Model ID/), { target: { value: 'edited' } });
+  localStorage.setItem(STORAGE_KEYS.CODEX_CUSTOM_MODELS, '[]');
+  fireEvent.click(dialog.getByText('Save'));
+  expect(dialog.getByRole('alert')).toBeTruthy();
+  expect(dialog.getByDisplayValue('edited')).toBeTruthy();
+  expect(localStorage.getItem(STORAGE_KEYS.CODEX_CUSTOM_MODELS)).toBe('[]');
+  fireEvent.click(dialog.getByText('Close'));
+  fireEvent.click(view.getByRole('tab', { name: 'Claude Code' }));
+  reply({ ...last() });
+  fireEvent.click(view.getByRole('button', { name: 'Manage Models' }));
+  fireEvent.click(view.getByRole('button', { name: 'Add Model' }));
+  expect(view.queryByPlaceholderText(/500/)).toBeNull();
+  fireEvent.change(view.getByPlaceholderText(/Model ID/), { target: { value: 'mine' } });
+  fireEvent.click(within(view.getByRole('form')).getByText('Add'));
+  expect(localStorage.getItem(STORAGE_KEYS.CLAUDE_CUSTOM_MODELS)).toContain('mine');
+  fireEvent.click(view.getByRole('button', { name: 'Delete mine' }));
+  expect(localStorage.getItem(STORAGE_KEYS.CLAUDE_CUSTOM_MODELS)).toBe('[]');
+});
+
+it('rejects a Claude-only native card in a Codex response and preserves the confirmed rows', () => {
+  const { view, last, reply } = setup();
+  reply({ ...last(), rows: [{ id: 'one', name: 'Existing', active: false }] });
+  fireEvent.click(view.getByRole('button', { name: 'Refresh' }));
+  reply({ ...last(), rows: [{ id: SPECIAL_PROVIDER_IDS.LOCAL_SETTINGS, name: 'Wrong', native: true, active: true }] });
+  expect(view.getByRole('alert')).toBeTruthy();
+  expect(view.queryByText('Codex CLI Login')).toBeNull();
+  expect(view.getByText('Existing')).toBeTruthy();
+});
+
+it('does not overwrite a partially damaged custom list and reloads on reopening', () => {
+  const { view, last, reply } = setup();
+  reply({ ...last() });
+  const key = STORAGE_KEYS.CODEX_CUSTOM_MODELS;
+  const damaged = JSON.stringify([{ id: 'first', label: 'first' }, { broken: true }]);
+  localStorage.setItem(key, damaged);
+  const manage = view.getByRole('button', { name: 'Manage Models' });
+  fireEvent.click(manage);
+  fireEvent.click(view.getByRole('button', { name: 'Delete first' }));
+  expect(view.getByRole('alert')).toBeTruthy();
+  expect(localStorage.getItem(key)).toBe(damaged);
+  expect(view.getByText('first')).toBeTruthy();
+  fireEvent.click(view.getByText('Close'));
+  localStorage.setItem(key, '[]');
+  fireEvent.click(manage);
+  expect(view.queryByText('first')).toBeNull();
+  expect(view.queryByRole('alert')).toBeNull();
 });

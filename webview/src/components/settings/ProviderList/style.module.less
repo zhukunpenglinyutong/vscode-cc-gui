@@ -739,3 +739,37 @@
     color: var(--button-primary-background, #0078d4);
   }
 }
+
+@container provider-cards (max-width: 314px) {
+  .card {
+    padding: 9px;
+  }
+
+  .cardActions {
+    gap: 8px;
+  }
+
+  .dragHandle {
+    padding-inline: 3px;
+    margin-right: 4px;
+  }
+
+  .useButton, .revokeButton {
+    padding-inline: 8px;
+  }
+}
+
+@container provider-cards (max-width: 260px) {
+  .card {
+    flex-wrap: wrap;
+    row-gap: 8px;
+  }
+
+  .cardInfo {
+    flex-basis: calc(100% - 36px);
+  }
+
+  .cardActions {
+    margin-inline-start: auto;
+  }
+}

@@ -2,6 +2,43 @@
 .ccgui-center main { min-width: 0; overflow-wrap: anywhere; }
 .ccgui-center main:focus { outline: none; }
 .ccgui-center section { min-width: 0; }
+
+/* Let longer labels borrow space from shorter siblings before dropping icons. */
+.ccgui-center .ccgui-settings-tabs {
+  container: settings-tabs / inline-size;
+  overflow-x: auto;
+}
+.ccgui-center .ccgui-settings-tabs > button {
+  min-width: max-content;
+  white-space: nowrap;
+  padding-inline: clamp(4px, 5cqi - 12px, 16px);
+  transition-property: background-color, color;
+}
+@container settings-tabs (max-width: 298px) {
+  .ccgui-basic .ccgui-settings-tabs:not(:lang(zh)) > button > .codicon {
+    display: none;
+  }
+}
+@container settings-tabs (max-width: 250px) {
+  .ccgui-center .ccgui-settings-tabs > button {
+    padding-inline: 3px;
+    gap: 4px;
+  }
+}
+@container settings-tabs (max-width: 215px) {
+  .ccgui-center .ccgui-settings-tabs > button > .codicon {
+    display: none;
+  }
+  .ccgui-center .ccgui-settings-tabs > button {
+    padding-inline: 2px;
+    font-size: 12px;
+  }
+}
+@container settings-tabs (max-width: 206px) {
+  .ccgui-basic .ccgui-settings-tabs:lang(en) > button {
+    font-size: 11px;
+  }
+}
 .ccgui-center input, .ccgui-center textarea, .ccgui-center select { max-width: 100%; box-sizing: border-box; }
 .ccgui-center #usage-actions { margin-inline-start: auto; }
 .ccgui-center .usageRoot:not([data-usage-wide="true"]) { max-width: 960px; margin: auto; }

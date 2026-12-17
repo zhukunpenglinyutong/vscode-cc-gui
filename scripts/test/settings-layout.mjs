@@ -49,8 +49,44 @@ function installMockHost({ language, theme }) {
       const { requestId } = JSON.parse(line.slice(line.indexOf(':') + 1));
       queueMicrotask(() => window.onHookResult?.({ event: 'get_hooks', requestId, success: true, items: [], sources: [] }));
     }
+    if (line.startsWith('provider_settings:')) {
+      const { engine, requestId } = JSON.parse(line.slice(line.indexOf(':') + 1));
+      const rows = [
+        { id: '__codex_cli_login__', name: 'local', active: true, native: true },
+        { id: 'one', name: 'Example', active: false,
+          details: { name: 'Example', auth: 'key', endpoint: 'https://example.test', model: '', remark: '' } },
+      ];
+      queueMicrotask(() => window.postMessage({
+        type: 'provider_settings_result', engine, requestId, revision: 'test',
+        status: 'success', rows: engine === 'codex' ? rows : [],
+      }, '*'));
+    }
     return true;
   };
+}
+
+async function checkTabs(page, selector) {
+  const tabs = page.locator(selector);
+  await tabs.first().waitFor();
+  await page.evaluate(() => document.fonts.ready);
+  for (const width of [372, 422, 320, 280, 250, 640]) {
+    await page.setViewportSize({ width, height: 780 });
+    assert.equal(await tabs.count(), 3);
+    const issues = await tabs.evaluateAll(buttons => buttons.flatMap(button => {
+      const label = document.createRange();
+      label.selectNodeContents(button.lastChild);
+      const lines = new Set(Array.from(label.getClientRects(), rect => rect.top));
+      return getComputedStyle(button).flexDirection !== 'row' || lines.size !== 1
+        || button.scrollWidth > button.clientWidth + 1 ? [button.innerText] : [];
+    }));
+    assert.deepEqual(issues, [], 'Wrapped or clipped tabs at ' + width);
+    const overflow = await tabs.first().evaluate(button => {
+      const bar = button.parentElement;
+      const main = button.closest('main');
+      return { tabs: bar.scrollWidth - bar.clientWidth, page: main.scrollWidth - main.clientWidth };
+    });
+    assert.ok(overflow.page <= 1 && overflow.tabs <= 1, JSON.stringify({ width, overflow }));
+  }
 }
 
 async function checkSettingsPanels(page) {
@@ -98,7 +134,34 @@ async function verify(browser, language, theme) {
   await page.goto('https://layout.test/index.html');
   await page.locator('[data-tooltip] .codicon-settings-gear').first().click();
   await page.locator('.ccgui-basic [aria-busy="false"]').waitFor();
+  await checkTabs(page, '.ccgui-basic .ccgui-settings-tabs > button');
   await checkSettingsPanels(page);
+  await page.locator('nav [role=button]:has(.codicon-vm-connect)').click();
+  await page.getByRole('tab', { name: 'Codex' }).click();
+  await page.getByText('Example', { exact: true }).waitFor();
+  await checkTabs(page, '.ccgui-provider-settings [role=tab]');
+  await page.setViewportSize({ width: 372, height: 780 });
+  if (language === 'zh') {
+    const toolbar = page.locator('.ccgui-provider-toolbar');
+    const title = await toolbar.getByRole('heading').boundingBox();
+    const add = await toolbar.getByRole('button', { name: '添加' }).boundingBox();
+    assert.ok(title && add && title.y < add.y + add.height && add.y < title.y + title.height,
+      'The Chinese toolbar should fit on one row at 372px');
+  }
+  await page.getByRole('tab', { name: 'Claude Code' }).click();
+  await page.locator('.ccgui-models-row').click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('button', { name: language === 'zh' ? '添加模型' : 'Add Model' }).click();
+  const id = await dialog.locator('#model-id-input').boundingBox();
+  const label = await dialog.locator('#model-label-input').boundingBox();
+  assert.ok(id && label && label.y >= id.y + id.height, 'Use the whole narrow dialog for each model field');
+  await dialog.locator('#model-id-input').fill('custom-example');
+  await dialog.getByRole('form').getByRole('button', { name: language === 'zh' ? '添加' : 'Add' }).click();
+  await dialog.getByText('custom-example', { exact: true }).waitFor();
+  await page.keyboard.press('Escape');
+  await page.locator('button:has(.codicon-arrow-left)').first().click();
+  await page.getByTestId('model-config-trigger').click();
+  await page.getByTestId('model-selector-dropdown').getByText('custom-example', { exact: true }).waitFor();
   await page.close();
 }
 
@@ -107,7 +170,7 @@ try {
   for (const language of ['zh', 'en']) {
     for (const theme of ['dark', 'light']) await verify(browser, language, theme);
   }
-  console.log('Verified six settings panels in Chinese and English, light and dark.');
+  console.log('Verified settings tab bars, six settings panels and the custom model picker in Chinese and English, light and dark.');
 } finally {
   await browser.close();
 }

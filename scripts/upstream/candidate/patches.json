@@ -1,7 +1,7 @@
 {
   "raw": "25c7d523a8d7352ca5e73f0e1436929015a6a1f7",
   "patched": {
-    "webview": "058db1980c43efcee317764319670eef69f8399d",
+    "webview": "fbc92e3b0883c29bd2930448e6dda16fd40b2398",
     "ai-bridge": "d1198d388b5621286c580c6e1016dfe6a8a78002"
   },
   "samples": {
@@ -354,8 +354,22 @@
         "webview/src/components/settings/BasicConfigSection/index.tsx",
         "webview/src/components/settings/BasicConfigSection/style.module.less"
       ],
-      "tests": "basic-settings-gplus、basicSettings、BasicConfigSection、interactions",
+      "tests": "basic-settings-gplus、basicSettings、BasicConfigSection、interactions、scripts/test/settings-layout.mjs",
       "retireWhen": "上游基础配置支持宿主校验、回执驱动与可选的 IDE 能力"
+    },
+    {
+      "responsibility": "G+ 窄栏供应商卡片、渠道图标和本地模型管理",
+      "paths": [
+        "webview/src/components/settings/CustomModelDialog/ModelForm.tsx",
+        "webview/src/components/settings/CustomModelDialog/index.tsx",
+        "webview/src/components/settings/CustomModelDialog/style.module.less",
+        "webview/src/components/settings/CustomModelDialog/useModelForm.ts",
+        "webview/src/components/settings/ProviderList/ProviderListItem.tsx",
+        "webview/src/components/settings/ProviderList/style.module.less",
+        "webview/src/components/settings/hooks/usePluginModels.ts"
+      ],
+      "tests": "providerSettings、providerBackup、CustomModelDialog、usePluginModels、scripts/test/settings-layout.mjs",
+      "retireWhen": "上游卡片能使用宿主提供的安全展示字段，且本地模型可独立保存、保留冲突草稿并适配窄栏"
     },
     {
       "responsibility": "G+ CLI 清单及模型来源",

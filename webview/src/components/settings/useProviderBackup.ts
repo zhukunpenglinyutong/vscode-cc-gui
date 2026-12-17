@@ -70,6 +70,12 @@ export function useProviderBackup(engine: Engine) {
     }));
   }, []);
 
+  const reset = useCallback(() => {
+    cancel();
+    setBusy(false);
+    setResult(undefined);
+  }, [cancel]);
+
   useEffect(() => {
     function receive({ data }: MessageEvent<unknown>) {
       const request = pending.current;
@@ -83,7 +89,6 @@ export function useProviderBackup(engine: Engine) {
       setResult(next);
       if ('imported' in next) window.dispatchEvent(new Event('session-suppliers-refresh'));
     }
-    function reset() { cancel(); setBusy(false); setResult(undefined); }
     window.addEventListener('message', receive);
     window.addEventListener('ccgui-binding', reset);
     return () => {
@@ -91,7 +96,7 @@ export function useProviderBackup(engine: Engine) {
       window.removeEventListener('message', receive);
       window.removeEventListener('ccgui-binding', reset);
     };
-  }, [cancel]);
+  }, [cancel, reset]);
 
   function start(action: Action, preview?: Preview, indices?: number[]) {
     if (pending.current) return;
@@ -112,5 +117,5 @@ export function useProviderBackup(engine: Engine) {
     }
   }
 
-  return { busy, result, start };
+  return { busy, result, start, reset };
 }

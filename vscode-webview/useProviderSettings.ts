@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Engine } from '../webview/src/components/settings/useProviderBackup';
 import { sendBridgeEvent } from '../webview/src/utils/bridge';
+import { SPECIAL_PROVIDER_IDS, isSpecialProviderId } from '../webview/src/types/provider';
 import { isRecord } from './pageState';
 
 export interface Details {
@@ -24,10 +25,16 @@ type Command = { action: 'read' }
   | { action: 'delete' | 'switch' | 'revoke'; id: string }
   | { action: 'add' | 'update'; details: Details; id?: string; rotate: boolean };
 
-function validRow(value: unknown): value is Row {
+function validRow(value: unknown, engine: Engine): value is Row {
   if (!isRecord(value) || typeof value.id !== 'string' || !value.id || typeof value.name !== 'string'
     || typeof value.active !== 'boolean' || (value.native !== undefined && value.native !== true)) return false;
   const { details } = value;
+  if (value.native) {
+    return details === undefined && (engine === 'codex'
+      ? value.id === SPECIAL_PROVIDER_IDS.CODEX_CLI_LOGIN
+      : value.id === SPECIAL_PROVIDER_IDS.CLI_LOGIN || value.id === SPECIAL_PROVIDER_IDS.LOCAL_SETTINGS);
+  }
+  if (isSpecialProviderId(value.id)) return false;
   return details === undefined || isRecord(details) && ['name', 'remark', 'model', 'endpoint'].every(
     key => typeof details[key] === 'string') && (details.auth === 'key' || details.auth === 'token');
 }
@@ -85,7 +92,7 @@ export function useProviderSettings(engine: Engine) {
       pending.current = null;
       setBusy(false);
       if (data.status !== 'success' || typeof data.revision !== 'string'
-        || !Array.isArray(data.rows) || !data.rows.every(validRow)) {
+        || !Array.isArray(data.rows) || !data.rows.every((row: unknown) => validRow(row, engine))) {
         const reason = typeof data.status === 'string' ? data.status : 'failed';
         if (!['active', 'invalid', 'cancelled'].includes(reason)) setRevision('');
         // The shared drag hook retains a provisional order until its input changes.

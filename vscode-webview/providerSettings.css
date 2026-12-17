@@ -12,12 +12,95 @@
   pointer-events: none;
   opacity: .65;
 }
-.ccgui-provider-settings details {
-  margin-top: 18px;
+.ccgui-models-row {
+  container: models-row / inline-size;
+  width: 100%;
+  color: var(--text-primary);
+  text-align: start;
 }
-.ccgui-provider-settings summary {
-  cursor: pointer;
-  font-weight: 600;
+.ccgui-models-row > :last-child,
+.ccgui-models-row > .codicon-chevron-right {
+  margin-inline-start: auto;
+}
+.ccgui-models-row > .codicon-chevron-right {
+  display: none;
+}
+@container models-row (max-width: 244px) {
+  .ccgui-models-row:not(:lang(zh)) > .codicon-chevron-right {
+    display: block;
+  }
+  .ccgui-models-row:not(:lang(zh)) > .ccgui-models-action {
+    display: none;
+  }
+}
+@container models-row (max-width: 182px) {
+  .ccgui-models-row > .codicon-chevron-right {
+    display: block;
+  }
+  .ccgui-models-row > .ccgui-models-action {
+    display: none;
+  }
+}
+.ccgui-models-row:hover > :last-child {
+  border-color: var(--border-hover);
+  color: var(--text-primary);
+}
+.ccgui-provider-toolbar {
+  position: relative;
+  container: provider-toolbar / inline-size;
+}
+.ccgui-provider-title {
+  display: flex;
+  align-items: center;
+  color: var(--text-secondary);
+}
+.ccgui-provider-title .codicon {
+  font-size: 13px;
+}
+.ccgui-provider-title button {
+  margin-left: 4px;
+}
+.ccgui-provider-toolbar button:disabled {
+  cursor: default;
+  opacity: .55;
+}
+.ccgui-provider-toolbar .ccgui-import-options {
+  min-width: min(220px, 100%);
+  max-width: 100%;
+}
+.ccgui-provider-toolbar .ccgui-import-options button {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.ccgui-provider-help {
+  font-size: 12px;
+  color: var(--text-secondary);
+  line-height: 1.5;
+}
+.ccgui-provider-help p {
+  margin: 0 0 10px;
+}
+.ccgui-provider-cards {
+  container: provider-cards / inline-size;
+}
+@container provider-toolbar (max-width: 360px) {
+  .ccgui-provider-toolbar .ccgui-provider-actions {
+    gap: 6px;
+  }
+  .ccgui-provider-actions button:not(.ccgui-import-options button) {
+    padding-inline: 7px;
+  }
+}
+@container provider-toolbar (max-width: 315px) {
+  .ccgui-provider-actions button:not(.ccgui-import-options button) {
+    padding-inline: 5px;
+    gap: 3px;
+  }
+}
+@container provider-toolbar (max-width: 255px) {
+  .ccgui-provider-actions button:not(.ccgui-import-options button) > .codicon {
+    display: none;
+  }
 }
 .ccgui-provider-settings [role="alert"] {
   color: var(--vscode-errorForeground);

@@ -1,14 +1,17 @@
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { SPECIAL_PROVIDER_IDS } from '../webview/src/types/provider';
-import { BackupActions } from '../webview/src/components/settings/BackupSection';
-import type { Engine } from '../webview/src/components/settings/useProviderBackup';
+import BackupSection from '../webview/src/components/settings/BackupSection';
+import { useProviderBackup, type Engine } from '../webview/src/components/settings/useProviderBackup';
 import type { ProviderManageTab } from '../webview/src/components/settings/ProviderTabSection';
 import { useDragSort } from '../webview/src/components/settings/hooks/useDragSort';
 import ProviderListItem from '../webview/src/components/settings/ProviderList/ProviderListItem';
+import CliLoginCard from '../webview/src/components/settings/CodexProviderSection/CliLoginCard';
 import SpecialProviderCard from '../webview/src/components/settings/ProviderList/SpecialProviderCard';
 import tabs from '../webview/src/components/settings/ProviderTabSection/style.module.less';
 import styles from '../webview/src/components/settings/ProviderList/style.module.less';
+import ProviderToolbar from './ProviderToolbar';
+import PluginModels from './PluginModels';
 import DependenciesSettings from './DependenciesSettings';
 import { type Details, useProviderSettings } from './useProviderSettings';
 import './providerSettings.css';
@@ -78,64 +81,74 @@ function Editor({ engine, profile }: { engine: Engine; profile: Profile }) {
   </form>;
 }
 
-function Providers({ engine }: { engine: Engine }) {
+function ProviderCards({ engine, profile, disabled }: { engine: Engine; profile: Profile; disabled: boolean }) {
   const { t, label, error } = useLabels();
   const [help, setHelp] = useState('');
-  const profile = useProviderSettings(engine);
-  const { rows, send, revision, busy, draft, setDraft, setError } = profile;
+  const { rows, send, revision, setDraft, setError } = profile;
   const regular = useMemo(() => rows.filter(row => !row.native), [rows]);
   const drag = useDragSort({ items: regular, onSort: ids => send({ action: 'sort', ids }) });
-  const start = (details?: Details, id?: string) => {
-    if (!details) return setError('complex');
+  return <fieldset className={styles.list + ' ccgui-provider-cards'} disabled={disabled}>
+    {rows.filter(row => row.native).map(({ id, active }) => {
+      const local = id === SPECIAL_PROVIDER_IDS.LOCAL_SETTINGS;
+      const onHelp = () => setHelp(help === id ? '' : id);
+      const onRevoke = () => send({ action: 'revoke', id });
+      const onEnable = () => send({ action: 'switch', id });
+      return engine === 'codex'
+        ? <CliLoginCard key={id} isActive={active} onShowHelp={onHelp}
+          onRequestAuthorize={onEnable} onRequestDisable={onRevoke} />
+        : <SpecialProviderCard key={id} iconClass={local ? 'codicon-file-code' : 'codicon-terminal'}
+          name={local ? t('settings.provider.localProviderName') : t('settings.provider.cliLoginProviderName')}
+          isActive={active} onHelp={onHelp} onRevoke={onRevoke} onEnable={onEnable} />;
+    })}
+    {help && <p className="ccgui-provider-help">{help === SPECIAL_PROVIDER_IDS.LOCAL_SETTINGS
+      ? label('local', '使用本机 Claude 设置文件。切换前请确认其中的服务地址与凭据。', 'Use local Claude settings. Verify the endpoint and credentials first.')
+      : engine === 'codex'
+        ? label('codexLocal', '使用本机 Codex 配置和登录信息。取消授权不会退出 CLI。', 'Use local Codex configuration and credentials. Revocation does not sign you out of the CLI.')
+        : label('cli', '使用本机 CLI 的已有登录。撤销插件授权不会退出 CLI。', 'Use your existing local CLI login. Revocation does not sign you out of the CLI.')}</p>}
+    {regular.map(({ id, name, active, details }) => {
+      const edit = () => {
+        if (!details) return setError('complex');
+        setError('');
+        setDraft({ details, id, rotate: false, revision });
+      };
+      return <ProviderListItem key={id} {...drag}
+        brand={{ providerId: engine, baseUrl: details?.endpoint, modelId: details?.model }}
+        provider={{ id, name, isActive: active, remark: details ? details.remark : error('complex') }}
+        isDragging={drag.draggedId === id} isDragOver={drag.dragOverId === id}
+        onEdit={edit} onConvert={edit}
+        onSwitch={() => details ? send({ action: 'switch', id }) : setError('complex')}
+        onDelete={() => send({ action: 'delete', id })} />;
+    })}
+  </fieldset>;
+}
+
+function Providers({ engine }: { engine: Engine }) {
+  const { label, error } = useLabels();
+  const profile = useProviderSettings(engine);
+  const transfer = useProviderBackup(engine);
+  const { send, revision, busy, draft, setDraft, setError } = profile;
+  const preview = transfer.result && 'preview' in transfer.result ? transfer.result.preview : undefined;
+  const disabled = busy || transfer.busy || !!preview || !!draft;
+  function add() {
     setError('');
-    setDraft({ details, id, rotate: false, revision });
-  };
-  return <div className={styles.container} aria-busy={busy}>
-    <p className={tabs.sectionDesc}>{label('global',
-      '此处修改全局配置，也会影响外部 CLI。仅切换当前会话请使用聊天区的供应商菜单。',
-      'Changes affect global settings and external CLI tools. Use the chat provider menu for the current session only.')}</p>
-    <div className={styles.header}>
-      <button type="button" className={styles.btnSecondary} disabled={busy || !!draft} onClick={() => send({ action: 'read' })}>
-        <span className="codicon codicon-refresh" />{label('refresh', '刷新', 'Refresh')}
-      </button>
-      <button type="button" className={styles.btnPrimary} disabled={busy || !!draft || !revision}
-        onClick={() => start({ name: '', model: '', endpoint: '', remark: '', auth: engine === 'claude' ? 'token' : 'key' })}>
-        <span className="codicon codicon-add" />{label('add', '新增供应商', 'Add provider')}
-      </button>
-    </div>
+    setDraft({ details: { name: '', model: '', endpoint: '', remark: '', auth: engine === 'claude' ? 'token' : 'key' },
+      rotate: false, revision });
+  }
+  return <div className={styles.container} aria-busy={busy || transfer.busy}>
+    <PluginModels engine={engine} />
+    <ProviderToolbar engine={engine} disabled={disabled} canAdd={!!revision}
+      onRefresh={() => send({ action: 'read' })} onAdd={add} transfer={transfer} />
+    <BackupSection key={preview?.request.requestId} transfer={transfer} />
     {busy && <p role="status">{label('busy', '正在处理，请留意 VS Code 确认窗口…', 'Working… Check for VS Code prompts.')}</p>}
     {profile.error && <p role="alert">{error(profile.error)}</p>}
-    {draft ? <Editor profile={profile} engine={engine} /> : <>
-      <fieldset className={styles.list} disabled={busy || !revision}>
-        {rows.filter(row => row.native).map(({ id, active }) => {
-          const local = id === SPECIAL_PROVIDER_IDS.LOCAL_SETTINGS;
-          return <SpecialProviderCard key={id} iconClass={local ? 'codicon-file-code' : 'codicon-terminal'}
-            name={local ? t('settings.provider.localProviderName') : t('settings.provider.cliLoginProviderName')}
-            isActive={active} onHelp={() => setHelp(help === id ? '' : id)}
-            onRevoke={() => send({ action: 'revoke', id })} onEnable={() => send({ action: 'switch', id })} />;
-        })}
-        {help && <p>{help === SPECIAL_PROVIDER_IDS.LOCAL_SETTINGS
-          ? label('local', '使用本机 Claude 设置文件。切换前请确认其中的服务地址与凭据。', 'Use local Claude settings. Verify the endpoint and credentials first.')
-          : label('cli', '使用本机 CLI 的已有登录。撤销插件授权不会退出 CLI。', 'Use your existing local CLI login. Revocation does not sign you out of the CLI.')}</p>}
-        {regular.map(row => <ProviderListItem key={row.id} {...drag}
-          provider={{ id: row.id, name: row.name, isActive: row.active,
-            remark: row.details ? row.details.remark || row.details.endpoint || row.details.model : error('complex') }}
-          isDragging={drag.draggedId === row.id} isDragOver={drag.dragOverId === row.id}
-          onEdit={() => start(row.details, row.id)} onConvert={() => start(row.details, row.id)}
-          onSwitch={id => row.details ? send({ action: 'switch', id }) : setError('complex')}
-          onDelete={({ id }) => send({ action: 'delete', id })} />)}
-      </fieldset>
-    </>}
-    <details className="ccgui-backups">
-      <summary>{label('backup', '导入、备份与恢复', 'Import, backup and restore')}</summary>
-      <BackupActions engine={engine} />
-    </details>
+    {draft ? <Editor profile={profile} engine={engine} />
+      : <ProviderCards engine={engine} profile={profile} disabled={disabled || !revision} />}
   </div>;
 }
 
 interface Props { currentProvider: string; initialSubTab?: ProviderManageTab }
 const entries: ProviderManageTab[] = ['claude', 'codex', 'cli'];
-const icons = { claude: 'vm-connect', codex: 'terminal', cli: 'tools' };
+const icons = { claude: 'vm-connect', codex: 'terminal', cli: 'terminal-bash' };
 
 export default function ProviderSettings({ currentProvider, initialSubTab }: Props) {
   const { t } = useTranslation();
@@ -144,12 +157,14 @@ export default function ProviderSettings({ currentProvider, initialSubTab }: Pro
   return <section className={tabs.providerTabSection + ' ccgui-provider-settings'}>
     <h3 className={tabs.sectionTitle}>{t('settings.providers')}</h3>
     <p className={tabs.sectionDesc}>{t('settings.providersDesc')}</p>
-    <div className={tabs.tabSelector} role="tablist" aria-label={t('settings.providers')}>
-      {entries.map(id => <button key={id} role="tab" aria-selected={selected === id}
+    <div className={tabs.tabSelector + ' ccgui-settings-tabs'} role="tablist" aria-label={t('settings.providers')}>
+      {entries.map(id => <button key={id} type="button" role="tab" aria-controls={'panel-' + id} aria-selected={selected === id}
         className={tabs.tabBtn + (selected === id ? ' ' + tabs.active : '')} onClick={() => setSelected(id)}>
         <span className={'codicon codicon-' + icons[id]} aria-hidden="true" />{t('settings.providerTab.' + id)}
       </button>)}
     </div>
-    {selected === 'cli' ? <DependenciesSettings currentProvider={currentProvider} /> : <Providers key={selected} engine={selected} />}
+    <div id={'panel-' + selected} role="tabpanel" aria-label={t('settings.providerTab.' + selected)}>
+      {selected === 'cli' ? <DependenciesSettings currentProvider={currentProvider} /> : <Providers key={selected} engine={selected} />}
+    </div>
   </section>;
 }
