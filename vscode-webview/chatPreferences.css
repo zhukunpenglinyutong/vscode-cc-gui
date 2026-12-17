@@ -1,21 +1,3 @@
-.chat-preferences {
-  position: fixed;
-  margin: auto;
-  width: min(360px, calc(100% - 24px));
-  max-height: calc(100% - 24px);
-  box-sizing: border-box;
-  overflow: auto;
-  color: var(--text-primary);
-  background: var(--bg-elevated);
-  border: 1px solid var(--border-secondary);
-  border-radius: 8px;
-  padding: 12px 16px;
-  box-shadow: var(--shadow-sm);
-  font: inherit;
-}
-
-.chat-preferences::backdrop { background: rgb(0 0 0 / 25%); }
-.chat-preferences header,
 .chat-preferences label {
   display: flex;
   align-items: center;
@@ -42,49 +24,10 @@
   border: 1px solid var(--border-secondary);
   border-radius: 4px;
 }
-
-.ccgui-settings-links { display: grid; margin: 4px 0 8px; }
-.ccgui-settings-links button {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 8px;
-  background: transparent;
-  color: var(--text-primary);
-  border: 0;
-  border-radius: 4px;
-  font: inherit;
-  cursor: pointer;
-}
-.ccgui-settings-links button:hover { background: var(--bg-hover); }
-.ccgui-settings-page[open] {
-  position: fixed;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  max-width: none;
-  max-height: none;
-  margin: 0;
-  padding: 0;
-  border: none;
-  color: var(--text-primary);
-  background: var(--vscode-editor-background, var(--bg-primary));
-  font: inherit;
-  display: flex;
-  flex-direction: column;
-}
-.ccgui-settings-page > header {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px;
-  min-height: 38px;
-  padding: 2px 6px;
-  border-bottom: 1px solid var(--border-secondary);
-}
-.ccgui-settings-page > header strong { margin-inline-end: auto; }
-.ccgui-section { flex: 1; min-height: 0; overflow: auto; padding: 12px; }
-.ccgui-section.usage { padding: 0; overflow: hidden; }
-.ccgui-settings-page:has([data-usage-wide="true"]) > header strong { display: none; }
-.ccgui-settings-page #usage-actions { margin-inline-start: auto; }
-.ccgui-section.usage > .usageRoot:not([data-usage-wide="true"]) { max-width: 960px; margin: auto; }
+.ccgui-center { flex: 1; min-height: 0; width: 100%; }
+.ccgui-center main { min-width: 0; overflow-wrap: anywhere; }
+.ccgui-center main:focus { outline: none; }
+.ccgui-center section { min-width: 0; }
+.ccgui-center input, .ccgui-center textarea, .ccgui-center select { max-width: 100%; box-sizing: border-box; }
+.ccgui-center #usage-actions { margin-inline-start: auto; }
+.ccgui-center .usageRoot:not([data-usage-wide="true"]) { max-width: 960px; margin: auto; }

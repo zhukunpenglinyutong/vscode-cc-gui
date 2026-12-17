@@ -1,3 +1,4 @@
+import { NotificationChoices } from './NotificationChoices';
 import { act, fireEvent, render, waitFor } from '@testing-library/react';
 import { Providers, sent } from './testPage';
 import App from '../webview/src/App';
@@ -100,13 +101,9 @@ it('uses the scoped Webview paste path and discards a delayed reader when the bi
 });
 
 it('opens only the display and notification controls, commits acknowledged choices and ignores stale reads', async () => {
-  const settings = render(<App />, { wrapper: Providers });
-  await act(async () => {});
-  const open = settings.container.querySelector('button.chat-preferences-button');
   sent.mockClear();
-  if (!open) throw new Error('missing display and notification controls');
-  await act(async () => { fireEvent.click(open); });
-  const dialog = settings.getByRole('dialog');
+  const settings = render(<NotificationChoices />);
+  const dialog = settings.container;
   const ask = dialog.querySelector<HTMLInputElement>('input[name="ask_user_question_sound_notification_enabled"]');
   if (!ask) throw new Error('missing question sound preference');
   expect(ask.disabled).toBe(true);
@@ -131,7 +128,8 @@ it('opens only the display and notification controls, commits acknowledged choic
   expect(ask.checked).toBe(true);
   expect(sent).toHaveBeenLastCalledWith('set_ask_user_question_sound_notification_enabled:{"askUserQuestionSoundNotificationEnabled":true}');
   await act(async () => { window.dispatchEvent(new Event('ccgui-binding')); });
-  expect(settings.queryByRole('dialog')).toBeNull();
+  settings.unmount();
+  expect(dialog.querySelector('input')).toBeNull();
 });
 
 it('keeps the same draft when the first native ID arrives and retires pending file picks on rebind', async () => {

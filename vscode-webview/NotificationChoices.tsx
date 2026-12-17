@@ -1,16 +1,15 @@
-import { LocalSettings, SettingsLinks, type Section } from './LocalSettings';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   keys, labels, readNotifications, saveNotification, type Choices,
-} from '../../../../vscode-webview/chatPreferences';
-import { CliUpdateControl, CliUpdateNotice } from '../CliUpdate';
-import { useUpdateController } from '../CliUpdate/CliUpdateProvider';
-import { setAutoChecks, useAutoChecks } from '../CliUpdate/useCliUpdate';
-import { getChatZoom, saveChatZoom, subscribeChatZoom } from '../../utils/chatZoomPreference';
-import { getFontSizeLevel, saveFontSizeLevel, subscribeFontSizeLevel } from '../../utils/fontSizePreference';
-import { FONT_SIZE_LEVEL_MAP } from '../../utils/fontScale';
-import '../../../../vscode-webview/chatPreferences.css';
+} from './chatPreferences';
+import { CliUpdateControl, CliUpdateNotice } from '../webview/src/components/CliUpdate';
+import { useUpdateController } from '../webview/src/components/CliUpdate/CliUpdateProvider';
+import { setAutoChecks, useAutoChecks } from '../webview/src/components/CliUpdate/useCliUpdate';
+import { getChatZoom, saveChatZoom, subscribeChatZoom } from '../webview/src/utils/chatZoomPreference';
+import { getFontSizeLevel, saveFontSizeLevel, subscribeFontSizeLevel } from '../webview/src/utils/fontSizePreference';
+import { FONT_SIZE_LEVEL_MAP } from '../webview/src/utils/fontScale';
+import './chatPreferences.css';
 
 function DisplayChoices() {
   const { t } = useTranslation();
@@ -37,7 +36,7 @@ function DisplayChoices() {
   </>;
 }
 
-function UpdateChoices() {
+export function UpdateChoices() {
   const { t } = useTranslation();
   const controller = useUpdateController();
   const enabled = useAutoChecks();
@@ -55,21 +54,14 @@ function UpdateChoices() {
   </>;
 }
 
-function ChatPreferencesDialog({ close, select }: { close: () => void; select: (name: Section) => void }) {
+export function NotificationChoices() {
   const { t } = useTranslation();
-  const dialog = useRef<HTMLDialogElement>(null);
   const [choices, setChoices] = useState<Choices>({});
   const [loadingFailed, setLoadingFailed] = useState(false);
   const [pending, setPending] = useState(false);
   useEffect(() => {
-    dialog.current?.showModal();
-    window.addEventListener('ccgui-binding', close);
-    const stop = readNotifications(setChoices, () => setLoadingFailed(true));
-    return () => {
-      window.removeEventListener('ccgui-binding', close);
-      stop();
-    };
-  }, [close]);
+    return readNotifications(setChoices, () => setLoadingFailed(true));
+  }, []);
 
   async function change(key: keyof Choices, enabled: boolean) {
     if (pending) return;
@@ -78,35 +70,13 @@ function ChatPreferencesDialog({ close, select }: { close: () => void; select: (
     setPending(false);
   }
 
-  return <dialog ref={dialog} className="chat-preferences" aria-label={t('chatPreferences.title')} onClose={close}>
-    <header>
-      <strong>{t('chatPreferences.title')}</strong>
-      <button className="icon-button" aria-label={t('common.close')} onClick={close}>
-        <span className="codicon codicon-close" />
-      </button>
-    </header>
-    <SettingsLinks select={select} />
+  return <section className="chat-preferences">
     <DisplayChoices />
-    <UpdateChoices />
     {loadingFailed ? <p role="alert">{t('chatPreferences.read')}</p> : keys.map(key =>
       <label key={key}>
         {t('settings.basic.' + labels[key])}
         <input type="checkbox" name={key} checked={choices[key] ?? false}
           disabled={pending || choices[key] === undefined} onChange={e => change(key, e.target.checked)} />
       </label>)}
-  </dialog>;
-}
-
-export function ChatPreferences() {
-  const { t } = useTranslation();
-  const [open, setOpen] = useState<boolean | Section>(false);
-  const close = useCallback(() => setOpen(false), []);
-  return <>
-    <button className="icon-button chat-preferences-button" onClick={() => setOpen(true)}
-      data-tooltip={t('chatPreferences.title')} aria-label={t('chatPreferences.title')} aria-haspopup="dialog">
-      <span className="codicon codicon-bell" />
-    </button>
-    {open === true && <ChatPreferencesDialog close={close} select={setOpen} />}
-    {typeof open === 'string' && <LocalSettings section={open} close={close} back={() => setOpen(true)} />}
-  </>;
+  </section>;
 }

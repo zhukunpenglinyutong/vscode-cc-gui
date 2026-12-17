@@ -13,7 +13,8 @@ it('closes unadapted writes and channel pickers at their actual controls', async
   const view = render(<App />, { wrapper: Providers });
   await act(async () => {});
   expect(view.container.querySelector('.submit-button')).toBeTruthy();
-  expect(view.container.querySelector('.codicon-settings-gear,.codicon-settings,.enhance-prompt-button')).toBeNull();
+  expect(view.container.querySelector('.codicon-settings,.enhance-prompt-button')).toBeNull();
+  expect(view.container.querySelector('.header-right .codicon-settings-gear')).toBeTruthy();
   expect(view.container.querySelector('.sdk-install-btn')).toBeNull();
   expect(view.container.querySelector('.button-area')?.getAttribute('data-provider')).toBe('claude');
 });
@@ -44,7 +45,11 @@ it('protects page identity when a second binding replaces this session', async (
   const page = renderHook(() => useUIState(), { wrapper: Providers });
   await act(async () => {});
   await act(async () => page.result.current.setCurrentView('settings'));
+  expect(page.result.current.currentView).toBe('settings');
+  act(() => page.result.current.setSettingsInitialTab('hooks'));
+  act(() => { window.dispatchEvent(new Event('ccgui-binding')); });
   expect(page.result.current.currentView).toBe('chat');
+  expect(page.result.current.settingsInitialTab).toBeUndefined();
   act(() => page.result.current.setCurrentView('history'));
   expect(page.result.current.currentView).toBe('history');
 });

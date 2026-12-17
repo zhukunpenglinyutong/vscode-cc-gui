@@ -41,6 +41,7 @@ interface SettingsSidebarProps {
   onTabChange: (tab: SettingsTab) => void;
   isCollapsed: boolean;
   onToggleCollapse: () => void;
+  availableTabs?: readonly SettingsTab[];
   disabledTabs?: SettingsTab[];
   onDisabledTabClick?: (tab: SettingsTab) => void;
 }
@@ -50,6 +51,7 @@ const SettingsSidebar = ({
   onTabChange,
   isCollapsed,
   onToggleCollapse,
+  availableTabs,
   disabledTabs = [],
   onDisabledTabClick,
 }: SettingsSidebarProps) => {
@@ -105,7 +107,9 @@ const SettingsSidebar = ({
   return (
     <div className={`${styles.sidebar} ${isCollapsed ? styles.collapsed : ''}`}>
       <div className={styles.sidebarItems}>
-        {sidebarGroups.map((group) => (
+        {sidebarGroups.map(group => ({
+          ...group, items: group.items.filter(item => !availableTabs || availableTabs.includes(item.key)),
+        })).filter(group => group.items.length > 0).map((group) => (
           <div key={group.key} className={styles.sidebarGroup}>
             {group.items.map(renderItem)}
           </div>

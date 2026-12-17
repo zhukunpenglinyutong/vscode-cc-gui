@@ -67,15 +67,19 @@ const UIStateContext = createContext<UIStateContextValue | null>(null);
  * Stage 3 of TASK-P1-01.
  */
 export function UIStateProvider({ children }: { children: ReactNode }) {
-  const [currentView, navigate] = useState<ViewMode>('chat');
-  const setCurrentView = useCallback<React.Dispatch<React.SetStateAction<ViewMode>>>(value => {
-    navigate(previous => {
-      const target = typeof value === 'function' ? value(previous) : value;
-      return window.__ccguiPageState && target === 'settings' ? previous : target;
-    });
-  }, []);
+  const [currentView, setCurrentView] = useState<ViewMode>('chat');
   const [settingsInitialTab, setSettingsInitialTab] = useState<SettingsTab | undefined>(undefined);
   const [settingsProviderSubTab, setSettingsProviderSubTab] = useState<ProviderManageTab | undefined>(undefined);
+  useEffect(() => {
+    if (!window.__ccguiPageState) return;
+    const resetSettings = () => {
+      setCurrentView(previous => previous === 'settings' ? 'chat' : previous);
+      setSettingsInitialTab(undefined);
+      setSettingsProviderSubTab(undefined);
+    };
+    window.addEventListener('ccgui-binding', resetSettings);
+    return () => window.removeEventListener('ccgui-binding', resetSettings);
+  }, []);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const [addModelDialogOpen, setAddModelDialogOpen] = useState<boolean>(false);
   // Opening a chat should resume work; release notes remain available from the version tag.

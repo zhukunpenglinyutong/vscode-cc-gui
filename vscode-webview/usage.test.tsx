@@ -2,9 +2,9 @@ import { act, fireEvent, render, renderHook, waitFor } from '@testing-library/re
 import { useUsage } from '../webview/src/components/UsageStatistics/useUsage';
 import { aggregate, csv, money, type Row } from '../webview/src/components/UsageStatistics/data';
 import { copyPoster } from '../webview/src/components/UsageStatistics/share/ShareSheet';
-import { ChatPreferences } from '../webview/src/components/ChatHeader/ChatPreferences';
+import App from '../webview/src/App';
 import i18n from '../webview/src/i18n/config';
-import './testPage';
+import { Providers } from './testPage';
 
 const worker = vi.hoisted(() => ({ postMessage: vi.fn(), terminate: vi.fn(), onmessage: vi.fn() }));
 vi.mock('../webview/src/components/UsageStatistics/report.worker?worker&inline', () => ({
@@ -26,10 +26,10 @@ function ids(type: string) {
 }
 
 it('opens usage on demand through preferences, closes service on binding change', async () => {
-  const view = render(<ChatPreferences />);
+  const view = render(<App />, { wrapper: Providers });
   expect(ids('usage_sync')).toHaveLength(0);
-  fireEvent.click(view.getByRole('button'));
-  fireEvent.click(view.getByText(i18n.t('settings.usage')));
+  fireEvent.click(await view.findByRole('button', { name: i18n.t('common.settings') }));
+  fireEvent.click(await view.findByRole('button', { name: i18n.t('settings.usage') }));
   await waitFor(() => expect(ids('usage_sync')).toHaveLength(1));
   expect(document.querySelector('#usage-actions button')).toBeTruthy();
   act(() => { window.dispatchEvent(new Event('ccgui-binding')); });
