@@ -1,4 +1,4 @@
-import { savePageState } from '../../../vscode-webview/pageState';
+import { savePageState, type QueueEdit } from '../../../vscode-webview/pageState';
 import { recoverQueue } from '../../../vscode-webview/queueRecovery';
 import { useState, useCallback, useEffect, useRef } from 'react';
 import type { Attachment, FileTagInfo } from '../components/ChatInputBox/types';
@@ -8,11 +8,12 @@ import type { QuoteSnapshot } from '../components/ChatInputBox/utils/quoteRegist
 /**
  * Delivery state of a queued row.
  * - `queued` waits for the idle dispatcher (absent means `queued`).
+ * - `sending` waits in place for the VS Code host to accept the request.
  * - `steering` is already injected into the live turn and waits for a receipt.
  * - `steered` was settled as delivered by a fold or the turn-end backstop.
  * - `steered-failed` was authoritatively not delivered; it never auto-sends.
  */
-export type QueuedMessageStatus = 'queued' | 'steering' | 'steered' | 'steered-failed';
+export type QueuedMessageStatus = 'queued' | 'sending' | 'steering' | 'steered' | 'steered-failed';
 
 export interface QueuedMessage {
   id: string;
@@ -37,14 +38,14 @@ export interface QueuedMessage {
 }
 
 /** Readiness can unblock a send. A bridge refusal needs an explicit retry. */
-export type MessageDispatchResult = 'started' | 'handled' | 'blocked' | 'refused';
+export type MessageDispatchResult = 'started' | 'pending' | 'handled' | 'blocked' | 'refused';
 type DirectRefusal = { retryKey: unknown } | 'refused';
 
 export interface UseMessageQueueOptions {
   /** Whether AI is currently processing */
   isLoading: boolean;
   /** Synchronous handoff: started a turn, handled locally, or refused the message. */
-  onExecute: (content: string, attachments?: Attachment[], fileTags?: FileTagInfo[]) => MessageDispatchResult;
+  onExecute: (content: string, attachments?: Attachment[], queued?: QueuedMessage) => MessageDispatchResult;
   captureFiles?: () => FileTagInfo[];
   /** Changes only when a condition that refused dispatch can have changed. */
   retryKey?: unknown;
@@ -54,7 +55,9 @@ export interface UseMessageQueueReturn {
   /** Current queue */
   queue: QueuedMessage[];
   /** Keep the readiness key of a direct attempt that was already refused. */
-  enqueue: (content: string, attachments?: Attachment[], refusal?: DirectRefusal) => string;
+  enqueue: (content: string, attachments?: Attachment[], refusal?: DirectRefusal, edit?: QueueEdit) => string;
+  settleSend: (id: string, accepted: boolean) => void;
+  pause: (item: QueuedMessage) => void;
   /** Remove message from queue by id */
   dequeue: (id: string) => void;
   /**
@@ -203,15 +206,17 @@ export function useMessageQueue({
   }, []);
 
   // Add message to queue
-  const enqueue = useCallback((content: string, attachments?: Attachment[], refusal?: DirectRefusal) => {
+  const enqueue = useCallback<UseMessageQueueReturn['enqueue']>((content, attachments, refusal, edit) => {
     const quotes = snapshotQuotes(content);
+    const items = [...queueRef.current];
+    const origin = edit && !items.some(item => item.id === edit.id) ? edit : undefined;
     const newItem: QueuedMessage = {
-      id: generateId(),
+      id: origin?.id ?? generateId(),
       content,
       attachments,
       ...(quotes ? { quotes } : {}),
       ...(captureFiles ? { fileTags: captureFiles() } : {}),
-      queuedAt: Date.now(),
+      queuedAt: origin?.queuedAt ?? Date.now(),
     };
     if (refusal) {
       if (window.__ccguiPageState) newItem.manual = true;
@@ -220,7 +225,8 @@ export function useMessageQueue({
         retryKey: refusal === 'refused' ? undefined : refusal.retryKey, epoch: directSendEpoch.current,
       });
     }
-    commitQueue([...queueRef.current, newItem]);
+    items.splice(origin?.index ?? items.length, 0, newItem);
+    commitQueue(items);
     return newItem.id;
   }, [captureFiles, generateId, commitQueue]);
 
@@ -230,7 +236,7 @@ export function useMessageQueue({
   // a state read would hand the same message out twice.
   const dequeueForEdit = useCallback((id: string): QueuedMessage | undefined => {
     const removed = queueRef.current.find(item => item.id === id);
-    if (!removed) return undefined;
+    if (!removed || removed.status === 'sending') return undefined;
     commitQueue(queueRef.current.filter(item => item.id !== id));
     return removed;
   }, [commitQueue]);
@@ -297,6 +303,22 @@ export function useMessageQueue({
   /** Authoritatively not delivered: visible, never auto-sends, user may requeue. */
   const markSteeredFailed = useCallback((id: string) => setStatus(id, 'steered-failed'), [setStatus]);
 
+  // A refusal must leave the submitted draft editable in its original slot.
+  // A catalog refresh, an older stop or an idle cycle cannot override it.
+  const pause = useCallback((item: QueuedMessage) => {
+    if (!queueRef.current.includes(item) || item.manual) return;
+    const paused = { ...withoutStatus(item), manual: true };
+    bridgeRefusals.current.add(paused);
+    commitQueue(queueRef.current.map(row => row === item ? paused : row));
+  }, [commitQueue]);
+
+  const settleSend = useCallback((id: string, accepted: boolean) => {
+    const item = peekQueuedMessage(id);
+    if (item?.status !== 'sending') return;
+    if (!accepted) return pause(item);
+    commitQueue(queueRef.current.filter(row => row !== item));
+  }, [peekQueuedMessage, pause, commitQueue]);
+
   /**
    * Turn a `steered-failed` row back into `queued` in place. The id, quotes and
    * attachments are kept and the row is not re-enqueued (so it cannot move to
@@ -353,7 +375,7 @@ export function useMessageQueue({
   }, [peekQueuedMessage, reorder, commitQueue]);
 
   // Read the live queue so an edit between render and effects cannot be sent.
-  // Ownership transfers only after synchronous acceptance. Refused items keep
+  // Ownership transfers only after acceptance. Refused items keep
   // their ID, attachments, quotes and position until a permitted retry.
   // Accepted model turns retain the single-flight gate until loading cycles;
   // locally handled commands can drain without waiting for a nonexistent turn.
@@ -365,9 +387,10 @@ export function useMessageQueue({
     }
     if (dispatchedAtRef.current !== null) return;
     const pending = queueRef.current;
+    if (pending.some(item => item.status === 'sending')) return;
     for (const item of pending) {
       // `steering` is in the live turn; `steered` / `steered-failed` are settled.
-      if (item.manual || (item.status !== undefined && item.status !== 'queued')) continue;
+      if (item.status !== undefined && item.status !== 'queued') continue;
       // A refused direct send stays editable without blocking later work.
       // A normal queued send holds its place at the head of the queue.
       const refusal = directRefusals.current.get(item);
@@ -376,14 +399,20 @@ export function useMessageQueue({
         if (direct) continue;
         return;
       }
+      if (item.manual) continue;
       if (refusal && (refusal.epoch !== directSendEpoch.current || Object.is(refusal.retryKey, retryKey))) continue;
       if (queuedRefusals.current.has(item) && Object.is(queuedRefusals.current.get(item), retryKey)) return;
 
       restoreQuotes(item.quotes);
       const result = window.__ccguiPageState
-        ? onExecute(item.content, item.attachments, item.fileTags ?? [])
+        ? onExecute(item.content, item.attachments, item)
         : onExecute(item.content, item.attachments);
+      if (result === 'pending') {
+        setStatus(item.id, 'sending');
+        return;
+      }
       if (result !== 'started' && result !== 'handled') {
+        if (window.__ccguiPageState && result === 'refused') return pause(item);
         if (result === 'refused') bridgeRefusals.current.add(item);
         if (!direct) {
           queuedRefusals.current.set(item, retryKey);
@@ -399,13 +428,15 @@ export function useMessageQueue({
       commitQueue(queueRef.current.filter(queued => queued !== item));
       return;
     }
-  }, [isLoading, queue, onExecute, commitQueue, retryKey]);
+  }, [isLoading, queue, onExecute, commitQueue, retryKey, pause, setStatus]);
 
   const noteDirectSend = useCallback(() => { directSendEpoch.current += 1; }, []);
 
   return {
     queue,
     enqueue,
+    settleSend,
+    pause,
     dequeue,
     dequeueForEdit,
     peekQueuedMessage,

@@ -12,8 +12,8 @@ import {
   apply1MContextSuffix,
 } from '../components/ChatInputBox/types';
 import { claudeModelAllowsEffort, getAvailableReasoningLevels, resolveCurrentReasoningLevel } from '../components/ChatInputBox/reasoningUtils';
-import type { Attachment, FileTagInfo, ChatInputBoxHandle, OmpApprovalMode, PermissionMode, ReasoningEffort, SelectedAgent, CodexFastMode } from '../components/ChatInputBox/types';
-import { expandQuoteTokens, restoreQuotes } from '../components/ChatInputBox/utils/quoteRegistry';
+import type { Attachment, ChatInputBoxHandle, OmpApprovalMode, PermissionMode, ReasoningEffort, SelectedAgent, CodexFastMode } from '../components/ChatInputBox/types';
+import { expandQuoteTokens, restoreQuotes, snapshotQuotes } from '../components/ChatInputBox/utils/quoteRegistry';
 import { encodeReviewMessage, parseReviewMessage } from '../utils/markdownReviewMessage';
 import type { ViewMode } from './useModelProviderState';
 import { codexRequiresManualFileReview } from './modelProviderStateHelpers';
@@ -80,6 +80,7 @@ export interface UseMessageSenderOptions {
   contextBarFile?: string;
   streaming?: boolean;
   onRefused?: (row: QueuedMessage) => void;
+  onQueueReceipt?: (id: string, accepted: boolean) => void;
   t: TFunction;
   addToast: (message: string, type?: 'info' | 'success' | 'warning' | 'error') => void;
   currentProvider: string;
@@ -123,7 +124,7 @@ export interface UseMessageSenderOptions {
  * Handles message building, validation, and sending to the backend.
  */
 export function useMessageSender({
-  sessionId, contextBarFile, streaming, onRefused,
+  sessionId, contextBarFile, streaming, onRefused, onQueueReceipt,
   t,
   addToast,
   currentProvider,
@@ -500,7 +501,7 @@ export function useMessageSender({
     content: string,
     attachments?: Attachment[],
     permissionModeOverride?: PermissionMode,
-    queuedTags?: FileTagInfo[],
+    queued?: QueuedMessage,
   ): MessageDispatchResult => {
     if (getSessionTransitionPending()) return 'blocked';
     // Expand inline quote chips (tokens) into their full Markdown blockquotes.
@@ -551,7 +552,7 @@ export function useMessageSender({
     }
 
     if (window.__ccguiPageState && pending.current) return 'refused';
-    const clientMessageId = createContextUsageRequestId();
+    const clientMessageId = queued?.id ?? createContextUsageRequestId();
     // Build user message content blocks
     const userContentBlocks = buildUserContentBlocks(text, attachments);
     if (userContentBlocks.length === 0) return 'handled';
@@ -596,7 +597,7 @@ export function useMessageSender({
     } : null;
 
     // Extract file tag info
-    const fileTags = queuedTags ?? chatInputRef.current?.getFileTags() ?? [];
+    const fileTags = queued ? queued.fileTags ?? [] : chatInputRef.current?.getFileTags() ?? [];
     const fileTagsInfo = fileTags.length > 0 ? fileTags.map(tag => ({
       displayPath: tag.displayPath,
       absolutePath: tag.absolutePath,
@@ -626,21 +627,22 @@ export function useMessageSender({
       return 'refused';
     }
     if (typeof sent !== 'boolean') {
-      // Only the SDK's start can complete a handoff. Persist before returning
-      // to the input; the host will replay its own transcript after a reload.
-      const row = { id: clientMessageId, content: text, attachments, fileTags, queuedAt: Date.now() };
+      // The queue retains its own row until the host accepts. Only a direct
+      // submission needs a separate recovery copy while the composer clears.
+      const row = queued ?? { id: clientMessageId, content, quotes: snapshotQuotes(content),
+        attachments, fileTags, queuedAt: Date.now() };
       pending.current = clientMessageId;
-      savePageState({ handoff: row });
+      if (!queued) savePageState({ handoff: row });
       const generation = window.__ccguiBinding;
       void sent.catch(() => false).then(accepted => {
         if (generation !== window.__ccguiBinding || pending.current !== clientMessageId) return;
         pending.current = null;
-        if (!accepted) {
-          refuse();
-          onRefused?.(row);
-        }
+        if (!accepted) refuse();
+        if (queued) return onQueueReceipt?.(clientMessageId, accepted);
+        if (!accepted) onRefused?.(row);
         savePageState({ handoff: null });
       });
+      if (queued) return 'pending';
     }
     return 'started';
   }, [
@@ -656,7 +658,7 @@ export function useMessageSender({
     codexSandboxSelection,
     selectedAgent,
     buildUserContentBlocks,
-    sendMessageToBackend, onRefused,
+    sendMessageToBackend, onRefused, onQueueReceipt,
     addToast,
     t,
   ]);
@@ -719,7 +721,7 @@ export function useMessageSender({
   /**
    * Handle message submission (from ChatInputBox)
    */
-  const handleSubmit = useCallback((content: string, attachments?: Attachment[], fileTags?: FileTagInfo[]): MessageDispatchResult => {
+  const handleSubmit = useCallback((content: string, attachments?: Attachment[], queued?: QueuedMessage): MessageDispatchResult => {
     // Native commands such as /review bypass executeMessage, so guard their
     // dispatch too while Java is deciding whether a session swap can commit.
     if (getSessionTransitionPending()) return 'blocked';
@@ -740,7 +742,7 @@ export function useMessageSender({
       const body = parsedCommand.body;
       if (body && handleModeSelect) {
         handleModeSelect('plan');
-        return executeMessage(body, attachments, 'plan');
+        return executeMessage(body, attachments, 'plan', queued);
       }
       return 'blocked';
     }
@@ -748,7 +750,7 @@ export function useMessageSender({
     if (currentProvider === 'codex' && parsedCommand?.kind === 'init') {
       const initPrompt = 'Inspect this repository and create or update AGENTS.md with concise instructions for working in it.'
         + (parsedCommand.body ? `\n\nAdditional instructions: ${parsedCommand.body}` : '');
-      return executeMessage(initPrompt, attachments);
+      return executeMessage(initPrompt, attachments, undefined, queued);
     }
 
     const controlResult = checkCodexControlCommand(text);
@@ -761,7 +763,7 @@ export function useMessageSender({
     if (checkUnimplementedCommand(text)) return 'handled';
 
     // Execute message
-    return executeMessage(content, attachments, undefined, fileTags);
+    return executeMessage(content, attachments, undefined, queued);
   }, [checkNewSessionCommand, checkLocalCommand, checkContextCommand, checkCodexControlCommand, checkUnimplementedCommand, executeMessage, currentProvider, handleModeSelect]);
 
   /**

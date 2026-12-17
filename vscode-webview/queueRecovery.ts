@@ -1,9 +1,13 @@
 import type { QueuedMessage } from '../webview/src/hooks/useMessageQueue';
 import type { ClaudeMessage } from '../webview/src/types';
-import { isRecord, isAttachment, readPageState } from './pageState';
+import { isRecord, isAttachment, readPageState, savePageState, type QueueEdit } from './pageState';
+
+function isClientId(value: unknown): value is string {
+  return typeof value === 'string' && !!value.trim() && value.length <= 200;
+}
 
 function isRow(item: unknown): item is QueuedMessage {
-  if (!isRecord(item) || typeof item.id !== 'string' || !item.id
+  if (!isRecord(item) || !isClientId(item.id)
     || typeof item.content !== 'string' || !Number.isSafeInteger(item.queuedAt)) return false;
   if (item.attachments !== undefined && (!Array.isArray(item.attachments) || !item.attachments.every(isAttachment))) return false;
   if (item.quotes !== undefined && (!isRecord(item.quotes)
@@ -12,7 +16,7 @@ function isRow(item: unknown): item is QueuedMessage {
     isRecord(tag) && typeof tag.displayPath === 'string' && typeof tag.absolutePath === 'string'))) return false;
   if (item.steerId !== undefined && (typeof item.steerId !== 'string' || !item.steerId
     || typeof item.steerSession !== 'string')) return false;
-  return item.status === undefined || item.status === 'queued' || item.status === 'steered-failed'
+  return item.status === undefined || item.status === 'queued' || item.status === 'sending' || item.status === 'steered-failed'
     || (item.status === 'steering' && !!item.steerId);
 }
 
@@ -26,7 +30,23 @@ export function recoverQueue(): QueuedMessage[] {
   if (isRow(handoff)) items.unshift(handoff);
   const seen = new Set<string>();
   return items.filter(item => !seen.has(item.id) && seen.add(item.id))
-    .map(item => ({ ...item, manual: true }));
+    .map(item => ({ ...item, status: item.status === 'sending' ? undefined : item.status, manual: true }));
+}
+
+// This identity belongs to the edited draft only. A background response
+// enqueued independently of the composer must never consume it.
+export function takeQueueEdit(): QueueEdit | undefined {
+  if (!window.__ccguiPageState) return;
+  const { queueEdit } = readPageState();
+  if (!queueEdit) return;
+  savePageState({ queueEdit: null });
+  if (!isRecord(queueEdit)) return;
+  const { id, queuedAt, index } = queueEdit;
+  if (isClientId(id)
+    && typeof queuedAt === 'number' && Number.isSafeInteger(queuedAt)
+    && typeof index === 'number' && Number.isSafeInteger(index) && index >= 0) {
+    return { id, queuedAt, index };
+  }
 }
 
 export function receivedHandoffs(queue: QueuedMessage[], messages: ClaudeMessage[]): string[] {

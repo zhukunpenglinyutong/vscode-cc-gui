@@ -11,8 +11,15 @@ declare global {
   }
 }
 
+export interface QueueEdit {
+  id: string;
+  queuedAt: number;
+  index: number;
+}
+
 interface PageDraft {
   queue: QueuedMessage[];
+  queueEdit: QueueEdit | null;
   handoff: QueuedMessage | null;
   draft: string;
   attachments: Attachment[];
@@ -38,6 +45,8 @@ export function savePageState(patch: Partial<PageDraft>): void {
   if (!api || !key || !window.__ccguiBinding) return;
   const root = api.getState();
   const ccguiChat = { ...readPageState(root), ...patch, key, generation: window.__ccguiBinding };
+  // Clearing an edit must not donate its client ID to unrelated new input.
+  if (ccguiChat.queueEdit && !ccguiChat.draft && !ccguiChat.attachments?.length) ccguiChat.queueEdit = null;
   try {
     api.setState({ ...(isRecord(root) ? root : {}), ccguiChat });
   } catch {
