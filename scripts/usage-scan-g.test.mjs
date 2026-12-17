@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { appendFileSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { appendFileSync, copyFileSync, linkSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -174,4 +174,97 @@ test('one writer per profile, changed log rollback, superseding DB and recovery 
   assert.equal(rebuilt.result.phase,'done');
   assert.equal(rebuilt.counts('Claude')[0],30);
   assert.equal(readFileSync(log,'utf8'),two);
+});
+
+test('linked input is read-only and linked cache databases and sidecars cannot modify unrelated files', async t=>{
+  const {file,run,roots}=fixture(t);
+  const original=file('source.jsonl',one);
+  const alias=file('claude/projects/p/main.jsonl');
+  rmSync(alias);
+  linkSync(original,alias);
+  assert.equal((await run()).counts('Claude')[0],100);
+  assert.equal(readFileSync(original,'utf8'),one);
+  const path=join(roots.cache,readdirSync(roots.cache)[0],'usage-v1.db');
+  const foreign=file('foreign.db');
+  const db=new DatabaseSync(foreign);
+  db.exec('CREATE TABLE private_data(v INTEGER)');
+  db.close();
+  const expected=readFileSync(foreign);
+  for(const suffix of ['-wal','-shm','-journal','']) {
+    if(!suffix) rmSync(path);
+    linkSync(foreign,path+suffix);
+    await assert.rejects(run(),/unsafe_file/);
+    assert.deepEqual(readFileSync(foreign),expected);
+    rmSync(path+suffix);
+  }
+});
+
+test('truncated or unrecognized DSH replacements do not publish partial checkpoints over the last good version',async t=>{
+  const {file,run}=fixture(t);
+  file('dsh/sessions/project/s/session.v1.jsonl',dsh('v1',11));
+  assert.equal((await run()).counts('DSH')[0],11);
+  const next='dsh/sessions/project/s/session.v2.jsonl';
+  const first=dsh('new',23);
+  for(const invalid of [line({type:'session',id:'s'})+'{\n',line({type:'unknown'}),first+'{',first+'{\n'+dsh('other',42)]) {
+    file(next,invalid);
+    const result=await run({checkpoint:1});
+    assert.equal(result.result.phase,'error');
+    assert.equal(result.counts('DSH')[0],11);
+  }
+  const newest=file(next,first);
+  assert.equal((await run()).counts('DSH')[0],23);
+  const appended=dsh('increment',17);
+  appendFileSync(newest,appended);
+  const delta=await run();
+  assert.equal(delta.counts('DSH')[0],40);
+  assert.equal(delta.bytes,Buffer.byteLength(appended));
+  const final=dsh('last',15);
+  appendFileSync(newest,final.slice(0,-5));
+  const partial=await run();
+  assert.equal(partial.result.phase,'error');
+  assert.equal(partial.counts('DSH')[0],40);
+  appendFileSync(newest,final.slice(-5));
+  assert.equal((await run()).counts('DSH')[0],55);
+});
+
+test('Claude usage falls back to top-level counts and accepts bounded integer strings only',async t=>{
+  const {file,run}=fixture(t);
+  const row=(id,usage)=>line({type:'assistant',message:{id,usage:{}},usage});
+  file('claude/projects/p/main.jsonl',row('a',{input_tokens:77,output_tokens:'23'})
+    +row('b',{input_tokens:'66',output_tokens:'1e10',cache_read_input_tokens:'5.2'})
+    +row('c',{input_tokens:'1000000000000',output_tokens:-7}));
+  file('gemini/tmp/p/chats/session-a.json',JSON.stringify({messages:['9','0','9'].map((input,i)=>
+    ({timestamp,id:String(i),tokens:{input}}))}));
+  const scanned=await run();
+  assert.deepEqual(scanned.counts('Claude'),[143,23,0,0,0]);
+  assert.equal(scanned.counts('Gemini')[0],18);
+});
+
+test('Antigravity uses last_step_index even when followed by another metadata pair',async t=>{
+  const {file,run}=fixture(t);
+  const db=new DatabaseSync(file('gemini/antigravity-cli/conversations/step.db'));
+  // v0.7 UsageScanTest step index fixture plus a second field 20 containing x=y.
+  db.exec("CREATE TABLE steps(idx INTEGER,metadata BLOB); INSERT INTO steps VALUES(4,x'0A0608808BD2BB06')");
+  db.exec("CREATE TABLE gen_metadata(idx INTEGER PRIMARY KEY,data BLOB); INSERT INTO gen_metadata VALUES(1,"
+    +"x'0A2C220A10051807280248035004A201140A0F6C6173745F737465705F696E646578120133A201060A0178120179')");
+  db.close();
+  assert.deepEqual((await run()).counts('Antigravity'),[5,4,2,3,0]);
+});
+
+test('an active SQLite WAL must not change source bytes or shared memory; closed sources can be retried',async t=>{
+  const {file,run}=fixture(t);
+  const path=file('opencode/opencode.db');
+  const db=new DatabaseSync(path);
+  const read=()=>['','-wal','-shm'].map(s=>readFileSync(path+s));
+  try {
+    db.exec('PRAGMA journal_mode=WAL; CREATE TABLE message(id TEXT,time_created INTEGER,data TEXT)');
+    db.prepare('INSERT INTO message VALUES(?,?,?)').run('abc',1770000000000,
+      JSON.stringify({role:'assistant',tokens:{input:12}}));
+    const before=read();
+    assert.equal((await run()).result.phase,'error');
+    assert.deepEqual(read(),before);
+  } finally { db.close(); }
+  const res=await run({source:'OpenCode'});
+  assert.equal(res.result.phase,'done');
+  assert.equal(res.counts('OpenCode')[0],12);
 });

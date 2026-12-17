@@ -10,7 +10,10 @@ const premium = new Set(['gpt-5.6-sol','gpt-6-astra','gpt-6-sol','gpt-6.1-sol','
   'gpt-6.2-astra','gpt-6.2-sol','gpt-6.3-astra','gpt-6.3-astra-healthcare','gpt-6.1-terra-healthcare','gpt-6-luna-healthcare']);
 const timed = new Set(['deepseek-v4-flash','deepseek-v4.1-flash','deepseek-flash','deepseek-v4-pro']);
 const string = v => typeof v === 'string' && v.length <= 2048 ? v : '';
-export const num = v => Number.isSafeInteger(v) && v>0 && v<1e12 ? v : 0;
+export function num(v) {
+  const n=typeof v==='string' && /^\d{1,12}$/.test(v) ? Number(v) : v;
+  return Number.isSafeInteger(n) && n>0 && n<1e12 ? n : 0;
+}
 const sum = t => t.reduce((n,v)=>n+v,0);
 const zero = [0,0,0,0,0];
 const minus = (a,b) => a.map((v,i)=>Math.max(0,v-b[i]));
@@ -78,7 +81,7 @@ function codex(m,s) {
   if (p?.type!=='token_count') return;
   const u=p.info?.total_token_usage, last=p.info?.last_token_usage;
   const total=usage(u,true);
-  if (!sum(total) && u?.input_tokens===0) { s.heads=[]; return; }
+  if (!sum(total) && (u?.input_tokens===0 || u?.input_tokens==='0')) { s.heads=[]; return; }
   const tokens=delta(s,total,usage(last,true));
   return {tokens,id:s.session+':'+m.timestamp+':'+total+':'+tokens,
     known:(last?.reasoning_output_tokens ?? u?.reasoning_output_tokens)!=null};
@@ -111,7 +114,8 @@ function measure(source,m,s,subagent) {
       if (!subagent && m.type==='user' && !m.isMeta && (typeof content==='string'
         || Array.isArray(content) && content.some(v=>v?.type==='text'))) return {chat:true};
       if (m.type==='assistant' || m.message?.role==='assistant') {
-        const u=m.message?.usage ?? m.usage;
+        const detailUsage=m.message?.usage;
+        const u=detailUsage?.input_tokens!=null || detailUsage?.output_tokens!=null ? detailUsage : m.usage ?? detailUsage;
         const detail=u?.output_tokens_details;
         return {tokens:usage(u),known:(detail?.thinking_tokens ?? detail?.reasoning_tokens)!=null};
       }
@@ -123,7 +127,7 @@ function measure(source,m,s,subagent) {
       const read=num(t.cached), out=num(t.output)+num(t.tool), think=num(t.thoughts);
       let input=num(t.input);
       if (num(t.total)===input+out+think) input=Math.max(0,input-read);
-      if (!input && !read && !out && !think && t.input===0) s.heads=[];
+      if (!input && !read && !out && !think && (t.input===0 || t.input==='0')) s.heads=[];
       return {tokens:delta(s,[input,out,read,0,think]),known:t.thoughts!=null};
     }
     case 'OpenCode':

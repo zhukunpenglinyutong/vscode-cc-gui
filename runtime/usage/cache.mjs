@@ -76,7 +76,7 @@ export async function openCache(roots) {
       db=undefined;
       const quarantine=path+'.'+randomUUID();
       for(const suffix of ['','-wal','-shm','-journal']) {
-        if (regular(path+suffix)) renameSync(path+suffix,quarantine+suffix);
+        if (regular(path+suffix,true)) renameSync(path+suffix,quarantine+suffix);
       }
       db=await database(path);
       db.exec(schema);
@@ -115,6 +115,7 @@ class Cache {
     const hour=new Date(row.time-date.getTimezoneOffset()*60000).toISOString().slice(0,13);
     this.put.run(file.id,hash(file.source+':'+chat+':'+row.id),file.source,hour,model,project,...tokens,
       cost(model,tokens,date.getUTCHours()),Number(chat),Number(known),Number(file.path.endsWith('.db')));
+    return true;
   }
   checkpoint(id,cursor) {
     this.save.run(id,JSON.stringify(cursor));

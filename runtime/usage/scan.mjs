@@ -25,7 +25,11 @@ function consume(bytes,ctx,terminated) {
   if (!bytes.length) return true;
   let value;
   try { value=JSON.parse(bytes.toString('utf8')); }
-  catch { if(terminated) ctx.stats.skipped++; return terminated; }
+  catch {
+    if(terminated) ctx.stats.skipped++;
+    if(ctx.file.source==='DSH') throw new Error('invalid_session');
+    return terminated;
+  }
   ctx.add(value);
   return true;
 }
@@ -47,7 +51,7 @@ async function lines(stream,ctx,offset,checkpoint) {
       start=nl+1;
       parts=[];
       length=0;
-      if(checkpoint && (ctx.file.source!=='DSH' || ctx.valid) && offset-committed>=(ctx.options.checkpoint ?? 8*1024*1024) && offset<ctx.file.info.size) {
+      if(checkpoint && offset-committed>=(ctx.options.checkpoint ?? 8*1024*1024) && offset<ctx.file.info.size) {
         checkpoint(offset);
         committed=offset;
       }
@@ -68,7 +72,7 @@ async function readLines(ctx,prior) {
   const fd=openSync(file.path,constants.O_RDONLY | constants.O_NOFOLLOW);
   try {
     const resume=canResume(file,prior,fd);
-    if(resume) { ctx.state=prior.state; ctx.valid=true; }
+    if(resume) { ctx.state=prior.state; ctx.valid=ctx.resumed=true; }
     if (!resume) cache.remove.run(file.id);
     const start=resume ? prior.offset : 0;
     function save(offset,complete=false) {
@@ -80,8 +84,11 @@ async function readLines(ctx,prior) {
         options.signal?.throwIfAborted();
       }
     }
+    // All versions share one logical file id. Replacing a DSH version is a
+    // single savepoint so an invalid tail cannot discard the last good one.
+    const checkpoint=file.source==='DSH' && !resume ? undefined : save;
     const offset=start===file.info.size ? start : await lines(
-      createReadStream(file.path,{fd,autoClose:false,start,end:file.info.size-1}),ctx,start,save);
+      createReadStream(file.path,{fd,autoClose:false,start,end:file.info.size-1}),ctx,start,checkpoint);
     if (file.source==='DSH' && !ctx.valid) throw new Error('invalid_session');
     save(offset,true);
   } finally { closeSync(fd); }
@@ -123,9 +130,9 @@ async function visit(group,prior,cache,stats,options,progress) {
   for(const file of group) {
     if(unchanged(file,prior)) return;
     const subagent=file.path.includes(sep+'subagents'+sep);
-    const ctx={file,cache,stats,options,state:initialState(),valid:false,add(m) {
-      if (typeof m?.type==='string') this.valid=true;
-      cache.add(file,parseRow(file.source,m,this.state,subagent));
+    const ctx={file,cache,stats,options,state:initialState(),valid:false,resumed:false,add(m) {
+      const row=parseRow(file.source,m,this.state,subagent);
+      if(cache.add(file,row)) this.valid=true;
     }};
     stats.parsed++;
     cache.begin();
@@ -137,6 +144,8 @@ async function visit(group,prior,cache,stats,options,progress) {
       options.signal?.throwIfAborted();
       cache.rollback();
       progress.failed++;
+      // A partial append to the winning version should not roll back to an older sibling.
+      if(file.source==='DSH' && ctx.resumed) return;
       if(err.message==='zstd_unavailable') progress.reason='zstd';
     }
   }

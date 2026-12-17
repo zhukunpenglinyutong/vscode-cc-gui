@@ -26,7 +26,7 @@ function fields(size,bytes) {
     }
     throw new Error('invalid_varint');
   }
-  function message(start,end) {
+  function message(start,end,chat=false) {
     let index;
     function decode() {
       index=new Map();
@@ -44,14 +44,16 @@ function fields(size,bytes) {
         else throw new Error('invalid_wire');
         if (p.pos>end || !tag) throw new Error('invalid_field');
         const key=Math.floor(tag/8);
+        // Generation field 20 is a repeated map, not a single message.
+        if(chat && key===20 && (wire!==2 || message(value,p.pos).field(1).text()!=='last_step_index')) continue;
         if (!index.has(key) || key===20) index.set(key,[value,p.pos]);
       }
     }
     return {
-      field(key) {
+      field(key,chat=false) {
         if (!index) decode();
         const pair=index.get(key);
-        return pair ? message(...pair) : message(end,end);
+        return pair ? message(...pair,chat) : message(end,end);
       },
       number(key) { return this.field(key).value(); },
       value:()=>start===end ? 0 : num(readNumber({pos:start},end)),
@@ -72,7 +74,7 @@ function generation(db) {
         if (buffer.length<n) throw new Error('short_window');
       }
       return buffer.subarray(i-start,i-start+n);
-    }).field(1);
+    }).field(1,true);
   };
 }
 function tokens(stats) {
