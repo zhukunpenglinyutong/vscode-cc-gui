@@ -87,7 +87,8 @@ export function activatePreview(t, packaged, legacy = false) {
   vscode.env = { language: 'en' };
   vscode.languages = { registerCodeActionsProvider: subscribe };
   vscode.CodeActionKind = { QuickFix: 'quickfix' };
-  const commands = new Map(), providers = new Map();
+  const commands = new Map(), providers = new Map(), serializers = new Map();
+  vscode.window.registerWebviewPanelSerializer = (id, serializer) => { serializers.set(id, serializer); return subscribe(); };
   vscode.commands.registerCommand = (id, action) => { commands.set(id, action); return subscribe(); };
   vscode.window.registerWebviewViewProvider = (id, provider) => { providers.set(id, provider); return subscribe(); };
   const state = new Map([['ccg.permission_dialog_timeout_seconds', 60]]);
@@ -98,7 +99,7 @@ export function activatePreview(t, packaged, legacy = false) {
   });
   const bridge = subscriptions.find(service => service.handleWebviewMessage);
   assert.ok(bridge);
-  return { bridge, children, vscode, root, env, allowedCwds, commands, providers };
+  return { bridge, children, vscode, root, env, allowedCwds, commands, providers, serializers };
 }
 
 export function openPage(bridge, template) {

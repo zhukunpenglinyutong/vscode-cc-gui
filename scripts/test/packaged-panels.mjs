@@ -65,3 +65,39 @@ test('packaged sidebar providers and editor tab seed distinct real HTML, accept 
     assert.equal(bridge._daemons.pids().size, 2 - index);
   }
 });
+
+test('editor serializer and sidebar resolve independent scoped bookmarks from VS Code state', async t => {
+  const { bridge, vscode, providers, serializers } = activatePreview(t, process.argv[2]);
+  vscode.workspace.isTrusted = true;
+  const saved = new Map();
+  bridge.context.workspaceState = { get: key => saved.get(key), update: async (key,value) => saved.set(key,value) };
+  const start = panel => {
+    panel.send({ type:'page_open', epoch:1 });
+    panel.send({ type:'bridge', payload:'frontend_ready:', epoch:1, revision:1 });
+  };
+  const sidebar = providers.get('ccGui.mainView');
+  const source = makePanel();
+  sidebar.resolveWebviewView(source);
+  start(source);
+  const ccguiPanel = bridge._sessions.get(source.webview).panelId;
+  const target = { provider:'claude', sessionId:'demo-target', transitionToken:'resume' };
+  source.send({type:'bridge',requestId:'1',epoch:1,revision:1,payload:'load_session:'+JSON.stringify(target)});
+  await waitFor('persisted bookmark',()=>saved.get('ccg.resume.'+ccguiPanel)?.id===target.sessionId);
+  source.close();
+
+  const editor=makePanel(), wrong=makePanel(), restored=makePanel();
+  const state = {ccguiPanel,sessionId:'demo-reference',provider:'codex'};
+  await serializers.get('ccGui.chatTab').deserializeWebviewPanel(editor,state);
+  sidebar.resolveWebviewView(wrong,{state:{...state,ccguiPanel:'not-a-bookmark'}});
+  sidebar.resolveWebviewView(restored,{state});
+  for (const panel of [editor,wrong,restored]) start(panel);
+  await waitFor('both surfaces',()=>[editor,restored].every(p=>p.messages.some(m=>m.type==='history_window')));
+  for (const panel of [editor,restored]) {
+    assert.equal(panel.messages.find(m=>m.type==='history_window').info.sessionId,target.sessionId);
+    assert.match(panel.messages.findLast(m=>m.name==='updateMessages').args[0],/P target/);
+    assert.equal(bridge._sessions.get(panel.webview).provider,'claude');
+  }
+  assert.equal(bridge._sessions.get(wrong.webview).sessionId,'');
+  assert.ok(!wrong.messages.some(m=>m.type==='history_window'));
+  for (const panel of [editor,wrong,restored]) panel.close();
+});
