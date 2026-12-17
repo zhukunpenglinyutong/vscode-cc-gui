@@ -1,5 +1,6 @@
 import { act, fireEvent, render } from '@testing-library/react';
 import { Providers, sent } from './testPage';
+import i18n from '../webview/src/i18n/config';
 import App from '../webview/src/App';
 import { CliUpdateNotice } from '../webview/src/components/CliUpdate';
 import { CliUpdateProvider } from '../webview/src/components/CliUpdate/CliUpdateProvider';
@@ -17,13 +18,11 @@ it('offers manual update checks for the current CLI without opening provider set
   window.__INITIAL_TAB_PROVIDER__ = 'codex';
   const view = render(<App />, { wrapper: Providers });
   await act(async () => {});
-  const trigger = view.container.querySelector('button.chat-preferences-button');
-  if (!trigger) throw new Error('missing chat preferences');
-  await act(async () => fireEvent.click(trigger));
+  fireEvent.click(await view.findByRole('button', { name: i18n.t('common.settings') }));
+  fireEvent.click(await view.findByRole('button', { name: i18n.t('settings.dependencies') }));
+  const button = await view.findByRole('button', { name: i18n.t('settings.cli.update.check') });
   const commands = vi.fn<(line: string) => boolean>().mockReturnValue(true);
   window.sendToJava = commands;
-  const button = view.getByRole('dialog').querySelector('.codicon-cloud-download')?.parentElement;
-  if (!button) throw new Error('missing update control');
   await act(async () => fireEvent.click(button));
   expect(commands).toHaveBeenCalledWith(expect.stringMatching(/^check_cli_update:/));
   const check = parse(commands.mock.calls[0][0]);
@@ -31,7 +30,7 @@ it('offers manual update checks for the current CLI without opening provider set
   await act(async () => window.onCliUpdateCheck?.(JSON.stringify({ ...check,
     result: { currentVersion, latestVersion, updateAvailable: true, homebrew: false },
   })));
-  expect(view.getByRole('dialog').textContent).toContain(latestVersion);
+  expect(view.getByRole('main').textContent).toContain(latestVersion);
   expect(window.onCliUpdateCheck).toBeUndefined();
   expect(sent.mock.calls.some(([line]) => line.startsWith('install_cli_update:'))).toBe(false);
 });

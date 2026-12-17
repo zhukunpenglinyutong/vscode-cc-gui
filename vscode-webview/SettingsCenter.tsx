@@ -34,7 +34,7 @@ export default function SettingsCenter(props: AppSettingsOverlayProps) {
       <SettingsSidebar currentTab={currentTab} onTabChange={handleTabChange}
         isCollapsed={isCollapsed} onToggleCollapse={page.toggleManualCollapse} />
       <main ref={main} className={styles.settingsContent + (usage ? ' ' + styles.usageContent : '')}>
-        <Suspense fallback={null}>
+        <Suspense key={currentTab} fallback={null}>
           {currentTab === 'basic' && <Basic {...props} />}
           {currentTab === 'providers' && <Providers currentProvider={props.currentProvider} initialSubTab={settingsProviderSubTab} />}
           {currentTab === 'dependencies' && <ManagedSdk />}

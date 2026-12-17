@@ -6,6 +6,8 @@ import SdkVersionField from '../webview/src/components/settings/DependencySectio
 import { getVersionAction } from '../webview/src/components/settings/DependencySection/versioning';
 import styles from '../webview/src/components/settings/DependencySection/style.module.less';
 import { sendBridgeEvent } from '../webview/src/utils/bridge';
+import { AutoCheckChoice, CliUpdateControl, CliUpdateNotice } from '../webview/src/components/CliUpdate';
+import { useUpdateController } from '../webview/src/components/CliUpdate/CliUpdateProvider';
 import { isRecord } from './pageState';
 
 type Action = 'read' | 'install' | 'remove';
@@ -126,7 +128,24 @@ function useSdkLabels() {
   return { t, label, message };
 }
 
+// Keep manual checks reachable even if the full provider catalog cannot be probed.
+function CurrentCli() {
+  const {t} = useTranslation();
+  const controller = useUpdateController();
+  if (!controller?.tool) return null;
+  return <section className="chat-preferences">
+    <h3>{t(controller.tool.nameKey)}</h3>
+    <AutoCheckChoice />
+    <CliUpdateControl tool={controller.tool} />
+    <CliUpdateNotice />
+  </section>;
+}
+
 export default function ManagedSdk() {
+  return <><CurrentCli /><SdkPanel /></>;
+}
+
+function SdkPanel() {
   const { t, label, message } = useSdkLabels();
   const { snapshot, selected, setSelected, notice, disabled, action, install, remove, refresh } = useManagedSdk();
   const installedVersion = snapshot?.version ?? undefined;
