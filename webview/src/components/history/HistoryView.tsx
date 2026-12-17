@@ -1,4 +1,5 @@
 import { HistoryOptions } from './HistoryOptions';
+import { RepositoryPreview } from './RepositoryPreview';
 import ConfirmDialog from '../ConfirmDialog';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -368,7 +369,9 @@ const ProviderHistory = ({
           </div>
         </>
       )}
-      <ConfirmDialog
+      {window.__ccguiPageState && pendingDirectorySession
+        ? <RepositoryPreview session={pendingDirectorySession} close={() => setPendingDirectorySession(null)} />
+        : <ConfirmDialog
         isOpen={pendingDirectorySession !== null}
         title={t('history.confirmDirectoryTitle', 'Open session in another directory?')}
         message={t('history.confirmDirectoryMessage', 'Commands and file changes will run in the directory shown below.')}
@@ -384,7 +387,7 @@ const ProviderHistory = ({
         }}
       >
         <code style={{ overflowWrap: 'anywhere' }}>{pendingDirectorySession?.cwd}</code>
-      </ConfirmDialog>
+      </ConfirmDialog>}
       <HistoryConfirmDialogs
         deletingSessionId={deletingSessionId}
         convertingSessionId={convertingSessionId}

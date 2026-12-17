@@ -30,7 +30,9 @@ export function HistoryItemMeta({ session, isActiveSession, t }: HistoryItemMeta
       </span>}
       {isActiveSession && <span className="history-current">{t('history.current')}</span>}
       {requiresCwdConfirmation && cwd && (
-        <span className="history-cwd" title={cwd}>{t('history.executionDirectory')}: {cwd}</span>
+        <span className="history-cwd" title={cwd}>
+          {t(window.__ccguiPageState ? 'history.repositoryLabel' : 'history.executionDirectory')}: {cwd}
+        </span>
       )}
     </div>
   );
