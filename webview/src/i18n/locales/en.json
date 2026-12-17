@@ -1,4 +1,12 @@
 {
+  "chatPreferences": {
+    "title": "Display and notifications",
+    "zoom": "Message zoom",
+    "retry": "Change unconfirmed. Reopen settings and try again.",
+    "read": "Could not read preferences. Reopen settings.",
+    "link": "Could not open the link. Check the URL.",
+    "image": "Cannot read the image. Copy it again or drop the file here."
+  },
   "sessionSupplier": {
     "label": "Supplier",
     "choose": "Select a supplier",

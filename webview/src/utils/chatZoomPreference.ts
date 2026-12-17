@@ -1,3 +1,4 @@
+import { confirmChange } from '../../../vscode-webview/chatPreferences';
 import { sendBridgeEvent } from './bridge';
 import { BRIDGE_READY_EVENT } from './bridgeStartup';
 import { showChatZoomIndicator } from './chatZoomIndicator';
@@ -63,7 +64,7 @@ function applyZoom(zoom: number): void {
 }
 
 function publishPendingZoom(): void {
-  if (pendingZoom !== null) {
+  if (!window.__ccguiPageState && pendingZoom !== null) {
     sendBridgeEvent('set_chat_zoom', JSON.stringify({
       chatZoom: pendingZoom,
       chatZoomRequestId: latestRequestId,
@@ -80,6 +81,18 @@ export function saveChatZoom(zoom: number): number {
   hasExplicitSelection = true;
   latestRequestId = `${Date.now()}-${++selectionSequence}`;
   pendingZoom = normalized;
+  if (window.__ccguiPageState) {
+    const id = latestRequestId;
+    void confirmChange('set_chat_zoom:' + JSON.stringify({ chatZoom: normalized, chatZoomRequestId: id })).then(ok => {
+      if (id !== latestRequestId) return;
+      pendingZoom = null;
+      if (ok) {
+        applyZoom(normalized);
+        showChatZoomIndicator(normalized);
+      }
+    });
+    return normalized;
+  }
   applyZoom(normalized);
   publishPendingZoom();
   return normalized;
@@ -87,16 +100,17 @@ export function saveChatZoom(zoom: number): number {
 
 /** Apply a signed number of notches with at most one write to the IDE. */
 export function stepChatZoom(steps: number): number {
-  const current = getChatZoom();
+  const current = pendingZoom ?? getChatZoom();
   const requested = Math.round((current + steps * CHAT_ZOOM_STEP) * 100) / 100;
   const next = Math.max(MIN_CHAT_ZOOM, Math.min(MAX_CHAT_ZOOM, requested));
   if (next !== current) saveChatZoom(next);
-  showChatZoomIndicator(next);
+  if (!window.__ccguiPageState) showChatZoomIndicator(next);
   return next;
 }
 
 export function resetChatZoom(): void {
-  showChatZoomIndicator(saveChatZoom(DEFAULT_CHAT_ZOOM));
+  const zoom = saveChatZoom(DEFAULT_CHAT_ZOOM);
+  if (!window.__ccguiPageState) showChatZoomIndicator(zoom);
 }
 
 /** Restore the backend preference without letting a late bootstrap undo a new selection. */

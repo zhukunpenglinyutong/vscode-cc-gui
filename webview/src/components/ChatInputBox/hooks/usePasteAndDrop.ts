@@ -1,3 +1,4 @@
+import { readImage } from '../../../../../vscode-webview/imageAttachment';
 import { insertDroppedReferences } from '../../../../../vscode-webview/dropReferences';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { Attachment } from '../types.js';
@@ -92,6 +93,7 @@ export function usePasteAndDrop({
    * event and a Java producer); only the first delivery becomes an attachment.
    */
   // Lazy per-draft state avoids rebuilding the dedupe cache on every input render.
+  const imageReads = useRef<AbortController | null>(null);
   const pasteScopeRef = useRef<ImagePasteScope | null>(null);
   const nativeRequestsRef = useRef(new Map<string, (attachment: Attachment | null) => void>());
   const mountedRef = useRef(false);
@@ -125,6 +127,8 @@ export function usePasteAndDrop({
   }, []);
 
   const invalidateImagePastes = useCallback(() => {
+    imageReads.current?.abort();
+    imageReads.current = null;
     pasteScopeRef.current = null;
     for (const finish of nativeRequestsRef.current.values()) finish(null);
     nativeRequestsRef.current.clear();
@@ -144,10 +148,14 @@ export function usePasteAndDrop({
       publishImageScope();
     };
     window.addEventListener(BRIDGE_READY_EVENT, republishOnBridgeReady);
+    window.addEventListener('ccgui-binding', invalidateImagePastes);
+    window.addEventListener('pagehide', invalidateImagePastes);
     invalidateImagePastes();
     return () => {
       mountedRef.current = false;
       window.removeEventListener(BRIDGE_READY_EVENT, republishOnBridgeReady);
+      window.removeEventListener('ccgui-binding', invalidateImagePastes);
+      window.removeEventListener('pagehide', invalidateImagePastes);
       invalidateImagePastes();
     };
   }, [currentSessionId, invalidateImagePastes, publishImageScope]);
@@ -206,6 +214,13 @@ export function usePasteAndDrop({
     });
   }, [setInternalAttachments, hasPendingImagePastes]);
 
+  // The VS clipboard API is text-only. Snapshot the gesture's File here and
+  // never reread the system clipboard or accept a later native offer.
+  const attachImage = useCallback((file: File | undefined) => {
+    const { signal } = imageReads.current ??= new AbortController();
+    queuePastedImage(() => readImage(file, signal), null);
+  }, [queuePastedImage]);
+
   const requestNativeImage = useCallback((snapshotId?: string) => {
     if (window.__ccguiPageState) return;
     queuePastedImage(() => new Promise<Attachment | null>((resolve) => {
@@ -230,6 +245,16 @@ export function usePasteAndDrop({
   const handlePaste = useCallback(
     (e: React.ClipboardEvent) => {
       const items = e.clipboardData?.items;
+      if (window.__ccguiPageState) {
+        const files = Array.from(e.clipboardData?.files ?? []).filter(file => file.type.startsWith('image/'));
+        const images = Array.from(items ?? []).filter(item => item.type.startsWith('image/'));
+        if (files.length || images.length) {
+          e.preventDefault();
+          if (files.length) files.forEach(attachImage);
+          else images.forEach(item => attachImage(item.getAsFile() ?? undefined));
+          return;
+        }
+      }
 
       if (!items || items.length === 0) {
         // JCEF may have intercepted the paste event; ask Java side to check clipboard for images
@@ -394,6 +419,7 @@ export function usePasteAndDrop({
       pathMappingRef,
       renderFileTags,
       queuePastedImage,
+      attachImage,
       requestNativeImage,
       handleInput,
       flushInput,
@@ -433,6 +459,10 @@ export function usePasteAndDrop({
           // Only process image files
           if (file.type.startsWith('image/')) {
             hasImageFile = true;
+            if (window.__ccguiPageState) {
+              attachImage(file);
+              continue;
+            }
             // Deliberate drops share lifecycle protection, but never clipboard replay suppression.
             queuePastedImage(() => new Promise<Attachment>((resolve, reject) => {
               const reader = new FileReader();
@@ -539,6 +569,7 @@ export function usePasteAndDrop({
       renderFileTags,
       setHasContent,
       queuePastedImage,
+      attachImage,
       onInput,
       closeAllCompletions,
     ]
@@ -546,6 +577,7 @@ export function usePasteAndDrop({
 
   // Listen for image paste events dispatched from Java side (when clipboard has image but no text)
   useEffect(() => {
+    if (window.__ccguiPageState) return;
     const onJavaPasteImage = (e: Event) => {
       const { base64, mediaType, requestId } = (e as CustomEvent).detail ?? {};
       // A request can outlive its session or draft; only its original pending owner may consume it.

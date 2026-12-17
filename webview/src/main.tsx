@@ -747,8 +747,16 @@ if (typeof window !== 'undefined') {
 }
 
 // If a gesture still changes the page zoom, Java resets it and the change becomes a zoom step.
-window.onPageZoomReset = handlePageZoomReset;
-installChatZoomPageGuard();
+if (window.__ccguiPageState) {
+  const display = '__ccguiDisplay' in window ? window.__ccguiDisplay : undefined;
+  if (display && typeof display === 'object') {
+    restoreChatZoom('chatZoom' in display ? display.chatZoom : undefined, true);
+    restoreFontSizeLevel('fontSizeLevel' in display ? display.fontSizeLevel : undefined, true);
+  }
+} else {
+  window.onPageZoomReset = handlePageZoomReset;
+  installChatZoomPageGuard();
+}
 
 // Render the React application
 ReactDOM.createRoot(document.getElementById('app') as HTMLElement).render(
