@@ -8,9 +8,16 @@ import { NodeDetector } from '../../nodeDetector';
 import type { ChatBinding, ChatSessions } from '../services/ChatSessions';
 import { isSend } from '../services/ChatSessions';
 import { claudeAttachments, trustedClaudeDirectory } from '../services/ClaudeRuntime';
+import { requestObject } from '../services/chatRequest';
 import type { CliRuntime } from '../services/CliRuntime';
 import type { BridgeMessage } from '../types';
 import { callWindowArgs, callWindowFunction } from './helpers';
+
+const idleKey = 'geminiIdleReapMinutes';
+
+function validMinutes(value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= 1440;
+}
 
 const quotaEvents = new Map([
   ['get_grok_plan_usage', 'updateGrokPlanUsage'],
@@ -33,10 +40,11 @@ function validPreset(value: unknown): value is string {
 }
 
 export class CliSessionHandler {
+  private changingIdle = false;
   private readonly quotaJobs = new WeakMap<ChatBinding, symbol>();
   private readonly paths = new WeakMap<ChatBinding, string>();
   constructor(private readonly context: vscode.ExtensionContext, private readonly sessions: ChatSessions,
-    private readonly runtime: CliRuntime) {}
+    private readonly runtime: CliRuntime, private readonly release: (binding: ChatBinding) => void) {}
 
   async verify(binding: ChatBinding, id: CliToolId) {
     if (!cliEnabled(id) || !trusted(binding)) return;
@@ -59,7 +67,39 @@ export class CliSessionHandler {
   environment(binding: ChatBinding) {
     const path = this.paths.get(binding);
     if (!path || !cliEnabled(binding.provider) || getCliToolDefinition(binding.provider)?.runtime !== 'daemon') return;
-    return cliEnvironment(binding.provider, path);
+    const env = cliEnvironment(binding.provider, path);
+    if (binding.provider === 'gemini') env.GEMINI_IDLE_REAP_MINUTES = String(this.idleMinutes());
+    return env;
+  }
+
+  private idleMinutes() {
+    const value = this.context.globalState.get<unknown>(idleKey);
+    return validMinutes(value) ? value : 30;
+  }
+
+  private async changeIdle(message: BridgeMessage) {
+    const { content, webview, confirmed } = message;
+    const data = requestObject(content);
+    if (!confirmed || this.changingIdle || !data || Object.keys(data).length !== 1 || !validMinutes(data[idleKey])) return false;
+    for (const page of this.sessions.pages) {
+      if (page.provider === 'gemini' && this.sessions.hasWriter(page)) return false;
+    }
+    this.changingIdle = true;
+    try {
+      await this.context.globalState.update(idleKey, data[idleKey]);
+      // The watchdog reads its environment at startup. Only idle agy
+      // processes need replacing. Other channels keep their connections.
+      for (const page of this.sessions.pages) {
+        if (page.provider !== 'gemini') continue;
+        if (!this.sessions.hasWriter(page)) this.release(page);
+        callWindowFunction(page.page.view, 'updateGeminiIdleReapMinutes', { [idleKey]: this.idleMinutes() });
+      }
+      return !!this.sessions.get(webview);
+    } catch {
+      return false;
+    } finally {
+      this.changingIdle = false;
+    }
   }
 
   async savePreset(binding: ChatBinding, value: string) {
@@ -86,7 +126,8 @@ export class CliSessionHandler {
       callWindowArgs(binding.page.view, 'onOmpApprovalModeReceived', [binding.ompApprovalMode ?? 'default']);
     }
     callWindowFunction(binding.page.view, 'applyBackendTabState', {
-      provider: binding.provider, model: binding.model, permissionMode: binding.mode, dshPreset: binding.dshPreset,
+      provider: binding.provider, model: binding.model, permissionMode: binding.mode,
+      dshPreset: binding.dshPreset, geminiSandbox: binding.geminiSandbox === true,
     });
   }
 
@@ -124,6 +165,18 @@ export class CliSessionHandler {
       binding.model = content;
       return true;
     }
+    if (provider === 'gemini' && event === 'get_gemini_idle_reap_minutes') {
+      callWindowFunction(message.webview, 'updateGeminiIdleReapMinutes', { [idleKey]: this.idleMinutes() });
+      return true;
+    }
+    if (provider === 'gemini' && event === 'set_gemini_idle_reap_minutes') return this.changeIdle(message);
+    if (provider === 'gemini' && event === 'set_gemini_sandbox') {
+      binding.sandboxRejected = true;
+      if (!confirmed || this.sessions.hasWriter(binding) || !['true', 'false'].includes(content)) return false;
+      binding.geminiSandbox = content === 'true';
+      binding.sandboxRejected = false;
+      return true;
+    }
     if (event === 'set_dsh_preset') {
       return confirmed && !this.sessions.hasWriter(binding) && this.savePreset(binding, content);
     }
@@ -156,6 +209,12 @@ export class CliSessionHandler {
     if (!path || !cwd || binding.provider !== params.provider || !cliEnabled(binding.provider)) return false;
     if (params.model !== undefined && !validCliModel(params.model)) return false;
     if (binding.cliOptionPending) return false;
+    if (binding.provider === 'gemini') {
+      const sandbox = binding.geminiSandbox === true;
+      if (this.changingIdle || binding.sandboxRejected
+        || (params.geminiSandbox !== undefined && params.geminiSandbox !== sandbox)) return false;
+      params.geminiSandbox = sandbox;
+    }
     // OMP exposes native model roles through the mode selector. Only its
     // separate approval option controls tool permissions.
     if (binding.provider === 'omp') {

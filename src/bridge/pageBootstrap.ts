@@ -84,6 +84,8 @@ export const callbackNames = [
   'updateClaudeCliPath',
   'updateClaudeConfigDir',
   'updateCliStatus',
+  'updateGeminiIdleReapMinutes',
+  'updateGeminiPlanUsage',
   'updateGrokPlanUsage',
   'updateOmpPlanUsage',
   'onOmpApprovalModeReceived',

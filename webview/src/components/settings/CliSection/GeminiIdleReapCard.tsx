@@ -1,3 +1,4 @@
+import { changeCliOption } from '../../../hooks/providers/cliState';
 import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import styles from './style.module.less';
@@ -42,7 +43,10 @@ const parseMinutes = (dataOrStr: string | IdleReapPayload): number | null => {
   let payload: IdleReapPayload | null;
   if (typeof dataOrStr === 'string') {
     try {
-      payload = JSON.parse(dataOrStr) as IdleReapPayload;
+      const parsed: unknown = JSON.parse(dataOrStr);
+      if (!parsed || typeof parsed !== 'object' || !('geminiIdleReapMinutes' in parsed)
+        || typeof parsed.geminiIdleReapMinutes !== 'number') return null;
+      payload = { geminiIdleReapMinutes: parsed.geminiIdleReapMinutes };
     } catch {
       return null;
     }
@@ -61,6 +65,8 @@ const GeminiIdleReapCard = () => {
   // null = not yet answered by Java (input stays disabled until then)
   const [minutes, setMinutes] = useState<number | null>(null);
   // What the input displays; only commit() turns it into a persisted value.
+  const [pending, setPending] = useState(false);
+  const [failed, setFailed] = useState(false);
   const [draft, setDraft] = useState('');
   const label = t('settings.gemini.idleReapLabel');
   const helpText = t('settings.gemini.idleReapHelp');
@@ -82,7 +88,7 @@ const GeminiIdleReapCard = () => {
   }, []);
 
   const commit = useCallback(() => {
-    if (minutes === null) return;
+    if (minutes === null || pending) return;
     const clamped = clampGeminiIdleReapMinutes(draft);
     if (clamped === null) {
       // Blank / unparseable draft (abandoned or cleared edit): revert the
@@ -93,10 +99,22 @@ const GeminiIdleReapCard = () => {
     }
     setDraft(String(clamped));
     if (clamped !== minutes) {
+      if (window.__ccguiPageState) {
+        setPending(true);
+        setFailed(false);
+        void changeCliOption('set_gemini_idle_reap_minutes', JSON.stringify({ geminiIdleReapMinutes: clamped }),
+          () => setPending(false), () => {
+            setPending(false);
+            setFailed(true);
+            setDraft(String(minutes));
+            sendToJava('get_gemini_idle_reap_minutes');
+          });
+        return;
+      }
       setMinutes(clamped);
       sendToJava(`set_gemini_idle_reap_minutes:${JSON.stringify({ geminiIdleReapMinutes: clamped })}`);
     }
-  }, [draft, minutes]);
+  }, [draft, minutes, pending]);
 
   const revert = useCallback(() => {
     if (minutes !== null) {
@@ -120,7 +138,7 @@ const GeminiIdleReapCard = () => {
           max={MAX_GEMINI_IDLE_REAP_MINUTES}
           step={1}
           value={draft}
-          disabled={minutes === null}
+          disabled={minutes === null || pending}
           aria-label={label}
           title={helpText}
           onChange={(e) => setDraft(e.target.value)}
@@ -136,6 +154,7 @@ const GeminiIdleReapCard = () => {
           }}
         />
       </div>
+      {failed && <p role="alert">{t('chat.modeLocked')}</p>}
       <p className={styles.idleReapHelp}>{helpText}</p>
     </div>
   );

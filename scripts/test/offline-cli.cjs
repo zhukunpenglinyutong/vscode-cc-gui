@@ -39,7 +39,11 @@ const marker = (text,extra={}) => record({op:'prompt',sessionId,mode:flag('--app
   multiline:text.includes('\n'),...extra});
 
 if (binary === 'grok' || binary === 'agy') {
-  let promptId;
+  if (binary === 'agy' && !args.includes('acp')) {
+    record({op:'print',sandbox:args.includes('--sandbox')});
+    process.exit(1);
+  }
+  let promptId, mode;
   const update = update => emit({jsonrpc:'2.0',method:'session/update',params:{sessionId,update}});
   const complete = () => reply(promptId,{stopReason:'end_turn',usage});
   return lines(({id,method,params={},result})=>{
@@ -56,12 +60,18 @@ if (binary === 'grok' || binary === 'agy') {
       sessionId = params.sessionId || sessionId;
       return reply(id,{sessionId});
     }
+    if (method === 'session/set_mode') mode = params.modeId;
     if (method === 'session/cancel') return complete();
     if (method !== 'session/prompt') return reply(id,{});
     const text = params.prompt.map(item=>item.text || '').join(' ');
     promptId = id;
-    marker(text,{sandbox:args.includes('--sandbox'),image:params.prompt.some(b=>b.type === 'image')});
+    marker(text,{mode,sandbox:args.includes('--sandbox'),image:params.prompt.some(b=>b.type === 'image')});
     update({sessionUpdate:'agent_message_chunk',content:{type:'text',text:answer}});
+    if (binary === 'agy' && text.trim().endsWith('agent')) {
+      const call = {toolCallId:randomUUID(),name:'invoke_subagent',rawInput:{Role:'Reviewer',TypeName:'research',Prompt:'Check'}};
+      update({...call,sessionUpdate:'tool_call',status:'in_progress'});
+      update({...call,sessionUpdate:'tool_call_update',status:'completed',rawOutput:'subagent result'});
+    }
     if (text.trim().endsWith('hold')) return;
     if (text.trim().endsWith('crash')) return process.exit(3);
     if (text.trim().endsWith('approve')) return emit({jsonrpc:'2.0',id:9001,method:'session/request_permission',params:{

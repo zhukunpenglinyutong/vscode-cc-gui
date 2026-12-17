@@ -491,6 +491,9 @@ async function acquireRuntime(params, { clientFactory = null, signal } = {}) {
   } catch (err) {
     await client.close({ graceful: false }).catch(() => {});
     signal?.throwIfAborted();
+    // VS Code may only use print when the verified version predates ACP.
+    // Never retry a failed sandbox transition by issuing a different command.
+    if (process.env.CCGUI_VSCODE_CLI === '1') throw err;
     console.error('[GEMINI-DAEMON] ACP initialization failed:', err?.message || err);
     return null;
   } finally {
@@ -515,6 +518,7 @@ export async function sendMessagePersistent(
   params = {},
   { clientFactory = null, requestPermission = null, signal, sendPrint = sendPrintMessage } = {},
 ) {
+  const vscode = process.env.CCGUI_VSCODE_CLI === '1';
   const message = params.message;
   if (typeof message !== 'string' || !message.trim()) {
     const text = 'Gemini send failed: the message is empty. Type a message and try again.';
@@ -566,6 +570,7 @@ export async function sendMessagePersistent(
     const sandbox = resolveSandboxFlag(params);
     const showThinking = thinkingEnabled(params.thinking);
     const wantedSessionId = normalizeConversationId(params.sessionId);
+    if (vscode && params.sessionId && !wantedSessionId) throw new Error('Invalid Antigravity conversation id.');
     const wantedModel = normalizeGeminiModelId(params.model);
 
     const runtimeParams = { ...params, cwd: workCwd, sandbox };
@@ -587,11 +592,16 @@ export async function sendMessagePersistent(
     runtime.lastUsedAt = Date.now();
     signal?.addEventListener('abort', interrupt, { once: true });
 
-    beginStream();
-    streamStarted = true;
+    // VS Code uses MESSAGE_START as the send receipt. Wait until the
+    // requested model and permission mode have both been accepted.
+    if (!vscode) {
+      beginStream();
+      streamStarted = true;
+    }
     const requestedRaw = normalizeSentinelPath(params.requestedCwd || params.cwd);
     const requested = requestedRaw ? resolve(workCwd, requestedRaw) : '';
     if (requested && normalizePathForComparison(workCwd) !== normalizePathForComparison(requested)) {
+      if (vscode) throw new Error('Antigravity working directory changed.');
       const reason = classifyWorkspaceSubstitutionReason(requested);
       emitJsonStringMarker(
         '[CONTENT_DELTA]',
@@ -600,6 +610,7 @@ export async function sendMessagePersistent(
     }
 
     for (const { name, reason } of collectAttachmentRejections(params.attachments)) {
+      if (vscode) throw new Error('Unsupported Antigravity attachment.');
       console.error(`[gemini-acp] attachment not delivered: ${name} (${reason})`);
       emitJsonStringMarker(
         '[CONTENT_DELTA]',
@@ -615,6 +626,9 @@ export async function sendMessagePersistent(
     });
     signal?.throwIfAborted();
     sessionId = sessionInfo.sessionId;
+    if (vscode && (!normalizeConversationId(sessionId) || (wantedSessionId && sessionId !== wantedSessionId))) {
+      throw new Error('Antigravity session does not match the requested conversation.');
+    }
     runtime.sessionId = sessionId;
     emitSessionId(sessionId);
 
@@ -625,6 +639,7 @@ export async function sendMessagePersistent(
         runtime.pinnedModel = true;
       } catch (err) {
         signal?.throwIfAborted();
+        if (vscode) throw err;
         console.error(`[gemini-acp] session/set_model(${wantedModel}) failed: ${err?.message || err}`);
         const current = runtime.client.currentModelId;
         emitJsonStringMarker(
@@ -737,6 +752,10 @@ export async function sendMessagePersistent(
     armSilenceTimer();
 
     signal?.throwIfAborted();
+    if (vscode) {
+      beginStream();
+      streamStarted = true;
+    }
     promptStarted = true;
     runtime.live.approval = {
       sessionId, controller: approvalController, requestPermission, executionScope: params.executionScope,
@@ -790,7 +809,7 @@ export async function sendMessagePersistent(
     if (streamStarted) emitSendError(formatted, 'gemini');
 
     // Dispose broken runtime so next turn starts fresh.
-    if (runtime && (!runtime.client?.alive || err?.isIdleReap)) {
+    if (runtime && (!runtime.client?.alive || err?.isIdleReap || (vscode && !promptStarted))) {
       await disposeRuntime(runtime).catch(() => {});
     }
     return { outcome: 'error', error: formatted };

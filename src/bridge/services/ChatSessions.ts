@@ -23,6 +23,8 @@ export interface ChatBinding {
   status: string;
   titleRequest?: string;
   followUpId?: string;
+  geminiSandbox?: boolean;
+  sandboxRejected?: boolean;
   ompApprovalMode?: string;
   dshPreset?: string;
   cliOptionPending?: boolean;

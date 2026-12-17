@@ -5,7 +5,7 @@ import {
   isValidOmpApprovalMode,
   type OmpApprovalMode,
 } from '../../components/ChatInputBox/types';
-import { changeCliOption } from '../../../../vscode-webview/cliState';
+import { changeCliOption } from './cliState';
 import { sendBridgeEvent } from '../../utils/bridge';
 import { useCliProviderState } from './useCliProviderState';
 

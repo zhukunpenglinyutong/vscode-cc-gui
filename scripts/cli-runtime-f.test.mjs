@@ -61,3 +61,26 @@ test('Grok quota rejects mismatched owner and late results, and never passes dia
   assert.ok(!JSON.stringify(quota).includes('sensitive'));
   assert.deepEqual(messages, []);
 });
+
+test('CLI step measurements sum only the current turn, keeping an explicit whole-turn result authoritative', () => {
+  const { CliStream } = loadHost('src/bridge/services/CliStream.ts');
+  function measure(lines) {
+    const packets = [];
+    const turn = new CliStream('turn',true,p=>packets.push(p));
+    turn.read('[MESSAGE_START]');
+    for (const line of lines) turn.read(line);
+    turn.read('[STREAM_END]');
+    turn.done(true);
+    return packets.filter(p=>p.line?.startsWith('[MESSAGE] ')).map(p=>JSON.parse(p.line.slice(10)));
+  }
+  const steps = [
+    '[USAGE] {"input_tokens":11,"output_tokens":1,"cost_usd":0.1}',
+    '[USAGE] {"input_tokens":3,"output_tokens":7,"cost_usd":0.4,"contextSnapshot":false}',
+    '[USAGE] {"input_tokens":"leak","output_tokens":-1,"cost_usd":"1"}',
+  ];
+  assert.deepEqual(measure(steps),[{type:'result',usage:{input_tokens:14,output_tokens:8},total_cost_usd:0.5}]);
+  assert.deepEqual(measure(['[USAGE] {"input":1,"output":2,"cacheRead":3,"cacheWrite":4,"cost":{"total":0.2}}']),
+    [{type:'result',usage:{input_tokens:1,output_tokens:2,cache_read_input_tokens:3,cache_creation_input_tokens:4},total_cost_usd:0.2}]);
+  assert.deepEqual(measure([...steps,'[RESULT] {"usage":{"input_tokens":15,"output_tokens":4}}']),
+    [{type:'result',usage:{input_tokens:15,output_tokens:4}}]);
+});

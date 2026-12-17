@@ -1,4 +1,5 @@
 import { randomUUID } from 'crypto';
+import { isCliOnlyProvider } from '../../cli/cliTools';
 import { callWindowArgs, callWindowFunction } from '../handlers/helpers';
 import type { ChatBinding, ChatSessions } from './ChatSessions';
 import type { DaemonPacket, DaemonPool } from './DaemonPool';
@@ -164,7 +165,8 @@ export class ClaudeStream {
     } else if (raw.type === 'result') {
       this.measure(state, id, raw.usage, raw.total_cost_usd);
       if (!transcript.text && !raw.is_error) this.delta(binding, state, 'text', raw.result);
-      transcript.result(raw.duration_ms, mergeMeasurement(undefined, raw.usage));
+      const cost = isCliOnlyProvider(binding.provider) ? raw.total_cost_usd : undefined;
+      transcript.result(raw.duration_ms, mergeMeasurement(undefined, raw.usage, cost));
     } else if (raw.type === 'system' && typeof raw.subtype === 'string'
         && (raw.subtype.startsWith('task_') || raw.subtype === 'background_tasks_changed')) {
       callWindowFunction(binding.page.view, 'onTaskEvent', raw);

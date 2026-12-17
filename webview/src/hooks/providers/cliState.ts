@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
-import { isRecord } from './pageState';
-import { isValidDshPreset, type PermissionMode } from '../webview/src/components/ChatInputBox/types';
+import { isRecord } from '../../../../vscode-webview/pageState';
+import { isValidDshPreset, type PermissionMode } from '../../components/ChatInputBox/types';
 
 declare global {
   interface Window {

@@ -113,7 +113,8 @@ export class BridgeServer {
   }
   private _cliHandler?: CliSessionHandler;
   private get _cliSession() {
-    return this._cliHandler ??= new CliSessionHandler(this.context, this._sessions, this._cli);
+    return this._cliHandler ??= new CliSessionHandler(this.context, this._sessions, this._cli,
+      binding => this._daemons.release(binding));
   }
   private _native?: CodexRuntime;
   private get _codex() {

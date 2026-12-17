@@ -92,6 +92,7 @@ export function chatRequest(event: string, content: string, binding: ChatBinding
     params.message = params.text;
     if (typeof data.streaming === 'boolean') params.streaming = data.streaming;
     for (const key of ['agent', 'attachments', 'fileTags']) if (data[key]) params[key] = data[key];
+    if (provider === 'gemini' && data.geminiSandbox !== undefined) params.geminiSandbox = data.geminiSandbox;
     if (provider === 'omp' && data.ompApprovalMode !== undefined) params.ompApprovalMode = data.ompApprovalMode;
     if (provider === 'dsh') {
       if (data.dshPreset !== undefined) params.dshPreset = data.dshPreset;

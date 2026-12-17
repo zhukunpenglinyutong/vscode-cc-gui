@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { useCliSnapshot, changeCliOption } from '../../../vscode-webview/cliState';
+import { useCliSnapshot, changeCliOption } from './providers/cliState';
 import { accessSnapshot, changeAccess, subscribeAccess } from '../../../vscode-webview/codexAccess';
 import type { TFunction } from 'i18next';
 import { sendBridgeEvent } from '../utils/bridge';
@@ -106,9 +106,14 @@ export function useModelProviderState({ addToast, t }: UseModelProviderStateOpti
   const [geminiPermissionMode, setGeminiPermissionMode] = useState<PermissionMode>('default');
   const [geminiSandbox, setGeminiSandbox] = useState(false);
   const handleGeminiSandboxChange = useCallback((enabled: boolean) => {
+    if (window.__ccguiPageState) {
+      void changeCliOption('set_gemini_sandbox', String(enabled), () => setGeminiSandbox(enabled),
+        () => addToast(t('chat.modeLocked'), 'warning'));
+      return;
+    }
     setGeminiSandbox(enabled);
     sendBridgeEvent('set_gemini_sandbox', String(enabled));
-  }, []);
+  }, [addToast, t]);
 
   // External-facing ref so window callbacks can read the latest provider
   // without re-binding. Mirrored in an effect (bridge callbacks fire async,
@@ -631,7 +636,7 @@ export function useModelProviderState({ addToast, t }: UseModelProviderStateOpti
       gemini: selectedGeminiModel,
     }, longContextEnabled);
     sendBridgeEvent('set_model', newModel);
-    if (providerId === 'gemini') {
+    if (providerId === 'gemini' && !window.__ccguiPageState) {
       sendBridgeEvent('set_gemini_sandbox', String(geminiSandbox));
     }
   }, [

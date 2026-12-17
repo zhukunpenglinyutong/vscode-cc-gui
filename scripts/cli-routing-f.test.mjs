@@ -134,3 +134,43 @@ test('F4 pins presets to a DSH session and rejects foreign options and failed sa
   bridge._cliSession.restore(owner);
   assert.equal(owner.dshPreset,'');
 });
+
+test('F5 verifies agy and fences sandbox rejection, idle limits and quota by binding', async t => {
+  const { bridge, send, current, workspace, writes, messages, root } = await setupCli(t);
+  const original = current();
+  const change = () => send('create_new_session',{provider:'gemini',transitionToken:'new-agy'});
+  process.env.GEMINI_BIN = process.env.GROK_BIN;
+  assert.equal(await change(),false);
+  process.env.GEMINI_BIN = join(root,'home','agy');
+  const setVersion = version => writeFileSync(process.env.GEMINI_BIN,
+    '#!/bin/sh\nif [ "$1" = "--help" ]; then echo "Antigravity CLI --conversation --effort --sandbox models"; else echo "'+version+'"; fi\n',
+    {mode:0o700});
+  setVersion('1.1.14');
+  assert.equal(await change(),false);
+  assert.equal(current(),original);
+  assert.match(JSON.stringify(messages), /1\.1\.15/);
+  setVersion('1.1.15');
+  assert.equal(await change(),true);
+  const key = 'geminiIdleReapMinutes';
+  const envMinutes = () => bridge._cliSession.environment(current()).GEMINI_IDLE_REAP_MINUTES;
+  const setIdle = value => send('set_gemini_idle_reap_minutes',{[key]:value});
+  assert.equal(envMinutes(),'30');
+  assert.equal(await setIdle(0),true);
+  assert.equal(await setIdle(1441),false);
+  assert.equal(await setIdle(-1),false);
+  assert.equal(await setIdle('5'),false);
+  assert.equal(envMinutes(),'0');
+  assert.equal(await setIdle(1440),true);
+  assert.equal(await send('get_gemini_idle_reap_minutes'),true);
+  assert.equal(envMinutes(),'1440');
+  assert.equal(await send('get_omp_plan_usage'),false);
+  assert.equal(await send('get_gemini_plan_usage','bad'),false);
+  assert.equal(await send('set_mode','auto'),true);
+  assert.equal(await send('set_gemini_sandbox','on'),false);
+  assert.equal(await send('send_message',{text:'old posture'}),false);
+  assert.equal(await send('set_gemini_sandbox','true'),true);
+  assert.equal(await send('send_message',{text:'mismatch',geminiSandbox:false}),false);
+  workspace.isTrusted = false;
+  assert.equal(await send('send_message',{text:'blocked'}),false);
+  assert.equal(writes.length,0);
+});

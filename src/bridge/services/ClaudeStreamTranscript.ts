@@ -276,6 +276,7 @@ export class ClaudeStreamTranscript {
   result(duration: unknown, usage?: TurnMeasurement) {
     if (!this.assistant) return;
     if (typeof duration === 'number' && Number.isFinite(duration) && duration >= 0) this.assistant.durationMs = duration;
+    if (usage?.costOverride !== undefined) this.assistant.raw.turnCostUsd = usage.costOverride;
     if (usage) this.assistant.raw.turnUsage = {
       input_tokens: usage.inputTokens, output_tokens: usage.outputTokens,
       cache_creation_input_tokens: usage.cacheWrite, cache_read_input_tokens: usage.cacheRead,
