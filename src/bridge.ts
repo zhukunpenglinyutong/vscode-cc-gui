@@ -70,7 +70,6 @@ import { commonCliBinDirs } from './cli/cliBinDirs';
 import { cliEnabled, isCliOnlyProvider, validCliModel } from './cli/cliTools';
 import { CliSessionHandler } from './bridge/handlers/CliSessionHandler';
 import { CliRuntime } from './bridge/services/CliRuntime';
-import { runDshBridgeCommand } from './bridge/services/DshBridgeCommand';
 import { CliUpdateHandler } from './bridge/handlers/CliUpdateHandler';
 import { CliStatusHandler } from './bridge/handlers/CliStatusHandler';
 import { CliModelsHandler } from './bridge/handlers/CliModelsHandler';
@@ -110,7 +109,7 @@ export class BridgeServer {
     return this._cliRuntime ??= new CliRuntime(this._daemons, this.context.extensionPath,
       () => NodeDetector.find(this.context), binding => this._permissionIpc.daemonEnvironment(binding),
       packet => this._handleDaemonLine(packet),
-      async payload => (await runDshBridgeCommand(this.context, 'cancel', { payload, timeoutMs: 6000 })).payload);
+      payload => DshHostHandler.cancelSession(this.context, payload));
   }
   private _cliHandler?: CliSessionHandler;
   private get _cliSession() {

@@ -7,6 +7,7 @@ import { requestObject } from './chatRequest';
 import { claudeConfigDirectory } from './claudeConfigDirectory';
 import { isRecord } from './fileUndoPlan';
 import { isRuntimeProvider, type RuntimeProviderId } from '../../cli/cliTools';
+import { dshEndpoint } from './DshSettingsStore';
 import { cliHistoryRoot } from './CliHistoryFiles';
 import { isValidSessionId } from './historyEntrypoint';
 
@@ -21,7 +22,8 @@ const preferences = new Map([
 
 function scope(binding: ChatBinding, provider: RuntimeProviderId) {
   const root = provider === 'claude' ? claudeConfigDirectory()
-    : provider === 'codex' ? process.env.CODEX_HOME : cliHistoryRoot(provider);
+    : provider === 'codex' ? process.env.CODEX_HOME
+    : provider === 'dsh' ? binding.dshEndpoint ?? dshEndpoint() : cliHistoryRoot(provider);
   return createHash('sha256').update(JSON.stringify([binding.workspace,binding.cwd,provider,root])).digest('hex');
 }
 

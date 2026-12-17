@@ -1,6 +1,6 @@
 import { createHash } from 'crypto';
 import { isKnownDshPresetId } from '../../../ai-bridge/services/dsh/preset-overlay.js';
-import { getDshSettings } from '../services/DshSettingsStore';
+import { dshEndpoint } from '../services/DshSettingsStore';
 import * as vscode from 'vscode';
 import { cliEnabled, getCliToolDefinition, validCliModel, type CliToolId } from '../../cli/cliTools';
 import { cliEnvironment, probeCli } from '../../cli/cliProbe';
@@ -30,8 +30,7 @@ function trusted(binding: ChatBinding) {
 }
 
 function presetKey(binding: ChatBinding) {
-  const { host, port } = getDshSettings();
-  const identity = [binding.workspace, binding.cwd, host, port, binding.sessionId];
+  const identity = [binding.workspace, binding.cwd, binding.dshEndpoint, binding.sessionId];
   return 'dsh.preset.' + createHash('sha256').update(JSON.stringify(identity)).digest('hex');
 }
 
@@ -62,6 +61,7 @@ export class CliSessionHandler {
 
   bind(binding: ChatBinding, path: string) {
     this.paths.set(binding, path);
+    if (binding.provider === 'dsh') binding.dshEndpoint ??= dshEndpoint();
   }
 
   environment(binding: ChatBinding) {
@@ -119,6 +119,7 @@ export class CliSessionHandler {
 
   restore(binding: ChatBinding) {
     if (binding.provider === 'dsh' && binding.dshPreset === undefined) {
+      binding.dshEndpoint ??= dshEndpoint();
       const saved = binding.sessionId ? this.context.globalState.get<unknown>(presetKey(binding), '') : '';
       binding.dshPreset = validPreset(saved) ? saved : '';
     }
@@ -157,6 +158,11 @@ export class CliSessionHandler {
     const { provider } = binding;
     const { event, content, confirmed } = message;
     if (!cliEnabled(provider) || !trusted(binding)) return;
+    if (provider === 'dsh' && binding.dshEndpoint && binding.dshEndpoint !== dshEndpoint()
+      && (isSend(event) || ['set_dsh_preset', 'load_history_data', 'deep_search_history', 'load_session'].includes(event))) {
+      callWindowArgs(message.webview, 'addToast', ['DSH host changed. Open a new DSH chat before continuing.', 'error']);
+      return false;
+    }
     const quota = quotaEvents.get(event);
     if (quota) return this.quota(binding, message, quota);
     if (event === 'set_provider') return content === provider;
@@ -223,6 +229,7 @@ export class CliSessionHandler {
       params.ompApprovalMode = approval;
     } else if (params.permissionMode !== undefined && params.permissionMode !== binding.mode) return false;
     if (binding.provider === 'dsh') {
+      if (binding.dshEndpoint !== JSON.stringify([params.dshHost, params.dshPort])) return false;
       const preset = binding.dshPreset ?? '';
       if (!validPreset(preset) || (params.dshPreset !== undefined && params.dshPreset !== preset)) return false;
       params.dshPreset = preset;

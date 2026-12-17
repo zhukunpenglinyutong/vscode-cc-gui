@@ -9,7 +9,6 @@ import { CliStream } from './CliStream';
 import { cliQuota } from './CliRuntimeQuota';
 import type { DaemonPacket, DaemonPool } from './DaemonPool';
 import { dshEnvironment } from './DshBridgeCommand';
-import { isRecord } from './fileUndoPlan';
 
 type Data = Record<string, unknown>;
 interface Send { id: string; method: string; params: Data; confirm?: boolean }
@@ -64,7 +63,7 @@ export class CliRuntime {
     private readonly node: () => string | undefined,
     private readonly ipc: (owner: ChatBinding) => NodeJS.ProcessEnv,
     private readonly receive: (packet: DaemonPacket) => void,
-    private readonly cancelDsh: (payload: Data) => Promise<unknown>,
+    private readonly cancelDsh: (payload: Data) => Promise<boolean>,
   ) {}
 
   write(owner: ChatBinding, request: Send) {
@@ -104,8 +103,7 @@ export class CliRuntime {
         const sessionId = stream.sessionId;
         if (!sessionId) return terminate(child);
         try {
-          const result = await this.cancelDsh({ dshHost, dshPort, dshBin: bin, dshAutoStart: false, sessionId });
-          return isRecord(result) && result.success === true && result.provider === 'dsh' && result.sessionId === sessionId;
+          return await this.cancelDsh({ dshHost, dshPort, dshBin: bin, sessionId });
         } finally {
           // A second cancel via SIGTERM could stop the next client on this shared host.
           if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');

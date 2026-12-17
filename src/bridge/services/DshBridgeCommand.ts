@@ -31,7 +31,7 @@ export interface DshCommandOptions {
 }
 
 export interface DshCommandResult {
-  payload: Record<string, any> | null;
+  payload: Record<string, unknown> | null;
   error?: string;
 }
 
@@ -112,7 +112,7 @@ export async function runDshBridgeCommand(
  * Extract the last well-formed JSON object from stdout lines (the channel
  * prints diagnostic lines before the result).
  */
-export function extractJsonObject(raw: string): Record<string, any> | null {
+export function extractJsonObject(raw: string): Record<string, unknown> | null {
   if (!raw) return null;
   const lines = raw.split(/\r?\n/);
   for (let i = lines.length - 1; i >= 0; i--) {

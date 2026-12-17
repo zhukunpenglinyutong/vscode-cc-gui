@@ -45,6 +45,12 @@ export function getDshSettings(): DshSettings {
   };
 }
 
+// A native session id belongs to one host, including when a page is restored.
+export function dshEndpoint() {
+  const { host, port } = getDshSettings();
+  return JSON.stringify([host, port]);
+}
+
 /**
  * Persist a partial update. Every field is validated by the caller before
  * this runs — the section is written in one pass so a failure never leaves it

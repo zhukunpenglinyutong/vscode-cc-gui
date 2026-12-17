@@ -52,6 +52,10 @@ test('F2 preflight protects the original conversation and confines a send to its
   const owner = current();
   assert.equal(owner.provider,'grok');
   assert.equal(await send('set_mode','plan'),false);
+  owner.mode = 'auto';
+  await send('get_mode');
+  assert.equal(messages.findLast(row=>row.type==='mode_received').content,'default');
+  owner.mode = 'default';
   assert.equal(await send('send_message',{provider:'zcode',text:'wrong'}),false);
   assert.equal(await send('send_message',{provider:'grok',text:'bad',permissionMode:'bypassPermissions'}),false);
   assert.equal(writes.length,0);
@@ -124,11 +128,19 @@ test('F4 pins presets to a DSH session and rejects foreign options and failed sa
   owner.dshPreset = undefined;
   bridge._cliSession.restore(owner);
   assert.equal(owner.dshPreset,'code');
+  const save = bridge.context.globalState.update;
   bridge.context.globalState.update = async () => { throw new Error('disk full'); };
   assert.equal(await send('set_dsh_preset','minimal'),false);
   assert.equal(owner.dshPreset,'code');
   assert.equal(await send('send_message',{text:'stale',dshPreset:'minimal'}),false);
   assert.equal(await send('stop_dsh_host'),false);
+  bridge.context.globalState.update = save;
+  const config = join(process.env.HOME,'.codemoss/config.json');
+  writeFileSync(config, JSON.stringify({dsh:{port:3456}}));
+  assert.equal(await send('set_dsh_preset','standard'),false);
+
+  assert.equal(owner.dshPreset,'code');
+  writeFileSync(config,'{}');
   owner.sessionId = 'native-2';
   owner.dshPreset = undefined;
   bridge._cliSession.restore(owner);

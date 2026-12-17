@@ -26,6 +26,7 @@ export interface ChatBinding {
   geminiSandbox?: boolean;
   sandboxRejected?: boolean;
   ompApprovalMode?: string;
+  dshEndpoint?: string;
   dshPreset?: string;
   cliOptionPending?: boolean;
   claudeUltracode?: boolean;

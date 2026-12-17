@@ -2,6 +2,7 @@ import * as fs from 'fs';
 import * as vscode from 'vscode';
 import { BridgeContext, BridgeHandler, BridgeMessage } from '../types';
 import { callWindowFunction, parseJson } from './helpers';
+import { isValidSessionId } from '../services/historyEntrypoint';
 import { runDshBridgeCommand } from '../services/DshBridgeCommand';
 import {
   getDshSettings,
@@ -38,6 +39,21 @@ export class DshHostHandler implements BridgeHandler {
   private lifecycleInProgress = false;
 
   constructor(private readonly context: BridgeContext) {}
+
+  // Only the running transport supplies this target. Webview commands
+  // for the shared host never double as a turn cancellation.
+  static async cancelSession(context: vscode.ExtensionContext, payload: Record<string, unknown>) {
+    const { sessionId, dshHost, dshPort, dshBin } = payload;
+    if (typeof sessionId !== 'string' || !isValidSessionId(sessionId)
+      || typeof dshHost !== 'string' || !dshHost || validateDshHost(dshHost)
+      || typeof dshPort !== 'number' || !Number.isInteger(dshPort) || dshPort <= 0 || dshPort > 65535
+      || typeof dshBin !== 'string' || !dshBin) return false;
+    const result = await runDshBridgeCommand(context, 'cancel', {
+      payload: { sessionId, dshHost, dshPort, dshBin, dshAutoStart: false }, timeoutMs: 6000,
+    });
+    const reply = result.payload;
+    return reply?.provider === 'dsh' && reply.sessionId === sessionId && reply.success === true;
+  }
 
   async handle({ event, content, webview }: BridgeMessage): Promise<boolean> {
     switch (event) {
