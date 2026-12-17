@@ -27,7 +27,7 @@ import { McpMarketplaceHandler } from './bridge/handlers/McpMarketplaceHandler';
 import { SkillHandler } from './bridge/handlers/SkillHandler';
 import { DependencyHandler } from './bridge/handlers/DependencyHandler';
 import { SessionHandler } from './bridge/handlers/SessionHandler';
-import { HistoryHandler } from './bridge/handlers/HistoryHandler';
+import { HistoryHandler, PreviewHistoryHandler } from './bridge/handlers/HistoryHandler';
 import { PermissionHandler } from './bridge/handlers/PermissionHandler';
 import { DiffHandler } from './bridge/handlers/DiffHandler';
 import { ClipboardHandler } from './bridge/handlers/ClipboardHandler';
@@ -117,11 +117,25 @@ export class BridgeServer {
     });
   }
 
+  private _historyHandler?: PreviewHistoryHandler;
+  private get _previewHistory() {
+    return this._historyHandler ??= new PreviewHistoryHandler(
+      binding => !!trustedClaudeDirectory(binding.workspace,binding.cwd,vscode.workspace.isTrusted),
+      view => this._historyFor(view), () => this._codexHistory);
+  }
   private _nativeHistory?: CodexHistory;
   private get _codexHistory() {
     return this._nativeHistory ??= new CodexHistory(this._codex.call,
       (binding, id) => this._codex.ownedElsewhere(binding, id),
-      () => vscode.workspace.isTrusted && this.recovery.options.sessionGitRepositoryMatchingEnabled);
+      () => vscode.workspace.isTrusted && this.recovery.options.sessionGitRepositoryMatchingEnabled,
+      binding => {
+        const { vscTitles, favorites } = this._historyFor(binding.page.view).annotations('codex').read();
+        return id => {
+          const name = vscTitles[id];
+          return { ...(name && { name }), hasCustomTitle: !!name,
+            isFavorited: !!favorites[id], favoritedAt: favorites[id]?.favoritedAt };
+        };
+      });
   }
   private _stream?: ClaudeStream;
   private get _claudeStream() {
@@ -657,17 +671,10 @@ export class BridgeServer {
         }
         const review = this.reviews.handle(incoming, binding);
         if (review !== undefined) return incoming.reply?.(await review);
-        if (incoming.event === 'load_turn_directory' || incoming.event === 'load_history_turn') {
-          return incoming.reply?.(vscode.workspace.isTrusted && !!binding.turns?.directory(binding,
-            incoming.content, incoming.event === 'load_history_turn'));
-        }
-        if (incoming.event === 'load_' + binding.provider + '_history_page') {
-          return incoming.reply?.(vscode.workspace.isTrusted && !!binding.turns?.earlier(binding, incoming.content));
-        }
-        if (incoming.event === 'read_repository_history') {
-          const trusted = trustedClaudeDirectory(binding.workspace, binding.cwd, vscode.workspace.isTrusted);
-          return incoming.reply?.(!!trusted && await this._historyFor(incoming.webview)
-            .previewRepository(incoming, binding, this._codexHistory));
+        const history = this._previewHistory.handle(incoming,binding);
+        if (history !== undefined) {
+          const accepted = await history;
+          return incoming.reply?.(accepted, accepted ? 'accepted' : 'stale_history');
         }
         if (binding.provider === 'codex') {
           if (this._codexHistory.supports(incoming.event)) {
@@ -802,7 +809,10 @@ export class BridgeServer {
       this._historyFor(next.page.view).recordSessionId(next.sessionId, next.page.view, next.provider);
       next.turns = new HistoryTurns(history.rows);
     }
-    if (history.title) this.renameTab(next.page.view, history.title);
+    if (history.title) {
+      this.renameTab(next.page.view, history.title);
+      if (history.generated) next.titleSource = 'generated';
+    }
     const recent = next.turns?.recent ?? history.rows;
     if (next.provider === 'codex') {
       next.codexArchived = history.archived === true;

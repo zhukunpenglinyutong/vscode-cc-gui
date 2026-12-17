@@ -27,7 +27,7 @@ export function HistoryItemActions({
   // Only these Claude entrypoints can be rewritten. Never race an active JSONL writer.
   const convertible = session.provider === 'claude' && !isActiveSession && !session.running
     && (entrypoint === 'sdk-cli' || entrypoint === 'claude-vscode');
-  const canEditTitle = !window.__ccguiPageState || session.provider === 'claude';
+  const canEditTitle = !window.__ccguiPageState || (!session.requiresCwdConfirmation && !session.archived);
   const label = t('history.moreActions');
   return (
     <div className="history-action-buttons" onClick={stopPropagationHandler}>
@@ -38,14 +38,14 @@ export function HistoryItemActions({
         <Menu.Portal>
           <Menu.Positioner align="end" sideOffset={4} className="history-menu-position">
             <Menu.Popup className="history-menu" aria-label={label}>
-              {!window.__ccguiPageState && <Menu.Item onClick={() => onFavorite(sessionId)}>
+              {canEditTitle && <Menu.Item onClick={() => onFavorite(sessionId)}>
                 <span className={`codicon ${isFavorited ? 'codicon-star-full' : 'codicon-star-empty'}`} />
                 {t(isFavorited ? 'history.unfavoriteSession' : 'history.favoriteSession')}
               </Menu.Item>}
               {canEditTitle && <Menu.Item onClick={() => onEditStart(sessionId, title)}>
                 <span className="codicon codicon-edit" />{t('history.editTitle')}
               </Menu.Item>}
-              {!window.__ccguiPageState && session.provider === 'claude' && !session.hasCustomTitle && (
+              {canEditTitle && session.provider === 'claude' && !session.hasCustomTitle && (
                 <Menu.Item disabled={isRegeneratingTitle} onClick={() => onRegenerate(sessionId)}>
                   <span className={`codicon ${isRegeneratingTitle ? 'codicon-loading codicon-modifier-spin' : 'codicon-refresh'}`} />
                   {t('history.regenerateTitle')}

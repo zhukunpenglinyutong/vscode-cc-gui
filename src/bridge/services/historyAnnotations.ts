@@ -6,8 +6,8 @@ import { isRuntimeProvider } from '../../cli/cliTools';
 import { isValidSessionId } from './historyEntrypoint';
 
 type Favorite = { favoritedAt: number };
-type Annotations = Record<string, { title?: string | null; favorite?: Favorite | null }>;
-export type AnnotationAction = 'update_history_title' | 'delete_history_title' | 'toggle_favorite';
+type Annotations = Record<string, { title?: string | null; generated?: string; favorite?: Favorite | null }>;
+export type AnnotationAction = 'generate_title' | 'update_history_title' | 'delete_history_title' | 'toggle_favorite';
 
 export function parseAnnotation(content: string) {
   const input: unknown = content.startsWith('{') ? JSON.parse(content) : { sessionId: content };
@@ -41,17 +41,19 @@ export class HistoryAnnotations {
   }
 
   read() {
+    const generatedTitles: Record<string,string> = {};
     const vscTitles = { ...this.storage.get<Record<string, string>>('ccg.historyTitles', {}) };
     const file = codemossConfigPath('favorites.json');
     const favorites = existsSync(file)
       ? readCodemossConfigFile<Record<string, Favorite>>(file, {})
       : { ...this.storage.get<Record<string, Favorite>>('ccg.historyFavorites', {}) };
     for (const [id, fields] of Object.entries(this.scoped)) {
+      if (typeof fields.generated === 'string') generatedTitles[id] = fields.generated;
       if (fields.title !== undefined) vscTitles[id] = fields.title ?? '';
       if (fields.favorite === null) delete favorites[id];
       else if (fields.favorite) favorites[id] = fields.favorite;
     }
-    return { vscTitles, favorites };
+    return { vscTitles, favorites, generatedTitles };
   }
 
   async clear(ids: string[]): Promise<void> {
@@ -68,7 +70,8 @@ export class HistoryAnnotations {
       fields.title = null;
     } else {
       if (typeof title !== 'string' || !title.trim()) throw new Error('Invalid title');
-      fields.title = title;
+      if (action === 'generate_title') fields.generated = title;
+      else fields.title = title;
     }
     await this.storage.update(this.key, { ...this.scoped, [id]: fields });
     return { sessionId: id, title: fields.title, isFavorited: !!fields.favorite };

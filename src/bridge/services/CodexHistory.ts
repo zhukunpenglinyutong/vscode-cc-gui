@@ -13,9 +13,10 @@ import { repositoryMatcher } from './GitRepository';
 type Data = Record<string, unknown>;
 type Annotations = { name?: string; isFavorited?: boolean; favoritedAt?: number; hasCustomTitle?: boolean };
 type Entry = NonNullable<ReturnType<typeof threadInProject>> & Annotations & {
-  running: boolean; ownedElsewhere: boolean; requiresCwdConfirmation?: true;
+  listId?: string; running: boolean; ownedElsewhere: boolean; requiresCwdConfirmation?: true;
 };
 type Listing = {
+  listId: string;
   rows: Map<string, Entry>;
   related: Map<string, Entry>;
   remote?: string;
@@ -63,7 +64,7 @@ export class CodexHistory {
   constructor(private readonly call: CodexCall,
     private readonly busy: (binding: ChatBinding, id: string) => boolean = () => false,
     private readonly matching: () => boolean = () => false,
-    private readonly annotate?: (binding: ChatBinding, id: string) => Annotations) {
+    private readonly annotations?: (binding: ChatBinding) => (id: string) => Annotations) {
     this.subagents = new CodexSubagents(call);
   }
 
@@ -133,7 +134,7 @@ export class CodexHistory {
   }
 
   private begin(binding: ChatBinding) {
-    const listing: Listing = { rows: new Map(), related: new Map(), visited: new Set(), archived: false, cursor: null,
+    const listing: Listing = { listId: randomUUID(), rows: new Map(), related: new Map(), visited: new Set(), archived: false, cursor: null,
       remote: this.matching() ? repositoryMatcher(binding.cwd)?.remote : undefined, continuation: null };
     this.listings.set(binding, listing);
     return listing;
@@ -155,6 +156,7 @@ export class CodexHistory {
     const rows = new Map<string, Entry>();
     const current = expand && this.matching() ? repositoryMatcher(binding.cwd) : undefined;
     const match = current?.remote === listing.remote ? current : undefined;
+    const annotate = this.annotations?.(binding);
     for (const item of result.data) {
       const thread = threadInProject(item, binding.cwd);
       if (!thread) {
@@ -168,7 +170,7 @@ export class CodexHistory {
       }
       if (archived && listing.rows.has(thread.id) && !listing.rows.get(thread.id)?.archived) continue;
       const ownedElsewhere = this.busy(binding, thread.id);
-      rows.set(thread.id, { ...thread, ...this.annotate?.(binding, thread.id), archived: archived || thread.archived, ownedElsewhere,
+      rows.set(thread.id, { ...thread, ...(annotate && { listId:listing.listId, ...annotate(thread.id) }), archived: archived || thread.archived, ownedElsewhere,
         running: ownedElsewhere || thread.status?.type === 'active' });
     }
     // Only original-directory rows authorize native reads, resume or annotations.

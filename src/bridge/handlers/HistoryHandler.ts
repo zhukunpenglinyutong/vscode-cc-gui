@@ -1,4 +1,44 @@
 import { BridgeContext, BridgeHandler, BridgeMessage } from '../types';
+import type { ChatBinding } from '../services/ChatSessions';
+import type { CodexHistory } from '../services/CodexHistory';
+import type { HistoryService } from '../services/HistoryService';
+import { PreviewAnnotations } from '../services/PreviewAnnotations';
+
+const changes = new Set(['toggle_favorite','toggle_favorite_session','update_title','update_history_title','regenerate_session_title']);
+
+export class PreviewHistoryHandler {
+  private readonly annotations = new PreviewAnnotations();
+
+  constructor(private readonly trusted: (binding: ChatBinding) => boolean,
+    private readonly history: (view: BridgeMessage['webview']) => HistoryService,
+    private readonly native: () => CodexHistory) {}
+
+  handle(message: BridgeMessage, binding: ChatBinding) {
+    const { event, content, webview } = message;
+    if (event === 'load_turn_directory' || event === 'load_history_turn') {
+      return this.trusted(binding) && !!binding.turns?.directory(binding,content,event === 'load_history_turn');
+    }
+    if (event === 'load_' + binding.provider + '_history_page') {
+      return this.trusted(binding) && !!binding.turns?.earlier(binding,content);
+    }
+    if (event === 'read_repository_history') {
+      return this.trusted(binding) && this.history(webview).previewRepository(message,binding,this.native());
+    }
+    if (changes.has(event)) return this.annotate(message,binding);
+  }
+
+  private async annotate(message: BridgeMessage, binding: ChatBinding) {
+    const result = await this.annotations.change(message,binding,this.history(message.webview),this.native(),
+      () => this.trusted(binding));
+    if (result?.title && result.sessionId === binding.sessionId) {
+      binding.titleSource = result.generated ? 'generated' : 'manual';
+      binding.title = result.title;
+      binding.page.setTitle?.(result.title);
+    }
+    return !!result;
+  }
+}
+
 export class HistoryHandler implements BridgeHandler {
   readonly supportedEvents = [
     'load_history_data',

@@ -99,7 +99,7 @@ test('Codex only annotates original-directory rows and keeps expanded native res
   const service = new CodexHistory(async (_, method, data) => {
     calls.push([method, data]);
     return { data: rows, nextCursor: null };
-  }, undefined, () => true, (_, id) => ({ name: 'manual-' + id, hasCustomTitle: true, isFavorited: true }));
+  }, undefined, () => true, () => id => ({ name: 'manual-' + id, hasCustomTitle: true, isFavorited: true }));
   const send = (event, payload) => service.handle({ webview, event, content: JSON.stringify(payload) }, binding);
   assert.ok(await send('codex_native_list_threads', { requestId: 'first' }));
   const page = JSON.parse(messages.at(-1).args[0]);

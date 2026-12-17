@@ -83,6 +83,7 @@ export function useHistoryLoader(options: UseHistoryLoaderOptions): void {
           if (!previous || !current) return [session];
           return [{ ...session,
             title: current.title !== previous.title ? current.title : session.title,
+            hasCustomTitle: current.hasCustomTitle ?? session.hasCustomTitle,
             isFavorited: current.isFavorited,
             favoritedAt: current.favoritedAt,
           }];
@@ -226,6 +227,7 @@ export function useHistoryLoader(options: UseHistoryLoaderOptions): void {
           cwd: typeof row.cwd === 'string' ? row.cwd : undefined,
           requiresCwdConfirmation: row.requiresCwdConfirmation === true,
           isFavorited: row.isFavorited === true,
+          listId: typeof row.listId === 'string' ? row.listId : undefined,
           hasCustomTitle: row.hasCustomTitle === true,
           favoritedAt: typeof row.favoritedAt === 'number' ? row.favoritedAt : undefined,
           running: active || row.running === true,

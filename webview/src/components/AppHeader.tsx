@@ -45,7 +45,7 @@ export const AppHeader = ({ currentProvider, sessionTitle, onNewSession, onUpdat
   // active id and no manual title (a manual title wins over the AI title, so
   // a regeneration would never show its result); the spinner reflects the
   // shared per-session regeneration state.
-  const handleRegenerateTitle = !window.__ccguiPageState && canRegenerateTitle && currentSessionId && !hasManualTitle
+  const handleRegenerateTitle = (window.__ccguiPageState ? currentProvider === 'claude' : canRegenerateTitle) && currentSessionId && !hasManualTitle
     ? () => onRegenerateTitle(currentSessionId)
     : undefined;
 

@@ -365,7 +365,7 @@ export class HistoryService {
       return;
     }
     const projectsDir = this.getClaudeProjectsDir();
-    const { favorites, vscTitles } = this.annotations('claude').read();
+    const { favorites, vscTitles, generatedTitles } = this.annotations('claude').read();
 
     let pluginSessionIds = new Set<string>();
     try {
@@ -381,13 +381,7 @@ export class HistoryService {
       if (s.sessionId && (!s.provider || s.provider === 'claude')) pluginSessionIds.add(s.sessionId);
     }
 
-    let codemossTitles: Record<string, { customTitle: string }> = {};
-    try {
-      const titlesFile = path.join(os.homedir(), '.codemoss', 'session-titles.json');
-      if (fs.existsSync(titlesFile)) {
-        codemossTitles = JSON.parse(fs.readFileSync(titlesFile, 'utf8'));
-      }
-    } catch { /* ignore */ }
+    const codemossTitles = this.manualTitles();
 
     const sessions: any[] = [];
 
@@ -425,9 +419,7 @@ export class HistoryService {
             const stat = fs.statSync(filePath);
             // Lite-read head/tail (64KB each) so session-list metadata matches jetbrains-cc-gui's
             // ClaudeSessionLiteReader exactly (counts + title priority), keeping the two panels consistent.
-            const buf = fs.readFileSync(filePath);
-            const head = buf.length <= LITE_HEAD_BYTES ? buf.toString('utf8') : buf.subarray(0, LITE_HEAD_BYTES).toString('utf8');
-            const tail = buf.length <= LITE_HEAD_BYTES ? head : buf.subarray(buf.length - LITE_HEAD_BYTES).toString('utf8');
+            const { head, tail } = this.titleWindows(filePath);
 
             // Skip whole session if the first line marks it as a sidechain.
             if (this.liteIsSidechainFirstLine(head)) continue;
@@ -437,9 +429,10 @@ export class HistoryService {
             if (messageCount === 0) continue;
 
             // CLI-native title priority: customTitle > aiTitle (tail then head) > lastPrompt > summary > firstPrompt.
-            const cliDerivedTitle =
+            const customTitle =
               this.liteExtractJsonStringField(tail, 'customTitle', true) ??
-              this.liteExtractJsonStringField(head, 'customTitle', true) ??
+              this.liteExtractJsonStringField(head, 'customTitle', true);
+            const cliDerivedTitle = customTitle ??
               this.liteExtractJsonStringField(tail, 'aiTitle', true) ??
               this.liteExtractJsonStringField(head, 'aiTitle', true) ??
               this.liteExtractJsonStringField(tail, 'lastPrompt', true) ??
@@ -447,11 +440,11 @@ export class HistoryService {
               this.liteExtractFirstPromptFromHead(head) ??
               '';
 
-            const localTitle = vscTitles[sessionId] || codemossTitles[sessionId]?.customTitle || '';
+            const localTitle = vscTitles[sessionId] || codemossTitles.get(sessionId) || customTitle || '';
             // Metadata-only sessions (no derived title and no local override) are skipped, matching IDEA.
             if (!cliDerivedTitle && !localTitle) continue;
 
-            const title = localTitle || cliDerivedTitle || sessionId.slice(0, 8);
+            const title = localTitle || generatedTitles[sessionId] || cliDerivedTitle || sessionId.slice(0, 8);
             if (!this.liteIsValidSession(sessionId, cliDerivedTitle || title)) continue;
 
             if (!scopedProjectDir && !shouldIncludeClaudeHistorySession(entrypoint || undefined, pluginSessionIds.has(sessionId))) {
@@ -753,8 +746,9 @@ export class HistoryService {
         || before.version !== captureListedFile(root, file)?.version) return;
     const rows = this.readClaudeSessionFile(file, sessionId, workspace, text);
     if (!rows.length || !rows.every(isRecord)) return;
-    const title = this.annotations('claude').read().vscTitles[sessionId];
-    return { rows, title: typeof title === 'string' ? title : '' };
+    const { vscTitles, generatedTitles } = this.annotations('claude').read();
+    const manual = vscTitles[sessionId] || this.manualTitles().get(sessionId);
+    return { rows, title: manual || generatedTitles[sessionId] || '', generated: !manual };
   }
 
   // Never let a native preview read fall back to the shared legacy transcript cache.
@@ -907,7 +901,51 @@ export class HistoryService {
     return this.readCodexMessages(sessionId, true);
   }
 
-  private annotations(provider: string): HistoryAnnotations {
+  private titleWindows(file: string) {
+    const fd = fs.openSync(file,'r');
+    try {
+      const size = fs.fstatSync(fd).size;
+      const buffer = Buffer.alloc(Math.min(size, LITE_HEAD_BYTES));
+      const read = (offset: number) => buffer.toString('utf8',0,fs.readSync(fd,buffer,0,buffer.length,offset));
+      const head = read(0);
+      return { head, tail:size <= buffer.length ? head : read(size - buffer.length) };
+    } finally {
+      fs.closeSync(fd);
+    }
+  }
+
+  private manualTitles(strict = false) {
+    const result = new Map<string,string>();
+    const file = path.join(os.homedir(), '.codemoss', 'session-titles.json');
+    try {
+      const data: unknown = JSON.parse(fs.readFileSync(file,'utf8'));
+      if (!isRecord(data)) throw new Error('Invalid titles');
+      for (const [key, value] of Object.entries(data)) {
+        if (isRecord(value) && typeof value.customTitle === 'string') result.set(key,value.customTitle);
+      }
+    } catch (error) {
+      // A broken legacy title store must not hide native history. Refuse regeneration.
+      if (strict && (!isRecord(error) || error.code !== 'ENOENT')) throw error;
+    }
+    return result;
+  }
+
+  hasManualClaudeTitle(id: string) {
+    if (this.manualTitles(true).get(id)) return true;
+    const root = this.getClaudeProjectsDir();
+    const file = path.join(root, sanitizeProjectPath(this.getWorkspacePath()), id + '.jsonl');
+    if (!captureListedFile(root,file)) return true;
+    const { head, tail } = this.titleWindows(file);
+    return !!(this.liteExtractJsonStringField(tail,'customTitle',true)
+      || this.liteExtractJsonStringField(head,'customTitle',true));
+  }
+
+  verifiesClaudeAnnotation(view: vscode.Webview, id: string, listId: string) {
+    return this.deletion.providerFor(view,this.getWorkspacePath(),listId) === 'claude'
+      && this.deletion.verifiesClaudeRow(view,id,this.getClaudeProjectsDir());
+  }
+
+  annotations(provider: string): HistoryAnnotations {
     return new HistoryAnnotations(this.context.globalState, this.getWorkspacePath(), provider);
   }
 

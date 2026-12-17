@@ -159,6 +159,7 @@ export interface TodoItem {
 }
 
 export interface HistorySessionSummary {
+  listId?: string;
   cwd?: string;
   requiresCwdConfirmation?: boolean;
   sessionId: string;
@@ -190,6 +191,7 @@ export interface HistorySessionSummary {
 }
 
 export interface HistoryData {
+  listId?: string;
   provider?: string;
   success: boolean;
   error?: string;
