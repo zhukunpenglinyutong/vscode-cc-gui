@@ -312,6 +312,8 @@
     "package:sessions": "node scripts/upstream/rollback.mjs sessions",
     "package:codex": "npm run package:preview -- ccgui-phase-d-preview.vsix",
     "package:history": "npm run package:preview -- ccgui-phase-e-preview.vsix",
+    "package:cli": "npm run package:preview -- ccgui-phase-f-preview.vsix",
+    "try:cli": "node scripts/try-repair.mjs --cli",
     "try:history": "node scripts/try-repair.mjs --history",
     "try:codex": "node scripts/try-repair.mjs --codex",
     "try:preview": "node scripts/try-repair.mjs --preview",

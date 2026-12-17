@@ -83,7 +83,8 @@ try {
     'codex-catalog-integration-d.test.mjs', 'codex-history-d.test.mjs',
     'history-pages-e.test.mjs', 'history-recovery-e.test.mjs', 'history-annotations-e.test.mjs',
     'repository-history-e.test.mjs', 'notifications-e.test.mjs', 'markdown-reviews-e.test.mjs',
-    'history-profile-e.test.mjs']) {
+    'history-profile-e.test.mjs', 'cli-runtime-acp-f.test.mjs', 'cli-runtime-once-f.test.mjs',
+    'cli-runtime-controls-f.test.mjs', 'cli-runtime-agy-f.test.mjs', 'cli-updates-f.test.mjs']) {
     execFileSync(process.execPath, [resolve('scripts', suite), join(root, 'extension')], {
       cwd: root, timeout: 90000, stdio: 'inherit',
       env: { CCGUI_PACKAGED: join(root, 'extension'), HOME: join(root, 'home'), USERPROFILE: join(root, 'home'),

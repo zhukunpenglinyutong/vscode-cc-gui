@@ -60,3 +60,15 @@ test('a second preview build refuses to replace an existing package before invok
     assert.equal(readFileSync(existing, 'utf8'), 'original');
   }
 });
+
+test('F offline profile selects the independent VSIX and never mixes profile flags', () => {
+  for (const flags of [[], ['--legacy']]) {
+    const options = launchOptions(['--cli','--install-only',...flags]);
+    assert.equal(options.vsix,resolve('ccgui-phase-f-preview.vsix'));
+    assert.ok(options.cli && options.history && options.codex && options.preview && options.installOnly);
+    assert.equal(options.legacy,!!flags.length);
+  }
+  for (const other of ['--history','--codex','--preview','--sessions']) {
+    assert.throws(() => launchOptions(['--cli',other]));
+  }
+});
