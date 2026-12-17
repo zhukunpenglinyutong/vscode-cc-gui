@@ -17,8 +17,6 @@
   </picture>
 </p>
 
-> **0.7.0 preview.** Use an isolated profile and a sample project. Screenshots show the VS Code extension with demo conversations, code and usage data. [Compatibility and test report (Chinese)](./scripts/upstream/v0.7-review.md).
-
 ## Sponsors
 
 <table>
