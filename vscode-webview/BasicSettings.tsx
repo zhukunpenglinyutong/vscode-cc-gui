@@ -26,7 +26,7 @@ export default function BasicSettings({ currentProvider }: AppSettingsOverlayPro
         : error === 'conflict' ? label('conflict', '配置有变更，请刷新后核对草稿。', 'Settings changed. Refresh and review your draft.')
         : error === 'cancelled' ? label('cancel', '已取消，或设置值无效。请刷新后重试。', 'Cancelled or invalid setting. Refresh and try again.')
         : label('failed', '无法确认设置。请检查路径、权限和文件类型后刷新。', 'Cannot verify settings. Check paths, permissions and file type, then refresh.')}
-      <button type="button" onClick={() => send('read')}>{t('common.refresh')}</button>
+      <button type="button" onClick={() => send('read')}>{t('chat.refresh')}</button>
     </div>}
     <div aria-busy={!!busy} inert={!!busy || !!error || !values}>
       <BasicConfigSection

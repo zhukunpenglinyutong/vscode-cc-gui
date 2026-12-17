@@ -116,7 +116,9 @@ const AiFeatureProviderModelPanel = ({
   // preferred provider; the status hint explains unavailability.
   // Order and membership match the main chat CLI selector (AVAILABLE_PROVIDERS).
   const providerOptions = useMemo<SelectOption[]>(
-    () => FEATURE_PROVIDER_INFOS.map((provider) => ({
+    () => FEATURE_PROVIDER_INFOS.filter(({ id }) =>
+      !window.__ccguiPageState || id === 'claude' || id === 'codex'
+    ).map((provider) => ({
       value: provider.id,
       label: getProviderLabel(provider.id),
     })),

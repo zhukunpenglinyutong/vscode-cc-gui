@@ -85,3 +85,28 @@ it('reports clipboard rejection without uploading or saving', async () => {
   write.mockResolvedValue(undefined);
   expect(await copyPoster('data:image/png;base64,AQ==')).toBe(true);
 });
+
+it('exposes fourteen settings destinations at 320px, restores the previous section after usage and returns to chat', async () => {
+  const width = window.innerWidth;
+  try {
+    window.innerWidth = 320;
+    const view = render(<App />, { wrapper: Providers });
+    const button = (key:string) => view.findByRole('button',{name:i18n.t(key)});
+    fireEvent.click(await button('common.settings'));
+    const basic = await button('settings.basic.title');
+    expect(basic.getAttribute('aria-current')).toBe('page');
+    expect(document.querySelectorAll('.ccgui-center nav [role=button][aria-label]')).toHaveLength(14);
+    const toggle = document.querySelector('.ccgui-center nav [aria-expanded=false][title]');
+    if(!toggle) throw Error('Expected collapsed sidebar');
+    fireEvent.keyDown(toggle,{key:'Enter'});
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    fireEvent.keyDown(await button('settings.other.title'),{key:' '});
+    fireEvent.click(await button('settings.usage'));
+    await waitFor(()=>expect(ids('usage_sync')).toHaveLength(1));
+    fireEvent.click(await button('common.back'));
+    expect((await button('settings.other.title')).getAttribute('aria-current')).toBe('page');
+    expect(ids('usage_stop')).toEqual(ids('usage_sync'));
+    fireEvent.click(await button('common.back'));
+    expect(await button('common.settings')).toBeTruthy();
+  } finally { window.innerWidth = width; }
+});

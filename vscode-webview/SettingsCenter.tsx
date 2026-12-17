@@ -2,7 +2,7 @@ import { lazy, Suspense, useLayoutEffect, useRef } from 'react';
 import type { AppSettingsOverlayProps } from '../webview/src/components/AppSettingsOverlay';
 import { useUIState } from '../webview/src/contexts/UIStateContext';
 import SettingsHeader from '../webview/src/components/settings/SettingsHeader';
-import SettingsSidebar, { type SettingsTab } from '../webview/src/components/settings/SettingsSidebar';
+import SettingsSidebar from '../webview/src/components/settings/SettingsSidebar';
 import { useSettingsPageState } from '../webview/src/components/settings/hooks/useSettingsPageState';
 import styles from '../webview/src/components/settings/style.module.less';
 import './chatPreferences.css';
@@ -13,12 +13,12 @@ const Basic = lazy(() => import('./BasicSettings'));
 const Providers = lazy(() => import('./ProviderSettings'));
 const Dependencies = lazy(() => import('./DependenciesSettings'));
 const Ecosystem = lazy(() => import('./EcosystemSettings'));
-const tabs: SettingsTab[] = ['basic', 'providers', 'dependencies', 'usage', 'hooks', 'mcp', 'skills', 'agents', 'prompts'];
+const Advanced = lazy(() => import('./AdvancedSettings'));
 
 export default function SettingsCenter(props: AppSettingsOverlayProps) {
   const { setCurrentView, settingsInitialTab, settingsProviderSubTab } = useUIState();
   const page = useSettingsPageState({
-    initialTab: settingsInitialTab && tabs.includes(settingsInitialTab) ? settingsInitialTab : 'basic',
+    initialTab: settingsInitialTab,
     isCodexMode: props.currentProvider === 'codex', disabledTabs: [],
   });
   const { currentTab, isCollapsed, handleTabChange, usageReturnTab } = page;
@@ -31,7 +31,7 @@ export default function SettingsCenter(props: AppSettingsOverlayProps) {
   return <div className={styles.settingsPage + ' ccgui-center'}>
     <SettingsHeader usage={usage} onClose={() => usage ? handleTabChange(usageReturnTab) : setCurrentView('chat')} />
     <div className={styles.settingsMain}>
-      <SettingsSidebar currentTab={currentTab} onTabChange={handleTabChange} availableTabs={tabs}
+      <SettingsSidebar currentTab={currentTab} onTabChange={handleTabChange}
         isCollapsed={isCollapsed} onToggleCollapse={page.toggleManualCollapse} />
       <main ref={main} className={styles.settingsContent + (usage ? ' ' + styles.usageContent : '')}>
         <Suspense fallback={null}>
@@ -40,6 +40,8 @@ export default function SettingsCenter(props: AppSettingsOverlayProps) {
           {currentTab === 'dependencies' && <Dependencies currentProvider={props.currentProvider} />}
           {(currentTab === 'agents' || currentTab === 'prompts' || currentTab === 'mcp' || currentTab === 'skills') &&
             <Ecosystem currentProvider={props.currentProvider} tab={currentTab} />}
+          {(currentTab === 'commit' || currentTab === 'promptEnhancer' || currentTab === 'permissions'
+            || currentTab === 'other' || currentTab === 'community') && <Advanced {...props} tab={currentTab} />}
           {currentTab === 'usage' && <Usage />}
           {currentTab === 'hooks' && <Hooks />}
         </Suspense>

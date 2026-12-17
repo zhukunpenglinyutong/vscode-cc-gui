@@ -302,8 +302,7 @@ export class SettingsStore {
   async setProjectCommitPrompt(content: string, workspacePath: string): Promise<void> {
     const prompt = this.extractJsonField(content, 'prompt') ?? this.extractJsonField(content, 'commitPrompt') ?? content;
     const map = this.state.get<Record<string, string>>('ccg.project_commit_prompt', {});
-    map[workspacePath || '__NO_WORKSPACE__'] = prompt;
-    await this.state.update('ccg.project_commit_prompt', map);
+    await this.state.update('ccg.project_commit_prompt', { ...map, [workspacePath || '__NO_WORKSPACE__']: prompt });
   }
 
   getSoundConfig(): any {

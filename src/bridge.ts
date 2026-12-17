@@ -1,3 +1,4 @@
+import { AdvancedSettingsHandler } from './bridge/handlers/AdvancedSettingsHandler';
 import { EcosystemSettingsHandler } from './bridge/handlers/EcosystemSettingsHandler';
 import { BasicSettingsHandler } from './bridge/handlers/BasicSettingsHandler';
 import { ProviderSettingsHandler } from './bridge/handlers/ProviderSettingsHandler';
@@ -726,6 +727,7 @@ export class BridgeServer {
           new ProviderBackupHandler(this._providerStore), new HooksHandler(this.context),
           new ProviderSettingsHandler(this.context, this._providerStore),
           new EcosystemSettingsHandler(this.context),
+          new AdvancedSettingsHandler(this.context,this._settingsStore),
           new BasicSettingsHandler(this.context, this._settingsStore,
             enabled => this._updateStatusBarWidgetEnabled(enabled),
             () => Array.from(this._sessions.pages, owner => owner.page.view)),

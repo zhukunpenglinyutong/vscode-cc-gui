@@ -41,7 +41,6 @@ interface SettingsSidebarProps {
   onTabChange: (tab: SettingsTab) => void;
   isCollapsed: boolean;
   onToggleCollapse: () => void;
-  availableTabs?: readonly SettingsTab[];
   disabledTabs?: SettingsTab[];
   onDisabledTabClick?: (tab: SettingsTab) => void;
 }
@@ -51,7 +50,6 @@ const SettingsSidebar = ({
   onTabChange,
   isCollapsed,
   onToggleCollapse,
-  availableTabs,
   disabledTabs = [],
   onDisabledTabClick,
 }: SettingsSidebarProps) => {
@@ -76,6 +74,7 @@ const SettingsSidebar = ({
       <div
         className={`${styles.sidebarItem} ${currentTab === item.key ? styles.active : ''} ${isDisabled ? styles.disabled : ''}`}
         role="button"
+        aria-current={currentTab === item.key ? 'page' : undefined}
         tabIndex={0}
         onClick={activateItem}
         onKeyDown={handleKeyDown}
@@ -105,11 +104,9 @@ const SettingsSidebar = ({
   };
 
   return (
-    <div className={`${styles.sidebar} ${isCollapsed ? styles.collapsed : ''}`}>
+    <nav aria-label={t('settings.title')} className={`${styles.sidebar} ${isCollapsed ? styles.collapsed : ''}`}>
       <div className={styles.sidebarItems}>
-        {sidebarGroups.map(group => ({
-          ...group, items: group.items.filter(item => !availableTabs || availableTabs.includes(item.key)),
-        })).filter(group => group.items.length > 0).map((group) => (
+        {sidebarGroups.map((group) => (
           <div key={group.key} className={styles.sidebarGroup}>
             {group.items.map(renderItem)}
           </div>
@@ -119,12 +116,20 @@ const SettingsSidebar = ({
       {/* Collapse toggle button */}
       <div
         className={styles.sidebarToggle}
+        role="button"
+        tabIndex={0}
+        aria-expanded={!isCollapsed}
+        onKeyDown={event => {
+          if (event.key !== 'Enter' && event.key !== ' ') return;
+          event.preventDefault();
+          onToggleCollapse();
+        }}
         onClick={onToggleCollapse}
         title={isCollapsed ? t('settings.sidebar.expand') : t('settings.sidebar.collapse')}
       >
         <span className={`codicon ${isCollapsed ? 'codicon-chevron-right' : 'codicon-chevron-left'}`} />
       </div>
-    </div>
+    </nav>
   );
 };
 

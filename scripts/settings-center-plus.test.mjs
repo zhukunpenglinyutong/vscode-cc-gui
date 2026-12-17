@@ -14,6 +14,7 @@ test('G+ settings sections reply only to the initiating page and reject expired 
   await b.reload();
   const catalog=[
     ['basic_settings',{key:'read'}],
+    ['advanced_settings',{key:'read',tab:'commit'}],
     ['provider_settings',{engine:'claude',action:'read'}],
     ['ecosystem_settings',{tab:'prompts',scope:'project',engine:'claude',action:'list'}],
   ];
