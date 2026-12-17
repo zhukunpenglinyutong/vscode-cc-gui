@@ -75,7 +75,6 @@ const SettingsView = ({
   const { t } = useTranslation();
   const isCodexMode = currentProvider === 'codex';
   // Codex mode: align with Claude capabilities for settings tabs.
-  // Keep the Codex pet settings available.
   const disabledTabs = useMemo<SettingsTab[]>(
     () => [],
     []

@@ -34,7 +34,7 @@
     border-color: rgba(255, 149, 0, 0.2);
     color: #e65100;
 
-    .codicon {
+    :global(.codicon) {
       color: #ef6c00;
     }
   }
@@ -43,6 +43,55 @@
 .dependencySection {
   max-width: 800px;
   padding-bottom: 24px;
+}
+
+.sdkHeading, .cliHeading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+
+  .sectionTitle { margin: 0; }
+}
+
+.cliPreferences {
+  max-width: 800px;
+  padding-bottom: 24px;
+
+  .cliHeading {
+    flex-wrap: wrap;
+    h3 { margin: 0; font-size: 15px; }
+  }
+
+  label {
+    display: flex;
+    gap: 8px;
+    justify-content: space-between;
+    align-items: center;
+    color: var(--text-secondary);
+    font-size: 13px;
+    line-height: 1.5;
+    cursor: pointer;
+  }
+
+  input { flex: none; accent-color: var(--vscode-focusBorder); }
+}
+
+.sdkRefresh {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  background: transparent;
+  border: 0;
+  border-radius: 4px;
+  color: var(--text-secondary);
+  cursor: pointer;
+
+  &:hover:not(:disabled) { background: var(--bg-tertiary); }
+  &:disabled { opacity: 0.6; cursor: default; }
 }
 
 .sectionTitle {
@@ -151,6 +200,7 @@
 }
 
 .sdkCard {
+  container-type: inline-size;
   background: var(--bg-secondary);
   border: 1px solid var(--border-secondary);
   border-radius: 8px;
@@ -172,7 +222,7 @@
 }
 
 .sdkNotice {
-  margin: 10px 0 0;
+  margin: 0;
   font-size: 13px;
   line-height: 1.5;
   color: var(--text-secondary);
@@ -192,23 +242,28 @@
   color: var(--text-primary);
   margin-bottom: 6px;
 
-  .retryButton {
-    margin-inline-start: auto;
-    font-size: 12px;
-    font-weight: 400;
-  }
-
-  .codicon {
+  :global(.codicon) {
     font-size: 16px;
 
-    &.codicon-check {
+    &:global(.codicon-check) {
       color: #4caf50;
     }
 
-    &.codicon-package {
+    &:global(.codicon-package) {
       color: var(--text-tertiary);
     }
   }
+}
+
+@container (max-width: 440px) {
+  .sdkName > span:nth-child(2) {
+    flex: 1 0 calc(100% - 24px);
+  }
+}
+
+.versionBadge,
+.updateBadge {
+  white-space: nowrap;
 }
 
 .versionBadge {
@@ -292,7 +347,7 @@
 .versionSelect {
   position: relative;
   flex: 1;
-  min-width: 140px;
+  min-width: min(140px, 100%);
 
   @media (max-width: 720px) {
     width: 100%;

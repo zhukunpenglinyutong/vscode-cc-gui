@@ -1,15 +1,57 @@
 .ccgui-advanced { color:var(--text-primary); font-size:13px; line-height:1.55; }
-.ccgui-advanced h3 { font-size:16px; margin:0 0 10px; }
+.ccgui-advanced:not([data-tab=permissions]) h3 { font-size:16px; margin:0 0 10px; }
 .ccgui-advanced pre { white-space:pre-wrap; overflow-wrap:anywhere; }
 .ccgui-advanced .ccgui-note { color:var(--text-secondary); margin-top:0; }
 .ccgui-advanced details { margin-top:18px; }
 .ccgui-advanced summary { cursor:pointer; }
-.ccgui-advanced [role=alert] { color:var(--vscode-errorForeground); }
+.ccgui-advanced [role=alert] { color:var(--vscode-errorForeground, var(--color-error)); }
 .ccgui-advanced [role=status] { color:var(--vscode-testing-iconPassed, var(--text-primary)); }
-.ccgui-rule { display:grid; justify-items:end; gap:8px; margin-top:16px; }
-.ccgui-rule label { width:100%; font-weight:600; }
-.ccgui-rule textarea { display:block; width:100%; margin-top:6px; font-family:var(--vscode-editor-font-family); font-weight:400;
-  padding:8px; background:var(--bg-secondary); color:inherit; border:1px solid var(--border-primary); border-radius:5px; resize:vertical; }
-.ccgui-rule button, .ccgui-advanced [role=alert] button { margin-left:6px; padding:5px 14px; border-radius:5px; border:0;
-  color:var(--vscode-button-foreground); background:var(--vscode-button-background); cursor:pointer; }
-.ccgui-advanced button:disabled { opacity:.5; cursor:default; }
+
+.ccgui-advanced .ccgui-rule {
+  padding: 12px;
+  margin-bottom: 12px;
+}
+.ccgui-rule > div { flex-wrap: wrap; }
+.ccgui-rule .codicon-check { color: var(--color-success); }
+.ccgui-rule .codicon-question { color: var(--accent-primary); }
+.ccgui-rule .codicon-circle-slash { color: var(--color-error); }
+.ccgui-rule code { font-size: 11px; color: var(--text-tertiary); font-weight: normal; }
+.ccgui-rule textarea {
+  display: block;
+  width: 100%;
+  margin-top: 10px;
+  font: 12px/1.55 var(--vscode-editor-font-family, monospace);
+  padding: 8px;
+  background: var(--bg-primary);
+  color: inherit;
+  border: 1px solid var(--border-primary);
+  border-radius: 5px;
+  resize: vertical;
+}
+.ccgui-rule textarea:focus { outline: 1px solid var(--accent-primary); }
+.ccgui-rule button, .ccgui-advanced [role=alert] button {
+  margin-inline-start: auto;
+  padding: 5px 12px;
+  font-size: 12px;
+  border-radius: 5px;
+  border: 1px solid transparent;
+  color: var(--text-white);
+  background: var(--accent-primary);
+  cursor: pointer;
+}
+.ccgui-advanced [role=alert] button { margin-inline-start: 6px; }
+.ccgui-advanced button:disabled { opacity: .55; cursor: default; }
+.ccgui-rule button:disabled {
+  background: transparent;
+  color: var(--text-secondary);
+  border-color: var(--border-primary);
+}
+.ccgui-rule button:hover:enabled { background: var(--accent-primary-hover); }
+
+.ccgui-sandbox { line-height: 1.45; }
+.ccgui-sandbox label:first-child { margin-top: 14px; }
+.ccgui-sandbox input[type=radio] { accent-color: var(--accent-primary); margin: 3px 0 0; flex: none; }
+.ccgui-sandbox label:has(input:checked) {
+  border-color: var(--accent-primary);
+  background: color-mix(in srgb, var(--accent-primary) 7%, var(--bg-primary));
+}

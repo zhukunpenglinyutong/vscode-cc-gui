@@ -21,6 +21,9 @@ it('offers manual update checks for the current CLI without opening provider set
   fireEvent.click(await view.findByRole('button', { name: i18n.t('common.settings') }));
   fireEvent.click(await view.findByRole('button', { name: i18n.t('settings.dependencies') }));
   const button = await view.findByRole('button', { name: i18n.t('settings.cli.update.check') });
+  const headings = view.getByRole('main').querySelectorAll('h3');
+  expect(headings[0].textContent).toBe(i18n.t('settings.dependency.title'));
+  expect(headings[1].textContent).toBe('Codex CLI');
   const commands = vi.fn<(line: string) => boolean>().mockReturnValue(true);
   window.sendToJava = commands;
   await act(async () => fireEvent.click(button));

@@ -7,7 +7,7 @@ import { loadHost } from './test/load-host.mjs';
 
 const pkg = '@anthropic-ai/claude-agent-sdk';
 const high = '0.3.311', low = '0.3.182';
-function fixture(t, overrides = {}) {
+function fixture(t, overrides = {}, registry = () => { throw new Error('Unexpected SDK version query'); }) {
   const root = fs.realpathSync(fs.mkdtempSync(join(tmpdir(), 'g8-sdk-')));
   const old = { ...process.env };
   Object.assign(process.env, { HOME:root, USERPROFILE:root, CODEX_HOME:join(root,'.codex'),
@@ -38,7 +38,7 @@ function fixture(t, overrides = {}) {
   const window = { showWarningMessage:async (_,__,ok)=>ok };
   const { ManagedSdkHandler } = loadHost('src/bridge/handlers/ManagedSdkHandler.ts',
     {workspace,window,env:{language:'en'}},overrides);
-  const handler = new ManagedSdkHandler({},()=>busy,()=>({node:process.execPath,npm}));
+  const handler = new ManagedSdkHandler({},()=>busy,()=>({node:process.execPath,npm}),registry);
   let seq = 0;
   function page() {
     const output=[];
@@ -145,6 +145,32 @@ test('G8 rejects malformed installs and symlinked storage without following them
   assert.equal(fs.readFileSync(join(target,'package.json'),'utf8'),'{');
 });
 
+test('npm success without the matching native Claude executable never replaces the working SDK', async t => {
+  const {page,target,script,base} = fixture(t);
+  legacySdk(target);
+  const {send} = page();
+  const native = pkg + '-' + process.platform + '-' + process.arch;
+  const declare = `
+    const native = '${native}';
+    const bin = 'node_modules/' + native;
+    fs.writeFileSync(path+'/package.json',JSON.stringify({name:'${pkg}',version,optionalDependencies:{[native]:version}}));
+  `;
+  const binary = `
+    fs.mkdirSync(bin,{recursive:true});
+    fs.writeFileSync(bin + '/${process.platform === 'win32' ? 'claude.exe' : 'claude'}','test', {mode:0o755});
+  `;
+  for (const extra of ['', binary + "fs.writeFileSync(bin+'/package.json', JSON.stringify({name:native,version:'0.3.1'}))"]) {
+    script(declare + extra);
+    assert.equal((await send()).version, high);
+    assert.equal((await send('install',{version:low})).status, 'runtime');
+    assert.equal(fs.readFileSync(join(target,'node_modules',pkg,'sdk.mjs'),'utf8'), 'existing SDK');
+    assert.deepEqual(fs.readdirSync(base), ['claude-sdk']);
+  }
+  script(declare + binary + "fs.writeFileSync(bin+'/package.json', JSON.stringify({name:native,version}))");
+  await send();
+  assert.equal((await send('install',{version:low})).version, low);
+});
+
 for(const conflict of [false,true]) {
   test('G8 compensates only an unchanged target after second rename fails, external target='+conflict,async t=>{
     let fail = false;
@@ -227,6 +253,120 @@ function legacySdk(target) {
   }
   return join(modules, '.bin', 'node-which');
 }
+
+const latest = '0.3.351';
+function metadata() {
+  const versions = [latest, '0.3.350', '0.3.360-beta.1', '0.3.99', '0.3.250', '0.3.333', '0.3.344'];
+  return {
+    name: pkg, 'dist-tags': { latest },
+    versions: {
+      ...Object.fromEntries(versions.map(version => [version, {name:pkg, version}])),
+      '0.3.333': {name:pkg, version:'0.3.333', deprecated:'not supported'},
+      '0.3.344': {name:'another', version:'0.3.344'},
+    },
+  };
+}
+
+test('queries the fixed SDK registry and binds selectable releases to the requesting page and revision', async t => {
+  const queries = [];
+  const {page,target,record,base} = fixture(t, {}, async (url, options) => {
+    queries.push({url,options});
+    return Response.json(metadata());
+  });
+  legacySdk(target);
+  const a = page(), b = page();
+  const local = await a.send();
+  await b.send();
+  assert.equal(queries.length, 0);
+  const catalog = await a.send('versions');
+  assert.equal(catalog.status, 'success');
+  assert.equal(catalog.latestVersion, latest);
+  assert.equal(catalog.version, high);
+  assert.deepEqual(catalog.versions, [latest, '0.3.350', high, '0.3.250', low]);
+  assert.equal(queries.length, 1);
+  assert.equal(decodeURIComponent(queries[0].url), 'https://registry.npmjs.org/' + pkg);
+  assert.equal(queries[0].options.redirect, 'error');
+  assert.equal((await b.send('install', {version:latest})).status, 'invalid');
+  assert.equal((await b.send('versions', {revision:local.revision})).status, 'changed');
+  assert.equal(queries.length, 1);
+  assert.equal(fs.existsSync(record), false);
+  const changed = await a.send('install', {version:latest});
+  assert.equal(changed.version, latest);
+  assert.equal(changed.latestVersion, latest);
+  assert.ok(JSON.parse(fs.readFileSync(record)).args.includes(pkg+'@'+latest));
+  assert.equal(fs.readFileSync(join(base,changed.backup,'node_modules',pkg,'sdk.mjs'),'utf8'), 'existing SDK');
+  assert.equal((await a.send('install', {version:'0.3.350'})).version, '0.3.350');
+});
+
+test('failed, inconsistent and offline registry responses cannot authorize new installs or claim an update', async t => {
+  const registry = t.mock.fn();
+  const {page,target,record} = fixture(t, {}, registry);
+  legacySdk(target);
+  const {send,output} = page();
+  for (const response of [
+    () => { throw new Error('private-network-error'); },
+    () => new Response('{'),
+    () => new Response(' '.repeat(4 * 1024 * 1024) + JSON.stringify(metadata())),
+    () => Response.json({...metadata(), name:'another'}),
+    () => Response.json({...metadata(), 'dist-tags':{latest:'0.3.360-beta.1'}}),
+    () => Response.json({...metadata(), 'dist-tags':{latest:'1.2.3'}}),
+    () => Response.json(metadata(), {status:500}),
+  ]) {
+    registry.mock.mockImplementation(response);
+    await send();
+    const result = await send('versions');
+    assert.equal(result.status, 'success');
+    assert.equal(result.source, 'fallback');
+    assert.equal(result.latestVersion, undefined);
+    assert.deepEqual(result.versions, [high,low]);
+    assert.equal(result.version, high);
+    assert.equal((await send('install', {version:latest})).status, 'invalid');
+  }
+  const count = registry.mock.callCount();
+  process.env.CCGUI_OFFLINE = '1';
+  await send();
+  assert.equal((await send('versions')).offline, true);
+  assert.equal(registry.mock.callCount(), count);
+  assert.equal(JSON.stringify(output).includes('private-network-error'), false);
+  assert.equal(fs.existsSync(record), false);
+  assert.equal(fs.readFileSync(join(target,'node_modules',pkg,'sdk.mjs'),'utf8'), 'existing SDK');
+});
+
+test('a timed out registry request returns the built-in choices and still permits a confirmed rollback', async t => {
+  const {page,target} = fixture(t, {}, (_, {signal}) => new Promise((_, reject) => {
+    signal.addEventListener('abort', () => reject(signal.reason), {once:true});
+  }));
+  legacySdk(target);
+  const {send} = page();
+  await send();
+  t.mock.timers.enable({apis:['setTimeout']});
+  const query = send('versions');
+  t.mock.timers.tick(8_000);
+  const result = await query;
+  t.mock.timers.reset();
+  assert.equal(result.error, 'NPM_QUERY_TIMEOUT');
+  assert.equal(result.source, 'fallback');
+  assert.equal(result.version, high);
+  assert.equal((await send('install', {version:low})).version, low);
+});
+
+test('superseded version checks cannot replace a newer preview or its installation permissions', async t => {
+  let finish, signal;
+  const {page,record} = fixture(t, {}, (_,options) => {
+    signal = options.signal;
+    return new Promise(resolve => { finish = resolve; });
+  });
+  const {send,output} = page();
+  await send();
+  const pending = send('versions');
+  const current = await send();
+  assert.equal(signal.aborted, true);
+  finish(Response.json(metadata()));
+  assert.equal(await pending, undefined);
+  assert.equal(output.at(-1), current);
+  assert.equal((await send('install',{version:latest})).status, 'invalid');
+  assert.equal(fs.existsSync(record), false);
+});
 
 test('reads existing npm bin links and preserves them in the SDK backup', async t => {
   const {page,base,target,record} = fixture(t);

@@ -20,7 +20,7 @@ function getSkillIconStyle(skillId: string, enabled: boolean): React.CSSProperti
 }
 
 /** Colored folder icon for a skill, tinted by id hash when enabled */
-export function SkillIcon({ skill }: { skill: Skill }) {
+export function SkillIcon({ skill }: { skill: Pick<Skill, 'id' | 'enabled'> }) {
   return (
     <div className="skill-icon-wrapper" style={getSkillIconStyle(skill.id, skill.enabled)}>
       <span className="codicon codicon-folder"></span>

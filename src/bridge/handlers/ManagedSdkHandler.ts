@@ -6,13 +6,19 @@ import type { BridgeMessage } from '../types';
 import type { ChatBinding } from '../services/ChatSessions';
 import { requestObject } from '../services/chatRequest';
 import { evidenceOwner } from '../services/PageChannel';
-import { changeSdk, SdkError, sdkNpm, sdkProfile, sdkVersions } from '../services/ManagedSdk';
+import { changeSdk, checkSdkTarget, SdkError, sdkNpm, sdkProfile, type SdkPreview } from '../services/ManagedSdk';
+import { builtinSdkCatalog, querySdkVersions, sdkPackage } from '../services/ManagedSdkVersions';
+import { sdkConfirmationTimeoutMs, type SdkCatalog } from '../managedSdkProtocol';
 
 const offline = () => process.env.CCGUI_OFFLINE === '1' || !!process.env.CCGUI_OFFLINE_PREVIEW;
 interface Request {
   id: string;
   controller: AbortController;
-  preview?: { revision: string; profile: ReturnType<typeof sdkProfile> };
+  preview?: SdkPreview;
+}
+
+function requireLocalWorkspace() {
+  if (!vscode.workspace.isTrusted || vscode.env.remoteName) throw new SdkError('untrusted');
 }
 
 function dirty(target: string) {
@@ -31,29 +37,29 @@ async function consent(current: string | null, next: string | null, signal: Abor
   const prompt = 'Claude Agent SDK · ' + (current || absent) + ' → ' + (next || absent);
   const detail = [
     '~/.codemoss/dependencies/claude-sdk',
-    next ? 'https://registry.npmjs.org/ · @anthropic-ai/claude-agent-sdk@' + next : '',
-    zh ? '旧版将改名保留。请先结束其他窗口的任务，操作完成后重新加载窗口。'
-      : 'The previous SDK will be retained. End tasks in other windows first. Reload the window afterwards.',
+    next ? 'https://registry.npmjs.org/ · ' + sdkPackage + '@' + next : '',
+    current ? (zh ? '旧版将备份到 ' : 'Backup location: ') + '~/.codemoss/dependencies/claude-sdk.backup-*' : '',
+    zh ? '请先结束其他窗口的任务，操作完成后重新加载窗口。'
+      : 'End tasks in other windows first. Reload the window afterwards.',
   ].filter(Boolean).join('\n');
-  let expire: ReturnType<typeof setTimeout> | undefined;
-  const cancel = new Promise<undefined>(resolve => {
-    expire = setTimeout(() => resolve(undefined), 60_000);
-    signal.addEventListener('abort', () => resolve(undefined), { once: true });
-  });
+  let stop: () => void = () => {};
+  const cancel = new Promise<undefined>(resolve => { stop = () => resolve(undefined); });
+  const expire = setTimeout(stop, sdkConfirmationTimeoutMs);
+  signal.addEventListener('abort', stop, { once: true });
   try {
     if (await Promise.race([cancel, vscode.window.showWarningMessage(prompt, { modal: true, detail }, yes)]) !== yes) {
       throw new SdkError('cancelled');
     }
   } finally {
     clearTimeout(expire);
+    signal.removeEventListener('abort', stop);
   }
 }
 
 function requestedVersion(data: Record<string, unknown>) {
   const fields = Object.keys(data).length;
   if (fields === 3 && data.action === 'remove') return null;
-  if (fields === 4 && data.action === 'install' && typeof data.version === 'string'
-    && sdkVersions.includes(data.version)) return data.version;
+  if (fields === 4 && data.action === 'install' && typeof data.version === 'string') return data.version;
   throw new SdkError('invalid');
 }
 
@@ -61,7 +67,8 @@ export class ManagedSdkHandler {
   private readonly pages = new WeakMap<vscode.Webview, Request>();
   private active?: Request;
 
-  constructor(_context: vscode.ExtensionContext, private readonly busy: () => boolean, private readonly tool = sdkNpm) {}
+  constructor(_context: vscode.ExtensionContext, private readonly busy: () => boolean,
+    private readonly tool = sdkNpm, private readonly registry?: typeof fetch) {}
 
   release(view: vscode.Webview) {
     this.pages.get(view)?.controller.abort();
@@ -89,20 +96,28 @@ export class ManagedSdkHandler {
     const reply = (status: string, fields = {}) => view.postMessage({ type: 'managed_sdk_result', requestId: id, status, ...fields });
     try {
       if (!current()) return false;
-      if (!vscode.workspace.isTrusted || vscode.env.remoteName) throw new SdkError('untrusted');
+      requireLocalWorkspace();
       let backup: string | undefined;
+      let catalog: SdkCatalog = builtinSdkCatalog;
       if (data.action !== 'read') {
         if (!previous || data.revision !== previous.revision) throw new SdkError('changed');
-        const next = requestedVersion(data);
-        if (next === previous.profile.version) throw new SdkError('invalid');
-        backup = await this.mutate(previous.profile, next, request, current);
+        if (data.action === 'versions' && Object.keys(data).length === 3) {
+          if (!offline()) catalog = await querySdkVersions(request.controller.signal, this.registry);
+        } else {
+          const next = requestedVersion(data);
+          checkSdkTarget(previous, next);
+          backup = await this.mutate(previous, next, request, current);
+          catalog = previous.catalog;
+        }
       }
       if (!current()) return false;
-      const profile = sdkProfile();
+      requireLocalWorkspace();
+      if (offline()) catalog = builtinSdkCatalog;
+      const profile = data.action === 'versions' && previous ? previous.profile : sdkProfile();
       const revision = randomUUID();
-      request.preview = { profile, revision };
+      request.preview = { profile, revision, catalog };
       await reply('success', {
-        version: profile.version, versions: sdkVersions, revision, backup, offline: offline(), busy: this.busy(),
+        version: profile.version, ...catalog, revision, backup, offline: offline(), busy: this.busy(),
       });
       return true;
     } catch (error) {
@@ -113,11 +128,12 @@ export class ManagedSdkHandler {
     }
   }
 
-  private async mutate(profile: ReturnType<typeof sdkProfile>, version: string | null, request: Request, current: () => boolean) {
+  private async mutate(preview: SdkPreview, version: string | null, request: Request, current: () => boolean) {
+    const { profile } = preview;
     const { signal } = request.controller;
     const authorize = () => {
       if (!current() || signal.aborted) throw new SdkError('cancelled');
-      if (!vscode.workspace.isTrusted || vscode.env.remoteName) throw new SdkError('untrusted');
+      requireLocalWorkspace();
       if (offline()) throw new SdkError('offline');
       if (this.busy() || this.active && this.active !== request) throw new SdkError('busy');
       if (dirty(profile.target)) throw new SdkError('changed');
@@ -125,6 +141,6 @@ export class ManagedSdkHandler {
     authorize();
     this.active = request;
     await consent(profile.version, version, signal);
-    return changeSdk(profile, version, authorize, signal, this.tool);
+    return changeSdk(preview, version, authorize, signal, this.tool);
   }
 }

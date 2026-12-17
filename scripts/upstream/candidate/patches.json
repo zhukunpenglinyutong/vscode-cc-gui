@@ -1,7 +1,7 @@
 {
   "raw": "25c7d523a8d7352ca5e73f0e1436929015a6a1f7",
   "patched": {
-    "webview": "b8ec519c7dce90067313c6d14c8d14ad9c58a3b4",
+    "webview": "058db1980c43efcee317764319670eef69f8399d",
     "ai-bridge": "d1198d388b5621286c580c6e1016dfe6a8a78002"
   },
   "samples": {
@@ -307,7 +307,7 @@
         "webview/src/components/settings/HooksSettingsSection/style.module.less",
         "webview/src/components/settings/hooks/useHookManagement.ts"
       ],
-      "tests": "hooks-g、hooks、HooksSettingsSection",
+      "tests": "hooks-g、hooks、HooksSettingsSection、scripts/test/settings-layout.mjs",
       "retireWhen": "上游兼容 VS 工作区来源、确认撤销与受限声明编辑"
     },
     {
@@ -327,9 +327,14 @@
       "responsibility": "G+ 设置中心路由与无障碍导航",
       "paths": [
         "webview/src/components/AppSettingsOverlay.tsx",
-        "webview/src/components/settings/SettingsSidebar/index.tsx"
+        "webview/src/components/settings/index.tsx",
+        "webview/src/components/settings/OtherSettingsSection/index.tsx",
+        "webview/src/components/settings/OtherSettingsSection/style.module.less",
+        "webview/src/components/settings/SettingsSidebar/index.tsx",
+        "webview/src/components/settings/SettingsTabPanels.tsx",
+        "webview/src/components/skills/SkillListItemParts.tsx"
       ],
-      "tests": "preview、usage、settings-center-plus",
+      "tests": "preview、usage、settings-center-plus、advancedSettings、ecosystem、scripts/test/settings-layout.mjs",
       "retireWhen": "上游支持 VS 页面绑定切换、按需分组与键盘导航"
     },
     {

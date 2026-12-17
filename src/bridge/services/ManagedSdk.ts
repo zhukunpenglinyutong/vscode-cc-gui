@@ -8,9 +8,9 @@ import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path';
 import { getCommonNodeCandidates } from '../../nodeDetectorUtils';
 import { isRecord } from './codemossJsonStore';
+import { sdkPackage } from './ManagedSdkVersions';
+import { isSdkVersion, sdkDownloadTimeoutMs, type SdkCatalog } from '../managedSdkProtocol';
 
-export const sdkVersions = ['0.3.311', '0.3.182'];
-const sdkPackage = '@anthropic-ai/claude-agent-sdk';
 const sdkName = 'claude-sdk';
 export class SdkError extends Error {}
 
@@ -81,29 +81,50 @@ function fingerprint(root: string, allowBinLinks: boolean) {
   return digest.digest('hex');
 }
 
-function inspect(target: string, allowBinLinks = false) {
+// npm can exit successfully after dropping a failed optional download. Older
+// SDKs ship their own CLI and do not declare platform packages.
+function checkStagedRuntime(target: string, optional: unknown) {
+  if (optional === undefined) return;
+  check(isRecord(optional), 'runtime');
+  if (!Object.keys(optional).some(name => name.startsWith(sdkPackage + '-'))) return;
+  const platform = sdkPackage + '-' + process.platform + '-' + process.arch;
+  const candidates = process.platform === 'linux' ? [platform, platform + '-musl'] : [platform];
+  for (const name of candidates) {
+    const expected = optional[name];
+    if (!isSdkVersion(expected)) continue;
+    const dir = join(target, 'node_modules', name);
+    const binary = stat(join(dir, process.platform === 'win32' ? 'claude.exe' : 'claude'));
+    if (!binary?.isFile() || !binary.size || (process.platform !== 'win32' && !(binary.mode & 0o111n))) continue;
+    const pkg = metadata(join(dir, 'package.json'));
+    if (pkg.name === name && pkg.version === expected) return;
+  }
+  throw new SdkError('runtime');
+}
+
+function inspect(target: string, kind: 'installed' | 'staged') {
   const id = directory(target);
   if (!id) return { version: null, stamp: '' };
-  const stamp = id + ':' + fingerprint(target, allowBinLinks);
+  const stamp = id + ':' + fingerprint(target, kind === 'installed');
   for (const name of ['package.json', 'package-lock.json']) {
     if (stat(join(target, name))) metadata(join(target, name));
   }
   const dir = join(target, 'node_modules', sdkPackage);
   const pkg = metadata(join(dir, 'package.json'));
-  check(pkg.name === sdkPackage && typeof pkg.version === 'string' && /^\d{1,5}\.\d{1,5}\.\d{1,5}$/.test(pkg.version));
+  check(pkg.name === sdkPackage && isSdkVersion(pkg.version));
   const root = isRecord(pkg.exports) ? pkg.exports['.'] ?? pkg.exports : pkg.exports;
   const esm = isRecord(root) ? root.import ?? root.default : root;
   const entry = esm ?? pkg.module ?? pkg.main ?? 'sdk.mjs';
   check(entry === './sdk.mjs' || entry === 'sdk.mjs');
   const sdk = stat(join(dir, 'sdk.mjs'));
   check(sdk?.isFile() && sdk.size > 0);
+  if (kind === 'staged') checkStagedRuntime(target, pkg.optionalDependencies);
   return { version: pkg.version, stamp };
 }
 
 export function sdkProfile() {
   try {
     const storage = parents();
-    return { ...storage, ...inspect(storage.target, true) };
+    return { ...storage, ...inspect(storage.target, 'installed') };
   } catch {
     throw new SdkError('unsafe');
   }
@@ -161,7 +182,7 @@ function download(tool: ReturnType<typeof sdkNpm>, stage: string, sandbox: strin
     const proc = spawn(tool.node, args, { cwd: stage, env, stdio: 'ignore', shell: false, windowsHide: true });
     let timedOut = false;
     const stop = () => { proc.kill('SIGKILL'); };
-    const timeout = setTimeout(() => { timedOut = true; stop(); }, 120_000);
+    const timeout = setTimeout(() => { timedOut = true; stop(); }, sdkDownloadTimeoutMs);
     signal.addEventListener('abort', stop, { once: true });
     function finish(code: number | null) {
       clearTimeout(timeout);
@@ -186,13 +207,13 @@ function activate(before: Profile, stage: Stage | undefined, authorize: () => vo
   const owner = directory(lock);
   let moved = false;
   try {
-    if (stage) check(inspect(stage.path).stamp === stage.stamp, 'changed');
+    if (stage) check(inspect(stage.path, 'staged').stamp === stage.stamp, 'changed');
     verify(before, authorize);
     if (saved) {
       check(!stat(saved), 'changed');
       renameSync(target, saved);
       moved = true;
-      check(inspect(saved, true).stamp === before.stamp, 'changed');
+      check(inspect(saved, 'installed').stamp === before.stamp, 'changed');
     }
     authorize();
     check(parents().identity === before.identity && !stat(target), 'changed');
@@ -202,7 +223,7 @@ function activate(before: Profile, stage: Stage | undefined, authorize: () => vo
     if (saved && moved) {
       // Never replace an entry created by another process during the swap.
       try {
-        check(parents().identity === before.identity && !stat(target) && inspect(saved, true).stamp === before.stamp);
+        check(parents().identity === before.identity && !stat(target) && inspect(saved, 'installed').stamp === before.stamp);
         renameSync(saved, target);
       } catch {
         throw new SdkError('retained');
@@ -215,10 +236,21 @@ function activate(before: Profile, stage: Stage | undefined, authorize: () => vo
   }
 }
 
-export async function changeSdk(before: Profile, version: string | null, authorize: () => void,
+export interface SdkPreview {
+  profile: Profile;
+  catalog: SdkCatalog;
+  revision: string;
+}
+
+export function checkSdkTarget({ profile, catalog }: SdkPreview, version: string | null) {
+  check(version !== profile.version && (version === null || catalog.versions.includes(version)), 'invalid');
+}
+
+export async function changeSdk(preview: SdkPreview, version: string | null, authorize: () => void,
   signal: AbortSignal, tool: typeof sdkNpm) {
+  const before = preview.profile;
   verify(before, authorize);
-  check(version !== before.version && (version === null || sdkVersions.includes(version)), 'invalid');
+  checkSdkTarget(preview, version);
   if (version === null) return activate(before, undefined, authorize);
 
   const runtime = tool();
@@ -237,7 +269,7 @@ export async function changeSdk(before: Profile, version: string | null, authori
     await download(runtime, path, sandbox, version, signal);
     authorize();
     check(parents().identity === profile.identity && directory(temp) === owner, 'changed');
-    const ready = inspect(path);
+    const ready = inspect(path, 'staged');
     check(ready.version === version, 'npm');
     return activate(profile, { path, stamp: ready.stamp }, authorize);
   } finally {

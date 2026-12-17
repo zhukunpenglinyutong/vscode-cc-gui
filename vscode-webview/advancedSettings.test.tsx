@@ -2,6 +2,7 @@ import { act, fireEvent, render } from '@testing-library/react';
 import '../webview/src/i18n/config';
 import { Providers, sent } from './testPage';
 import AdvancedSettings from './AdvancedSettings';
+import SettingsView from '../webview/src/components/settings';
 import { isRecord } from './pageState';
 
 function last() {
@@ -59,11 +60,44 @@ it('cancels a pending Claude permission edit on tab change and leaves native cha
   expect(sent).toHaveBeenCalledTimes(2);
 });
 
+it('keeps a failed permission edit in its labelled rule field', () => {
+  const view = render(<AdvancedSettings tab="permissions" currentProvider="claude" />);
+  reply({ values: { allow: ['Read'], ask: [], deny: ['Write'] } });
+  const field = view.getByRole('textbox', { name: 'Ask' });
+  fireEvent.change(field, { target: { value: 'Edit' } });
+  fireEvent.click(view.getAllByText('Save')[1]);
+  expect(last()).toMatchObject({ key: 'ask', value: ['Edit'] });
+  reply({ ok: false, reason: 'conflict' });
+  expect(view.getByRole('alert')).toBeTruthy();
+  for (const value of ['Read', 'Edit', 'Write']) expect(view.getByDisplayValue(value)).toBeTruthy();
+});
+
+it('does not mount Codex Pet in the compatibility settings panel', async () => {
+  const view = render(<SettingsView initialTab="other" currentProvider="codex" onClose={vi.fn()} />, { wrapper: Providers });
+  expect(await view.findByText('History Input Completion')).toBeTruthy();
+  expect(view.queryByText('Codex Pet')).toBeNull();
+});
+
 it('persists completion locally without asking a model or reading the history',()=>{
   const view=render(<AdvancedSettings tab="other" currentProvider="codex" />);
-  fireEvent.click(view.getByRole('checkbox'));
+  expect(view.queryByText('Codex Pet')).toBeNull();
+  fireEvent.click(view.getByRole('checkbox', { name: 'History Input Completion' }));
   expect(localStorage.getItem('historyCompletionEnabled')).toBe('false');
   expect(sent).toHaveBeenCalledTimes(0);
+});
+
+it('keeps history completion enabled when local storage refuses a change', () => {
+  const view = render(<AdvancedSettings tab="other" currentProvider="codex" />);
+  const checkbox = view.getByRole('checkbox');
+  const write = vi.spyOn(localStorage, 'setItem').mockImplementationOnce(() => { throw new Error('unavailable'); });
+  try {
+    fireEvent.click(checkbox);
+    expect(view.getByRole('alert')).toBeTruthy();
+    expect(checkbox instanceof HTMLInputElement && checkbox.checked).toBe(true);
+    expect(localStorage.getItem('historyCompletionEnabled')).toBeNull();
+  } finally {
+    write.mockRestore();
+  }
 });
 
 it('shows the bundled WeChat QR and only opens project links on demand', async () => {

@@ -13,6 +13,7 @@ import {
 } from '../../nodeRequirements';
 import { BridgeContext, BridgeHandler, BridgeMessage } from '../types';
 import { callWindowFunction, parseJson, postJson } from './helpers';
+import { minimumSdkVersion, sdkPackage } from '../services/ManagedSdkVersions';
 
 interface NpmCommandResult {
   stdout: string;
@@ -92,8 +93,6 @@ export class DependencyHandler implements BridgeHandler {
   }
 
   private sendDependencyStatus(webview: vscode.Webview, cli?: object): void {
-    // Fable tier requires Claude Agent SDK >= 0.3.182 (v0.4.9).
-    const CLAUDE_MIN_REQUIRED = '0.3.182';
     const check = (sdkId: string, pkg: string): {
       installed: boolean;
       version: string;
@@ -103,7 +102,7 @@ export class DependencyHandler implements BridgeHandler {
     } => {
       const sdkRootDir = path.join(homedir(), '.codemoss', 'dependencies', sdkId);
       const pkgDir = path.join(sdkRootDir, 'node_modules', ...pkg.split('/'));
-      const minRequiredVersion = CLAUDE_MIN_REQUIRED;
+      const minRequiredVersion = minimumSdkVersion;
       if (!fs.existsSync(pkgDir)) {
         return {
           installed: false,
@@ -129,7 +128,7 @@ export class DependencyHandler implements BridgeHandler {
         minRequiredVersion,
       };
     };
-    const claudeSdk = check('claude-sdk', '@anthropic-ai/claude-agent-sdk');
+    const claudeSdk = check('claude-sdk', sdkPackage);
     postJson(webview, 'update_dependency_status', {
       ...(cli && { 'codex-cli': cli }),
       'claude-sdk': {
@@ -209,7 +208,7 @@ export class DependencyHandler implements BridgeHandler {
   private installDependency(content: string, webview: vscode.Webview): void {
     const payload = parseJson<any>(content, {});
     const sdkId = payload.id ?? 'claude-sdk';
-    const pkg = this.packageForSdk(sdkId);
+    const pkg = sdkPackage;
     const sdkDir = path.join(homedir(), '.codemoss', 'dependencies', sdkId);
     fs.mkdirSync(sdkDir, { recursive: true });
     const pkgJsonPath = path.join(sdkDir, 'package.json');
@@ -265,10 +264,6 @@ export class DependencyHandler implements BridgeHandler {
       });
   }
 
-  private packageForSdk(sdkId: string): string {
-    return '@anthropic-ai/claude-agent-sdk';
-  }
-
   private checkDependencyUpdates(content: string, webview: vscode.Webview): void {
     this.sendDependencyStatus(webview);
 
@@ -299,7 +294,7 @@ export class DependencyHandler implements BridgeHandler {
     try {
       const { stdout } = await this.runNpm([
         'view',
-        this.packageForSdk(sdkId),
+        sdkPackage,
         'versions',
         '--json',
       ]);
@@ -336,7 +331,7 @@ export class DependencyHandler implements BridgeHandler {
     try {
       const { stdout } = await this.runNpm([
         'view',
-        this.packageForSdk(sdkId),
+        sdkPackage,
         'version',
         '--json',
       ]);
@@ -395,7 +390,7 @@ export class DependencyHandler implements BridgeHandler {
 
   private getInstalledVersion(sdkId: string): string | undefined {
     const sdkDir = path.join(homedir(), '.codemoss', 'dependencies', sdkId);
-    const pkgDir = path.join(sdkDir, 'node_modules', ...this.packageForSdk(sdkId).split('/'));
+    const pkgDir = path.join(sdkDir, 'node_modules', ...sdkPackage.split('/'));
     try {
       const pkgJson = JSON.parse(fs.readFileSync(path.join(pkgDir, 'package.json'), 'utf8'));
       return typeof pkgJson?.version === 'string' ? pkgJson.version : undefined;

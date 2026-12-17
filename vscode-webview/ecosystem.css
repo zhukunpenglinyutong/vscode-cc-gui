@@ -1,47 +1,118 @@
 .ccgui-eco {
-  display: grid;
-  grid-template-columns: minmax(0,1fr);
+  container: catalog / inline-size;
+  display: flex;
+  flex-direction: column;
   gap: 14px;
-  max-width: 780px;
+  max-width: 800px;
+  padding-bottom: 24px;
   overflow-wrap: anywhere;
-}
-.ccgui-eco :is(h2,p) { margin: 0; }
-.ccgui-eco p { color: var(--text-secondary); line-height: 1.6; }
-.ccgui-eco :is(.eco-tabs,.eco-actions) { display:flex; gap: 6px; flex-wrap: wrap; }
-.ccgui-eco :is(.eco-tabs,.eco-item) {
-  border: 1px solid var(--border-color, var(--vscode-panel-border));
-  background: var(--bg-secondary);
-  border-radius: 8px;
-  padding: 4px;
-}
-.ccgui-eco button {
   color: var(--text-primary);
-  padding: 6px 10px;
+}
+.ccgui-eco p { margin: 0; color: var(--text-tertiary); font-size: 13px; line-height: 1.5; }
+.ccgui-eco .skills-page-header { margin-bottom: 4px; }
+.ccgui-eco button:disabled { opacity: .55; cursor: default; }
+.ccgui-eco button:focus-visible { outline: 2px solid var(--accent-primary); outline-offset: 1px; }
+.ccgui-eco .mcp-provider-tabs { box-sizing: border-box; }
+.eco-scope, .eco-markets, .eco-actions, .eco-toolbar, .eco-row, .eco-summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.eco-scope {
+  border-bottom: 1px solid var(--border-primary);
+  gap: 16px;
+  margin-top: 6px;
+}
+.eco-scope button, .eco-markets button, .eco-card .eco-actions button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 12px;
+  border: none;
+  padding: 6px;
+}
+.eco-scope button {
+  padding: 8px 4px;
+  border-bottom: 2px solid transparent;
+  white-space: nowrap;
+}
+.eco-scope button[aria-pressed=true] { color: var(--text-primary); border-color: var(--accent-primary); font-weight: 600; }
+.eco-scope button:hover:enabled, .eco-markets button { color: var(--accent-primary); }
+.eco-toolbar { justify-content: flex-end; }
+.eco-markets { flex-wrap: wrap; gap: 6px 16px; margin-top: -6px; }
+.eco-markets button { padding: 4px 0; }
+.eco-markets button:hover:enabled { text-decoration: underline; }
+.ccgui-eco .eco-card { display: block; padding: 0; }
+.eco-card:focus-within { border-color: var(--accent-primary); }
+.eco-row { gap: 0; }
+.eco-row .eco-summary {
+  flex: 1;
+  gap: 12px;
+  padding: 12px;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  color: var(--text-tertiary);
+  text-align: start;
+  border-radius: 8px;
+}
+.eco-row .eco-summary:disabled { opacity: 1; }
+.eco-summary > :first-child { flex: none; width: 32px; height: 32px; }
+.eco-info > span { display: block; }
+.eco-summary[aria-expanded=true] .eco-info > span { white-space: normal; }
+.eco-actions { flex-wrap: wrap; }
+.eco-card .eco-actions {
+  border-top: 1px solid var(--border-primary);
+  padding: 6px 8px;
+  gap: 4px;
+}
+.eco-card .eco-actions button { border-radius: 4px; }
+.eco-card .eco-actions p { flex-basis: 100%; padding: 4px 6px; font-size: 12px; }
+.eco-card .eco-actions button:hover:enabled { background: var(--bg-hover); color: var(--text-primary); }
+.eco-card .eco-actions .eco-delete { color: var(--color-error); margin-inline-start: auto; }
+.eco-editor {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  min-width: 0;
+  padding: 14px;
+  margin: 0;
   background: var(--bg-secondary);
-  border: 1px solid var(--border-color, var(--vscode-panel-border));
-  border-radius: 5px;
-  cursor:pointer;
-  font:inherit;
+  border: 1px solid var(--border-primary);
+  border-radius: 8px;
 }
-.ccgui-eco .eco-tabs button { flex:1; border:0; }
-.ccgui-eco button:hover:enabled { background: var(--vscode-list-hoverBackground); }
-.ccgui-eco button:disabled { opacity:.55; cursor:default; }
-.ccgui-eco button:is([aria-pressed="true"],[aria-checked="true"],.eco-primary) {
-  background:var(--vscode-button-background);
-  color:var(--vscode-button-foreground);
-}
-.ccgui-eco .eco-item { display: grid; gap: 12px; min-width: 0; padding: 12px; margin: 0; }
-.ccgui-eco :is(.eco-delete,[role=alert]) { color:var(--vscode-errorForeground); }
-.ccgui-eco label { display:grid; gap: 6px; }
-.ccgui-eco :is(input,textarea) {
-  font:inherit;
-  box-sizing:border-box;
+.eco-editor label { display: grid; gap: 6px; font-size: 13px; font-weight: 500; }
+.eco-editor :is(input, textarea) {
+  font: inherit;
   padding: 8px;
-  min-width:0;
-  width:100%;
-  background:var(--vscode-input-background);
-  color:var(--vscode-input-foreground);
-  border:1px solid var(--vscode-input-border,transparent);
-  border-radius:5px;
+  width: 100%;
+  min-width: 0;
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  border: 1px solid var(--border-primary);
+  border-radius: 5px;
 }
-.ccgui-eco textarea { resize: vertical; font-family:var(--vscode-editor-font-family); }
+.eco-editor textarea { resize: vertical; font: 12px/1.55 var(--vscode-editor-font-family, monospace); }
+.eco-editor :is(input, textarea):focus { outline: 1px solid var(--accent-primary); }
+.eco-editor input:disabled { color: var(--text-tertiary); }
+.ccgui-eco [role=alert] { color: var(--vscode-errorForeground, var(--color-error)); }
+.ccgui-eco [role=status] { display: flex; align-items: center; gap: 8px; }
+
+@container catalog (max-width: 260px) {
+  .ccgui-eco .mcp-provider-tabs button { padding-inline: 4px; gap: 4px; }
+  .eco-toolbar { gap: 4px; }
+  .eco-row .eco-summary { gap: 7px; padding-inline: 8px; }
+  .eco-row > [role=switch] { margin-left: 8px; }
+  .eco-card .eco-actions button { padding-inline: 4px; }
+  .eco-scope { gap: 8px; }
+}
+@container catalog (max-width: 215px) {
+  .eco-row > [role=switch] + .eco-summary > :first-child,
+  .ccgui-eco .mcp-provider-tabs .codicon { display: none; }
+  .eco-toolbar { flex-wrap: wrap; }
+  .eco-toolbar label { flex-basis: 100%; }
+}
