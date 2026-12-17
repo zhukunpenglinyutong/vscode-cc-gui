@@ -1,7 +1,6 @@
 import { homedir } from 'os';
-import { randomUUID } from 'crypto';
-import { linkSync, unlinkSync, writeFileSync, openSync, closeSync } from 'fs';
-import { dirname, extname, join, isAbsolute } from 'path';
+import { saveNewFile } from './saveNewFile';
+import { extname, join, isAbsolute } from 'path';
 import { promisify } from 'util';
 import { inflate } from 'zlib';
 import * as vscode from 'vscode';
@@ -70,15 +69,6 @@ function csvBytes(csv: string) {
   return Buffer.from('\uFEFFDate,Source,Tokens,Input,Output,Cache,Reasoning,USD,Chats\r\n'+csv);
 }
 
-function saveNew(path: string, data: Buffer) {
-  const tmp = join(dirname(path),'.ccgui-'+randomUUID());
-  const fd = openSync(tmp,'wx',0o600);
-  try {
-    try { writeFileSync(fd,data); } finally { closeSync(fd); }
-    linkSync(tmp,path);
-  } finally { unlinkSync(tmp); }
-}
-
 type Pending = { id: string; timer: NodeJS.Timeout };
 export class UsageExport {
   private readonly requests = new WeakMap<vscode.Webview,Pending>();
@@ -114,7 +104,7 @@ export class UsageExport {
       if (!current()) return finish(false);
       if (!target) return finish(null);
       if (target.scheme!=='file' || !isAbsolute(target.fsPath) || extname(target.fsPath).toLowerCase()!=='.'+format) return finish(false);
-      saveNew(target.fsPath,bytes);
+      saveNewFile(target.fsPath,bytes);
       return finish(true);
     } catch { return finish(false); }
   }

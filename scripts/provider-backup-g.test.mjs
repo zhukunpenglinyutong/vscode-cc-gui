@@ -186,3 +186,20 @@ test('G2 superseded token cannot invalidate a newer preview, and dirty documents
   assert.equal((await send(save, '', { selection: selected.selection, indices: [2] })).status, 'changed');
   assert.equal(read(config), before);
 });
+
+test('a file created at the publish boundary wins, the source and external bytes survive', t => {
+  const {file,config,before} = fixture(t);
+  const {readSnapshot} = loadHost('src/bridge/services/configTransaction.ts');
+  const external = 'created by another application';
+  const race = operation => (from,to) => {
+    if (to === file) fs.writeFileSync(to,external,{flag:'wx'});
+    return operation(from,to);
+  };
+  const {saveBackup} = loadHost('src/bridge/services/providerBackupFiles.ts',{},{
+    fs:{...fs,renameSync:race(fs.renameSync),linkSync:race(fs.linkSync)},
+  });
+  assert.throws(()=>saveBackup(file,'private backup',readSnapshot(config)),/exists/);
+  assert.equal(read(file),external);
+  assert.equal(read(config),before);
+  assert.deepEqual(fs.readdirSync(join(homedir(),'P')),['test.json']);
+});

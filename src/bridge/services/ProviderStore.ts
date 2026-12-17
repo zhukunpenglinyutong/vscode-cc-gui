@@ -50,7 +50,7 @@ function providerList(section: ProviderSection) {
 
 /** Backups operate on the same disk records as session suppliers. Reading
  * legacy VS globalState here could silently grant local CLI authorization. */
-function backupSection(kind: ProviderKind) {
+export function savedProviderSection(kind: ProviderKind) {
   const before = readSnapshot(codemossConfigPath('config.json'));
   const original = before.content === undefined ? { version: 2 } : jsonObject(before.content, 'config.json');
   const raw = original[kind];
@@ -143,12 +143,12 @@ export class ProviderStore {
   }
 
   exportBackup(kind: ProviderKind) {
-    const { before, section } = backupSection(kind);
+    const { before, section } = savedProviderSection(kind);
     return { before, ...planExport(kind, section, this.codexSettings) };
   }
 
   previewBackup(kind: ProviderKind, entries: unknown, ccSwitch = false) {
-    const { before, original, section } = backupSection(kind);
+    const { before, original, section } = savedProviderSection(kind);
     const rows = planImport(kind, section, this.codexSettings, entries, ccSwitch);
     // The validated payload never returns to the Webview. A selection carries
     // only indices, and every config write remains guarded by the old version.

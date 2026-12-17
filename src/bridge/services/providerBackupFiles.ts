@@ -2,7 +2,8 @@ import { createHash } from 'crypto';
 import * as fs from 'fs';
 import { basename, dirname, extname, isAbsolute, join } from 'path';
 import { BackupError, backupLimit } from './providerBackupCodec.ts';
-import { commitConfig, readSnapshot, type ConfigSnapshot } from './configTransaction.ts';
+import { saveNewFile } from './saveNewFile.ts';
+import { readSnapshot, type ConfigSnapshot } from './configTransaction.ts';
 
 function canonical(path: string) {
   if (!isAbsolute(path)) throw new BackupError();
@@ -52,9 +53,10 @@ export function saveBackup(path: string, content: string, source: ConfigSnapshot
     throw new BackupError();
   }
   if (fs.lstatSync(file, { throwIfNoEntry: false })) throw new BackupError('exists');
-  verifyConfig(source);
-  // No backup may overwrite another IDE's newer copy. The source version
-  // remains an unchanged transaction guard through replacement and readback.
-  commitConfig([{ before: source, content: source.content },
-    { before: { path: file, mode: 0o600, content: undefined }, content }]);
+  try {
+    saveNewFile(file, content, () => verifyConfig(source));
+  } catch (error) {
+    if (error instanceof Error && 'code' in error && error.code === 'EEXIST') throw new BackupError('exists');
+    throw error;
+  }
 }
