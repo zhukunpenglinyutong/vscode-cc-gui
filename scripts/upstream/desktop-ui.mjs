@@ -2,26 +2,30 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { setTimeout as delay } from 'node:timers/promises';
 
-// Playwright is locked in the Webview development dependencies. This runner launches
-// only the disposable VS Code instance already populated by verify-install.
-const { _electron } = createRequire(new URL('../../webview/package.json',import.meta.url))('playwright-core');
-
-async function chatFrames(page) {
+export async function chatFrames(page) {
   const deadline = Date.now() + 30000;
   while (Date.now() < deadline) {
     const panels = [];
     for (const frame of page.frames()) {
-      if (await frame.locator('.input-editable').isVisible()) panels.push(frame);
+      try {
+        // Inputs can render before the host reports dependency status.
+        if (await frame.locator('.input-editable').isVisible()
+          && await frame.evaluate(() => window.__dependencyStatusState === 'ready')) panels.push(frame);
+      } catch (error) {
+        // VS Code replaces temporary frames during startup. Only retry discovery.
+        if (!frame.isDetached()) throw error;
+      }
     }
-    if (panels.length === 2) return panels;
+    if (panels.length === 2 && panels.every(frame => !frame.isDetached())) return panels;
     await delay(100);
   }
-  assert.fail('Expected both installed Webviews to render their inputs');
+  assert.fail('Expected both installed Webviews to render inputs and report ready');
 }
 
 async function send(frame, text) {
   const input = frame.locator('.input-editable');
   await input.fill(text);
+  await frame.locator('.submit-button:enabled:not(.stop-button)').waitFor();
   await input.press('Enter');
 }
 
@@ -51,6 +55,8 @@ async function exercise(page) {
 }
 
 export async function checkUi(options) {
+  // Playwright is locked in the Webview development dependencies.
+  const { _electron } = createRequire(new URL('../../webview/package.json',import.meta.url))('playwright-core');
   const app = await _electron.launch({ ...options, timeout:60000 });
   try {
     const page = await app.firstWindow({ timeout:30000 });

@@ -1,4 +1,21 @@
-import { win32 } from 'node:path';
+import { readFileSync, realpathSync } from 'node:fs';
+import { dirname, join, sep, win32 } from 'node:path';
+
+export function installCliArgs(code, platform) {
+  const root = dirname(code);
+  if (platform !== 'win32') {
+    const resources = platform === 'darwin' ? '../Resources' : 'resources';
+    return [join(root, resources, 'app/out/cli.js'), '--ms-enable-electron-run-as-node'];
+  }
+  // Windows keeps older builds next to the active one. Read the bundled
+  // launcher's chosen directory without executing any batch commands.
+  const launcher = readFileSync(join(root, 'bin/code.cmd'), 'utf8');
+  const match = /"%~dp0\.\.\\(?:([a-f0-9]{10})\\)?resources\\app\\out\\cli\.js"( --ms-enable-electron-run-as-node)? %\*/i.exec(launcher);
+  if (!match) throw new Error('Unrecognized VS Code Windows CLI layout');
+  const cli = realpathSync(join(root, match[1] ?? '', 'resources/app/out/cli.js'));
+  if (!cli.startsWith(realpathSync(root) + sep)) throw new Error('VS Code CLI outside installation');
+  return match[2] ? [cli, '--ms-enable-electron-run-as-node'] : [cli];
+}
 
 export function desktopOptions(platform, env) {
   if (platform === 'win32') {

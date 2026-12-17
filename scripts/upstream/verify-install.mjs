@@ -6,14 +6,14 @@ import { copyFileSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileS
 import { dirname, join, resolve, sep } from 'node:path';
 import { sessionProfile } from '../test/session-profile.mjs';
 import { installCliF } from '../test/cli-f.mjs';
-import { checkDesktopExit, desktopOptions } from './desktop-platform.mjs';
+import { checkDesktopExit, desktopOptions, installCliArgs } from './desktop-platform.mjs';
 import manifest from '../../package.json' with { type: 'json' };
 
 const { reader:[extractor, readFlag], launchArgs } = desktopOptions(process.platform, process.env);
 const inputs = process.argv.slice(2).map(name => realpathSync(resolve(name)));
 assert.ok([2,4].includes(inputs.length), 'Expected Code executable, candidate and optionally old + repair VSIX');
 const [code, candidate, old, repair] = inputs;
-const cli = join(dirname(code), process.platform === 'darwin' ? '../Resources' : 'resources', 'app/out/cli.js');
+const cliArgs = installCliArgs(code, process.platform);
 const { root, env, history, codeArgs } = sessionProfile({ preview: true });
 const cwd = join(root, 'P');
 const driver = join(root, 'driver');
@@ -55,7 +55,7 @@ function install(archive) {
   assert.equal(pkg.name, manifest.name);
   assert.equal(pkg.publisher, manifest.publisher);
   assert.equal(pkg.version, archive === candidate ? manifest.version : '0.2.0');
-  run([cli,'--ms-enable-electron-run-as-node', ...codeArgs, '--install-extension', archive, '--force'],
+  run([...cliArgs, ...codeArgs, '--install-extension', archive, '--force'],
     { ELECTRON_RUN_AS_NODE:'1' });
   const folder = realpathSync(join(root,'extensions', (pkg.publisher + '.' + pkg.name).toLowerCase() + '-' + pkg.version));
   assert.ok(folder.startsWith(join(root, 'extensions') + sep));
