@@ -34,6 +34,8 @@ import { hasLocalHistorySupport, isRuntimeProvider, type RuntimeProviderId } fro
 import { inputKey, type ChatBinding } from './ChatSessions';
 import { normalizeCodexUserTextForHistory } from './codexHistoryUserText';
 import type { CodexHistory } from './CodexHistory';
+import type { BridgeMessage } from '../types';
+import { RepositoryHistory } from './RepositoryHistory';
 
 const USER_INPUT_BY_SESSION_KEY = 'ccg.userInputBySession';
 /** Head/tail lite-read window (64KB), matching jetbrains-cc-gui's SessionLiteReader.LITE_READ_BUF_SIZE. */
@@ -59,6 +61,11 @@ export class HistoryService {
   private readonly callWebviewJson: CallWebviewJson;
   private readonly getWorkspacePath: () => string;
   private readonly deletion = new HistoryDeletion();
+  private readonly repositories = new RepositoryHistory(
+    () => !!this.claudeDirectory && vscode.workspace.isTrusted
+      && this.context.globalState.get('ccg.session_git_repository_matching_enabled') === true,
+    () => this.getClaudeProjectsDir(),
+  );
   private readonly chats = new BindingEvidence<{ id: string; provider: string; workspace: string }>();
   private codexSubagentLoader: CodexSubagentHistoryLoader | null = null;
   private readonly inFlightCodexSubagentRequests = new Set<string>();
@@ -469,6 +476,9 @@ export class HistoryService {
     } catch { /* ignore */ }
 
     const deduplicatedSessions = this.deduplicateHistorySessions(sessions);
+    // Do not add sibling checkouts to the deletion or annotation evidence.
+    deduplicatedSessions.push(...this.repositories.discover(webview, this.getWorkspacePath(),
+      new Set(deduplicatedSessions.map(row => row.sessionId))));
     deduplicatedSessions.sort((a, b) => new Date(b.lastTimestamp).getTime() - new Date(a.lastTimestamp).getTime());
     webview.postMessage({
       type: 'history_data',
@@ -481,6 +491,10 @@ export class HistoryService {
 
   deepSearchHistory(provider: string, webview: vscode.Webview): void {
     this.loadHistoryData(provider, webview);
+  }
+
+  previewRepository(message: BridgeMessage, binding: ChatBinding, history: CodexHistory) {
+    return this.repositories.preview(message, binding, history);
   }
 
   private async loadDshHistoryData(webview: vscode.Webview): Promise<void> {

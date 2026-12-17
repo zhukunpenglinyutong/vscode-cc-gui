@@ -47,7 +47,9 @@ function validTime(value: unknown) {
   if (Number.isFinite(time) && Math.abs(time) <= 8.64e15) return new Date(time).toISOString();
 }
 
-function image(block: Data, root: string) {
+function image(block: Data, root?: string) {
+  // Text-only repository previews never read files in another checkout.
+  if (!root) return;
   if (block.type === 'localImage' || block.type === 'local_image') {
     if (typeof block.path !== 'string') return;
     return workspaceImageLoader(root)(block.path) ?? { type: 'text', text: block.path };
@@ -88,7 +90,7 @@ export function fileReceipts(items: unknown, threadId: string) {
 
 /** The app-server has already applied its privacy index and projected tool receipts.
  * Only display rows cross this boundary. They never enter live tool or approval handlers. */
-export function codexHistoryRows(rows: unknown, id: string, root: string) {
+export function codexHistoryRows(rows: unknown, id: string, root: string | undefined) {
   if (!Array.isArray(rows)) throw new Error('Missing Codex messages');
   const result: Data[] = [];
   for (const row of rows) {

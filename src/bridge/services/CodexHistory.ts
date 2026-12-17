@@ -8,11 +8,17 @@ import { CodexSubagents } from './CodexSubagents';
 import { isRecord } from './fileUndoPlan';
 import { evidenceOwner } from './PageChannel';
 import { requestObject } from './chatRequest';
+import { repositoryMatcher } from './GitRepository';
 
 type Data = Record<string, unknown>;
-type Entry = NonNullable<ReturnType<typeof threadInProject>> & { running: boolean; ownedElsewhere: boolean };
+type Annotations = { name?: string; isFavorited?: boolean; favoritedAt?: number; hasCustomTitle?: boolean };
+type Entry = NonNullable<ReturnType<typeof threadInProject>> & Annotations & {
+  running: boolean; ownedElsewhere: boolean; requiresCwdConfirmation?: true;
+};
 type Listing = {
   rows: Map<string, Entry>;
+  related: Map<string, Entry>;
+  remote?: string;
   visited: Set<string>;
   archived: boolean;
   cursor: string | null;
@@ -45,7 +51,7 @@ function legacyRow(row: Entry) {
   return { provider: 'codex', sessionId: row.id, title: row.name, cwd: row.cwd,
     model: row.model, running: row.running, ownedElsewhere: row.ownedElsewhere, archived: row.archived,
     lastTimestamp: row.updatedAt, isFavorited: row.isFavorited, favoritedAt: row.favoritedAt,
-    entrypoint: 'app-server' };
+    hasCustomTitle: row.hasCustomTitle, requiresCwdConfirmation: row.requiresCwdConfirmation, entrypoint: 'app-server' };
 }
 
 /** Read-only projections are independent of the turn FIFO. Only the daemon sees
@@ -55,11 +61,39 @@ export class CodexHistory {
   private readonly subagents: CodexSubagents;
 
   constructor(private readonly call: CodexCall,
-    private readonly busy: (binding: ChatBinding, id: string) => boolean = () => false) {
+    private readonly busy: (binding: ChatBinding, id: string) => boolean = () => false,
+    private readonly matching: () => boolean = () => false,
+    private readonly annotate?: (binding: ChatBinding, id: string) => Annotations) {
     this.subagents = new CodexSubagents(call);
   }
 
   supports(event: string) { return actions.has(event) || legacy.has(event); }
+
+  listed(binding: ChatBinding, id: string) {
+    return this.listings.get(binding)?.rows.get(id);
+  }
+
+  related(binding: ChatBinding, id: string) {
+    return this.listings.get(binding)?.related.get(id);
+  }
+
+  async repositoryPage(binding: ChatBinding, id: string, cursor: string | null) {
+    const listing = this.listings.get(binding);
+    const listed = listing?.related.get(id);
+    if (!listed || !listing?.remote || !this.matching()) return;
+    const valid = () => {
+      const match = repositoryMatcher(binding.cwd);
+      return match?.remote === listing.remote && match?.(listed.cwd) === listed.cwd;
+    };
+    if (!valid()) return;
+    const result = await this.call(binding, 'codex.readHistoryPage', { threadId: id,
+      params: { limit: 100, cursor, readMode: 'paged' } });
+    if (!isRecord(result) || result.error || this.related(binding, id) !== listed || !this.matching() || !valid()) return;
+    const thread = threadInProject(result.thread, listed.cwd);
+    const next = pageCursor(result.cursor);
+    if (!thread || thread.id !== id || thread.cwd !== listed.cwd || (!next && result.complete !== true)) return;
+    return { rows: codexHistoryRows(result.messages, id, undefined), cursor: next };
+  }
 
   async handle(message: BridgeMessage, binding: ChatBinding): Promise<boolean> {
     const { event, content, webview } = message;
@@ -99,7 +133,8 @@ export class CodexHistory {
   }
 
   private begin(binding: ChatBinding) {
-    const listing: Listing = { rows: new Map(), visited: new Set(), archived: false, cursor: null, continuation: null };
+    const listing: Listing = { rows: new Map(), related: new Map(), visited: new Set(), archived: false, cursor: null,
+      remote: this.matching() ? repositoryMatcher(binding.cwd)?.remote : undefined, continuation: null };
     this.listings.set(binding, listing);
     return listing;
   }
@@ -107,9 +142,10 @@ export class CodexHistory {
   private async list(binding: ChatBinding, listing: Listing, requestId: string) {
     const view = binding.page.view;
     const { archived, cursor } = listing;
+    const expand = this.matching() && !!listing.remote;
     listing.pending = requestId;
     const result = await this.call(binding, 'codex.listThreads', { params: {
-      projectPath: binding.cwd, limit: 50, archived, cursor,
+      projectPath: expand ? [] : binding.cwd, limit: 50, archived, cursor,
     } });
     if (binding.page.view !== view || !evidenceOwner(view) || this.listings.get(binding) !== listing
         || listing.pending !== requestId) return;
@@ -117,14 +153,32 @@ export class CodexHistory {
     const next = pageCursor(result.nextCursor ?? result.next_cursor);
     if ((!next && result.hasMore === true) || (next && listing.visited.has(next))) throw new Error('Broken cursor');
     const rows = new Map<string, Entry>();
+    const current = expand && this.matching() ? repositoryMatcher(binding.cwd) : undefined;
+    const match = current?.remote === listing.remote ? current : undefined;
     for (const item of result.data) {
       const thread = threadInProject(item, binding.cwd);
-      if (!thread || archived && listing.rows.has(thread.id) && !listing.rows.get(thread.id)?.archived) continue;
+      if (!thread) {
+        const cwd = isRecord(item) && match?.(item.cwd);
+        const other = cwd && threadInProject(item, cwd);
+        if (!other || rows.has(other.id) || listing.rows.has(other.id) || binding.sessionId === other.id
+            || archived && listing.related.has(other.id)) continue;
+        rows.set(other.id, { ...other, archived: archived || other.archived, requiresCwdConfirmation: true,
+          running: other.status?.type === 'active', ownedElsewhere: false });
+        continue;
+      }
+      if (archived && listing.rows.has(thread.id) && !listing.rows.get(thread.id)?.archived) continue;
       const ownedElsewhere = this.busy(binding, thread.id);
-      rows.set(thread.id, { ...thread, archived: archived || thread.archived, ownedElsewhere,
+      rows.set(thread.id, { ...thread, ...this.annotate?.(binding, thread.id), archived: archived || thread.archived, ownedElsewhere,
         running: ownedElsewhere || thread.status?.type === 'active' });
     }
-    for (const [key, row] of rows) listing.rows.set(key, row);
+    // Only original-directory rows authorize native reads, resume or annotations.
+    for (const [key, row] of rows) {
+      if (row.requiresCwdConfirmation) listing.related.set(key, row);
+      else {
+        listing.related.delete(key);
+        listing.rows.set(key, row);
+      }
+    }
     // Native cursors are opaque. The sole synthetic continuation moves from
     // the final live page to the first archive page, and never goes to the CLI.
     if (next) listing.visited.add(next);
@@ -147,7 +201,7 @@ export class CodexHistory {
         if (!await this.list(binding, listing, randomUUID())) return false;
       } while (listing.continuation);
       postJson(view, 'history_data', { provider: 'codex', success: true,
-        sessions: Array.from(listing.rows.values(), legacyRow) });
+        sessions: [...listing.rows.values(), ...(this.matching() ? listing.related.values() : [])].map(legacyRow) });
       return true;
     } catch {
       if (this.listings.get(binding) !== listing || binding.page.view !== view || !evidenceOwner(view)) return false;
