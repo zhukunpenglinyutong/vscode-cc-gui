@@ -109,7 +109,7 @@ if (binary === 'omp') {
   const finish = () => emit({type:'prompt_result',id:promptId,status:'completed'});
   return lines(frame=>{
     if (frame.type === 'extension_ui_response') {
-      record({op:'form',fields:Object.keys(frame.value || {})});
+      record({op:'form',fields:Object.keys(frame.data || {})});
       return finish();
     }
     emit({type:'response',id:frame.id,success:true,data:{sessionId}});
@@ -125,8 +125,9 @@ if (binary === 'omp') {
     finish();
   });
 }
-const text = flag('--prompt') || args.at(-1) || '';
-marker(text);
+const fileIndex = args.findIndex(arg=>arg === '-f' || arg === '--file');
+const text = flag('--prompt') || (binary === 'opencode' && fileIndex > 0 ? args[fileIndex-1] : args.at(-1)) || '';
+marker(text,{image:fileIndex > 0 || /\.png/.test(text)});
 if (binary === 'kimi') {
   emit({role:'meta',type:'session.resume_hint',session_id:sessionId});
   emit({role:'assistant',content:answer});

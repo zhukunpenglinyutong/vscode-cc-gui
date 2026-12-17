@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { mkdirSync, readFileSync, rmSync } from 'node:fs';
+import { mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { loadHost } from './test/load-host.mjs';
 import { sessionProfile } from './test/session-profile.mjs';
@@ -27,8 +27,8 @@ async function setup(t) {
   const { DaemonPool } = loadHost('src/bridge/services/DaemonPool.ts');
   const { getCliToolDefinition } = loadHost('src/cli/cliTools.ts');
   const events = [], owners = new Set();
-  const pool = new DaemonPool(()=>spawn(process.execPath,['ai-bridge/daemon.js'],{
-    env:{...env,...ipc,CCGUI_VSCODE_CLI:'1'},
+  const pool = new DaemonPool(()=>spawn(process.execPath,[join(process.cwd(),'ai-bridge/daemon.js')],{
+    cwd, env:{...env,...ipc,CCGUI_VSCODE_CLI:'1'},
   }), (packet,binding)=>runtime.packet(binding,packet), ()=>{});
   const runtime = new CliRuntime(pool, process.cwd(),()=>process.execPath,()=>ipc,
     packet=>{events.push(packet);if(packet.done)runtime.finish(packet.id);});
