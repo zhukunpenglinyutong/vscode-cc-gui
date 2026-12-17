@@ -1,0 +1,47 @@
+.ccgui-eco {
+  display: grid;
+  grid-template-columns: minmax(0,1fr);
+  gap: 14px;
+  max-width: 780px;
+  overflow-wrap: anywhere;
+}
+.ccgui-eco :is(h2,p) { margin: 0; }
+.ccgui-eco p { color: var(--text-secondary); line-height: 1.6; }
+.ccgui-eco :is(.eco-tabs,.eco-actions) { display:flex; gap: 6px; flex-wrap: wrap; }
+.ccgui-eco :is(.eco-tabs,.eco-item) {
+  border: 1px solid var(--border-color, var(--vscode-panel-border));
+  background: var(--bg-secondary);
+  border-radius: 8px;
+  padding: 4px;
+}
+.ccgui-eco button {
+  color: var(--text-primary);
+  padding: 6px 10px;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-color, var(--vscode-panel-border));
+  border-radius: 5px;
+  cursor:pointer;
+  font:inherit;
+}
+.ccgui-eco .eco-tabs button { flex:1; border:0; }
+.ccgui-eco button:hover:enabled { background: var(--vscode-list-hoverBackground); }
+.ccgui-eco button:disabled { opacity:.55; cursor:default; }
+.ccgui-eco button:is([aria-pressed="true"],[aria-checked="true"],.eco-primary) {
+  background:var(--vscode-button-background);
+  color:var(--vscode-button-foreground);
+}
+.ccgui-eco .eco-item { display: grid; gap: 12px; min-width: 0; padding: 12px; margin: 0; }
+.ccgui-eco :is(.eco-delete,[role=alert]) { color:var(--vscode-errorForeground); }
+.ccgui-eco label { display:grid; gap: 6px; }
+.ccgui-eco :is(input,textarea) {
+  font:inherit;
+  box-sizing:border-box;
+  padding: 8px;
+  min-width:0;
+  width:100%;
+  background:var(--vscode-input-background);
+  color:var(--vscode-input-foreground);
+  border:1px solid var(--vscode-input-border,transparent);
+  border-radius:5px;
+}
+.ccgui-eco textarea { resize: vertical; font-family:var(--vscode-editor-font-family); }

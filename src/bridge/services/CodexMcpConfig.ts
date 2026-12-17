@@ -17,7 +17,7 @@ const actions = new Map([
 const list = 'get_codex_mcp_servers';
 const validName = /^[a-zA-Z0-9_-]{1,100}$/;
 
-function parseConfig(content: string) {
+export function parseCodexMcp(content: string) {
   const tables = new Map<string, AST.TOMLTable>();
   const nested = new Set<string>();
   for (const entry of parseTOML(content, { tomlVersion: '1.0' }).body[0].body) {
@@ -53,7 +53,7 @@ function literal(value: unknown): value is string {
   return typeof value === 'string' && !!value.trim() && !/[\u0000-\u001f\u007f]/.test(value);
 }
 
-function transport(input: unknown) {
+export function mcpTransport(input: unknown) {
   if (!isRecord(input)) return;
   if (Object.keys(input).length === 1 && literal(input.url)) {
     const url = new URL(input.url);
@@ -93,8 +93,8 @@ function patchTable(source: string, table: AST.TOMLTable, fields: Record<string,
 
 /** Keep secrets, custom settings, and nested TOML out of the Webview. Never
  * redirect credentials by editing the transport of a customized server. */
-function change(source: string, action: string, id: string, input: Record<string, unknown>) {
-  const { servers, nested } = parseConfig(source);
+export function changeCodexMcp(source: string, action: string, id: string, input: Record<string, unknown>) {
+  const { servers, nested } = parseCodexMcp(source);
   const target = servers.get(id);
   const newline = source.includes('\r\n') ? '\r\n' : '\n';
   if (action === 'Toggle') {
@@ -105,7 +105,7 @@ function change(source: string, action: string, id: string, input: Record<string
     if (!target?.editable) return;
     return source.slice(0, target.table.range[0]) + source.slice(target.table.range[1]);
   }
-  const fields = transport(input.server);
+  const fields = mcpTransport(input.server);
   if (!fields) return;
   if (action === 'Update') return target?.editable ? patchTable(source, target.table, fields, newline) : undefined;
   if (action !== 'Add' || target || nested.has(id)) return;
@@ -144,7 +144,7 @@ export class CodexMcpConfig {
     }
     try {
       const before = snapshot();
-      const { servers } = parseConfig(before.content ?? '');
+      const { servers } = parseCodexMcp(before.content ?? '');
       const version = randomUUID();
       this.views.set(webview, { version, file: before.path, stamp: before.version });
       publish({ version, data: Array.from(servers, ([name, { enabled, editable }]) => ({ name, enabled, editable }))
@@ -167,9 +167,9 @@ export class CodexMcpConfig {
     try {
       const before = snapshot();
       if (before.path !== token.file || before.version !== token.stamp) return false;
-      const content = change(before.content ?? '', action, id, input);
+      const content = changeCodexMcp(before.content ?? '', action, id, input);
       if (content === undefined || content === before.content) return false;
-      parseConfig(content);
+      parseCodexMcp(content);
       const deadline = Date.now() + 25_000;
       const detail = action === 'Add' || action === 'Update' ? JSON.stringify(input.server)
         : action === 'Toggle' ? 'enabled = ' + String(input.enabled) : 'Remove this server from config.toml.';
