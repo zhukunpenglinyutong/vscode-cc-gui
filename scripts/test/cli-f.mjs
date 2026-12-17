@@ -44,7 +44,7 @@ export async function startDshF(home, workspace) {
     const frame = Buffer.concat([Buffer.from([129,126,bytes.length >> 8,bytes.length & 255]),bytes]);
     for (const socket of sockets) socket.write(frame);
   };
-  const cancelled = [];
+  const cancelled = [], prompts = [];
   const handlers = {
     'host.describe':()=>({version:'0.1.0',provider:'offline',model:'sample'}),
     'llm.models':()=>({groups:[{id:'offline',models:[{id:'sample'}]}]}),
@@ -53,7 +53,8 @@ export async function startDshF(home, workspace) {
     'workspace.create':()=>({workspace:{workspaceId:'local'}}),
     'session.create':({sessionId})=>({sessionId:sessionId || randomUUID()}),
     'session.prompt':({sessionId,content})=>{
-      emit(sessionId,events[1]);
+      prompts.push(sessionId);
+      if (!JSON.stringify(content).includes('quiet')) emit(sessionId,events[1]);
       if (!JSON.stringify(content).includes('hold')) emit(sessionId,events[2]);
       return {accepted:true};
     },
@@ -87,5 +88,6 @@ export async function startDshF(home, workspace) {
     await new Promise(resolve=>server.close(resolve));
   };
   close.cancelled = cancelled;
+  close.prompts = prompts;
   return close;
 }

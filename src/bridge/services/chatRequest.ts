@@ -72,7 +72,7 @@ export function chatRequest(event: string, content: string, binding: ChatBinding
   if (data.threadId && data.threadId !== binding.sessionId) return;
   if (binding.sessionId) params.sessionId = params.threadId = binding.sessionId;
   for (const key of ['text', 'message', 'model', 'permissionMode', 'reasoningEffort', 'codexFastMode',
-    'dshPreset', 'contextBarFile', 'userMessageId', 'requestId']) {
+    'contextBarFile', 'userMessageId', 'requestId']) {
     if (typeof data[key] === 'string') params[key] = data[key];
   }
   if (isSend(event)) {
@@ -92,7 +92,9 @@ export function chatRequest(event: string, content: string, binding: ChatBinding
     params.message = params.text;
     if (typeof data.streaming === 'boolean') params.streaming = data.streaming;
     for (const key of ['agent', 'attachments', 'fileTags']) if (data[key]) params[key] = data[key];
+    if (provider === 'omp' && data.ompApprovalMode !== undefined) params.ompApprovalMode = data.ompApprovalMode;
     if (provider === 'dsh') {
+      if (data.dshPreset !== undefined) params.dshPreset = data.dshPreset;
       const dsh = getDshSettings();
       Object.assign(params, { dshBin: dsh.bin, dshHost: dsh.host, dshPort: dsh.port, dshAutoStart: dsh.autoStart });
     }

@@ -33,6 +33,7 @@ export function parseDialogObject(raw: string): Record<string, unknown> | undefi
 
 function validQuestion(value: unknown): boolean {
   if (!record(value) || typeof (value.question ?? value.text) !== 'string') return false;
+  if (value.id !== undefined && (typeof value.id !== 'string' || !value.id || value.id.length > 256)) return false;
   const options: unknown = value.options ?? value.choices ?? [];
   return Array.isArray(options) && options.every((option: unknown) =>
     typeof option === 'string' || (record(option) && typeof (option.label ?? option.value) === 'string'));
@@ -83,7 +84,7 @@ function validAnswers(value: unknown, questions: unknown): boolean {
   if (!record(value) || !Array.isArray(questions)) return false;
   // The UI accepts custom text in addition to the fixed options.
   return Object.entries(value).every(([key, answer]) => {
-    const question: unknown = questions.find((item: unknown) => record(item) && (item.question ?? item.text) === key);
+    const question: unknown = questions.find((item: unknown) => record(item) && (item.id ?? item.question ?? item.text) === key);
     if (!record(question)) return false;
     return question.multiSelect === true
       ? Array.isArray(answer) && answer.every((text: unknown) => typeof text === 'string')

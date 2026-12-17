@@ -30,9 +30,15 @@ export function useCliSnapshot(slots: Record<string, Slot>, preset: (value: stri
   }, [slots, preset]);
 }
 
+const latestOption = new Map<string, symbol>();
+
 export async function changeCliOption(event: string, value: string, apply: () => void, failed: () => void) {
+  const token = Symbol();
+  latestOption.set(event, token);
   const generation = window.__ccguiBinding;
   const accepted = await window.__ccguiRequest?.(event + ':' + value).catch(() => false);
+  if (latestOption.get(event) !== token) return;
+  latestOption.delete(event);
   if (generation === window.__ccguiBinding) {
     if (accepted) apply();
     else failed();

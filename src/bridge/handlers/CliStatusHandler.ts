@@ -14,7 +14,7 @@ export class CliStatusHandler implements BridgeHandler {
     const node = NodeDetector.find(context);
     const statuses = await Promise.all(CLI_TOOL_DEFINITIONS.map(tool =>
       probeCli(tool.id, node ?? '', context.extensionPath)));
-    callWindowFunction(webview, 'updateCliStatus', statuses);
+    callWindowFunction(webview, 'updateCliStatus', Object.fromEntries(statuses.map(status => [status.id, status])));
     return true;
   }
 }

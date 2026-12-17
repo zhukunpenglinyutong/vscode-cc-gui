@@ -134,7 +134,8 @@ export function useModelProviderState({ addToast, t }: UseModelProviderStateOpti
   const zcode = useZcodeProvider();
   const openCode = useOpenCodeProvider();
   const pi = usePiProvider();
-  const omp = useOmpProvider();
+  const cliOptionFailure = useCallback(() => addToast(t('chat.modeLocked'), 'warning'), [addToast, t]);
+  const omp = useOmpProvider(cliOptionFailure);
   // Dynamic omp model roles (listModels payload; static smol/slow/plan until
   // loaded) — drive mode⇔model unification for omp.
   const ompRoles = useOmpRoles();
@@ -669,11 +670,17 @@ export function useModelProviderState({ addToast, t }: UseModelProviderStateOpti
 
   const handleDshPresetChange = useCallback((preset: string) => {
     if (!isValidDshPreset(preset)) return;
+    if (window.__ccguiPageState) {
+      if (currentProvider === 'dsh') {
+        void changeCliOption('set_dsh_preset', preset, () => setDshPreset(preset), cliOptionFailure);
+      }
+      return;
+    }
     setDshPreset(preset);
     if (currentProvider === 'dsh') {
       sendBridgeEvent('set_dsh_preset', preset);
     }
-  }, [currentProvider, setDshPreset]);
+  }, [currentProvider, setDshPreset, cliOptionFailure]);
 
   const handleToggleThinking = useCallback((enabled: boolean) => {
     const config = settings.activeProviderConfig;

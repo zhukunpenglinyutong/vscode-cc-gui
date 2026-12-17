@@ -175,6 +175,7 @@ export class BridgeServer {
   private _recovery?: HistoryRecovery;
   private get recovery() { return this._recovery ??= new HistoryRecovery(this.context); }
   private readonly _sessions = new ChatSessions(binding => {
+    if (this._preview && binding.provider === 'dsh') void this._cliSession.savePreset(binding, binding.dshPreset ?? '');
     if (this._preview) void this.recovery.remember(binding);
   });
   private _log: vscode.OutputChannel;
@@ -671,10 +672,11 @@ export class BridgeServer {
     const binding = this._sessions.get(webview);
     if (!binding || !isRecord(message)) return;
     if (message.type === 'page_open') {
-      if (this._preview && isCliOnlyProvider(binding.provider) && !binding.page.accepts(message.epoch)) {
-        this._historyFor(binding.page.view).cli.invalidate(binding.page.view);
-      }
+      const previous = binding.page.view;
       this._sessions.open(binding, message.epoch);
+      if (this._preview && isCliOnlyProvider(binding.provider) && previous !== binding.page.view) {
+        this._scopedHistory.get(binding)?.cli.invalidate(previous);
+      }
       return;
     }
     const incoming = binding.page.decode(message);

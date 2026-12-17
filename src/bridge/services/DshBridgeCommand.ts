@@ -16,6 +16,7 @@ export function dshEnvironment(params: Record<string, unknown>): NodeJS.ProcessE
     DSH_BIN: typeof params.dshBin === 'string' && params.dshBin ? params.dshBin : settings.bin || process.env.DSH_BIN,
     DSH_AUTO_START: String(params.dshAutoStart ?? settings.autoStart),
     __AI_BRIDGE_ENV_PROBED: '1',
+    CCGUI_VSCODE_CLI: '1',
   };
 }
 

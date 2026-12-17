@@ -1,3 +1,4 @@
+import { getKnownDshPresetIds } from '../../ai-bridge/services/dsh/preset-overlay.js';
 import { previewCliModes, type RuntimeProviderId } from '../cli/cliTools';
 import { randomBytes } from 'crypto';
 import type { LanguageConfigPayload } from '../language';
@@ -30,6 +31,7 @@ export function webviewHtml(index: string, uri: string, source: string, seed: Pa
         window.__pendingLanguageConfig = ${serialize(language)};
         window.__INITIAL_IDE_THEME__ = ${serialize(dark ? 'dark' : 'light')};
         window.__ccguiUltracodeSupported = ${serialize(seed.ultracode === true)};
+        window.__INITIAL_DSH_PRESETS__ = ${serialize(getKnownDshPresetIds())};
         window.__ccguiCliModes = ${serialize(previewCliModes())};
         window.__INITIAL_TAB_PROVIDER__ = ${serialize(seed.restoredProvider ?? 'claude')};
         window.__INITIAL_TAB_MODEL__ = ${serialize(template?.model ?? '')};

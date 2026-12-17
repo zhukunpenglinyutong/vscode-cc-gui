@@ -99,3 +99,38 @@ test('F3 OpenCode catalog accepts Ollama tags and rejects path noise', async () 
   const output = 'C:/x/foo\nhttps://example.invalid/a\nollama/qwen3.6:35b\nollama/qwen3.6:35b';
   assert.deepEqual(parseOpenCodeModelsOutput(output).map(m=>m.id),['ollama/qwen3.6:35b']);
 });
+
+test('F1 returns a keyed status map only inside a trusted workspace', async t => {
+  const { send, messages, workspace } = await setupCli(t);
+  workspace.isTrusted = false;
+  assert.equal(await send('get_cli_status'),false);
+  workspace.isTrusted = true;
+  assert.equal(await send('get_cli_status'),true);
+  const status = JSON.parse(messages.findLast(row=>row.name==='updateCliStatus').args[0]);
+  assert.equal(status.grok.installed,true);
+  assert.equal(status.gemini.installed,false);
+  assert.equal(Object.keys(status).length,9);
+});
+
+test('F4 pins presets to a DSH session and rejects foreign options and failed saves', async t => {
+  const { bridge, send, current } = await setupCli(t);
+  process.env.DSH_BIN = process.env.GROK_BIN;
+  assert.equal(await send('create_new_session',{provider:'dsh',transitionToken:'first'}),true);
+  const owner = current();
+  owner.sessionId = 'native-1';
+  assert.equal(await send('set_omp_approval_mode','yolo'),false);
+  assert.equal(await send('set_dsh_preset','../code'),false);
+  assert.equal(await send('set_dsh_preset','code'),true);
+  owner.dshPreset = undefined;
+  bridge._cliSession.restore(owner);
+  assert.equal(owner.dshPreset,'code');
+  bridge.context.globalState.update = async () => { throw new Error('disk full'); };
+  assert.equal(await send('set_dsh_preset','minimal'),false);
+  assert.equal(owner.dshPreset,'code');
+  assert.equal(await send('send_message',{text:'stale',dshPreset:'minimal'}),false);
+  assert.equal(await send('stop_dsh_host'),false);
+  owner.sessionId = 'native-2';
+  owner.dshPreset = undefined;
+  bridge._cliSession.restore(owner);
+  assert.equal(owner.dshPreset,'');
+});

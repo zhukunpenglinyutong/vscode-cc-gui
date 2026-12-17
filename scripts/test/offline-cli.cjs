@@ -44,7 +44,7 @@ if (binary === 'grok' || binary === 'agy') {
   const complete = () => reply(promptId,{stopReason:'end_turn',usage});
   return lines(({id,method,params={},result})=>{
     if (id === 9001 || id === 9002) {
-      record({op:'dialog',accepted:result?.accepted,option:result?.outcome?.optionId});
+      record({op:'dialog',accepted:result?.outcome==='accepted',option:result?.outcome?.optionId});
       return complete();
     }
     if (method === 'initialize') {
@@ -118,7 +118,7 @@ if (binary === 'omp') {
     promptId = frame.id;
     emit({type:'agent_start'});
     marker(frame.message,{image:!!frame.images?.length});
-    stream(answer);
+    if (!frame.message.includes('form')) stream(answer);
     if (frame.message.includes('hold')) return;
     if (frame.message.includes('form')) return emit({type:'extension_ui_request',method:'form',id:'form',
       html:'<form><label>Name<input name="name" required></label><label>City<input name="city" required></label></form>'});

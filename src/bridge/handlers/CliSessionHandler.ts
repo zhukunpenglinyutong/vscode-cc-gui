@@ -1,3 +1,6 @@
+import { createHash } from 'crypto';
+import { isKnownDshPresetId } from '../../../ai-bridge/services/dsh/preset-overlay.js';
+import { getDshSettings } from '../services/DshSettingsStore';
 import * as vscode from 'vscode';
 import { cliEnabled, getCliToolDefinition, validCliModel, type CliToolId } from '../../cli/cliTools';
 import { cliEnvironment, probeCli } from '../../cli/cliProbe';
@@ -17,6 +20,16 @@ const quotaEvents = new Map([
 
 function trusted(binding: ChatBinding) {
   return trustedClaudeDirectory(binding.workspace, binding.cwd, vscode.workspace.isTrusted);
+}
+
+function presetKey(binding: ChatBinding) {
+  const { host, port } = getDshSettings();
+  const identity = [binding.workspace, binding.cwd, host, port, binding.sessionId];
+  return 'dsh.preset.' + createHash('sha256').update(JSON.stringify(identity)).digest('hex');
+}
+
+function validPreset(value: unknown): value is string {
+  return value === '' || (typeof value === 'string' && isKnownDshPresetId(value));
 }
 
 export class CliSessionHandler {
@@ -49,9 +62,31 @@ export class CliSessionHandler {
     return cliEnvironment(binding.provider, path);
   }
 
+  async savePreset(binding: ChatBinding, value: string) {
+    if (binding.provider !== 'dsh' || !validPreset(value) || binding.cliOptionPending) return false;
+    binding.cliOptionPending = true;
+    try {
+      if (binding.sessionId) await this.context.globalState.update(presetKey(binding), value || undefined);
+      binding.dshPreset = value;
+      return true;
+    } catch {
+      callWindowArgs(binding.page.view, 'addToast', ['DSH preset save failed. Select the preset again.', 'error']);
+      return false;
+    } finally {
+      binding.cliOptionPending = false;
+    }
+  }
+
   restore(binding: ChatBinding) {
+    if (binding.provider === 'dsh' && binding.dshPreset === undefined) {
+      const saved = binding.sessionId ? this.context.globalState.get<unknown>(presetKey(binding), '') : '';
+      binding.dshPreset = validPreset(saved) ? saved : '';
+    }
+    if (binding.provider === 'omp') {
+      callWindowArgs(binding.page.view, 'onOmpApprovalModeReceived', [binding.ompApprovalMode ?? 'default']);
+    }
     callWindowFunction(binding.page.view, 'applyBackendTabState', {
-      provider: binding.provider, model: binding.model, permissionMode: binding.mode,
+      provider: binding.provider, model: binding.model, permissionMode: binding.mode, dshPreset: binding.dshPreset,
     });
   }
 
@@ -89,6 +124,15 @@ export class CliSessionHandler {
       binding.model = content;
       return true;
     }
+    if (event === 'set_dsh_preset') {
+      return confirmed && !this.sessions.hasWriter(binding) && this.savePreset(binding, content);
+    }
+    if (event === 'set_omp_approval_mode') {
+      if (!confirmed || provider !== 'omp' || this.sessions.hasWriter(binding)
+        || !['default', 'always-ask', 'write', 'yolo'].includes(content)) return false;
+      binding.ompApprovalMode = content;
+      return true;
+    }
     if (event === 'set_mode') {
       if (!confirmed || this.sessions.hasWriter(binding) || !getCliToolDefinition(provider)?.modes.includes(content)) return false;
       binding.mode = content;
@@ -111,7 +155,19 @@ export class CliSessionHandler {
     const cwd = trusted(binding);
     if (!path || !cwd || binding.provider !== params.provider || !cliEnabled(binding.provider)) return false;
     if (params.model !== undefined && !validCliModel(params.model)) return false;
-    if (params.permissionMode !== undefined && params.permissionMode !== binding.mode) return false;
+    if (binding.cliOptionPending) return false;
+    // OMP exposes native model roles through the mode selector. Only its
+    // separate approval option controls tool permissions.
+    if (binding.provider === 'omp') {
+      const approval = binding.ompApprovalMode ?? 'default';
+      if (params.ompApprovalMode !== undefined && params.ompApprovalMode !== approval) return false;
+      params.ompApprovalMode = approval;
+    } else if (params.permissionMode !== undefined && params.permissionMode !== binding.mode) return false;
+    if (binding.provider === 'dsh') {
+      const preset = binding.dshPreset ?? '';
+      if (!validPreset(preset) || (params.dshPreset !== undefined && params.dshPreset !== preset)) return false;
+      params.dshPreset = preset;
+    }
     if (params.attachments) {
       const images = claudeAttachments(params.attachments);
       if (!images || images.some(image => image.vscodeContent)) return false;
@@ -120,7 +176,6 @@ export class CliSessionHandler {
     if (params.reasoningEffort && !['low','medium','high','xhigh','max'].includes(String(params.reasoningEffort))) return false;
     delete params.codexFastMode;
     delete params.agent;
-    if (binding.provider !== 'dsh') delete params.dshPreset;
     Object.assign(params, { cliPath: path, cwd, workspacePath: cwd, permissionMode: binding.mode });
     return true;
   }

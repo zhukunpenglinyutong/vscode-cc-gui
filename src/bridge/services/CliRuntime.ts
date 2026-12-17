@@ -1,6 +1,6 @@
 import { spawn, type ChildProcess } from 'child_process';
 import { randomUUID } from 'crypto';
-import { isAbsolute, join } from 'path';
+import { delimiter, dirname, isAbsolute, join } from 'path';
 import { createInterface } from 'readline';
 import { cliEnvironment } from '../../cli/cliProbe';
 import { getCliToolDefinition, type CliToolDefinition } from '../../cli/cliTools';
@@ -36,8 +36,9 @@ function terminate(child: ChildProcess) {
   return child.kill();
 }
 
-function environment(tool: CliToolDefinition, bin: string, params: Data): NodeJS.ProcessEnv {
+function environment(tool: CliToolDefinition, bin: string, node: string, params: Data): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = { ...process.env, ...cliEnvironment(tool.id, bin),
+    PATH: dirname(node) + delimiter + (process.env.PATH ?? ''),
     [tool.id.toUpperCase() + '_USE_STDIN']: 'true' };
   if (tool.id === 'omp') {
     delete env.PI_CODING_AGENT_DIR;
@@ -92,7 +93,7 @@ export class CliRuntime {
     if (!node) return false;
     const { owner, stream } = turn;
     const input = { ...params, approvalMode: params.ompApprovalMode, preset: params.dshPreset };
-    const env = { ...environment(tool, bin, params), ...this.ipc(owner) };
+    const env = { ...environment(tool, bin, node, params), ...this.ipc(owner) };
     const child = spawn(node, [join(this.root, 'ai-bridge', 'channel-manager.js'), tool.id, 'send'], {
       env, cwd: owner.cwd, windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'],
     });
@@ -102,11 +103,13 @@ export class CliRuntime {
       turn.cancel = async () => {
         const sessionId = stream.sessionId;
         if (!sessionId) return terminate(child);
-        const result = await this.cancelDsh({ dshHost, dshPort, dshBin: bin, dshAutoStart: false, sessionId });
-        // Never run the adapter's SIGTERM fallback after a remote acknowledgement.
-        // A second cancel could stop the next client on this shared host.
-        if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
-        return isRecord(result) && result.success === true && result.sessionId === sessionId;
+        try {
+          const result = await this.cancelDsh({ dshHost, dshPort, dshBin: bin, dshAutoStart: false, sessionId });
+          return isRecord(result) && result.success === true && result.provider === 'dsh' && result.sessionId === sessionId;
+        } finally {
+          // A second cancel via SIGTERM could stop the next client on this shared host.
+          if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
+        }
       };
     }
     const lines = createInterface({ input: child.stdout, crlfDelay: Infinity });
@@ -192,7 +195,7 @@ export class CliRuntime {
         if (!node) return settle();
         const args = provider === 'omp' ? [join(this.root, 'ai-bridge/channel-manager.js'), 'omp', 'getPlanUsage']
           : [join(this.root, 'ai-bridge/services/gemini/quota-probe.js')];
-        const probe = spawn(node, args, { env: environment(tool, bin, {}), cwd, windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] });
+        const probe = spawn(node, args, { env: environment(tool, bin, node, {}), cwd, windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] });
         child = probe;
         let output = '';
         probe.stdout.setEncoding('utf8').on('data', chunk => {

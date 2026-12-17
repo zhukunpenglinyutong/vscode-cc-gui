@@ -23,6 +23,9 @@ export interface ChatBinding {
   status: string;
   titleRequest?: string;
   followUpId?: string;
+  ompApprovalMode?: string;
+  dshPreset?: string;
+  cliOptionPending?: boolean;
   claudeUltracode?: boolean;
   codexArchived?: boolean;
   codexFastMode?: 'normal' | 'fast';

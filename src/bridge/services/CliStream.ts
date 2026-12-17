@@ -55,6 +55,7 @@ export class CliStream {
       return;
     }
     if (!this.started) return;
+    if (tag === '[CLI_ACCEPTED]') return this.accept();
     if (tag === '[STREAM_END]' || tag === '[MESSAGE_END]') {
       this.ended = true;
       return;
