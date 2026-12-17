@@ -1,4 +1,5 @@
 import * as os from 'os';
+import { randomUUID } from 'crypto';
 import * as path from 'path';
 import type * as vscode from 'vscode';
 import { isDeepStrictEqual } from 'util';
@@ -6,6 +7,9 @@ import { codemossConfigPath, isRecord, jsonObject } from './codemossJsonStore.ts
 import { ConfigError, readSnapshot, commitConfig, type ConfigChange } from './configTransaction.ts';
 import { planClaudeSettingsSync } from './claudeSettingsSync.ts';
 import { CodexSettingsStore } from './CodexSettingsStore.ts';
+import { BackupError } from './providerBackupCodec.ts';
+import { planExport, planImport } from './providerBackupPlan.ts';
+import { ccSwitchRows } from './ccSwitchRows.ts';
 import {
   CLAUDE_CLI, CLAUDE_LOCAL, CODEX_CLI, changeSection, migrateProviders, orderedIds, validProviderId,
   type Provider, type ProviderChange, type ProviderKind, type ProviderSection,
@@ -42,6 +46,19 @@ function activeProvider(section: ProviderSection): Provider | null {
 
 function providerList(section: ProviderSection) {
   return orderedIds(section).map(id => ({ ...section.providers[id], id, isActive: id === section.current }));
+}
+
+/** Backups operate on the same disk records as session suppliers. Reading
+ * legacy VS globalState here could silently grant local CLI authorization. */
+function backupSection(kind: ProviderKind) {
+  const before = readSnapshot(codemossConfigPath('config.json'));
+  const original = before.content === undefined ? { version: 2 } : jsonObject(before.content, 'config.json');
+  const raw = original[kind];
+  const section = readSection(raw);
+  if (kind === 'claude' && isRecord(raw) && raw.current === undefined) {
+    section.current = Object.keys(section.providers)[0] ?? '';
+  }
+  return { before, original, section };
 }
 
 function localPreferences(section: ProviderSection, previous: Provider | null): string[] {
@@ -119,6 +136,40 @@ export class ProviderStore {
       // A broken profile can never authorize a local config scan.
       return false;
     }
+  }
+
+  async previewDatabase(bytes: Buffer) {
+    return this.previewBackup('codex', await ccSwitchRows(bytes, this.context.extensionPath), true);
+  }
+
+  exportBackup(kind: ProviderKind) {
+    const { before, section } = backupSection(kind);
+    return { before, ...planExport(kind, section, this.codexSettings) };
+  }
+
+  previewBackup(kind: ProviderKind, entries: unknown, ccSwitch = false) {
+    const { before, original, section } = backupSection(kind);
+    const rows = planImport(kind, section, this.codexSettings, entries, ccSwitch);
+    // The validated payload never returns to the Webview. A selection carries
+    // only indices, and every config write remains guarded by the old version.
+    function commit(indices: unknown) {
+      if (!Array.isArray(indices) || !indices.length || new Set(indices).size !== indices.length) {
+        throw new BackupError();
+      }
+      const next = { ...section.providers };
+      for (const index of indices) {
+        if (typeof index !== 'number' || !Number.isSafeInteger(index)) throw new BackupError();
+        const provider = rows[index]?.provider;
+        if (!provider) throw new BackupError();
+        let id = randomUUID();
+        while (id in next || section.current === id) id = randomUUID();
+        next[id] = { ...provider, id, createdAt: Date.now() };
+      }
+      const result = { ...original, [kind]: { ...section, providers: next } };
+      commitConfig([{ before, content: JSON.stringify(result, null, 2) }]);
+      return indices.length;
+    }
+    return { before, commit, rows: rows.map(({ name, status }) => ({ name: name.slice(0, 128), status })) };
   }
 
   apply(kind: ProviderKind, change: ProviderChange): void {

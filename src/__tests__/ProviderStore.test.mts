@@ -202,3 +202,65 @@ it('validates stored provider inputs before saving an inactive draft', () => {
     assert.equal(fs.existsSync(configPath()), false);
   }
 });
+
+describe('G2 provider backup transaction', () => {
+  const claude = { name: 'Sample', settingsConfig: { env: { TEST: 'one' }, extra: null } };
+  const codex = { name: 'Sample', configToml: 'model = "one"', authJson: '{"extra":true,"nested":{}}' };
+
+  it('previews duplicates and conflicts, preserves activation, order, unknown fields and custom CLI files', () => {
+    const store = new ProviderStore(createContext());
+    const source = { claude: { providers: { keep: claude }, providerOrder: ['keep'], custom: true },
+      codex: { current: '__codex_cli_login__', localConfigAuthorized: true }, manual: [1] };
+    fs.mkdirSync(path.dirname(configPath()), { recursive: true });
+    fs.writeFileSync(configPath(), JSON.stringify(source));
+    const target = path.join(tmpHome, '.claude', 'settings.json');
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    fs.writeFileSync(target, 'manual');
+    const entry = { ...claude, id: 'keep', isActive: true, source: 'cc-switch', settingsConfig: { model: null } };
+    const plan = store.previewBackup('claude', [{ ...claude, name: 'Alias' }, entry, entry]);
+    assert.deepEqual(plan.rows.map(row => row.status), ['duplicate', 'conflict', 'duplicate']);
+    assert.throws(() => plan.commit([1, 2]), /invalidFile/);
+    assert.deepEqual(readConfig(), source);
+    assert.equal(plan.commit([1]), 1);
+    const saved = readConfig();
+    assert.equal(saved.claude.current, 'keep');
+    assert.equal(saved.claude.custom, true);
+    assert.deepEqual(saved.claude.providerOrder, ['keep']);
+    assert.deepEqual(saved.claude.providers.keep, claude);
+    assert.deepEqual(saved.codex, source.codex);
+    assert.deepEqual(saved.manual, source.manual);
+    assert.deepEqual(store.exportBackup('claude').payload.providers,
+      [claude, { name: 'Sample', settingsConfig: { model: null } }]);
+    assert.equal(fs.readFileSync(target, 'utf8'), 'manual');
+    assert.throws(() => plan.commit([1]), /conflict/);
+  });
+
+  it('keeps authorization local, canonicalizes reordered TOML/JSON and rejects bad fields before writing', () => {
+    const store = new ProviderStore(createContext({ 'ccg.codex_local_config_authorized': true }));
+    for (const row of [{ ...codex, customModels: [{ id: 'bad' }] }, { ...codex, authJson: '{}', configToml: '[' },
+      { ...codex, mcpEnvVars: [{ key: ' PATH ', value: 'blocked' }] }, { ...codex, id: '__codex_cli_login__' },
+      { ...codex, messageEnvVars: [{ key: 'A', value: 'a' }, { key: 'a', value: 'b' }] }]) {
+      assert.throws(() => store.previewBackup('codex', [codex, row]), /invalidFile/);
+    }
+    assert.equal(fs.existsSync(configPath()), false);
+    store.previewBackup('codex', [codex]).commit([0]);
+    assert.equal(readConfig().codex.current, '');
+    assert.equal(readConfig().codex.localConfigAuthorized, undefined);
+    const plan = store.previewBackup('codex', [{ ...codex, authJson: '{"nested":{}, "extra":true}',
+      configToml: '# keep\nmodel="one"' }, { ...codex, name: 'Other', configToml: 'model = "two"' }]);
+    assert.deepEqual(plan.rows.map(row => row.status), ['duplicate', 'new']);
+    fs.writeFileSync(configPath(), '{}');
+    assert.throws(() => plan.commit([1]), /conflict/);
+    assert.equal(fs.readFileSync(configPath(), 'utf8'), '{}');
+  });
+
+  it('exports only saved providers, reporting invalid legacy rows without their secrets', () => {
+    fs.mkdirSync(path.dirname(configPath()), { recursive: true });
+    fs.writeFileSync(configPath(), JSON.stringify({ claude: { providers: {
+      good: claude, __cli_login__: { isCliLoginProvider: true }, broken: { name: 'private', settingsConfig: 'broken' },
+    } } }));
+    const result = new ProviderStore(createContext()).exportBackup('claude');
+    assert.deepEqual(result.skipped, [2]);
+    assert.deepEqual(result.payload.providers, [claude]);
+  });
+});
