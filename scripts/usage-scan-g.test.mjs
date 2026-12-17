@@ -268,3 +268,18 @@ test('an active SQLite WAL must not change source bytes or shared memory; closed
   assert.equal(res.result.phase,'done');
   assert.equal(res.counts('OpenCode')[0],12);
 });
+
+test('cancelling a multi-buffer scan cannot close a descriptor reused by the next cache transaction',async t=>{
+  const {file,run}=fixture(t);
+  const log=file('claude/projects/p/large.jsonl');
+  for(let start=0;start<30000;start+=1000) {
+    const chunk=Array.from({length:1000},(_,i)=>assistant(String(start+i),1,0)).join('');
+    appendFileSync(log,chunk);
+  }
+  const abort=new AbortController();
+  await assert.rejects(run({signal:abort.signal,checkpoint:1024*1024,onCommit:()=>abort.abort()}),{name:'AbortError'});
+  const resumed=await run();
+  assert.equal(resumed.result.phase,'done');
+  assert.deepEqual(resumed.counts('Claude'),[30000,0,0,0,0]);
+  assert.equal((await run()).parsed,0);
+});

@@ -1,4 +1,4 @@
-import { constants, openSync, closeSync, readSync, readFileSync, createReadStream } from 'node:fs';
+import { constants, openSync, closeSync, readSync, readFileSync } from 'node:fs';
 import { pipeline } from 'node:stream/promises';
 import { sep } from 'node:path';
 import * as zlib from 'node:zlib';
@@ -32,6 +32,18 @@ function consume(bytes,ctx,terminated) {
   }
   ctx.add(value);
   return true;
+}
+
+// The caller exclusively owns the descriptor, including on early iterator return.
+// A destroyed ReadStream can otherwise close a reused SQLite fd after cancellation.
+function* blocks(fd,offset,end) {
+  while(offset<end) {
+    const block=Buffer.allocUnsafe(Math.min(64*1024,end-offset));
+    const size=readSync(fd,block,0,block.length,offset);
+    if (!size) throw new Error('file_changed');
+    offset+=size;
+    yield block.subarray(0,size);
+  }
 }
 
 async function lines(stream,ctx,offset,checkpoint) {
@@ -87,8 +99,7 @@ async function readLines(ctx,prior) {
     // All versions share one logical file id. Replacing a DSH version is a
     // single savepoint so an invalid tail cannot discard the last good one.
     const checkpoint=file.source==='DSH' && !resume ? undefined : save;
-    const offset=start===file.info.size ? start : await lines(
-      createReadStream(file.path,{fd,autoClose:false,start,end:file.info.size-1}),ctx,start,checkpoint);
+    const offset=await lines(blocks(fd,start,file.info.size),ctx,start,checkpoint);
     if (file.source==='DSH' && !ctx.valid) throw new Error('invalid_session');
     save(offset,true);
   } finally { closeSync(fd); }
@@ -103,7 +114,7 @@ async function readWhole(ctx) {
     try {
       if(file.path.endsWith('.zstd')) {
         if(!zlib.createZstdDecompress) throw new Error('zstd_unavailable');
-        const input=createReadStream(file.path,{fd,autoClose:false});
+        const input=blocks(fd,0,file.info.size);
         const decoder=zlib.createZstdDecompress();
         await pipeline(input,decoder,async stream=>{ await lines(stream,ctx,0); });
       } else {
