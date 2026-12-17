@@ -294,6 +294,10 @@ describe('GrokHistoryReader', () => {
     assert.equal(image.source?.type, 'base64');
     assert.equal(image.source?.media_type, 'image/png');
     assert.ok(typeof image.source?.data === 'string' && image.source.data.length > 0);
+    const denied = new GrokHistoryReader(sessionsRoot, () => null);
+    const filtered = denied.getSessionMessages('sess-image-path', projectPath);
+    assert.ok(filtered.length > 0);
+    assert.doesNotMatch(JSON.stringify(filtered), /"type":"image"/);
   });
 
   it('keeps image-only user turns (no typed text) instead of dropping them', () => {

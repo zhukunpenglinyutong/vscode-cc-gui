@@ -25,7 +25,10 @@ export class GrokHistoryReader {
   /** Ordered session roots (primary GROK_HOME first, then fallbacks). */
   private readonly sessionsRoots: string[];
 
-  constructor(sessionsRoot?: string | string[], private readonly loadImage: ImageBlockLoader = imageBlockFromLocalPath) {
+  private readonly loadImage: ImageBlockLoader;
+
+  constructor(sessionsRoot?: string | string[], loadImage: ImageBlockLoader = imageBlockFromLocalPath) {
+    this.loadImage = loadImage;
     if (Array.isArray(sessionsRoot)) {
       this.sessionsRoots = [...sessionsRoot];
     } else if (typeof sessionsRoot === 'string' && sessionsRoot) {
