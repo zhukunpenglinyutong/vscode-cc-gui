@@ -154,6 +154,7 @@ export class ChatSessions {
     if (request.sessionId && id !== request.sessionId) return false;
     if (this.hasWriter(request.binding, id, request)) return false;
     request.sessionId = request.binding.sessionId = id;
+    request.binding.resumeId = undefined;
     this.onClaim?.(request.binding);
     return true;
   }

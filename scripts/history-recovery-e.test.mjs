@@ -86,6 +86,8 @@ test('a newer prompt wins over a delayed restore without losing its transcript',
   assert.doesNotMatch(rows,/old data/);
   assert.notEqual(next.binding().title,'stale');
   assert.notEqual(next.binding().sessionId,target.sessionId);
+  assert.equal(next.binding().resumeId,undefined);
+  assert.equal(await next.send('load_restored_history',''),false);
 });
 
 test('missing, inaccessible, and damaged history preserve the original binding',async t=>{
@@ -152,5 +154,32 @@ test('reload starts its own automatic recovery before the previous read unwinds'
   assert.ok(await next.send('history_render_complete', info));
   assert.equal(status(next).status, 'loaded');
   assert.equal(status(next).requestId, active.requestId);
+  assert.doesNotMatch(JSON.stringify(next.messages), /obsolete/);
+});
+
+test('an unaccepted prompt does not consume the bookmark or block a manual retry', async t => {
+  const { page, restore, bridge } = fixture(t);
+  await page.reload();
+  assert.ok(await page.send('load_session', target));
+  const next = restore();
+  const service = bridge._historyService;
+  const read = service.readClaudePreview.bind(service);
+  let finish;
+  service.readClaudePreview = () => new Promise(resolve => { finish = resolve; });
+  await next.reload();
+  assert.equal(status(next).status, 'loading');
+  assert.equal(await next.send('send_message', { provider: 'codex', text: 'wrong provider' }), false);
+  assert.equal(next.binding().resumeId, target.sessionId);
+  assert.equal(status(next).retryable, true);
+  service.readClaudePreview = read;
+  assert.ok(await next.send('load_restored_history', ''));
+  const { info } = next.messages.findLast(m => m.type === 'history_window');
+  assert.ok(await next.send('history_dom_committed', info));
+  assert.ok(await next.send('history_render_complete', info));
+  finish({ title: 'late', rows: [{ type: 'user', content: 'obsolete row' }] });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(next.binding().sessionId, target.sessionId);
+  assert.equal(next.binding().resumeId, undefined);
+  assert.equal(status(next).status, 'loaded');
   assert.doesNotMatch(JSON.stringify(next.messages), /obsolete/);
 });

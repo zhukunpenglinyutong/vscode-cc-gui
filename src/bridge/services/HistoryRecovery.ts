@@ -103,7 +103,7 @@ export class HistoryRecovery {
   supersede(binding: ChatBinding) {
     binding.cancelTransition?.();
     binding.cancelTransition = undefined;
-    binding.resumeId = undefined;
+    // Input may still be rejected. Keep the bookmark until a new session claims this page.
     this.publish(binding,'failed','HISTORY_LOAD_SUPERSEDED');
   }
 
