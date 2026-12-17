@@ -24,6 +24,15 @@ function reply(data: object) {
   act(() => { window.dispatchEvent(new MessageEvent('message', { data: { type: 'repository_history_page', ...data } })); });
 }
 
+it('shows the grouped list directly below the filters without requesting startup preferences', () => {
+  const session = { provider: 'codex', sessionId: 'local', title: 'Local session' };
+  const { container } = render(<HistoryView {...actions} currentProvider="codex"
+    historyData={{ success: true, source: 'native', sessions: [session] }} />);
+  expect(container.querySelector('.history-header + .history-list .history-group')).toBeTruthy();
+  expect(screen.getByText(session.title)).toBeTruthy();
+  expect(window.sendToJava).toHaveBeenCalledTimes(0);
+});
+
 it.each(['claude', 'codex'])('previews %s sibling text without loading the session or invoking links', async provider => {
   const modal = mount(provider);
   expect(screen.getByText(/history.repositoryLabel/)).toBeTruthy();

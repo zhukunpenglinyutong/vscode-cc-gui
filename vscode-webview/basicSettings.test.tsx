@@ -75,6 +75,21 @@ it('G7 applies only host-confirmed behavior changes and aborts dialogs on unmoun
   expect(window.sendToJava).toHaveBeenCalledWith('basic_settings:' + JSON.stringify({ key: 'cancel', requestId: path.requestId }));
 });
 
+it('keeps history preferences in Behavior and retains the confirmed timeout on failure', () => {
+  const { view, last, reply } = setup();
+  fireEvent.click(view.getByText('Behavior'));
+  expect(view.getByLabelText('Load Session History on Startup')).toHaveProperty('checked', true);
+  expect(view.getByLabelText('Match sessions by Git remote repository')).toHaveProperty('checked', true);
+  const timeout = view.getByLabelText('Session History Load Timeout');
+  fireEvent.change(timeout, { target: { value: '45' } });
+  fireEvent.blur(timeout);
+  const save = last();
+  expect(save).toMatchObject({ key: 'historyLoadTimeoutSeconds', value: 45, revision: 'first' });
+  reply({ ...save, ok: false, reason: 'conflict' });
+  expect(timeout).toHaveProperty('value', '20');
+  expect(view.getByRole('alert')).toBeTruthy();
+});
+
 it('G7 applies appearance locally and keeps permission timeout unchanged on failed receipt', () => {
   const { view, last, reply } = setup();
   fireEvent.click(view.getByText('Light'));

@@ -1,7 +1,7 @@
 {
   "raw": "25c7d523a8d7352ca5e73f0e1436929015a6a1f7",
   "patched": {
-    "webview": "8a5e212af30ba8687934801796f12e6bdf8d96e4",
+    "webview": "b8ec519c7dce90067313c6d14c8d14ad9c58a3b4",
     "ai-bridge": "d1198d388b5621286c580c6e1016dfe6a8a78002"
   },
   "samples": {
@@ -181,14 +181,13 @@
       "paths": [
         "webview/src/components/MessageList.tsx",
         "webview/src/components/StartupHistoryLoadBanner.tsx",
-        "webview/src/components/history/HistoryOptions.tsx",
         "webview/src/components/history/HistoryView.tsx",
         "webview/src/components/history/RepositoryPreview.tsx",
         "webview/src/hooks/useHistoryDirectory.ts",
         "webview/src/hooks/useWindowCallbacks.ts",
         "webview/src/types/startupHistory.ts"
       ],
-      "tests": "history-pages-e、history-recovery-e、longHistory、repositoryHistory、history-profile-e。F 复测 cliHistory、cli-runtime-history-f",
+      "tests": "history-pages-e、history-recovery-e、longHistory、repositoryHistory、history-profile-e、basicSettings。F 复测 cliHistory、cli-runtime-history-f",
       "retireWhen": "上游可绑定 VS 分页和呈现回执，区分空页恢复与活动会话，并隔离同仓只读列表"
     },
     {

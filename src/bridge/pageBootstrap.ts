@@ -288,10 +288,6 @@ export const pageBootstrap = `
             window.dispatchEvent(new CustomEvent('ccgui-history-title', { detail: msg }));
             return;
           }
-          if (msg.type === 'history_preferences') {
-            window.dispatchEvent(new CustomEvent('ccgui-history-options', { detail: msg }));
-            return;
-          }
           if (msg.type === 'history_window' || msg.type === 'history_part') {
             window.dispatchEvent(new CustomEvent('ccgui-history', { detail: msg }));
             return;

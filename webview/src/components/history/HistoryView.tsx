@@ -1,4 +1,3 @@
-import { HistoryOptions } from './HistoryOptions';
 import { hasCliHistory } from '../../../../vscode-webview/cliHistory';
 import { RepositoryPreview } from './RepositoryPreview';
 import ConfirmDialog from '../ConfirmDialog';
@@ -342,7 +341,6 @@ const ProviderHistory = ({
         onDeepSearch={handleDeepSearch}
         onInputChange={value => { setInputValue(value); setCollapsed(new Set()); }}
       />
-      {window.__ccguiPageState && <HistoryOptions />}
       {!historyData ? <HistoryLoadingState t={t} /> : !historyData.success ? (
         <HistoryErrorState error={historyData.error ?? (historyData.cliRequestId ? t('startupHistory.unreadable') : undefined)} t={t} />
       ) : (
