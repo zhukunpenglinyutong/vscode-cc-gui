@@ -32,10 +32,19 @@ test('package:fast checks the file list without extracting, preserves earlier bu
     copyFileSync(new URL(script, import.meta.url), join(root, 'scripts', script));
   }
   writeFileSync(join(root, 'package.json'), JSON.stringify(manifest));
-  writeFileSync(join(root, 'README.md'), 'Preview');
+  const readme = [
+    '<picture>',
+    '  <source media="(prefers-color-scheme: dark)" srcset="./docs/images/illustrations/01-hero-en-dark.webp" />',
+    '  <img src="./docs/images/illustrations/01-hero-en-light.webp" alt="CC GUI" />',
+    '</picture>',
+  ].join('\n');
+  writeFileSync(join(root, 'README.md'), readme);
   // The stand-in archive is a list of paths. Only listing it is allowed.
   writeFileSync(join(root, 'vsce'), `#!/bin/sh
-while [ "$#" -gt 0 ] && [ "$1" != "--out" ]; do shift; done
+while [ "$#" -gt 0 ] && [ "$1" != "--out" ]; do
+  if [ "$1" = "--readme-path" ]; then cp "$2" packaged.md; fi
+  shift
+done
 cp entries.txt "$2"
 `, { mode: 0o755 });
   writeFileSync(join(root, 'unzip'), '#!/bin/sh\n[ "$1" = "-Z1" ] && cat "$2"\n', { mode: 0o755 });
@@ -46,6 +55,9 @@ cp entries.txt "$2"
   writeFileSync(join(root, 'entries.txt'), runtime.join('\n'));
   const result = run();
   assert.equal(result.status, 0, result.stderr);
+  const packaged = readFileSync(join(root, 'packaged.md'), 'utf8');
+  assert.ok(packaged.includes(`srcset="${manifest.repository.url}/raw/HEAD/docs/images/illustrations/01-hero-en-dark.webp"`));
+  assert.ok(packaged.includes('src="./docs/images/illustrations/01-hero-en-light.webp"'));
   assert.equal(readFileSync(join(root, name + '-2.vsix'), 'utf8'), runtime.join('\n'));
   assert.match(run(name + '.vsix').stderr, /Refusing to overwrite/);
   assert.equal(readFileSync(join(root, name + '.vsix'), 'utf8'), 'original');
@@ -55,6 +67,7 @@ cp entries.txt "$2"
   assert.notEqual(incomplete.status, 0);
   assert.match(incomplete.stderr, /Missing dist\/extension\.js/);
   assert.equal(readdirSync(root).includes('incomplete.vsix'), false);
+  assert.equal(readFileSync(join(root, 'README.md'), 'utf8'), readme);
   assert.deepEqual(readdirSync(join(root, 'scripts')).filter(file => file.startsWith('vsix-')), []);
 });
 

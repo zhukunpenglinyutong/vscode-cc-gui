@@ -1,0 +1,38 @@
+/* Add the VS Code edition's typography and project mark to the skill's theme. */
+#canvas {
+  --color: color-mix(in srgb, var(--accent) 70%, var(--ink));
+}
+.copy { left: 58px; width: 411px; gap: 23px; }
+.label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--color);
+  font-weight: 650;
+  font-size: 19px;
+}
+.label::before {
+  content: '';
+  background: currentColor;
+  width: 25px;
+  height: 3px;
+  border-radius: 2px;
+}
+.tall .label::before { display: none; }
+.tall .label {
+  color: var(--ink);
+  font-size: 25px;
+  font-weight: 700;
+}
+.label b { font-weight: 500; color: var(--ink-2); }
+.headline { font-size: 43px; line-height: 1.2; letter-spacing: -0.03em; }
+.tall .headline { font-size: 54px; line-height: 1.15; }
+.lede { width: 95%; font-size: 20px; line-height: 1.55; text-wrap: pretty; }
+:lang(zh).headline { letter-spacing: -0.02em; line-height: 1.32; }
+:lang(zh).lede { line-height: 1.72; width: 100%; }
+.crop { --shot-w: 600px; --shot-h: 900px; transform-origin: top left; }
+.dots { mask-image: radial-gradient(ellipse at 90% 25%, black, transparent 66%); }
+@media (prefers-color-scheme: dark) {
+  .lede { color: #c9d3e8; }
+  .label { --color: color-mix(in srgb, var(--accent) 46%, var(--ink)); }
+}

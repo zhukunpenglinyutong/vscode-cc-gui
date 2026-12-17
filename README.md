@@ -1,12 +1,23 @@
-# CCGUI / CC GUI (Claude, Codex, OpenCode, Kimi...)
+<div align="center">
 
-[中文](./README.zh-CN.md)
+# CC GUI for VS Code
 
-**CCGUI** (also known as **CC GUI** / **ccgui**) is a 100% open-source GUI for Claude Code CLI, Codex, OpenCode, Kimi, Grok, and more — shipped as a VS Code extension.
+**English** · [简体中文](./README.zh-CN.md)
 
-> **Unofficial.** CC GUI is an independent open-source project and is **not affiliated with, endorsed by, or sponsored by** Anthropic, OpenAI, Microsoft, or other third-party tool vendors.
+[Get started](#get-started) · [Feature tour](#feature-tour) · [Settings and shortcuts](#settings-and-shortcuts) · [Build and test](#build-and-test) · [Changelog](./CHANGELOG.md)
 
----
+</div>
+
+**CC GUI (CCGUI)** is an open-source VS Code extension for AI coding tools. Send a selection to Claude Code, open a separate tab for Codex to review the tests, and inspect the file diffs in your editor.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="./docs/images/illustrations/01-hero-en-dark.webp" />
+    <img src="./docs/images/illustrations/01-hero-en-light.webp" alt="CC GUI shows three file changes and a passing test run for command search alongside a menu of 11 coding tools" />
+  </picture>
+</p>
+
+> **0.7.0 preview.** Use an isolated profile and a sample project. Screenshots show the VS Code extension with demo conversations, code and usage data. [Compatibility and test report (Chinese)](./scripts/upstream/v0.7-review.md).
 
 ## Sponsors
 
@@ -23,39 +34,151 @@
 
 > Want to appear here? For sponsorship, contact [kz298@nau.edu](mailto:kz298@nau.edu?subject=CC%20GUI%20Sponsorship)
 
----
+## Get started
 
-## 0.7.0 preview
+### Install the preview
 
-This candidate tracks JetBrains v0.7. It adds independent chat tabs, native Codex threads, paged history, per-chat providers and a settings center with local usage statistics. The setup wizard, SCM generation and history deletion remain disabled. File undo is limited to verified Codex changes. Desktop pets and IDEA-specific UI are out of scope.
+The extension requires **VS Code 1.85 or later** and **Node.js 20 or later**. If your project uses an older Node.js version, set `ccGui.nodePath` in VS Code to the absolute path of a newer Node executable. Your project terminal keeps its existing version.
 
-Use a disposable profile with synthetic projects. Keep the previous VSIX and back up settings separately. To roll back, stop all chats, close the test window and reinstall the previous VSIX in the same test profile. Downgrading does not restore settings. Never overwrite the workspace or native session logs. See the [0.7.0 comparison and test report](./scripts/upstream/v0.7-review.md).
+- **Try it offline on macOS.** [Build the VSIX](#build-and-test), then run `npm run try:center`. This opens a separate VS Code window with a sample project, simulated tools and chat history. No sign-in is required. Keep the terminal open during the demo.
+- **Already have a VSIX?** In an isolated environment, open the Extensions view, choose **… → Install from VSIX…** and select your file. [Published releases](https://github.com/zhukunpenglinyutong/vscode-cc-gui/releases) may differ from this branch.
 
-## Build and Package the VSIX
+When testing real tools, isolate their configuration and history directories too. Switching VS Code profiles alone can leave the same local CLI settings in use.
 
-Run these commands in a clean checkout with Node 24.22.0, npm 11.19.1 and `unzip` on macOS or Linux.
+### Send your first message
+
+1. Click **CC GUI** in the Activity Bar or run **CC GUI: Open CC GUI** from the Command Palette.
+2. Use the tool icon at the bottom of the input box to pick a CLI. In the offline demo, choose Claude Code and send `quick` to get a reply or `approve` to try a permission request.
+3. With a configured tool, select a function in the editor and choose **Send Selection Reference to CC GUI** from the context menu. Check the file and line range in the draft, then add a question and send it.
+
+> What does this function return for an empty string? Point me to the relevant lines and leave the file unchanged.
+
+### Choose a coding tool
+
+The primary sidebar, secondary sidebar and editor tabs each have their own chat state. Run **CC GUI: New Chat Tab** to start a second task alongside the first. Stopping one task leaves the others running.
+
+| Tool | Where to start |
+| --- | --- |
+| Claude Code | Check the Claude Code SDK under **Settings → SDK Dependencies**. Choose a sign-in method or provider under **Provider Management → Claude Code**. |
+| Codex | CC GUI uses the local Codex CLI and its native threads. Check the installation under **Provider Management → CLI**, then choose a configuration on the Codex tab. |
+| Grok CLI, Kimi CLI, OpenCode, PI CLI, OMP CLI | Install and sign in to the tool you want to use, then check detection under **Provider Management → CLI**. |
+| DeepSeek Harness, Antigravity CLI, MiniMax Code, ZCode | Check tool status on the same CLI page. Antigravity uses `agy`. ZCode uses the service bundled with its desktop app. |
+
+Models, permission modes and history actions vary by tool. For Claude Code and Codex, you can also choose a provider in the input area for just the current chat.
+
+## Feature tour
+
+Follow a small change to a command palette. Searching for `" OPEN "` should find `Open File` regardless of case or surrounding spaces. A regression test should catch any future change to that behavior.
+
+### Reference code and comment on Markdown
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="./docs/images/illustrations/02-context-en-dark.webp" />
+    <img src="./docs/images/illustrations/02-context-en-light.webp" alt="A draft references lines 12–24 of search.ts and search.test.ts, and a Markdown review pairs a passage with a comment" />
+  </picture>
+</p>
+
+Select lines 12–24 of `search.ts` and add the selection reference to your draft. Type `@` to find and attach `search.test.ts` so the tool can see the implementation and its tests. You can also send a file path from the Explorer context menu.
+
+In a trusted workspace, select a Markdown passage and choose **Comment on Markdown Selection…**. Enter a comment and choose a chat. The passage, its location and your note stay in the draft until you send it.
+
+### Review a command before it runs
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="./docs/images/illustrations/03-approval-en-dark.webp" />
+    <img src="./docs/images/illustrations/03-approval-en-light.webp" alt="Claude Code permission modes and an approval request for npm test -- search with Allow Once, Always Allow and Deny" />
+  </picture>
+</p>
+
+Choose **Plan Mode** in Claude Code to review the proposed approach first. When a command needs approval, check the working directory and the full command. Choose **Allow Once** for this test run, or **Deny** if the request is unexpected.
+
+Codex has separate controls for collaboration mode, approval policy and sandbox access. The tool and its current settings determine when you see an approval request.
+
+### Inspect Codex edits
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="./docs/images/illustrations/04-edits-en-dark.webp" />
+    <img src="./docs/images/illustrations/04-edits-en-light.webp" alt="Three passing search tests and the Codex Edits panel with line counts for search.test.ts, search.ts and SearchBox.tsx" />
+  </picture>
+</p>
+
+Expand a command in chat to read its output. Open **Edits** at the bottom to see the files that changed and how many lines were added or removed. Click a filename to open the source, or use its diff icon to inspect the change.
+
+**In 0.7.0, undo is limited to verified Codex changes.** If later edits conflict or CC GUI cannot verify the origin of a change, it leaves that file intact. Review the diff before deciding what to do next.
+
+### Resume a conversation
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="./docs/images/illustrations/05-history-en-dark.webp" />
+    <img src="./docs/images/illustrations/05-history-en-light.webp" alt="Separate Claude Code and Codex histories with title or ID search, favorites and sessions grouped by date" />
+  </picture>
+</p>
+
+Select the tool you used previously and open **History** in the chat header. Search by title or session ID, or switch to **Favorites** to see starred conversations.
+
+Load earlier messages in stages or jump to a previous question in a long chat. For handoffs, export supported sessions to Markdown or JSON. Check for private code, paths and credentials before sharing.
+
+### Explore local usage
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="./docs/images/illustrations/06-usage-en-dark.webp" />
+    <img src="./docs/images/illustrations/06-usage-en-light.webp" alt="Sample usage dashboard showing token shares by source, daily trends, estimated cost and 30-day totals" />
+  </picture>
+</p>
+
+Open **Settings → Usage Statistics** and choose a date range to compare token shares, daily trends and model rankings. Pause a scan, retry a single source, or export a CSV or an image.
+
+The dashboard reads six local log sources, **Codex, Claude, Antigravity, DSH, Gemini and OpenCode**. Missing logs or model prices affect cost estimates. Check the provider’s bill for actual charges.
+
+## Settings and shortcuts
+
+| Task | How |
+| --- | --- |
+| Reference selected code | Press `⌘⌥K` on macOS or `Ctrl+Alt+K` on Windows and Linux. |
+| Add a diagnostic to a draft | Choose **Fix with CC GUI** from the editor’s quick fixes. Review the prompt before sending. |
+| Label parallel tasks | Run **CC GUI: Rename Active Chat Tab** from the Command Palette. |
+| Adjust appearance and input | Open **Basic Configuration** for theme, language, fonts, send shortcuts and notifications. |
+| Extend a tool | Check Settings for Agents, Skills, MCP servers and Hooks supported by the current tool. |
+
+<details>
+<summary><strong>Preview limitations and rollback</strong></summary>
+
+0.7.0 tracks JetBrains v0.7. The setup wizard, SCM commit message generation and history deletion are disabled. See [Inspect Codex edits](#inspect-codex-edits) for review and undo limits. Desktop pets and IDEA-specific interfaces are outside this preview.
+
+Keep the previous VSIX and back up settings separately before testing. To roll back, stop tasks in all chats, close the test window and reinstall the previous VSIX in the same isolated profile. Downgrading does not restore settings. Preserve the workspace and native session logs.
+
+</details>
+
+## Build and test
+
+Use a clean checkout on macOS or Linux with **Node.js 24.22.0, npm 11.19.1 and `unzip`**. Run the following commands from the repository root.
 
 ```bash
 npm ci
 npm --prefix ai-bridge ci
 npm --prefix webview ci
-npm run package
+npm run package:fast
 ```
 
-- For local testing, run `npm run package:fast`. It builds once and checks the VSIX file list, skipping the full test suite and runtime verification.
-- Before release, run `npm run package`. It runs the full type checks, tests and build, then extracts the VSIX to verify the packaged extension and its runtime.
+| Command | Purpose |
+| --- | --- |
+| `npm run package:fast` | Build and check the VSIX file list for local use. Skips the full test suite and unpacked runtime verification. |
+| `npm run try:center` | On macOS, open an isolated offline demo using the highest-numbered build of the current version. |
+| `npm run check` | Run type checks, host and script tests, bridge tests, frontend tests and builds. |
+| `npm run package` | Run the full checks, package the extension, then extract it and verify its runtime before release. |
 
-Both commands save `vscode-cc-gui-<version>.vsix` in the repository root. Repeat builds of the same version add `-2`, `-3`, and so on to preserve previous packages. Use `npm run check` for verification without packaging.
+Both packaging commands produce `vscode-cc-gui-<version>.vsix` in the repository root. Repeat builds append `-2`, `-3` and so on to preserve previous packages.
 
-On macOS, `npm run try:center` installs the latest build of the current version in a new VS Code profile with temporary CLI settings and sample projects. See the [test guide](./scripts/upstream/verify-settings-center.md) for details.
+Test guides in Chinese cover [settings](./scripts/upstream/verify-settings-center.md), [history and chat](./scripts/upstream/verify-history-chat.md) and [Codex](./scripts/upstream/verify-codex.md). See [README illustrations](./docs/illustrations/README.md) to refresh the screenshots.
 
----
+## License and acknowledgements
 
-## License
-
-[MIT](./LICENSE)
-
----
+CC GUI is released under the [MIT License](./LICENSE). This project began as an adaptation of [CC GUI for JetBrains](https://github.com/zhukunpenglinyutong/jetbrains-cc-gui) ([original license](./LICENSE-jetbrains.txt)). The usage dashboard draws on [TokenTracker](https://github.com/mm7894215/TokenTracker).
 
 ## Contributors
 
@@ -65,26 +188,9 @@ Thanks to everyone who has helped make CC GUI better.
   <img src="https://contrib.rocks/image?repo=zhukunpenglinyutong/vscode-cc-gui" alt="Contributors" />
 </a>
 
----
-
-## Acknowledgements
-
-1. This project was originally adapted from [jetbrains-cc-gui](https://github.com/zhukunpenglinyutong/jetbrains-cc-gui)
-2. The Design · Usage Statistics module is largely based on the [TokenTracker](https://github.com/mm7894215/TokenTracker) source code.
-
----
-
 ## Trademarks
 
-- **Claude** and **Claude Code** are trademarks of Anthropic, PBC.
-- **Codex**, **ChatGPT**, and **OpenAI** are trademarks of OpenAI.
-- **Visual Studio Code** and **VS Code** are trademarks of Microsoft Corporation.
-
-These names are used solely to describe third-party products and technologies that this extension is compatible with or integrates. They do **not** imply any affiliation, endorsement, or sponsorship by the respective rights holders.
-
-Claude®, Claude Code, Codex, ChatGPT, OpenAI, Visual Studio Code, and related marks are trademarks of their respective owners. They are used here only to describe interoperability. This project is not affiliated with or endorsed by those trademark owners.
-
----
+CC GUI is an independent, unofficial project with no affiliation, endorsement or sponsorship from Anthropic, OpenAI, Microsoft or other tool vendors. Claude and Claude Code are trademarks of Anthropic, PBC. Codex, ChatGPT and OpenAI are trademarks of OpenAI. Visual Studio Code and VS Code are trademarks of Microsoft Corporation. Other names and marks belong to their respective owners and appear here to describe compatibility.
 
 ## Star History
 
