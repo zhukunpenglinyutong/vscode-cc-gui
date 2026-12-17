@@ -38,11 +38,12 @@ function fixture(t) {
     showErrorMessage: async msg => { notices.push(msg); },
   });
   const settings = new Map();
+  const runtime = vscode.workspace.getConfiguration('ccGui');
   const workspace = Object.assign(vscode.workspace, {
     isTrusted: true, getWorkspaceFolder: () => ({ uri: { scheme: 'file', fsPath: dir } }),
     textDocuments: [document],
     getConfiguration: () => ({
-      get: (key, fallback) => settings.get(key) ?? fallback, inspect: () => ({}),
+      get: (key, fallback) => settings.get(key) ?? runtime.get(key, fallback), inspect: () => ({}),
       update: async (key, value, target) => {
         assert.equal(target, vscode.ConfigurationTarget.Workspace);
         settings.set(key, value);
