@@ -289,7 +289,7 @@ async function buildRequestContext(params, withAttachments, overrides = {}) {
   const userMessage = await buildUserMessage(params, withAttachments, requestedSessionId);
 
   const runtimeSignature = buildRuntimeSignature(
-    options, systemPromptAppend, streamingEnabled, runtimeSessionEpoch, modelId, supplier?.revision
+    options, systemPromptAppend, streamingEnabled, runtimeSessionEpoch, modelId, supplier?.revision ?? params.supplierRevision
   );
   console.log('[LIFECYCLE] buildRequestContext sessionId=' + (requestedSessionId || '(new)')
     + ' epoch=' + (runtimeSessionEpoch || '(none)')
@@ -1053,11 +1053,11 @@ async function abortRuntime(runtime) {
 }
 
 /** An idle runtime serves a status read only if it was built for the same supplier revision. */
-function runtimeMatchesSupplier(runtime, supplier) {
+function runtimeMatchesSupplier(runtime, supplier, revision) {
   try {
-    return (JSON.parse(runtime.runtimeSignature).supplierRevision || null) === (supplier?.revision || null);
+    return (JSON.parse(runtime.runtimeSignature).supplierRevision || null) === (supplier?.revision || revision || null);
   } catch {
-    return !supplier;
+    return !supplier && !revision;
   }
 }
 
@@ -1103,7 +1103,7 @@ export async function getContextUsagePersistent(params = {}) {
     const mustRecreate = !active && (shouldRecreateRuntimeForModel(runtime, modelId)
       || shouldRecreateRuntimeForTrust(runtime, safeParams));
 
-    if (!active && (!runtime || runtime.closed || mustRecreate || !runtimeMatchesSupplier(runtime, supplier))) {
+    if (!active && (!runtime || runtime.closed || mustRecreate || !runtimeMatchesSupplier(runtime, supplier, safeParams.supplierRevision))) {
       if (mustRecreate && runtime && !runtime.closed) {
         await disposeRuntime(runtime, { removeSession });
         runtime = null;

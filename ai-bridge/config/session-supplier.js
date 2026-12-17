@@ -1,5 +1,6 @@
 /** Resolve backend-owned supplier configuration without switching global defaults. */
 import { createHash } from 'node:crypto';
+import { managedSupplierRevision, nativeSupplierRevision } from './supplier-revision.js';
 import { parse } from 'smol-toml';
 import {
   loadCodemossConfig, getClaudeRuntimeState, getCodexRuntimeState,
@@ -14,20 +15,37 @@ function unavailable() {
   return Object.assign(new Error('The conversation supplier is unavailable or invalid. Select a configured supplier.'), { code: 'SESSION_SUPPLIER_UNAVAILABLE' });
 }
 
+function checkNative(engine, id, expectedRevision) {
+  if (expectedRevision === undefined) return;
+  try {
+    if (expectedRevision === nativeSupplierRevision(engine, id)) return;
+  } catch {
+    // File errors can include private paths. Report the same safe failure.
+  }
+  throw unavailable();
+}
+
 export function resolveSessionSupplier(engine, supplierId, {
   config = loadCodemossConfig(), expectedRevision, claudeState = getClaudeRuntimeState, codexState = getCodexRuntimeState,
 } = {}) {
-  if (supplierId === undefined || supplierId === null) return null;
+  if (supplierId === undefined || supplierId === null) {
+    if (expectedRevision !== undefined) {
+      if (config?.[engine]?.current || Object.keys(config?.[engine]?.providers ?? {}).length) throw unavailable();
+      checkNative(engine, '', expectedRevision);
+    }
+    return null;
+  }
   if (typeof supplierId !== 'string' || !supplierId.trim()) throw unavailable();
   if (SPECIAL.has(supplierId)) {
     const state = engine === 'claude' ? claudeState() : codexState();
     if (state.currentId !== supplierId || state.access === 'inactive') throw unavailable();
-    return { id: supplierId, mode: state.access, revision: revision({ id: supplierId, mode: state.access }) };
+    checkNative(engine, supplierId, expectedRevision);
+    return { id: supplierId, mode: state.access, revision: expectedRevision ?? revision({ id: supplierId, mode: state.access }) };
   }
   const providers = config?.[engine]?.providers;
   const provider = object(providers) && Object.hasOwn(providers, supplierId) ? providers[supplierId] : null;
   if (!object(provider)) throw unavailable();
-  const current = revision({ supplierId, provider });
+  const current = managedSupplierRevision(supplierId, provider);
   if (expectedRevision !== undefined && expectedRevision !== current) throw unavailable();
   return { id: supplierId, mode: 'managed', provider: structuredClone(provider), revision: current };
 }

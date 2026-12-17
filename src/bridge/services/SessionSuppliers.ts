@@ -13,6 +13,7 @@ interface Menu {
   session: string;
   token: string;
   version?: string;
+  nativeVersion?: string;
   expires: number;
   bookmark?: string;
   root: string;
@@ -79,17 +80,18 @@ export class SessionSuppliers {
     const prior = this.menus.get(binding);
     const fresh = prior?.view === page.view && prior.session === sessionId
       && prior.bookmark === before?.snapshot.version && prior.root === root
-      && prior.version === catalog.version && prior.expires > Date.now();
+      && prior.version === catalog.version && prior.nativeVersion === catalog.nativeVersion
+      && prior.expires > Date.now();
     if (choice && (!fresh || prior.token !== choice.token || choice.session !== (sessionId || null)
       || binding.cancelTransition)) throw new Error('stale_supplier');
-    const id = choice?.id ?? binding.supplierId ?? catalog.current;
+    const id = choice?.id ?? (binding.supplierId || catalog.current);
     if (choice) checkedRoute(catalog,id);
     const display = provider === 'claude' ? claudeDisplay(catalog,id) : {};
     const version = choice ? remember(before,id) : before?.snapshot.version;
     binding.supplierId = id;
     const token = fresh && !choice ? prior.token : randomUUID();
     this.menus.set(binding, { token, view:page.view, session:sessionId, version:catalog.version,
-      expires:Date.now()+300000, root, bookmark:version });
+      nativeVersion:catalog.nativeVersion, expires:Date.now()+300000, root, bookmark:version });
     return { sessionId:sessionId || null, bindingToken:token, suppliers:catalog.suppliers, supplierId:id,
       busy, activeSupplierId:busy ? binding.activeSupplier?.supplierId : id, ...display };
   }
@@ -98,8 +100,8 @@ export class SessionSuppliers {
 export function supplierForTurn(binding: ChatBinding): SupplierRoute {
   const { provider } = binding;
   if (provider !== 'claude' && provider !== 'codex') throw new Error('unsupported_supplier');
-  const catalog = supplierCatalog(provider);
-  const id = binding.supplierId ?? catalog.current;
+  const catalog = supplierCatalog(provider,{selected:binding.supplierId});
+  const id = binding.supplierId || catalog.current;
   const route = checkedRoute(catalog,id);
   binding.supplierId = id;
   return route;

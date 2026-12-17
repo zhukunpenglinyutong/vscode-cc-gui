@@ -1,6 +1,6 @@
-import { createHash } from 'crypto';
+import { managedSupplierRevision, nativeSupplierRevision } from '../../../ai-bridge/config/supplier-revision.js';
 import { join } from 'path';
-import { checkedProviderToml } from './CodexSettingsStore';
+import { checkedProviderToml, codexConfigDirectory } from './CodexSettingsStore';
 import { claudeConfigDirectory } from './claudeConfigDirectory';
 import { codemossConfigPath, isRecord, jsonObject } from './codemossJsonStore';
 import { readSnapshot } from './configTransaction';
@@ -44,35 +44,41 @@ function validCodex(entry: Provider, active: boolean) {
 
 /** Read the exact, unmigrated record that the external daemon can resolve.
  * A legacy record in VS globalState alone is not authority to route credentials. */
-export function supplierCatalog(provider: ProviderKind) {
+export function supplierCatalog(provider: ProviderKind, route?: { selected?: string }) {
   const snapshot = readSnapshot(codemossConfigPath('config.json'));
   const config = jsonObject(snapshot.content ?? '{}', 'config.json');
   const raw = config[provider];
   const section = readSection(raw);
-  const ids = orderedIds(section);
   const claude = provider === 'claude';
   const defaults = claude ? [CLAUDE_LOCAL, CLAUDE_CLI] : [CODEX_CLI];
   const current = claude && isRecord(raw) && !('current' in raw)
-    ? Object.keys(section.providers)[0] : section.current;
+    ? Object.keys(section.providers)[0] ?? '' : section.current;
+  // Catalog calls can be frequent. Validate only the requested route for
+  // runtime traffic, especially when hundreds of imported TOMLs are present.
+  const selected = route?.selected || current;
+  const ids = route ? (Object.prototype.hasOwnProperty.call(section.providers,selected) ? [selected] : []) : orderedIds(section);
   const suppliers = [...defaults, ...ids.filter(id => !native.has(id) && !reserved.has(id))].map(id => {
     const entry = section.providers[id];
     if (native.has(id)) return { id, name:id, available:current === id && (claude || section.localConfigAuthorized === true) };
     return { id, name:text(entry.name) || id, available:claude ? validClaude(entry) : validCodex(entry, current === id) };
   });
-  return { current, suppliers, version:snapshot.version, entries:section.providers };
+  const local = !route && suppliers.find(item => item.available && native.has(item.id));
+  const nativeVersion = local ? nativeSupplierRevision(provider,local.id,
+    claude ? claudeConfigDirectory() : codexConfigDirectory()) : undefined;
+  return { provider, current, suppliers, version:snapshot.version, nativeVersion, entries:section.providers };
 }
 
 export type SupplierRoute = { supplierId?: string; supplierRevision?: string };
 
 export function checkedRoute(catalog: ReturnType<typeof supplierCatalog>, supplierId: string): SupplierRoute {
-  if (!supplierId && !catalog.current && !Object.keys(catalog.entries).length) return {};
-  if (!catalog.suppliers.some(item => item.id === supplierId && item.available)) throw new Error('supplier_unavailable');
-  if (native.has(supplierId)) return { supplierId };
-  // Matches resolveSessionSupplier. Only an opaque revision crosses stdin,
-  // preventing an editor change during CLI startup from changing this turn.
-  const provider = catalog.entries[supplierId];
-  const supplierRevision = createHash('sha256').update(JSON.stringify({ supplierId, provider })).digest('hex');
-  return { supplierId, supplierRevision };
+  const unconfigured = !supplierId && !catalog.current && !Object.keys(catalog.entries).length;
+  if (!unconfigured && !catalog.suppliers.some(item => item.id === supplierId && item.available)) throw new Error('supplier_unavailable');
+  if (native.has(supplierId) || unconfigured) {
+    const root = catalog.provider === 'claude' ? claudeConfigDirectory() : codexConfigDirectory();
+    const supplierRevision = nativeSupplierRevision(catalog.provider,supplierId,root);
+    return { supplierId:supplierId || undefined, supplierRevision };
+  }
+  return { supplierId, supplierRevision:managedSupplierRevision(supplierId,catalog.entries[supplierId]) };
 }
 
 function modelCatalog(settings: Provider, env: Provider) {

@@ -189,7 +189,7 @@ function ensureSessionService(stdinData, { nativeEnvironmentDependencies = {} } 
     headers: stdinData?.httpHeaders || null,
     codexHome: stdinData?.codexHome || null,
     developerInstructions: stdinData?.developerInstructions ?? null,
-    providerRevision: stdinData?.providerRevision ?? null,
+    providerRevision: stdinData?.supplierRevision ?? stdinData?.providerRevision ?? null,
     cliSource: stdinData?.codexCliPath || (Array.isArray(stdinData?.codexCommandPrefix)
       ? JSON.stringify(stdinData.codexCommandPrefix) : null),
     projectDocFallbackFilenames: Array.isArray(stdinData?.projectDocFallbackFilenames)

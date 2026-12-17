@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync, unlinkSync } from 'node:fs';
 import { activatePreview, openPage, waitFor } from './test/runtime-c-host.mjs';
 
 async function fixture(t, provider = 'claude') {
@@ -23,7 +23,7 @@ async function fixture(t, provider = 'claude') {
     writeFileSync(shared, JSON.stringify(data));
   };
   vscode.workspace.isTrusted = true;
-  return { page, change, bridge, vscode, unchanged: () => assert.ok(state().every((s,i) => s === before[i])) };
+  return { page, change, bridge, vscode, env, shared, unchanged: () => assert.ok(state().every((s,i) => s === before[i])) };
 }
 
 async function menu(page, selection) {
@@ -161,3 +161,65 @@ test('Codex refuses unauthorized local auth, MCP, invalid TOML and inherited key
   const quota = p.messages.findLast(m => m.name === 'updateCodexSubscriptionQuota');
   assert.notEqual(JSON.parse(quota.args[0]).status,'ok');
 });
+
+test('native-only Codex works without a shared profile and picks up the first authorized supplier', async t => {
+  const { page, shared } = await fixture(t,'codex');
+  const original = readFileSync(shared);
+  unlinkSync(shared);
+  const p = await page();
+  const initial = await menu(p);
+  assert.equal(initial.suppliers.some(row => row.available), false);
+  assert.ok(await p.send('codex_native_list_models', {requestId:'models'}));
+  const models = p.messages.findLast(msg => msg.name === 'onCodexNativeData');
+  assert.ok(JSON.parse(models.args[0]).data.length);
+  assert.ok(await p.send('send_message',{text:'offline'}));
+  await waitFor('native send', () => !p.active().length);
+  writeFileSync(shared,original,{flag:'wx'});
+  assert.equal((await menu(p)).supplierId,'__codex_cli_login__');
+});
+
+test('Claude missing current uses the first configured provider without changing the file', async t => {
+  const { page, change, shared } = await fixture(t);
+  change(section => { delete section.current; });
+  const before = readFileSync(shared);
+  const p = await page();
+  assert.equal((await menu(p)).supplierId,'demo');
+  assert.ok(await p.send('send_message',{text:'offline'}));
+  await waitFor('managed send', () => !p.active().length);
+  assert.ok(before.equals(readFileSync(shared)));
+  assert.match(JSON.parse(p.messages.findLast(msg => msg.name === 'updateMessages').args[0]).at(-1).content,/Demo/);
+});
+
+for (const provider of ['claude','codex']) {
+  test(provider + ' rejects an old menu after a native login file replacement', async t => {
+    const { page, env } = await fixture(t,provider);
+    const p = await page();
+    const first = await menu(p);
+    const selected = await menu(p,choose(first));
+    const file = provider === 'codex' ? join(env.CODEX_HOME,'auth.json') : join(env.CLAUDE_CONFIG_DIR,'.credentials.json');
+    writeFileSync(file,'{"changed":true}');
+    assert.ok((await menu(p,choose(selected,first.supplierId))).error);
+    assert.equal((await menu(p)).supplierId,'demo');
+  });
+
+  test(provider + ' rejects native file replacement between routing and dispatch', async t => {
+    const { page, bridge, env } = await fixture(t,provider);
+    const p = await page();
+    await menu(p);
+    const write = bridge._daemons.write.bind(bridge._daemons);
+    let changed = false;
+    bridge._daemons.write = (owner,packet,...rest) => {
+      if (packet.method === provider + '.send' && !changed) {
+        const file = provider === 'codex' ? join(env.CODEX_HOME,'auth.json') : join(env.CLAUDE_CONFIG_DIR,'settings.json');
+        writeFileSync(file,'{"replaced":true}');
+        changed = true;
+      }
+      return write(owner,packet,...rest);
+    };
+    assert.equal(await p.send('send_message',{text:'offline'}),false);
+    assert.ok(changed);
+    assert.equal(p.active().length,0);
+    assert.equal(p.binding().sessionId,'');
+    assert.doesNotMatch(JSON.stringify(p.messages), /离线回复|replaced/);
+  });
+}
