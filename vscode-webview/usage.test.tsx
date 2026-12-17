@@ -1,0 +1,87 @@
+import { act, fireEvent, render, renderHook, waitFor } from '@testing-library/react';
+import { useUsage } from '../webview/src/components/UsageStatistics/useUsage';
+import { aggregate, csv, money, type Row } from '../webview/src/components/UsageStatistics/data';
+import { copyPoster } from '../webview/src/components/UsageStatistics/share/ShareSheet';
+import { ChatPreferences } from '../webview/src/components/ChatHeader/ChatPreferences';
+import i18n from '../webview/src/i18n/config';
+import './testPage';
+
+const worker = vi.hoisted(() => ({ postMessage: vi.fn(), terminate: vi.fn(), onmessage: vi.fn() }));
+vi.mock('../webview/src/components/UsageStatistics/report.worker?worker&inline', () => ({
+  default: class { constructor() { return worker; } },
+}));
+const commands = vi.fn<(line: string) => boolean>();
+beforeEach(() => {
+  commands.mockReset().mockReturnValue(true);
+  worker.postMessage.mockClear();
+  window.sendToJava = commands;
+});
+afterEach(() => { vi.restoreAllMocks(); });
+function ids(type: string) {
+  return commands.mock.calls.filter(([value]) => value.startsWith(type + ':')).map(([value]) => {
+    const id = value.match(/"id":"([a-zA-Z0-9-]+)"/)?.[1];
+    if (!id) throw new Error('Missing ID');
+    return id;
+  });
+}
+
+it('opens usage on demand through preferences, closes service on binding change', async () => {
+  const view = render(<ChatPreferences />);
+  expect(ids('usage_sync')).toHaveLength(0);
+  fireEvent.click(view.getByRole('button'));
+  fireEvent.click(view.getByText(i18n.t('settings.usage')));
+  await waitFor(() => expect(ids('usage_sync')).toHaveLength(1));
+  expect(document.querySelector('#usage-actions button')).toBeTruthy();
+  act(() => { window.dispatchEvent(new Event('ccgui-binding')); });
+  expect(ids('usage_stop')).toEqual(ids('usage_sync'));
+  expect(window.onUsageStatistics).toBeUndefined();
+});
+
+it('hides, resumes and retries only one source, rejects stale jobs and stale worker results', () => {
+  const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
+  const { result, unmount } = renderHook(useUsage);
+  const [first] = ids('usage_sync');
+  hidden.mockReturnValue(true);
+  act(() => { document.dispatchEvent(new Event('visibilitychange')); });
+  expect(ids('usage_stop')).toEqual([first]);
+  hidden.mockReturnValue(false);
+  act(() => { document.dispatchEvent(new Event('visibilitychange')); });
+  const second = ids('usage_sync')[1];
+  expect(second === first).toBe(false);
+  act(() => window.onUsageStatistics?.(first, { phase: 'failed' }));
+  expect(result.current.status.phase).toBe('find');
+  const rows: Row[] = [
+    ['Claude',result.current.filter.today+'T12','model','private',130,25,0,0,0.023,1],
+    ['Gemini',result.current.filter.today+'T12','','',3,0,0,0,null,1],
+  ];
+  act(() => {
+    window.onUsageStatistics?.(second, { phase: 'batch', batch: rows });
+    window.onUsageStatistics?.(second, { phase: 'done', updated: Date.now() });
+  });
+  const snapshot = worker.postMessage.mock.calls.at(-1)?.[0];
+  const report = aggregate(rows, snapshot.filter);
+  expect(money(report.info)).toBe('≥ $0.02');
+  expect(/private|model/.test(csv(report))).toBe(false);
+  act(() => result.current.setFilter(old => ({ ...old, source: 'Claude', period: 0 })));
+  const latest = worker.postMessage.mock.calls.at(-1)?.[0];
+  expect(ids('usage_sync')).toHaveLength(2);
+  act(() => {
+    worker.onmessage({ data: { sequence: latest.sequence, report: aggregate(rows, latest.filter) } });
+    worker.onmessage({ data: { sequence: snapshot.sequence, report } });
+  });
+  expect(result.current.report?.info.n).toBe(155);
+  act(() => result.current.sync('DSH'));
+  expect(commands.mock.calls.at(-1)?.[0]).toContain('"source":"DSH"');
+  act(() => result.current.pause());
+  unmount();
+  expect(ids('usage_stop')).toEqual([first,ids('usage_sync')[2]]);
+  expect(worker.terminate).toHaveBeenCalled();
+});
+
+it('reports clipboard rejection without uploading or saving', async () => {
+  const write = vi.spyOn(navigator.clipboard, 'write').mockRejectedValue(new Error());
+  expect(await copyPoster('data:image/png;base64,AQ==')).toBe(false);
+  expect(commands).toHaveBeenCalledTimes(0);
+  write.mockResolvedValue(undefined);
+  expect(await copyPoster('data:image/png;base64,AQ==')).toBe(true);
+});

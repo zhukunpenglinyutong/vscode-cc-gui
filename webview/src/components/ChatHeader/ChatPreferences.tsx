@@ -1,3 +1,4 @@
+import { LocalSettings, SettingsLinks, type Section } from './LocalSettings';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
@@ -54,7 +55,7 @@ function UpdateChoices() {
   </>;
 }
 
-function ChatPreferencesDialog({ close }: { close: () => void }) {
+function ChatPreferencesDialog({ close, select }: { close: () => void; select: (name: Section) => void }) {
   const { t } = useTranslation();
   const dialog = useRef<HTMLDialogElement>(null);
   const [choices, setChoices] = useState<Choices>({});
@@ -84,6 +85,7 @@ function ChatPreferencesDialog({ close }: { close: () => void }) {
         <span className="codicon codicon-close" />
       </button>
     </header>
+    <SettingsLinks select={select} />
     <DisplayChoices />
     <UpdateChoices />
     {loadingFailed ? <p role="alert">{t('chatPreferences.read')}</p> : keys.map(key =>
@@ -97,13 +99,14 @@ function ChatPreferencesDialog({ close }: { close: () => void }) {
 
 export function ChatPreferences() {
   const { t } = useTranslation();
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState<boolean | Section>(false);
   const close = useCallback(() => setOpen(false), []);
   return <>
     <button className="icon-button chat-preferences-button" onClick={() => setOpen(true)}
       data-tooltip={t('chatPreferences.title')} aria-label={t('chatPreferences.title')} aria-haspopup="dialog">
       <span className="codicon codicon-bell" />
     </button>
-    {open && <ChatPreferencesDialog close={close} />}
+    {open === true && <ChatPreferencesDialog close={close} select={setOpen} />}
+    {typeof open === 'string' && <LocalSettings section={open} close={close} back={() => setOpen(true)} />}
   </>;
 }
