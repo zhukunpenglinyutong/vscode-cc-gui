@@ -74,3 +74,37 @@ test('the question directory can read an unloaded turn without consuming its nor
   assert.ok(await page.send('load_claude_history_page',{...target,requestId:'next',beforeTurn:35}));
   assert.equal(page.messages.filter(m=>m.name==='updateMessages').length,1);
 });
+
+test('E7 native 10,000 turns plus pending prompt survive an empty intermediate page and keep the full index',async t=>{
+  const { bridge,vscode } = activatePreview(t,process.env.CCGUI_PACKAGED);
+  vscode.workspace.isTrusted = true;
+  const page = openPage(bridge);
+  await page.reload();
+  assert.ok(await page.send('create_new_session',{provider:'codex',transitionToken:'codex'}));
+  const thread = {id:'long-native',cwd:page.binding().cwd};
+  let remaining = 10001;
+  let pages = 0;
+  bridge._codexHistory.call = async (_,method,{params})=>{
+    if (method === 'codex.listThreads') return {data:[thread]};
+    assert.equal(method,'codex.readHistoryPage');
+    assert.equal(params.cursor,pages ? String(pages) : null);
+    const count = ++pages === 2 ? 0 : Math.min(params.limit,remaining);
+    remaining -= count;
+    const messages = Array.from({length:count},(_,n)=>{
+      const uuid = String(remaining+n+1);
+      return {type:'user',raw:{type:'user',uuid,codexThreadId:thread.id,
+        message:{role:'user',content:[{type:'text',text:'Turn '+uuid}]}}};
+    });
+    return {messages,thread,cursor:remaining ? String(pages) : null, complete:!remaining};
+  };
+  assert.ok(await page.send('codex_native_list_threads',{requestId:'first'}));
+  const target = {provider:'codex',sessionId:thread.id};
+  assert.ok(await page.send('load_session',{...target,transitionToken:'long'}));
+  const info = page.messages.findLast(m=>m.type==='history_window').info;
+  assert.equal(info.totalTurns,10001);
+  assert.equal(info.fromTurn,9971);
+  assert.equal(info.loadedMessageCount,30);
+  assert.equal(remaining,0);
+  assert.ok(await page.send('load_history_turn',{...target,turn:0,id:'1',requestId:'oldest'}));
+  assert.equal(JSON.parse(page.messages.findLast(m=>m.name==='receiveHistoryDirectory').args[3])[0].content,'Turn 1');
+});

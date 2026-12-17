@@ -35,7 +35,10 @@ const actions = new Set([LIST, PAGE, COUNT, READ, 'load_subagent_statuses', 'loa
 const legacy = new Set(['load_history_data', 'deep_search_history']);
 const failure = 'Could not read Codex history. Check the CLI and refresh history.';
 const occupied = 'Codex is busy. Wait for the current turn and refresh history.';
-const maxPages = 100;
+const maxListPages = 100;
+// A 10,000-turn session plus one pending prompt already needs 101 native
+// pages. Allow empty and short intermediate pages within the recovery deadline.
+const maxTranscriptPages = 256;
 
 function pageCursor(value: unknown) {
   if (value == null) return null;
@@ -199,7 +202,7 @@ export class CodexHistory {
     try {
       let pages = 0;
       do {
-        if (++pages > maxPages) throw new Error('History limit reached');
+        if (++pages > maxListPages) throw new Error('History limit reached');
         if (!await this.list(binding, listing, randomUUID())) return false;
       } while (listing.continuation);
       postJson(view, 'history_data', { provider: 'codex', success: true,
@@ -252,7 +255,7 @@ export class CodexHistory {
       rows: codexHistoryRows(result.messages, threadId, binding.cwd) };
   }
 
-  /** The D preview loads one verified transcript before replacing a binding.
+  /** Load one verified transcript before replacing a binding.
    * Pages arrive newest first. A repeated cursor or failed page rejects the whole load. */
   async read(binding: ChatBinding, threadId: string, signal?: AbortSignal) {
     const view = binding.page.view;
@@ -265,7 +268,7 @@ export class CodexHistory {
     let busy = false;
     let title = listed?.name ?? '';
     do {
-      if (signal?.aborted || pages.length >= maxPages) return;
+      if (signal?.aborted || pages.length >= maxTranscriptPages) return;
       const page = await this.page(binding, threadId, cursor);
       if (signal?.aborted || binding.page.view !== view || !evidenceOwner(view) || (page.cursor && seen.has(page.cursor))) return;
       archived ||= page.thread.archived;
