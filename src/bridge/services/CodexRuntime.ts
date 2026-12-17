@@ -1,3 +1,4 @@
+import { codexUpgradeRunning } from './CodexHomebrew';
 import { notifyChat } from './ChatNotifications';
 import { randomUUID } from 'crypto';
 import { mkdtempSync, rmSync, writeFileSync } from 'fs';
@@ -133,10 +134,11 @@ export class CodexRuntime {
   }
 
   readonly call: CodexCall = async (binding, method, params = {}) => {
+    if (codexUpgradeRunning()) throw new Error('runtime_unavailable');
     if (binding.provider !== 'codex' || this.sessions.get(binding.webview) !== binding) throw new Error('stale_binding');
     const state = this.state(binding);
     const launch = await this.launch(binding, state);
-    if (!launch || (state.releasing && method !== 'codex.releaseThread')) throw new Error('runtime_unavailable');
+    if (codexUpgradeRunning() || !launch || (state.releasing && method !== 'codex.releaseThread')) throw new Error('runtime_unavailable');
     const id = randomUUID();
     return new Promise((resolve, reject) => {
       const complete = (packet?: DaemonPacket) => {
@@ -172,7 +174,7 @@ export class CodexRuntime {
   }
 
   async preconnect(binding: ChatBinding) {
-    if (this.busy(binding) || binding.codexArchived || !this.reserve(binding)) return false;
+    if (codexUpgradeRunning() || this.busy(binding) || binding.codexArchived || !this.reserve(binding)) return false;
     const state = this.state(binding);
     state.connecting = true;
     try {
@@ -284,6 +286,7 @@ export class CodexRuntime {
   }
 
   async run(binding: ChatBinding, method: string, params: Data, accepted?: (ok: boolean) => void): Promise<Outcome> {
+    if (codexUpgradeRunning()) return warn(binding, 'Codex is updating. Retry after installation finishes.');
     if (binding.provider !== 'codex' || this.sessions.get(binding.webview) !== binding || binding.cancelTransition
       || this.busy(binding) || this.sessions.hasWriter(binding) || binding.codexArchived) {
       return warn(binding, 'Codex thread is busy or read-only. Check the original tab.');

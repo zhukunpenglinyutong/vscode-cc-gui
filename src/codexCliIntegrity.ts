@@ -9,20 +9,21 @@ export const cliErrors = {
   failed: 'Cannot start Codex CLI. Check Node.js, executable permissions and the platform package.',
 };
 
-export type CodexProbe = { status: 'ready'; version: string; command: string[] }
-  | { status: keyof typeof cliErrors; version?: string };
+export type CodexProbe = { status: 'ready'; version: string; command: string[]; preview?: true }
+  | { status: keyof typeof cliErrors; version?: string; command?: string[]; preview?: true };
 
 function decode(text: string): CodexProbe {
   const result: unknown = JSON.parse(text);
   if (result === null) return { status: 'missing' };
   if (typeof result === 'object' && result && 'command' in result && 'versionLine' in result) {
     const { command, versionLine } = result;
-    const version = typeof versionLine === 'string' && /^codex-cli\s+(\d+\.\d+\.\d+)(?:-\S+)?$/.exec(versionLine)?.[1];
+    const match = typeof versionLine === 'string' ? /^codex-cli\s+(\d+\.\d+\.\d+)(-\S+)?$/.exec(versionLine) : null;
+    const version = match?.[1];
     if (version && Array.isArray(command) && command.length > 0 && command.length <= 2 &&
       command.every((entry: unknown) => typeof entry === 'string' && isAbsolute(entry))) {
       const [major, minor] = version.split('.').map(Number);
-      if (!major && minor < Number(CODEX_MIN.split('.')[1])) return { status: 'old', version };
-      return { status: 'ready', version, command };
+      const status = !major && minor < Number(CODEX_MIN.split('.')[1]) ? 'old' : 'ready';
+      return match?.[2] ? { status, version, command, preview: true } : { status, version, command };
     }
   }
   return { status: 'failed' };

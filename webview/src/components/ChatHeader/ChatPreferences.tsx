@@ -3,6 +3,9 @@ import { useTranslation } from 'react-i18next';
 import {
   keys, labels, readNotifications, saveNotification, type Choices,
 } from '../../../../vscode-webview/chatPreferences';
+import { CliUpdateControl, CliUpdateNotice } from '../CliUpdate';
+import { useUpdateController } from '../CliUpdate/CliUpdateProvider';
+import { setAutoChecks, useAutoChecks } from '../CliUpdate/useCliUpdate';
 import { getChatZoom, saveChatZoom, subscribeChatZoom } from '../../utils/chatZoomPreference';
 import { getFontSizeLevel, saveFontSizeLevel, subscribeFontSizeLevel } from '../../utils/fontSizePreference';
 import { FONT_SIZE_LEVEL_MAP } from '../../utils/fontScale';
@@ -30,6 +33,24 @@ function DisplayChoices() {
           <option key={value} value={value}>{value}%</option>)}
       </select>
     </label>
+  </>;
+}
+
+function UpdateChoices() {
+  const { t } = useTranslation();
+  const controller = useUpdateController();
+  const enabled = useAutoChecks();
+  if (!controller?.tool) return null;
+  return <>
+    <label>
+      {t('settings.cli.update.auto')}
+      <input type="checkbox" checked={enabled} onChange={event => {
+        if (!event.target.checked && controller.job?.status === 'queued') controller.clearJob();
+        setAutoChecks(event.target.checked);
+      }} />
+    </label>
+    <CliUpdateControl tool={controller.tool} />
+    <CliUpdateNotice />
   </>;
 }
 
@@ -64,6 +85,7 @@ function ChatPreferencesDialog({ close }: { close: () => void }) {
       </button>
     </header>
     <DisplayChoices />
+    <UpdateChoices />
     {loadingFailed ? <p role="alert">{t('chatPreferences.read')}</p> : keys.map(key =>
       <label key={key}>
         {t('settings.basic.' + labels[key])}

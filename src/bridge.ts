@@ -71,6 +71,7 @@ import { cliEnabled, isCliOnlyProvider, validCliModel } from './cli/cliTools';
 import { CliSessionHandler } from './bridge/handlers/CliSessionHandler';
 import { CliRuntime } from './bridge/services/CliRuntime';
 import { runDshBridgeCommand } from './bridge/services/DshBridgeCommand';
+import { CliUpdateHandler } from './bridge/handlers/CliUpdateHandler';
 import { CliStatusHandler } from './bridge/handlers/CliStatusHandler';
 import { CliModelsHandler } from './bridge/handlers/CliModelsHandler';
 import { DshHostHandler } from './bridge/handlers/DshHostHandler';
@@ -116,6 +117,7 @@ export class BridgeServer {
     return this._cliHandler ??= new CliSessionHandler(this.context, this._sessions, this._cli,
       binding => this._daemons.release(binding));
   }
+  private _cliUpdates?: CliUpdateHandler;
   private _native?: CodexRuntime;
   private get _codex() {
     return this._native ??= new CodexRuntime(this._sessions, this._daemons, this.context.extensionPath,
@@ -687,6 +689,9 @@ export class BridgeServer {
         return incoming.reply?.(false, 'missing_identity');
       }
       try {
+        const updates = this._cliUpdates ??= new CliUpdateHandler(this.context, this._sessions, owner => !!this._native?.busy(owner));
+        const update = updates.handle(incoming, binding);
+        if (update !== undefined) return incoming.reply?.(await update);
         if (isCliOnlyProvider(binding.provider)) {
           const action = this._cliSession.handle(incoming, binding);
           if (action !== undefined) {

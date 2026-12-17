@@ -26,6 +26,8 @@ export const callbackNames = [
   'onBrowseCodeFontFileResult',
   'onBrowseUiFontFileResult',
   'onClipboardRead',
+  'onCliUpdateCheck',
+  'onCliUpdateInstall',
   'onCodeFontConfigReceived',
   'onCodexRuntimeEvent',
   'onCodexWorkspaceDiff',

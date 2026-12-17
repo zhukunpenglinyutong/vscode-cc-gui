@@ -117,6 +117,8 @@ const App = () => {
       <ModelConfigTogglesContext.Provider value={modelConfigTogglesCtxValue}>
       <RequestJournalProvider>
       <ToastContainer messages={toasts} onDismiss={dismissToast} />
+      <CliUpdateProvider provider={model.currentProvider} sessionId={sessionIdCtxValue.currentSessionId}
+        busy={cliUpdateBusy} chat={currentView === 'chat'}>
       <AppHeader
         currentProvider={model.currentProvider}
         sessionTitle={sessionTitle}
@@ -127,8 +129,6 @@ const App = () => {
         canRegenerateTitle={model.currentProvider === 'claude'}
       />
 
-      <CliUpdateProvider provider={model.currentProvider} sessionId={sessionIdCtxValue.currentSessionId}
-        busy={cliUpdateBusy} chat={currentView === 'chat'}>
       {currentView === 'settings' ? (
         <AppSettingsOverlay
           currentProvider={model.currentProvider}
