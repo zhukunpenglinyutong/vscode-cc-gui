@@ -59,7 +59,7 @@ function fixture(t, overrides = {}) {
     matcher: item.matcher, format: item.format, location: item.rawLocation, expectedRevision: item.revision,
     enabled: !item.enabled, confirmSharedChange: true, nativeStateRevision: item.nativeStateRevision,
     managedKey: item.managedKey, sourceId: item.sourceId });
-  return {root, claude, global, config, json, storage, workspace, window, binding, send, catalog, open, save, restore, toggle};
+  return {root, claude, global, config, json, storage, workspace, window, binding, host, send, catalog, open, save, restore, toggle};
 }
 
 test('scoped Claude project toggles preserve mixed wrappers, scripts, ordering and unknown bytes', async t => {
@@ -268,4 +268,29 @@ test('failure after private state staging rolls back state and backup without re
   assert.equal(replacements, 2);
   assert.equal(read(f.claude), before + ' ');
   assert.deepEqual(fs.readdirSync(f.storage, { recursive: true }).filter(name => /\.json$|\.tmp$/.test(name)), []);
+});
+
+test('releasing a page immediately retires pending native confirmations and its editor grant', async t => {
+  const f = fixture(t);
+  let accept;
+  f.window.showWarningMessage = (text, options, yes) => new Promise(resolve => { accept = () => resolve(yes); });
+  const editor = await f.open(f.claude);
+  const save = () => f.save(editor, '{"hooks":{}}');
+  const pending = save();
+  f.host.release(f.binding.page.view);
+  assert.equal((await pending).success, false);
+  accept();
+  assert.equal((await save()).success, false);
+  assert.equal(read(f.claude), before);
+});
+
+test('restoring the first hook in a local overrides file reinstates the absence of the key', async t => {
+  const f = fixture(t);
+  const original = '{ "env": { "name": "value" } }\n';
+  const path = write(join(dirname(f.claude), 'settings.local.json'), original);
+  const editor = await f.open(path);
+  const saved = await f.save(editor, '{"hooks":{"Stop":[]}}');
+  assert.equal(saved.success, true);
+  assert.equal((await f.restore(saved)).success, true);
+  assert.equal(read(path), original);
 });

@@ -1,4 +1,3 @@
-import { isDeepStrictEqual } from 'util';
 import { readSnapshot, type ConfigSnapshot } from '../configTransaction';
 import { changeClaude, claudeEntries, disabledEvents, verifyManagedEvents } from './claude';
 import { changePreference, codexEntries, tomlDocument } from './codex';
@@ -123,7 +122,7 @@ export class HookStore {
       ? this.files.restore(source, last, data.backupPath, revision(snapshot)) : data.content;
     check(typeof draft === 'string');
     checkSize(draft);
-    const content = doc.merge(draft);
+    const content = event === 'restore_hook_source' ? doc.restore(draft) : doc.merge(draft);
     const next = document(source, content);
     if (source.provider === 'claude') {
       const disabled = disabledEvents(state.content);
@@ -132,9 +131,9 @@ export class HookStore {
     } else {
       codexEntries(next.hooks, source.location, tomlDocument(state.content ?? '').state);
     }
-    check(!isDeepStrictEqual(next.hooks, doc.hooks) || next.editor !== doc.editor, 'INVALID_REQUEST');
+    check(next.backup !== doc.backup, 'INVALID_REQUEST');
     return { target: source.location, commit: () => {
-      const created = this.files.commit(snapshot, content, doc.editor, state === snapshot ? [] : [unchanged(state)]);
+      const created = this.files.commit(snapshot, content, doc.backup, state === snapshot ? [] : [unchanged(state)]);
       const written = readSnapshot(source.location);
       check(written.content === content, 'HOOK_REVISION_CONFLICT');
       const after = revision(written);

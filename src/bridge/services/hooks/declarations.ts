@@ -79,7 +79,16 @@ export function jsonDocument(content: string, format: Source['format']) {
     check(next && isRecord(parsed.value.hooks) && Object.keys(parsed.value).length === 1, 'HOOKS_NOT_OBJECT');
     return replace(draft.slice(next.offset, next.offset + next.length));
   }
-  return { editor, hooks, merge, replace };
+  // A source with no hooks key has a blank private backup. Only an authenticated
+  // restore can remove the exact suffix we inserted into the original object.
+  function restore(draft: string) {
+    if (draft !== '') return merge(draft);
+    const suffix = (tree.children?.length === 1 ? '' : ',') + '"hooks": ' + fragment;
+    const end = tree.offset + tree.length - 1;
+    check(node && content.slice(end - suffix.length, end) === suffix, 'HOOK_RESTORE_CONFLICT');
+    return content.slice(0, end - suffix.length) + content.slice(end);
+  }
+  return { editor, hooks, merge, replace, restore, backup: node ? editor : '' };
 }
 
 // Avoid leaking arguments, headers, URLs or inline scripts into the catalog.

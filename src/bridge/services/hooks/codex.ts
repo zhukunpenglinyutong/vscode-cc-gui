@@ -57,7 +57,7 @@ export function tomlDocument(content: string) {
     check(isDeepStrictEqual(merged.hooks, next.hooks) && isDeepStrictEqual(state, merged.state), 'INVALID_TOML');
     return result;
   }
-  return { editor, hooks, merge, state, feature, editable };
+  return { editor, hooks, merge, state, feature, editable, restore: merge, backup: editor };
 }
 
 function preference(state: Fields, key: string): boolean | undefined {

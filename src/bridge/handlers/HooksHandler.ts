@@ -59,6 +59,11 @@ export class HooksHandler {
     if (operations.has(message.event)) return this.receive(message, binding);
   }
 
+  release(view: vscode.Webview) {
+    this.pages.get(view)?.pending?.controller.abort();
+    this.pages.delete(view);
+  }
+
   private async receive(message: BridgeMessage, binding: ChatBinding) {
     const { webview, event } = message;
     const data = requestObject(message.content);
