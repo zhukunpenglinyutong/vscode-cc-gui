@@ -1,0 +1,48 @@
+.ccgui-provider-settings {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.ccgui-provider-settings fieldset {
+  border: 0;
+  margin: 0;
+  min-width: 0;
+  padding: 0;
+}
+.ccgui-provider-settings fieldset:disabled {
+  pointer-events: none;
+  opacity: .65;
+}
+.ccgui-provider-settings details {
+  margin-top: 18px;
+}
+.ccgui-provider-settings summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.ccgui-provider-settings [role="alert"] {
+  color: var(--vscode-errorForeground);
+}
+.ccgui-provider-settings .provider-editor {
+  display: grid;
+  gap: 12px;
+  padding: 14px;
+  border-radius: 8px;
+  border: 1px solid var(--border-primary);
+  background: var(--bg-secondary);
+}
+.ccgui-provider-settings .provider-editor :is(input:not([type="checkbox"]), select) {
+  display: block;
+  font: inherit;
+  color: var(--vscode-input-foreground);
+  background: var(--vscode-input-background);
+  border: 1px solid var(--border-primary);
+  border-radius: 4px;
+  margin-top: 5px;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 7px;
+}
+.ccgui-provider-settings .provider-editor small {
+  color: var(--text-secondary);
+  line-height: 1.5;
+}

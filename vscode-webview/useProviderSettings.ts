@@ -1,0 +1,127 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type { Engine } from '../webview/src/components/settings/useProviderBackup';
+import { sendBridgeEvent } from '../webview/src/utils/bridge';
+import { isRecord } from './pageState';
+
+export interface Details {
+  name: string;
+  remark: string;
+  endpoint: string;
+  model: string;
+  auth: 'key' | 'token';
+}
+
+interface Row {
+  id: string;
+  name: string;
+  active: boolean;
+  native?: true;
+  details?: Details;
+}
+
+type Command = { action: 'read' }
+  | { action: 'sort'; ids: string[] }
+  | { action: 'delete' | 'switch' | 'revoke'; id: string }
+  | { action: 'add' | 'update'; details: Details; id?: string; rotate: boolean };
+
+function validRow(value: unknown): value is Row {
+  if (!isRecord(value) || typeof value.id !== 'string' || !value.id || typeof value.name !== 'string'
+    || typeof value.active !== 'boolean' || (value.native !== undefined && value.native !== true)) return false;
+  const { details } = value;
+  return details === undefined || isRecord(details) && ['name', 'remark', 'model', 'endpoint'].every(
+    key => typeof details[key] === 'string') && (details.auth === 'key' || details.auth === 'token');
+}
+
+interface Draft {
+  details: Details;
+  id?: string;
+  rotate: boolean;
+  revision: string;
+}
+
+export function useProviderSettings(engine: Engine) {
+  const [rows, setRows] = useState<Row[]>([]);
+  const [draft, setDraft] = useState<Draft>();
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [revision, setRevision] = useState('');
+  const pending = useRef<{ requestId: string; action: Command['action']; timer: number } | null>(null);
+  const cancel = useCallback(() => {
+    const current = pending.current;
+    if (!current) return;
+    pending.current = null;
+    window.clearTimeout(current.timer);
+    sendBridgeEvent('provider_settings', JSON.stringify({
+      engine, requestId: crypto.randomUUID(), action: 'cancel', target: current.requestId,
+    }));
+  }, [engine]);
+
+  const send = useCallback((command: Command, version?: string) => {
+    if (pending.current) return;
+    const requestId = crypto.randomUUID();
+    const timer = window.setTimeout(() => {
+      cancel();
+      setBusy(false);
+      setRevision('');
+      setError('timeout');
+      if (command.action !== 'read') send({ action: 'read' });
+    }, 95_000);
+    pending.current = { requestId, action: command.action, timer };
+    setBusy(true);
+    setError('');
+    if (!sendBridgeEvent('provider_settings', JSON.stringify({ ...command, requestId, engine, revision: version }))) {
+      cancel();
+      setBusy(false);
+      setError('failed');
+    }
+  }, [cancel, engine]);
+
+  useEffect(() => {
+    function receive({ data }: MessageEvent<unknown>) {
+      const current = pending.current;
+      if (!current || !isRecord(data) || data.type !== 'provider_settings_result'
+        || current.requestId !== data.requestId || engine !== data.engine) return;
+      window.clearTimeout(current.timer);
+      pending.current = null;
+      setBusy(false);
+      if (data.status !== 'success' || typeof data.revision !== 'string'
+        || !Array.isArray(data.rows) || !data.rows.every(validRow)) {
+        const reason = typeof data.status === 'string' ? data.status : 'failed';
+        if (!['active', 'invalid', 'cancelled'].includes(reason)) setRevision('');
+        // The shared drag hook retains a provisional order until its input changes.
+        if (current.action === 'sort') setRows(rows => [...rows]);
+        setError(reason);
+        return;
+      }
+      setRevision(data.revision);
+      setRows(data.rows);
+      if (current.action !== 'read') {
+        setDraft(undefined);
+        window.dispatchEvent(new CustomEvent('session-suppliers-refresh', { detail: 'global-provider' }));
+      }
+    }
+    function refresh(event?: Event) {
+      if (event instanceof CustomEvent && event.detail === 'global-provider') return;
+      send({ action: 'read' });
+    }
+    function reset() {
+      cancel();
+      setRevision('');
+      setDraft(undefined);
+      setRows([]);
+      refresh();
+    }
+    window.addEventListener('ccgui-binding', reset);
+    window.addEventListener('message', receive);
+    window.addEventListener('session-suppliers-refresh', refresh);
+    refresh();
+    return () => {
+      cancel();
+      window.removeEventListener('ccgui-binding', reset);
+      window.removeEventListener('message', receive);
+      window.removeEventListener('session-suppliers-refresh', refresh);
+    };
+  }, [engine, send, cancel]);
+
+  return { rows, busy, error, setError, draft, setDraft, revision, send: (command: Command) => send(command, revision) };
+}

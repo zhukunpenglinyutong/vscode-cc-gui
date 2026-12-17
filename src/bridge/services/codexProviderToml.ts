@@ -190,3 +190,39 @@ export function mergeCodexToml(
   if (previous.id && !next.id && merged.id === previous.id) throw new ConfigError('Write conflict in Codex routing.');
   return { content: result, preserved };
 }
+
+/** Only expose the model and the selected route. Never send auth tables or
+ * arbitrary source text to a provider editor. Keep comments and extra keys. */
+export function editableCodexRoute(source: string) {
+  const doc = parse(source);
+  const model = doc.root.get('model');
+  const url = doc.table ? doc.fields.get('base_url') : doc.root.get('openai_base_url');
+  const text = (field?: AST.TOMLKeyValue) => {
+    if (!field) return '';
+    if (field.value.type !== 'TOMLValue' || field.value.kind !== 'string') throw new ConfigError('Invalid field.');
+    return field.value.value;
+  };
+  function update(nextModel: string, endpoint: string) {
+    const edits: Edit[] = [];
+    const prefix: string[] = [];
+    function field(value: string, key: string, current?: AST.TOMLKeyValue, table?: AST.TOMLTable) {
+      if (value === text(current)) return;
+      if (current) {
+        edits.push(value ? { range: current.value.range, replacement: JSON.stringify(value) }
+          : { range: current.range, replacement: '' });
+      } else if (value) {
+        const line = key + ' = ' + JSON.stringify(value);
+        if (!table) prefix.push(line);
+        else edits.push({ range: [table.range[1], table.range[1]], replacement: '\n' + line + '\n' });
+      }
+    }
+    field(nextModel, 'model', model);
+    field(endpoint, doc.table ? 'base_url' : 'openai_base_url', url, doc.table);
+    let result = source;
+    for (const edit of edits.sort((a,b) => b.range[0] - a.range[0])) {
+      result = result.slice(0, edit.range[0]) + edit.replacement + result.slice(edit.range[1]);
+    }
+    return prefix.length ? prefix.join('\n') + '\n' + result : result;
+  }
+  return { model: text(model), endpoint: text(url), update };
+}

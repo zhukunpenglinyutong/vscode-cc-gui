@@ -66,9 +66,9 @@ function localPreferences(section: ProviderSection, previous: Provider | null): 
   return local && local.id === previous?.id ? local.fields : [];
 }
 
-function planClaudeFiles(section: ProviderSection, active: Provider | null, previous: Provider | null) {
+function planClaudeFiles(section: ProviderSection, active: Provider | null, previous: Provider | null, directory?: string) {
   const { current, providers } = section;
-  const dir = process.env.CLAUDE_CONFIG_DIR?.trim() || path.join(os.homedir(), '.claude');
+  const dir = directory || process.env.CLAUDE_CONFIG_DIR?.trim() || path.join(os.homedir(), '.claude');
   if (!path.isAbsolute(dir)) throw new ConfigError('CLAUDE_CONFIG_DIR must be absolute.');
   const before = readSnapshot(path.join(dir, 'settings.json'));
   const settings = before.content === undefined ? {} : jsonObject(before.content, 'Claude settings.json');
@@ -174,7 +174,17 @@ export class ProviderStore {
 
   apply(kind: ProviderKind, change: ProviderChange): void {
     const { before, config } = this.readSharedConfig();
-    const section = config[kind];
+    this.commitSection(kind, change, { before, original: config, section: config[kind] });
+  }
+
+  /** The preview edits the same unmigrated profile used by session routing.
+   * A save must never import historical globalState or grant CLI authorization. */
+  applySaved(kind: ProviderKind, change: ProviderChange, source: ReturnType<typeof savedProviderSection>, directory: string) {
+    this.commitSection(kind, change, source, directory);
+  }
+
+  private commitSection(kind: ProviderKind, change: ProviderChange,
+    { before, original, section }: ReturnType<typeof savedProviderSection>, directory?: string) {
     const previous = activeProvider(section);
     const oldId = section.current;
     changeSection(kind, section, change);
@@ -188,7 +198,7 @@ export class ProviderStore {
     if (change.action === 'switch' || oldId !== section.current || !isDeepStrictEqual(active, previous)) {
       const planned = kind === 'codex'
         ? this.codexSettings.plan(active, previous, localPreferences(section, previous))
-        : planClaudeFiles(section, active, previous);
+        : planClaudeFiles(section, active, previous, directory);
       changes.push(...planned.changes);
       if (active && planned.preserved.length) {
         section.ccguiLocalPreferences = { id: section.current, fields: planned.preserved };
@@ -196,7 +206,7 @@ export class ProviderStore {
         delete section.ccguiLocalPreferences;
       }
     }
-    changes.push({ before, content: JSON.stringify(config, null, 2) });
+    changes.push({ before, content: JSON.stringify({ ...original, [kind]: section }, null, 2) });
     commitConfig(changes);
   }
 

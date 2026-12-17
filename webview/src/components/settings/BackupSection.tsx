@@ -6,7 +6,7 @@ import '../../../../vscode-webview/providerBackup.css';
 const backup = 'settings.provider.backup.';
 const dialog = 'settings.provider.importDialog.';
 
-function BackupActions({ engine }: { engine: Engine }) {
+export function BackupActions({ engine }: { engine: Engine }) {
   const { t, i18n } = useTranslation();
   const { busy, result, start } = useProviderBackup(engine);
   const [indices, setIndices] = useState<number[]>([]);

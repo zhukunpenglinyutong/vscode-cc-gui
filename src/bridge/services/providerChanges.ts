@@ -19,7 +19,7 @@ export interface ProviderSection {
 export type ProviderChange =
   | { action: 'switch' | 'delete'; id: string }
   | { action: 'add' | 'update'; id: string; provider: Provider }
-  | { action: 'revoke'; fallbackId: string }
+  | { action: 'revoke'; fallbackId: string | null }
   | { action: 'sort'; ids: string[] }
   | { action: 'import'; providers: Provider[] };
 
@@ -82,7 +82,11 @@ export function changeSection(kind: ProviderKind, section: ProviderSection, chan
       break;
     }
     case 'revoke':
-      if (current === CODEX_CLI) {
+      // Empty current with no entries means an unconfigured native account.
+      // Explicit revocation must remain disabled even for the last account.
+      if (change.fallbackId === null) {
+        section.current = '__disabled__';
+      } else if (current === CODEX_CLI) {
         section.current = orderedIds(section).find(id => id === change.fallbackId) ?? orderedIds(section)[0] ?? '';
       }
       break;
