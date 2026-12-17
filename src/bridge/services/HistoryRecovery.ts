@@ -8,7 +8,7 @@ import { claudeConfigDirectory } from './claudeConfigDirectory';
 import { isRecord } from './fileUndoPlan';
 import { isValidSessionId } from './historyEntrypoint';
 
-export type HistorySnapshot = { rows: Record<string, unknown>[]; title: string; archived?: boolean };
+export type HistorySnapshot = { rows: Record<string, unknown>[]; title: string; generated?: boolean; archived?: boolean };
 type Job = { requestId: string; generation: number; startup: boolean; messageCount: number };
 type Status = 'unloaded' | 'loading' | 'cancelled' | 'timeout' | 'missing' | 'failed' | 'loaded';
 const preferences = new Map([
