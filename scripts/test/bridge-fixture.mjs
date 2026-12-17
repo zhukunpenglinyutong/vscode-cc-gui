@@ -43,6 +43,7 @@ export function bridgeFixture(cwd, window = {}, workspace = {}) {
 export function mockVscode(cwd) {
   const subscribe = () => ({ dispose() {} });
   return {
+    ConfigurationTarget: { Workspace: 2 },
     workspace: {
       workspaceFolders: [{ uri: { scheme: 'file', fsPath: cwd } }], textDocuments: [],
       getConfiguration: () => ({ get() {} }), onDidChangeConfiguration: subscribe,

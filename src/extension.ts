@@ -66,6 +66,9 @@ export function activate(context: vscode.ExtensionContext) {
       await vscode.commands.executeCommand('workbench.action.closeSidebar');
     }),
 
+    vscode.commands.registerCommand('ccGui.reviewMarkdownSelection', () => bridge.reviews.comment()),
+    vscode.commands.registerCommand('ccGui.exportMarkdownReview', () => bridge.reviews.exportDraft()),
+
     vscode.commands.registerCommand('ccGui.sendSelection', async () => {
       const editor = vscode.window.activeTextEditor;
       if (!editor) return;

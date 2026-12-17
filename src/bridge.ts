@@ -1,3 +1,4 @@
+import { MarkdownReviews } from './bridge/services/MarkdownReviews';
 import { notifyChat, playChatSound } from './bridge/services/ChatNotifications';
 import * as vscode from 'vscode';
 import * as path from 'path';
@@ -106,6 +107,15 @@ export class BridgeServer {
       }), () => this._settingsStore.getPermissionDialogTimeoutSeconds() * 1000,
       this._fileUndo, this._diffService, () => this._providerStore.isCodexLocalConfigAuthorized());
   }
+  private _reviews?: MarkdownReviews;
+  get reviews() {
+    return this._reviews ??= new MarkdownReviews(this._sessions, async (binding, id, signal) => {
+      const service = this._historyFor(binding.page.view);
+      return binding.provider === 'codex' ? service.readCodexPreview(this._codexHistory, binding, id, signal)
+        : service.readClaudePreview(id);
+    });
+  }
+
   private _nativeHistory?: CodexHistory;
   private get _codexHistory() {
     return this._nativeHistory ??= new CodexHistory(this._codex.call,
@@ -556,6 +566,7 @@ export class BridgeServer {
 
   private _release(binding: ChatBinding) {
     binding.cancelTransition?.();
+    this._reviews?.release(binding);
     this._native?.dispose(binding);
     this._stream?.release(binding);
     this._daemons.release(binding);
@@ -615,6 +626,8 @@ export class BridgeServer {
         return incoming.reply?.(false, 'missing_identity');
       }
       try {
+        const review = this.reviews.handle(incoming, binding);
+        if (review !== undefined) return incoming.reply?.(await review);
         if (incoming.event === 'load_' + binding.provider + '_history_page') {
           return incoming.reply?.(vscode.workspace.isTrusted && !!binding.turns?.earlier(binding, incoming.content));
         }

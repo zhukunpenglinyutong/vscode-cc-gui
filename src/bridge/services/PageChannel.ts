@@ -54,6 +54,7 @@ export class PageChannel {
   }
 
   get view() { return this.target; }
+  get bindingGeneration() { return this.generation; }
 
   beginTurn(id: string) {
     this.turnId = id;

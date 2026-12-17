@@ -64,9 +64,11 @@ export function HistoryItemActions({
                   <span className="codicon codicon-arrow-swap" />{t('history.convertButton')}
                 </Menu.Item>
               )}
-              <Menu.Item onClick={() => onExport(sessionId, title)}>
+              </>}
+              {!session.requiresCwdConfirmation && <Menu.Item onClick={() => onExport(sessionId, title)}>
                 <span className="codicon codicon-arrow-down" />{t('history.exportSession')}
-              </Menu.Item>
+              </Menu.Item>}
+              {!window.__ccguiPageState && <>
               <Menu.Separator />
               <Menu.Item className="history-delete-btn" disabled={session.running}
                 title={session.running ? t('history.sessionInUse') : undefined} onClick={() => onDelete(sessionId)}>

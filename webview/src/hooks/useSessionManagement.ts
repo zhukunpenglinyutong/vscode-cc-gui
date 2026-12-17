@@ -583,7 +583,8 @@ export function useSessionManagement({
       title,
       provider: session?.provider || currentProvider || 'claude',
     });
-    sendBridgeEvent('export_session', exportData);
+    if (window.__ccguiRequest) void window.__ccguiRequest('export_session:' + exportData);
+    else sendBridgeEvent('export_session', exportData);
   }, [currentProvider]);
 
   // Toggle favorite status

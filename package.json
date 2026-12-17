@@ -123,6 +123,17 @@
         "category": "%ccGui.command.category%"
       },
       {
+        "command": "ccGui.reviewMarkdownSelection",
+        "title": "%ccGui.command.reviewMarkdownSelection.title%",
+        "category": "%ccGui.command.category%",
+        "enablement": "config.ccGui.markdownReview.enabled && editorLangId == markdown && editorHasSelection"
+      },
+      {
+        "command": "ccGui.exportMarkdownReview",
+        "title": "%ccGui.command.exportMarkdownReview.title%",
+        "category": "%ccGui.command.category%"
+      },
+      {
         "command": "ccGui.sendSelection",
         "title": "%ccGui.command.sendSelection.title%",
         "category": "%ccGui.command.category%"
@@ -174,6 +185,11 @@
         }
       ],
       "editor/context": [
+        {
+          "command": "ccGui.reviewMarkdownSelection",
+          "when": "config.ccGui.markdownReview.enabled && editorLangId == markdown && editorHasSelection",
+          "group": "ccGui@0"
+        },
         {
           "command": "ccGui.sendSelection",
           "when": "editorHasSelection",
@@ -243,6 +259,12 @@
     "configuration": {
       "title": "%ccGui.configuration.title%",
       "properties": {
+        "ccGui.markdownReview.enabled": {
+          "type": "boolean",
+          "scope": "window",
+          "default": true,
+          "description": "%ccGui.configuration.markdownReview.enabled.description%"
+        },
         "ccGui.claudeConfigDir": {
           "type": "string",
           "scope": "machine",

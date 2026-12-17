@@ -2,6 +2,9 @@
 // the document counter survives a page reload, never a pending send/decision.
 export const callbackNames = [
   '__onBrowseSoundResult',
+  'addArtifactReview',
+  'setArtifactReviewTarget',
+  'setMarkdownReviewConfig',
   'addErrorMessage',
   'addToast',
   'agentImportPreviewResult',
