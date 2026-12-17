@@ -18,12 +18,14 @@ function seedProviders(home) {
   writeFileSync(join(home, '.codex/config.toml'), '# keep this comment\n[features]\nkeep_me = true\n');
 }
 
-function seedSession(home, cwd, sessionId, content) {
+export function seedSession(home, cwd, sessionId, rows) {
   const directory = join(home, '.claude/projects', cwd.replace(/[^a-zA-Z0-9]/g, '-'));
   mkdirSync(directory, { recursive: true });
   const file = join(directory, sessionId + '.jsonl');
-  writeFileSync(file, JSON.stringify({ type: 'user', sessionId, cwd, entrypoint: 'claude-vscode',
-    timestamp: new Date().toISOString(), message: { role: 'user', content } }) + '\n');
+  const items = typeof rows === 'string' ? [{ type: 'user', timestamp: new Date().toISOString(),
+    message: { role: 'user', content: rows } }] : rows;
+  writeFileSync(file, items.map(item => JSON.stringify({ ...item, sessionId, cwd, entrypoint: 'claude-vscode' }))
+    .join('\n') + '\n', { flag: 'wx', mode: 0o600 });
   return file;
 }
 
@@ -48,7 +50,7 @@ export function repairProfile() {
     seedSession(home, p, 'demo-reference', 'P reference to demo-target'),
   ];
   writeFileSync(join(root, 'data/User/settings.json'), JSON.stringify({
-    'extensions.autoUpdate': false, 'extensions.autoCheckUpdates': false,
+    'extensions.autoUpdate': false, 'extensions.autoCheckUpdates': false, 'git.autofetch': false,
     'telemetry.telemetryLevel': 'off', 'update.mode': 'none', 'ccGui.nodePath': process.execPath,
   }));
   for (const name of ['one', 'two', 'three']) {

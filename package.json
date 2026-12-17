@@ -52,7 +52,8 @@
     "multi-agent"
   ],
   "activationEvents": [
-    "onStartupFinished"
+    "onStartupFinished",
+    "onWebviewPanel:ccGui.chatTab"
   ],
   "main": "./dist/extension.js",
   "icon": "media/icon.png",
@@ -310,6 +311,8 @@
     "try:repair": "node scripts/try-repair.mjs",
     "package:sessions": "node scripts/upstream/rollback.mjs sessions",
     "package:codex": "npm run package:preview -- ccgui-phase-d-preview.vsix",
+    "package:history": "npm run package:preview -- ccgui-phase-e-preview.vsix",
+    "try:history": "node scripts/try-repair.mjs --history",
     "try:codex": "node scripts/try-repair.mjs --codex",
     "try:preview": "node scripts/try-repair.mjs --preview",
     "try:sessions": "node scripts/try-repair.mjs --sessions"
