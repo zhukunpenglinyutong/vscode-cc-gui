@@ -7,6 +7,7 @@ import { claudeConfigOverride } from '../services/claudeConfigDirectory';
 import type { BridgeMessage } from '../types';
 import { callWindowArgs, callWindowFunction } from './helpers';
 import { rejectContextUsage } from './ContextUsageHandler';
+import { cliCatalogRequest } from './CliModelsHandler';
 
 const shared = new Set([
   'frontend_ready', 'create_new_session', 'create_new_tab', 'tab_loading_changed', 'tab_status_changed',
@@ -59,7 +60,7 @@ export function previewRoute(message: BridgeMessage, binding: ChatBinding, cli: 
   if (event === 'open_browser') return /^https?:\/\//i.test(content) ? 'dispatch' : false;
   if (cliOnly) {
     if (!trustedClaudeDirectory(binding.workspace, binding.cwd, vscode.workspace.isTrusted)) return false;
-    if (event === 'get_cli_models') return content === binding.provider ? 'dispatch' : false;
+    if (event === 'get_cli_models') return cliCatalogRequest(content)?.provider === binding.provider ? 'dispatch' : false;
     if (isSend(event)) return confirmed ? 'dispatch' : false;
     return trusted.has(event) && !['steerCapabilitiesRequest','steer_message','get_context_usage','plan_approval_response'].includes(event)
       ? 'dispatch' : false;

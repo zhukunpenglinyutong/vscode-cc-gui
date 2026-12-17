@@ -19,11 +19,18 @@ import {
 } from '../../components/ChatInputBox/types';
 import { isCliOnlyProvider } from './cliProviders';
 import { subscribeCodexIdentity } from '../../../../vscode-webview/codexIdentity';
+import { isRecord } from '../../../../vscode-webview/pageState';
 import { subscribeActiveProvider } from '../../utils/runtimeProviderCapabilities';
 import { type ClaudeModelMapping, writeClaudeModelMapping } from '../../utils/claudeModelMapping';
 import { getSessionClaudeModelCatalog, subscribeSessionClaudeModelCatalog } from '../../utils/sessionClaudeModelCatalog';
 
 type CliModelsByProvider = Record<string, ModelInfo[]>;
+interface PendingLoad {
+  provider: string;
+  requestId?: string;
+  binding?: number;
+  timer: ReturnType<typeof setTimeout>;
+}
 
 /** Java may never answer get_cli_models — don't leave the spinner on forever. */
 const CLI_MODELS_TIMEOUT_MS = 15_000;
@@ -159,7 +166,7 @@ export function useCliModels(currentProvider: string, scope: 'global' | 'session
     () => ({ ...replaceBuiltInsCache }),
   );
   const [errorByProvider, setErrorByProvider] = useState<Record<string, string>>(() => ({ ...errorsCache }));
-  const pendingLoadRef = useRef<{ provider: string; timer: ReturnType<typeof setTimeout> } | null>(null);
+  const pendingLoadRef = useRef<PendingLoad | null>(null);
   const nativeRequestRef = useRef<{ id: string; rows: unknown[]; cursors: Set<unknown> } | null>(null);
   const codexBindingRef = useRef<{ token: string; supplierId?: string } | null>(null);
 
@@ -192,16 +199,20 @@ export function useCliModels(currentProvider: string, scope: 'global' | 'session
     // Codex model metadata comes from the authorized app-server runtime. The
     // legacy channel-manager probe may read config/auth independently and is
     // therefore kept for the other CLI providers only.
+    const correlated = window.__ccguiPageState && isCliOnlyProvider(providerId);
+    const catalogId = correlated ? `models-${crypto.randomUUID()}` : undefined;
     if (providerId === 'codex') {
       beginCodexReasoningCapabilitiesLoad();
       const requestId = `models-${crypto.randomUUID()}`;
       nativeRequestRef.current = { id: requestId, rows: [], cursors: new Set() };
       sendBridgeEvent('codex_native_list_models', JSON.stringify({ requestId }));
     } else {
-      sendBridgeEvent('get_cli_models', providerId);
+      sendBridgeEvent('get_cli_models', catalogId ? JSON.stringify({ provider: providerId, requestId: catalogId }) : providerId);
     }
     pendingLoadRef.current = {
       provider: providerId,
+      requestId: catalogId,
+      binding: window.__ccguiBinding,
       timer: setTimeout(() => {
         pendingLoadRef.current = null;
         if (providerId === 'codex') {
@@ -220,19 +231,18 @@ export function useCliModels(currentProvider: string, scope: 'global' | 'session
   }, [clearPendingLoad, scope]);
 
   useEffect(() => {
-    const handler = (dataOrStr: string | { provider?: string; models?: unknown; roles?: unknown; success?: boolean; error?: string; defaultModel?: unknown; replaceBuiltInOptions?: unknown; modelMapping?: unknown }) => {
-      let payload: { provider?: string; models?: unknown; roles?: unknown; success?: boolean; error?: string; defaultModel?: unknown; replaceBuiltInOptions?: unknown; modelMapping?: unknown } | null = null;
-      if (typeof dataOrStr === 'string') {
-        try {
-          payload = JSON.parse(dataOrStr);
-        } catch {
-          return;
-        }
-      } else if (dataOrStr && typeof dataOrStr === 'object') {
-        payload = dataOrStr;
+    const handler = (dataOrStr: unknown) => {
+      let payload: unknown = dataOrStr;
+      if (typeof payload === 'string') {
+        try { payload = JSON.parse(payload); } catch { return; }
       }
-      if (!payload?.provider) return;
+      if (!isRecord(payload) || typeof payload.provider !== 'string' || !supportsDynamicModels(payload.provider)) return;
       const provider = payload.provider;
+      if (window.__ccguiPageState && (isCliOnlyProvider(provider) || payload.requestId !== undefined)) {
+        const pending = pendingLoadRef.current;
+        if (!pending?.requestId || payload.requestId !== pending.requestId || provider !== pending.provider
+          || pending.binding !== window.__ccguiBinding || typeof payload.success !== 'boolean') return;
+      }
       if (provider === 'claude' && scope === 'session') return;
       if (provider === 'claude' && payload.success !== false
         && payload.modelMapping && typeof payload.modelMapping === 'object' && !Array.isArray(payload.modelMapping)) {
@@ -369,6 +379,31 @@ export function useCliModels(currentProvider: string, scope: 'global' | 'session
       clearPendingLoad();
     };
   }, [clearPendingLoad, scope]);
+
+  useEffect(() => {
+    if (!window.__ccguiPageState) return;
+    let interrupted: string | undefined;
+    const invalidate = () => {
+      const pending = pendingLoadRef.current;
+      if (!pending?.requestId) return;
+      interrupted = pending.provider;
+      clearPendingLoad();
+      setLoadingProvider(null);
+    };
+    // Wait for the new provider snapshot. The binding event itself still sees
+    // the previous provider, including when opening another session of the same CLI.
+    const resume = (event: Event) => {
+      if (!interrupted || !(event instanceof CustomEvent) || !isRecord(event.detail)) return;
+      if (event.detail.provider === interrupted) beginLoad(interrupted);
+      interrupted = undefined;
+    };
+    window.addEventListener('ccgui-binding', invalidate);
+    window.addEventListener('ccgui-cli-state', resume);
+    return () => {
+      window.removeEventListener('ccgui-binding', invalidate);
+      window.removeEventListener('ccgui-cli-state', resume);
+    };
+  }, [beginLoad, clearPendingLoad]);
 
   useEffect(() => {
     if (!supportsDynamicModels(currentProvider)) return;

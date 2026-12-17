@@ -30,21 +30,48 @@ export function cliCatalog(provider: string, stdout: string) {
     defaultModel: validCliModel(data.defaultModel) ? data.defaultModel : undefined };
 }
 
+export function cliCatalogRequest(content: string) {
+  try {
+    const request: unknown = JSON.parse(content);
+    if (!isRecord(request)) return;
+    const { provider, requestId } = request;
+    if (typeof provider === 'string' && isCliOnlyProvider(provider)
+      && typeof requestId === 'string' && /^models-[\w-]{1,80}$/.test(requestId)) {
+      return { provider, requestId };
+    }
+  } catch { /* Invalid requests must not launch a probe. */ }
+}
+
 export class CliModelsHandler implements BridgeHandler {
   readonly supportedEvents = ['get_cli_models'] as const;
+  private readonly pending = new WeakMap<BridgeMessage['webview'], AbortController>();
   constructor(private readonly context: BridgeContext) {}
 
-  async handle({ event, content: provider, webview }: BridgeMessage): Promise<boolean> {
-    if (event !== 'get_cli_models' || !isCliOnlyProvider(provider)
-      || provider !== this.context.callbacks.getActiveProvider(webview)) return false;
+  async handle({ event, content, webview }: BridgeMessage): Promise<boolean> {
+    const request = cliCatalogRequest(content);
+    if (event !== 'get_cli_models' || !request
+      || request.provider !== this.context.callbacks.getActiveProvider(webview)) return false;
+    const { provider, requestId } = request;
+    const controller = new AbortController();
+    const previous = this.pending.get(webview);
+    this.pending.set(webview, controller);
+    previous?.abort();
+    const reply = (catalog?: ReturnType<typeof cliCatalog>) => {
+      if (this.pending.get(webview) !== controller) return;
+      this.pending.delete(webview);
+      if (provider !== this.context.callbacks.getActiveProvider(webview)) return;
+      callWindowFunction(webview, 'setCliModels', catalog ? { ...catalog, requestId }
+        : { success: false, requestId, provider, error: 'CLI catalog unavailable. Check installation and login.', models: [] });
+    };
     const context = this.context.extensionContext;
-    const node = NodeDetector.find(context);
-    const fail = () => callWindowFunction(webview, 'setCliModels',
-      { success: false, provider, error: 'CLI catalog unavailable. Check installation and login.', models: [] });
     try {
+      const node = NodeDetector.find(context);
       const status = node && await probeCli(provider, node, context.extensionPath);
-      if (!node || !status || !status.path) { fail(); return false; }
-      if (provider !== this.context.callbacks.getActiveProvider(webview)) return false;
+      if (controller.signal.aborted) return false;
+      if (!node || !status || !status.path || provider !== this.context.callbacks.getActiveProvider(webview)) {
+        reply();
+        return false;
+      }
       const cwd = join(context.extensionPath, 'ai-bridge');
       const env = { ...process.env, ...(provider === 'dsh' && dshEnvironment({})), ...cliEnvironment(provider, status.path) };
       if (provider === 'omp') {
@@ -52,15 +79,13 @@ export class CliModelsHandler implements BridgeHandler {
         delete env.PI_CODING_AGENT_SESSION_DIR;
       }
       const child = execFile(node, [join(cwd, 'channel-manager.js'), provider, 'listModels'],
-        { cwd, env, timeout: 45000, windowsHide: true, maxBuffer: 4_000_000 }, (error, stdout) => {
-          const catalog = !error && cliCatalog(provider, stdout);
-          if (catalog) callWindowFunction(webview, 'setCliModels', catalog);
-          else fail();
+        { cwd, env, signal: controller.signal, timeout: 45000, windowsHide: true, maxBuffer: 4_000_000 }, (error, stdout) => {
+          reply(error ? undefined : cliCatalog(provider, stdout));
         });
       child.stdin?.end();
       return true;
     } catch {
-      fail();
+      reply();
       return false;
     }
   }
