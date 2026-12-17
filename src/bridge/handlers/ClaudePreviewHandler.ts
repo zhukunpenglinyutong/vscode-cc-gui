@@ -1,4 +1,5 @@
 import * as vscode from 'vscode';
+import { chatPreferenceEvents } from '../chatPreferences';
 import { isSend, type ChatBinding } from '../services/ChatSessions';
 import { canRequestUltracode, trustedClaudeDirectory } from '../services/ClaudeRuntime';
 import { claudeConfigOverride } from '../services/claudeConfigDirectory';
@@ -34,6 +35,8 @@ export function previewRoute(message: BridgeMessage, binding: ChatBinding, cli: 
   running: boolean): 'dispatch' | boolean {
   const { event, content, confirmed } = message;
   if (binding.provider !== 'claude' && binding.provider !== 'codex') return false;
+  if (chatPreferenceEvents.includes(event)) return confirmed ? 'dispatch' : false;
+  if (event === 'preview_local_image' || event === 'open_browser_external') return 'dispatch';
   if (binding.provider === 'codex') {
     if (event === 'set_provider') return content === 'codex';
     if (event === 'set_mode') return content === binding.mode;

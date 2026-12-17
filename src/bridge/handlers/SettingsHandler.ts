@@ -1,11 +1,15 @@
 import * as vscode from 'vscode';
+import { chatPreferenceEvents } from '../chatPreferences';
+import { ChatPreferences } from '../services/ChatPreferences';
 import { isRuntimeProvider } from '../../cli/cliTools';
 import { BridgeContext, BridgeHandler, BridgeMessage } from '../types';
 import { SettingsStore } from '../services/SettingsStore';
 import { callWindowArgs, callWindowFunction, parseJson, postJson, postRaw } from './helpers';
 
 export class SettingsHandler implements BridgeHandler {
+  private readonly chatPreferences = new ChatPreferences();
   readonly supportedEvents = [
+    ...chatPreferenceEvents,
     'set_provider',
     'set_model',
     'set_reasoning_effort',
@@ -49,8 +53,6 @@ export class SettingsHandler implements BridgeHandler {
     'clear_input_history',
     'get_sound_notification_config',
     'set_sound_notification_config',
-    'set_sound_notification_enabled',
-    'set_sound_only_when_unfocused',
     'set_selected_sound',
     'set_custom_sound_path',
     'test_sound',
@@ -71,10 +73,6 @@ export class SettingsHandler implements BridgeHandler {
     'set_enable_debug_log',
     'get_ai_title_generation_enabled',
     'set_ai_title_generation_enabled',
-    'get_ask_user_question_notification_enabled',
-    'set_ask_user_question_notification_enabled',
-    'get_task_completion_notification_enabled',
-    'set_task_completion_notification_enabled',
   ] as const;
 
   private readonly store: SettingsStore;
@@ -101,7 +99,13 @@ export class SettingsHandler implements BridgeHandler {
     return normalized;
   }
 
-  async handle({ event, content, webview }: BridgeMessage): Promise<boolean> {
+  async handle(message: BridgeMessage): Promise<boolean> {
+    const { event, content, webview } = message;
+    if (message.confirmed && chatPreferenceEvents.includes(event)) {
+      const accepted = await this.chatPreferences.handle(message, this.context.extensionContext.globalState);
+      if (!accepted) message.reply?.(false, 'invalid_chat_preference');
+      return true;
+    }
     switch (event) {
       case 'set_provider': {
         const provider = content.trim();

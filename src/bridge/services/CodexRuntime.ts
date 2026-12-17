@@ -1,3 +1,4 @@
+import { notifyChat } from './ChatNotifications';
 import { randomUUID } from 'crypto';
 import { mkdtempSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
@@ -359,6 +360,9 @@ export class CodexRuntime {
     binding.page.endTurn();
     binding.page.view.postMessage({type:'turn_changed', turnId:undefined});
     callWindowArgs(binding.page.view, 'showLoading', [false]);
+    if (result === true && this.sessions.request(op.id)?.phase === 'running') {
+      notifyChat(binding.webview, 'complete');
+    }
     this.sessions.finish(op.id);
     op.accepted?.(false);
     op.complete(result);

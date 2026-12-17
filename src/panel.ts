@@ -2,6 +2,8 @@ import * as vscode from 'vscode';
 import * as path from 'path';
 import * as fs from 'fs';
 import { webviewHtml } from './bridge/webviewHtml';
+import { registerChatSurface } from './bridge/services/ChatNotifications';
+import { chatDisplay } from './bridge/services/ChatPreferences';
 import { BridgeServer } from './bridge';
 import type { SessionTemplate } from './sessionTemplate';
 import { clampTitle, resolveTabTitle } from './panelHelpers';
@@ -32,6 +34,11 @@ export class CcGuiPanel implements vscode.WebviewViewProvider {
     const disposables = this._bindWebview(webviewView.webview);
     webviewView.webview.html = this._getHtml(webviewView.webview);
     disposables.push(
+      registerChatSurface(webviewView.webview, this.context.globalState, {
+        current: () => this.bridge.capturePage(webviewView.webview),
+        show: () => webviewView.show(false),
+        label: () => webviewView.viewType === 'ccGui.secondaryView' ? 'CC GUI · Secondary Side Bar' : 'CC GUI · Primary Side Bar',
+      }),
       webviewView.onDidChangeVisibility(() => {
         if (webviewView.visible) {
           this._activateWebview(webviewView.webview);
@@ -89,6 +96,11 @@ export class CcGuiPanel implements vscode.WebviewViewProvider {
     const initialTitle = panel.title;
     this.bridge.registerWebview(panel.webview, template, title => { panel.title = clampTitle(title || initialTitle); });
     const messageDisposables = this._bindWebview(panel.webview, panel);
+    messageDisposables.push(registerChatSurface(panel.webview, this.context.globalState, {
+      current: () => this.bridge.capturePage(panel.webview),
+      show: () => panel.reveal(panel.viewColumn, false),
+      label: () => panel.title,
+    }));
     panel.webview.html = this._getHtml(panel.webview, template);
     const viewStateDisposable = panel.onDidChangeViewState((event) => {
       if (event.webviewPanel.active) {
@@ -191,6 +203,7 @@ export class CcGuiPanel implements vscode.WebviewViewProvider {
     const uri = webview.asWebviewUri(vscode.Uri.joinPath(this.context.extensionUri, 'webview', 'dist'));
     const kind = vscode.window?.activeColorTheme?.kind;
     return webviewHtml(fs.readFileSync(indexPath, 'utf8'), uri.toString(), webview.cspSource, {
+      display: this.context.globalState && chatDisplay(this.context.globalState),
       panelId, template, ultracode: this.bridge.supportsUltracode?.(), language: this.bridge.getLanguageConfig(),
       dark: kind !== vscode.ColorThemeKind?.Light && kind !== vscode.ColorThemeKind?.HighContrastLight,
     });

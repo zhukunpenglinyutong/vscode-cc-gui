@@ -1,6 +1,9 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import * as vscode from 'vscode';
+import { requestObject } from '../services/chatRequest';
+import { trustedClaudeDirectory } from '../services/ClaudeRuntime';
+import { localImagePreview } from '../services/LocalImagePreview';
 import { BridgeContext, BridgeHandler, BridgeMessage } from '../types';
 import { callWindowArgs, callWindowFunction, parseJson, postJson } from './helpers';
 
@@ -8,6 +11,8 @@ export class FileHandler implements BridgeHandler {
   readonly supportedEvents = [
     'open_file',
     'open_browser',
+    'open_browser_external',
+    'preview_local_image',
     'save_json',
     'save_markdown',
     'refresh_file',
@@ -19,7 +24,8 @@ export class FileHandler implements BridgeHandler {
     'open_class',
   ] as const;
 
-  constructor(private readonly context: BridgeContext) {}
+  constructor(private readonly context: BridgeContext,
+    private readonly getDirectory: (webview: vscode.Webview) => string = () => context.getWorkspacePath()) {}
 
   async handle({ event, content, webview }: BridgeMessage): Promise<boolean> {
     switch (event) {
@@ -27,8 +33,17 @@ export class FileHandler implements BridgeHandler {
         await this.openFile(content);
         return true;
       case 'open_browser':
-        await vscode.env.openExternal(vscode.Uri.parse(content));
-        return true;
+      case 'open_browser_external':
+        return this.openExternal(content);
+      case 'preview_local_image': {
+        const data = requestObject(content);
+        if (typeof data?.requestId !== 'string' || !/^[\w-]{1,120}$/.test(data.requestId)) return false;
+        const directory = trustedClaudeDirectory(this.context.getWorkspacePath(),
+          this.getDirectory(webview), vscode.workspace.isTrusted);
+        const src = directory ? localImagePreview(directory, data.path) : null;
+        await webview.postMessage({ type: 'local_image_preview', requestId: data.requestId, src });
+        return !!src;
+      }
       case 'save_json':
         await this.saveFile(content, 'json', webview);
         return true;
@@ -77,6 +92,17 @@ export class FileHandler implements BridgeHandler {
         return true;
       default:
         return false;
+    }
+  }
+
+  private async openExternal(content: string) {
+    if (!/^https?:\/\//i.test(content) || /[\x00-\x20\\]/.test(content)) return false;
+    try {
+      const url = new URL(content);
+      if (url.username || url.password) return false;
+      return await vscode.env.openExternal(vscode.Uri.parse(url.href, true));
+    } catch {
+      return false;
     }
   }
 

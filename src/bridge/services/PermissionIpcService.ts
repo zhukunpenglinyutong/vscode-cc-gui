@@ -1,3 +1,4 @@
+import { notifyChat } from './ChatNotifications';
 import * as fs from 'fs';
 import * as path from 'path';
 import { tmpdir } from 'os';
@@ -305,7 +306,9 @@ export class PermissionIpcService implements vscode.Disposable {
     }
     this.flushUndeliveredCloseSignals(owner.webview);
     this.show(pending);
-    if (kind === 'askUserQuestion' && this.globalState.get('ccg.ask_user_question_notification_enabled', false)) {
+    if (this.requireScope) {
+      notifyChat(owner.webview, kind === 'askUserQuestion' ? 'question' : 'approval');
+    } else if (kind === 'askUserQuestion' && this.globalState.get('ccg.ask_user_question_notification_enabled', false)) {
       void vscode.window.showInformationMessage('AI is waiting for your answer (AskUserQuestion)');
     }
   }

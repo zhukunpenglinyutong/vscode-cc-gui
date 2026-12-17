@@ -5,6 +5,7 @@ import { pageBootstrap } from './pageBootstrap';
 
 interface PageSeed {
   panelId: string;
+  display?: { chatZoom?: number; fontSizeLevel?: number };
   language: LanguageConfigPayload;
   dark: boolean;
   ultracode?: boolean;
@@ -23,6 +24,7 @@ export function webviewHtml(index: string, uri: string, source: string, seed: Pa
   const bootstrap = `<meta http-equiv="Content-Security-Policy" content="${csp}">
     <script nonce="${nonce}">
       (function() {
+        window.__ccguiDisplay = ${serialize(seed.display ?? {})};
         window.__pendingLanguageConfig = ${serialize(language)};
         window.__INITIAL_IDE_THEME__ = ${serialize(dark ? 'dark' : 'light')};
         window.__ccguiUltracodeSupported = ${serialize(seed.ultracode === true)};

@@ -1,3 +1,4 @@
+import { notifyChat } from './ChatNotifications';
 import { randomUUID } from 'crypto';
 import { isDeepStrictEqual } from 'util';
 import { callWindowFunction } from '../handlers/helpers';
@@ -125,6 +126,7 @@ export class CodexInteractions {
     this.entries.set(entry.interactionKey,entry);
     entry.timer = setTimeout(() => this.expire(entry),this.timeout);
     this.deliver(entry);
+    notifyChat(this.binding.webview, method.endsWith('requestApproval') ? 'approval' : 'question');
   }
 
   // A child turn may be announced before the server has read its ancestry.
