@@ -1,4 +1,5 @@
 import { fork, type ChildProcess } from 'child_process';
+import { realpathSync } from 'fs';
 import { homedir } from 'os';
 import { join, isAbsolute } from 'path';
 import * as vscode from 'vscode';
@@ -47,6 +48,15 @@ function updateFor(raw: unknown) {
   return { phase, updated, sources: progress };
 }
 
+function profileRoot(path: string) {
+  if (!isAbsolute(path)) throw new Error('invalid_profile');
+  try { return realpathSync(path); }
+  catch {
+    // Keep missing or inaccessible paths distinct. Discovery reports unreadable sources.
+    return path;
+  }
+}
+
 export class UsageJobs {
   private readonly jobs = new Map<vscode.Webview,Job>();
   constructor(private readonly context: vscode.ExtensionContext) {}
@@ -61,8 +71,9 @@ export class UsageJobs {
       if (!execPath || !isAbsolute(execPath)) throw new Error('missing_node');
       const roots = {
         cache: join(this.context.globalStorageUri.fsPath,'usage'),
-        codex: codexConfigDirectory(), claude: claudeConfigDirectory(), gemini: join(homedir(),'.gemini'),
-        dsh: cliHistoryRoot('dsh'), opencode: cliHistoryRoot('opencode'),
+        codex: profileRoot(codexConfigDirectory()), claude: profileRoot(claudeConfigDirectory()),
+        gemini: profileRoot(join(homedir(),'.gemini')),
+        dsh: profileRoot(cliHistoryRoot('dsh')), opencode: profileRoot(cliHistoryRoot('opencode')),
       };
       const { HOME, USERPROFILE, SystemRoot, TMPDIR, TEMP, TMP, TZ, LANG } = process.env;
       const child = fork(join(this.context.extensionPath,'runtime/usage/job.mjs'),[],{

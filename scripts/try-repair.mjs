@@ -6,7 +6,7 @@ import { launchOptions } from './test/launch-options.mjs';
 import { sessionProfile } from './test/session-profile.mjs';
 import { repairProfile } from './test/repair-profile.mjs';
 
-const { cli, code, history: phaseE, codex, preview, sessions, legacy, vsix, installOnly } = launchOptions(process.argv.slice(2));
+const { settings, cli, code, history: phaseE, codex, preview, sessions, legacy, vsix, installOnly } = launchOptions(process.argv.slice(2));
 accessSync(code);
 accessSync(vsix);
 const profile = preview || sessions ? sessionProfile({ preview, legacy }) : repairProfile();
@@ -17,6 +17,11 @@ if (cli) {
   Object.assign(env, installCliF(env.HOME, cwd, legacy), { CCGUI_OFFLINE_CODEX_LATEST: '0.177.4' });
   console.log('Phase F · synthetic CLI fixtures only. Keep this terminal open for the loopback DSH host.');
   console.log('agy', env.CCGUI_AGY_VERSION, '· MiniMax', env.MINIMAX_BIN);
+}
+if (settings) {
+  const { seedSettings } = await import('./test/settings-profile.mjs');
+  seedSettings(env.HOME, cwd);
+  console.log('Phase G · offline usage 298 tokens, Claude 130 in / 25 out. Test imports from P only.');
 }
 if (phaseE) {
   console.log('Phase E · 72 turns each: phase-e-claude / phase-e-codex. Compare 42 and 43.');

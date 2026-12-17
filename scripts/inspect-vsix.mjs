@@ -19,6 +19,7 @@ async function inspectWebview(cwd) {
   const base = 'extension/webview/dist/';
   const files = new Set(entries.filter(file => file.startsWith(base)).map(file => file.slice(base.length)));
   let worker = false;
+  let report = false;
   for (const file of files) {
     if (!/\.(?:js|css|html)$/.test(file)) continue;
     const text = readFileSync(join(cwd, 'webview/dist', file), 'utf8');
@@ -29,6 +30,10 @@ async function inspectWebview(cwd) {
       throw new Error('Expected a local ESM entry');
     }
     if (file.endsWith('.js') && text.includes('new Worker(') && text.includes('new Blob(') && text.includes('createObjectURL')) worker = true;
+    if (file.endsWith('.js') && text.includes('usage_sync') && text.includes('new Worker(')) report = true;
+    if (file.endsWith('.js') && text.includes('JetBrains Marketplace') && text.includes('usage_export')) {
+      throw new Error('Unexpected marketplace on share sheet');
+    }
     const references = file.endsWith('.js') ? parse(text)[0].map(item => item.n).filter(Boolean)
       : [...text.matchAll(/(?:url\(["']?|(?:href|src)=")([^"')?#]+)/g)].map(match => match[1]);
     for (const name of references) {
@@ -37,7 +42,7 @@ async function inspectWebview(cwd) {
       if (!files.has(ref)) throw new Error('Unresolved resource ' + ref + ' from ' + file);
     }
   }
-  if (!worker || ![...files].some(f => f.endsWith('.png')) || ![...files].some(f => f.endsWith('.ttf'))) {
+  if (!report || !worker || ![...files].some(f => f.endsWith('.png')) || ![...files].some(f => f.endsWith('.ttf'))) {
     throw new Error('Missing inline worker, local image or font');
   }
 }
@@ -84,7 +89,8 @@ try {
     'history-pages-e.test.mjs', 'history-recovery-e.test.mjs', 'history-annotations-e.test.mjs',
     'repository-history-e.test.mjs', 'notifications-e.test.mjs', 'markdown-reviews-e.test.mjs',
     'history-profile-e.test.mjs', 'cli-runtime-acp-f.test.mjs', 'cli-runtime-once-f.test.mjs',
-    'cli-runtime-history-f.test.mjs', 'cli-runtime-controls-f.test.mjs', 'cli-runtime-agy-f.test.mjs', 'cli-updates-f.test.mjs']) {
+    'cli-runtime-history-f.test.mjs', 'cli-runtime-controls-f.test.mjs', 'cli-runtime-agy-f.test.mjs', 'cli-updates-f.test.mjs',
+    'session-suppliers-g.test.mjs', 'settings-profile-g.test.mjs']) {
     execFileSync(process.execPath, [resolve('scripts', suite), join(root, 'extension')], {
       cwd: root, timeout: 90000, stdio: 'inherit',
       env: { CCGUI_PACKAGED: join(root, 'extension'), HOME: join(root, 'home'), USERPROFILE: join(root, 'home'),

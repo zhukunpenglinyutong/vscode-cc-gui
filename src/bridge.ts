@@ -1,3 +1,5 @@
+import { ProviderBackupHandler } from './bridge/handlers/ProviderBackupHandler';
+import { HooksHandler } from './bridge/handlers/HooksHandler';
 import { MarkdownReviews } from './bridge/services/MarkdownReviews';
 import { notifyChat, playChatSound } from './bridge/services/ChatNotifications';
 import * as vscode from 'vscode';
@@ -213,6 +215,8 @@ export class BridgeServer {
   private readonly _runtimeContext: RuntimeContextService;
   private readonly _historyService: HistoryService;
   private readonly _scopedHistory = new WeakMap<ChatBinding, HistoryService>();
+  private _backups?: ProviderBackupHandler;
+  private _hooks?: HooksHandler;
   private _localUsage?: LocalUsageHandler;
   private readonly _usageStatistics: UsageStatisticsService;
   private readonly _claudePlanUsage: ClaudePlanUsageService;
@@ -640,6 +644,8 @@ export class BridgeServer {
   private _release(binding: ChatBinding) {
     binding.cancelTransition?.();
     this._localUsage?.release(binding.page.view);
+    this._backups?.release(binding.page.view);
+    this._hooks?.release(binding.page.view);
     this._reviews?.release(binding);
     if (this._preview && isCliOnlyProvider(binding.provider)) this._historyFor(binding.page.view).cli.invalidate(binding.page.view);
     this._cliModels?.release(binding.page.view);
@@ -695,7 +701,11 @@ export class BridgeServer {
     if (message.type === 'page_open') {
       const previous = binding.page.view;
       this._sessions.open(binding, message.epoch);
-      if (previous !== binding.page.view) this._localUsage?.release(previous);
+      if (previous !== binding.page.view) {
+        this._localUsage?.release(previous);
+        this._backups?.release(previous);
+        this._hooks?.release(previous);
+      }
       if (this._preview && isCliOnlyProvider(binding.provider) && previous !== binding.page.view) {
         this._cliModels?.release(previous);
         this._scopedHistory.get(binding)?.cli.invalidate(previous);
@@ -709,6 +719,9 @@ export class BridgeServer {
         return incoming.reply?.(false, 'missing_identity');
       }
       try {
+        const settingAction = (this._backups ??= new ProviderBackupHandler(this._providerStore)).handle(incoming, binding)
+          ?? (this._hooks ??= new HooksHandler(this.context)).handle(incoming, binding);
+        if (settingAction !== undefined) return incoming.reply?.(await settingAction);
         const usage = (this._localUsage ??= new LocalUsageHandler(this.context)).handle(incoming);
         if (usage !== undefined) return incoming.reply?.(await usage);
         if (incoming.event === 'get_session_suppliers' || incoming.event === 'set_session_supplier') {

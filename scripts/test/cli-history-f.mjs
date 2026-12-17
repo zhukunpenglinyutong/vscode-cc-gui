@@ -16,7 +16,7 @@ function field(index, data) {
   return Buffer.concat([Buffer.from(tag < 128 ? [tag] : [128 + tag % 128, tag >> 7]), Buffer.from(length), bytes]);
 }
 
-function database(dir, file, schema, seed) {
+export function database(dir, file, schema, seed) {
   mkdirSync(dir, { recursive:true });
   const target = join(dir, file);
   if (wasm) {
@@ -115,10 +115,10 @@ export function installCliHistoryF(home, workspace) {
   const agy = '12345678-1234-4321-8321-' + key;
   database(join(home,'.gemini/antigravity-cli/conversations'),agy+'.db',`
     CREATE TABLE trajectory_metadata_blob (id INTEGER PRIMARY KEY, data BLOB);
-    CREATE TABLE steps (idx INTEGER PRIMARY KEY, step_type INTEGER, status INTEGER, step_payload BLOB);
+    CREATE TABLE steps (idx INTEGER PRIMARY KEY, step_type INTEGER, status INTEGER, step_payload BLOB, metadata BLOB);
   `, db => {
     db.prepare('INSERT INTO trajectory_metadata_blob VALUES(1,?)').run(field(7,pathToFileURL(workspace).href));
-    const add = db.prepare('INSERT INTO steps VALUES(?,?,3,?)');
+    const add = db.prepare('INSERT INTO steps(idx,step_type,status,step_payload) VALUES(?,?,3,?)');
     add.run(0,14,field(19,field(2,title('Antigravity'))));
     add.run(1,15,field(20,Buffer.concat([field(1,'offline response'),field(3,'thinking')])));
   });
