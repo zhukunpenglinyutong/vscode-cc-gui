@@ -1,7 +1,7 @@
 import * as vscode from 'vscode';
 import { chatPreferenceEvents } from '../chatPreferences';
 import { ChatPreferences } from '../services/ChatPreferences';
-import { isRuntimeProvider } from '../../cli/cliTools';
+import { getCliToolDefinition, isRuntimeProvider } from '../../cli/cliTools';
 import { BridgeContext, BridgeHandler, BridgeMessage } from '../types';
 import { SettingsStore } from '../services/SettingsStore';
 import { callWindowArgs, callWindowFunction, parseJson, postJson, postRaw } from './helpers';
@@ -93,9 +93,8 @@ export class SettingsHandler implements BridgeHandler {
     if (normalized === 'autoEdit') {
       normalized = provider === 'omp' ? 'default' : 'acceptEdits';
     }
-    if (normalized === 'auto' && provider !== 'claude' && provider !== 'codex' && provider !== 'gemini') {
-      return 'default';
-    }
+    const cli = getCliToolDefinition(provider);
+    if (cli && !cli.modes.includes(normalized)) return 'default';
     return normalized;
   }
 

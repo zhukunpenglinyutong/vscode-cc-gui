@@ -10,7 +10,7 @@ export function cliEnvironment(id: CliToolId, path: string): NodeJS.ProcessEnv {
   return env;
 }
 
-export async function probeCli(id: CliToolId, node: string, extensionPath: string): Promise<CliToolStatus> {
+export async function probeCli(id: CliToolId, node: string, extensionPath: string, signal?: AbortSignal): Promise<CliToolStatus> {
   const tool = getCliToolDefinition(id);
   if (!tool) throw new Error('Unknown CLI');
   const base = { id, name: tool.displayName, binaryName: tool.binaryName };
@@ -21,7 +21,7 @@ export async function probeCli(id: CliToolId, node: string, extensionPath: strin
   if (override && !isAbsolute(override)) return failed('invalid_path');
   return new Promise(resolve => {
     execFile(node, [join(extensionPath, 'runtime/cli-probe.mjs'), id, override], {
-      cwd: extensionPath, timeout: 12000, windowsHide: true, maxBuffer: 65536,
+      signal, cwd: extensionPath, timeout: 12000, windowsHide: true, maxBuffer: 65536,
       env: { ...process.env, __AI_BRIDGE_ENV_PROBED: '1', PATH: dirname(node) + delimiter + process.env.PATH },
     }, (error, stdout) => {
       if (error) return resolve(failed(error.killed ? 'timeout' : 'probe_failed'));

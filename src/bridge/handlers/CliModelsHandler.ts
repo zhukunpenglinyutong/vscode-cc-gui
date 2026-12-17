@@ -47,6 +47,12 @@ export class CliModelsHandler implements BridgeHandler {
   private readonly pending = new WeakMap<BridgeMessage['webview'], AbortController>();
   constructor(private readonly context: BridgeContext) {}
 
+  release(view: BridgeMessage['webview']) {
+    const controller = this.pending.get(view);
+    this.pending.delete(view);
+    controller?.abort();
+  }
+
   async handle({ event, content, webview }: BridgeMessage): Promise<boolean> {
     const request = cliCatalogRequest(content);
     if (event !== 'get_cli_models' || !request
@@ -66,7 +72,7 @@ export class CliModelsHandler implements BridgeHandler {
     const context = this.context.extensionContext;
     try {
       const node = NodeDetector.find(context);
-      const status = node && await probeCli(provider, node, context.extensionPath);
+      const status = node && await probeCli(provider, node, context.extensionPath, controller.signal);
       if (controller.signal.aborted) return false;
       if (!node || !status || !status.path || provider !== this.context.callbacks.getActiveProvider(webview)) {
         reply();

@@ -61,5 +61,10 @@ test('F1 catalog subprocesses supersede only earlier queries on the same page', 
   queries[1].callback(new Error('private'));
   assert.deepEqual(results.map(({ name, requestId, success }) => [name, requestId, success]),
     [['a', 'models-2', true], ['b', 'models-b', false]]);
+  assert.equal(await load(a, 'models-3'), true);
+  handler.release(a);
+  assert.equal(queries[3].signal.aborted, true);
+  queries[3].callback(null, JSON.stringify({ success: true, models: [{ id: 'late' }] }));
+  assert.equal(results.length, 2);
   assert.doesNotMatch(JSON.stringify(results), /late|private|forged/);
 });

@@ -117,6 +117,7 @@ export class BridgeServer {
     return this._cliHandler ??= new CliSessionHandler(this.context, this._sessions, this._cli,
       binding => this._daemons.release(binding));
   }
+  private _cliModels?: CliModelsHandler;
   private _cliUpdates?: CliUpdateHandler;
   private _native?: CodexRuntime;
   private get _codex() {
@@ -579,7 +580,8 @@ export class BridgeServer {
     dispatcher.register(new SkillHandler(bridgeContext));
     dispatcher.register(new DependencyHandler(bridgeContext));
     dispatcher.register(new CliStatusHandler(bridgeContext));
-    dispatcher.register(new CliModelsHandler(bridgeContext));
+    this._cliModels = new CliModelsHandler(bridgeContext);
+    dispatcher.register(this._cliModels);
     dispatcher.register(new DshHostHandler(bridgeContext));
     this._log.appendLine(`[BRIDGE] Registered ${dispatcher.getHandlerCount()} modular handlers`);
     return dispatcher;
@@ -625,6 +627,7 @@ export class BridgeServer {
     binding.cancelTransition?.();
     this._reviews?.release(binding);
     if (this._preview && isCliOnlyProvider(binding.provider)) this._historyFor(binding.page.view).cli.invalidate(binding.page.view);
+    this._cliModels?.release(binding.page.view);
     this._cliRuntime?.release(binding);
     this._native?.dispose(binding);
     this._stream?.release(binding);
@@ -678,6 +681,7 @@ export class BridgeServer {
       const previous = binding.page.view;
       this._sessions.open(binding, message.epoch);
       if (this._preview && isCliOnlyProvider(binding.provider) && previous !== binding.page.view) {
+        this._cliModels?.release(previous);
         this._scopedHistory.get(binding)?.cli.invalidate(previous);
       }
       return;
