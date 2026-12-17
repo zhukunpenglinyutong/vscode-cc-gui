@@ -80,10 +80,15 @@ try {
   await smokeTest(root);
   for (const suite of ['runtime-c-integration.test.mjs', 'history-c.test.mjs', 'steer-history-c.test.mjs', 'test/packaged-panels.mjs',
     'codex-runtime-d.test.mjs', 'codex-interactions-d.test.mjs', 'codex-modes-integration-d.test.mjs',
-    'codex-catalog-integration-d.test.mjs', 'codex-history-d.test.mjs']) {
+    'codex-catalog-integration-d.test.mjs', 'codex-history-d.test.mjs',
+    'history-pages-e.test.mjs', 'history-recovery-e.test.mjs', 'history-annotations-e.test.mjs',
+    'repository-history-e.test.mjs', 'notifications-e.test.mjs', 'markdown-reviews-e.test.mjs',
+    'history-profile-e.test.mjs']) {
     execFileSync(process.execPath, [resolve('scripts', suite), join(root, 'extension')], {
       cwd: root, timeout: 90000, stdio: 'inherit',
-      env: { CCGUI_PACKAGED: join(root, 'extension'), HOME: join(root, 'home'), USERPROFILE: join(root, 'home'), TMPDIR: root, PATH: process.env.PATH },
+      env: { CCGUI_PACKAGED: join(root, 'extension'), HOME: join(root, 'home'), USERPROFILE: join(root, 'home'),
+        CODEX_HOME: join(root, 'home/.codex'), CLAUDE_CONFIG_DIR: join(root, 'home/.claude'),
+        TMPDIR: root, PATH: process.env.PATH },
     });
   }
   console.log('Verified', entries.length, 'entries, sql.js WASM and bridge heartbeat');

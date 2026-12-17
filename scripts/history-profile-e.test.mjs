@@ -6,6 +6,26 @@ import { prepareProject } from './test/history-profile.mjs';
 import historyPeer from './test/native-history.cjs';
 import { activatePreview, openPage } from './test/runtime-c-host.mjs';
 
+async function verifySibling(page, provider, cwd) {
+  const set = value => page.send('set_session_git_repository_matching_enabled',
+    { sessionGitRepositoryMatchingEnabled: value });
+  const binding = page.binding();
+  assert.ok(await set(true));
+  assert.ok(await page.send('load_history_data', provider));
+  const { sessions } = JSON.parse(page.messages.findLast(m => m.type === 'history_data').content);
+  const linked = sessions.filter(row => row.requiresCwdConfirmation);
+  const sessionId = provider === 'codex' ? 'phase-e-worktree-codex' : 'phase-e-worktree';
+  assert.deepEqual(linked.map(row => row.sessionId), [sessionId]);
+  assert.equal(linked[0].cwd, cwd);
+  const read = () => page.send('read_repository_history', { provider, sessionId, cwd, requestId: 'sibling' });
+  assert.ok(await read());
+  const { rows } = page.messages.findLast(m => m.type === 'repository_history_page');
+  assert.match(rows[0].content, /E worktree/);
+  assert.equal(page.binding(), binding);
+  assert.ok(await set(false));
+  assert.equal(await read(), false);
+}
+
 async function readPages(page, provider) {
   const target = { provider, sessionId: 'phase-e-' + provider };
   assert.ok(await page.send('load_session', { ...target, transitionToken: 'load' }));
@@ -36,6 +56,7 @@ for (const provider of ['claude', 'codex']) {
     assert.ok(sessions.some(row => row.sessionId === 'phase-e-' + provider));
     assert.ok(sessions.every(row => !row.requiresCwdConfirmation));
     assert.doesNotMatch(JSON.stringify(sessions), /worktree|Q private|Q target/);
+    await verifySibling(page, provider, join(host.root, 'P-worktree'));
     const { recent, earlier } = await readPages(page, provider);
     const image = rows => {
       const prompts = rows.filter(row => row.type === 'user' && row.content === '继续');

@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { readFileSync, readdirSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { activatePreview, openPage } from './test/runtime-c-host.mjs';
+import { delayedReply } from './test/delayed-reply.mjs';
 
 const packaged = process.env.CCGUI_PACKAGED;
 const added = page => page.messages.filter(m => m.name === 'addArtifactReview').map(m => JSON.parse(m.args[0]));
@@ -275,19 +276,21 @@ test('the export deadline releases the slot and a late picker cannot write after
   const host = fixture(t);
   const page = await host.ready();
   const target = { provider: 'claude', sessionId: 'demo-target' };
-  let release;
-  const old = new Promise(done => { release = done; });
-  host.window.showSaveDialog = () => old;
+  const opened = delayedReply(), old = delayedReply();
+  host.window.showSaveDialog = () => {
+    opened.resolve();
+    return old.promise;
+  };
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const blocked = page.send('save_json', target);
-  await new Promise(resolve => setImmediate(resolve));
+  await opened.promise;
   t.mock.timers.tick(28_001);
   assert.equal(await blocked, false);
   assert.equal(page.messages.findLast(m => m.type === 'bridge_result').code, 'timeout');
   t.mock.timers.reset();
   host.window.showSaveDialog = async () => host.vscode.Uri.file(join(host.dir, 'new.json'));
   assert.ok(await page.send('save_json', target));
-  release(host.vscode.Uri.file(join(host.dir, 'old.json')));
+  old.resolve(host.vscode.Uri.file(join(host.dir, 'old.json')));
   await new Promise(resolve => setImmediate(resolve));
   assert.deepEqual(readdirSync(host.dir).filter(name => name.endsWith('.json')), ['new.json']);
 });
