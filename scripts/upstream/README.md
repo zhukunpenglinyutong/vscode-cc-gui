@@ -8,7 +8,7 @@
 
 ## 执行文档
 
-**A–D 已完成开发，E1–E7 已形成独立本地候选，等待人工验收。** 仅开放 Claude 和 Codex。见 [E 实现与实测](phases/05-history-chat.md#执行记录)、[20 步隔离自测](verify-history-chat.md)、[27 项协议及评审回执](v0.7-events.md#e-预览协议实测范围)、[D 执行记录](phases/04-codex.md#执行记录)、[离线手测及回退](verify-codex.md)、[24 项协议](v0.7-events.md#d-预览协议实测范围)、[固定来源与补丁](candidate/README.md)、[C 回退包](verify-claude-preview.md)、[B 双页验证](verify-sessions.md)和 [A 数据保护](phases/01-baseline.md#执行记录)。F–H 尚未开始。`lastVerified` 与 `lastPublished` 保持空值。
+**A–E 已完成开发，F1–F6 已形成独立候选，待人工验收。** F 保留 Claude 与 Codex，恢复八个 CLI 渠道并新增 Antigravity。见 [F 执行与验证](phases/06-cli-providers.md#执行记录)、[离线人工自测与回退](verify-cli-providers.md)、[F 的十项协议](v0.7-events.md#f-预览协议实测范围)、[E 实现与实测](phases/05-history-chat.md#执行记录)、[20 步隔离自测](verify-history-chat.md)、[27 项协议及评审回执](v0.7-events.md#e-预览协议实测范围)、[D 执行记录](phases/04-codex.md#执行记录)、[离线手测及回退](verify-codex.md)、[24 项协议](v0.7-events.md#d-预览协议实测范围)、[固定来源与补丁](candidate/README.md)、[C 回退包](verify-claude-preview.md)、[B 双页验证](verify-sessions.md)和 [A 数据保护](phases/01-baseline.md#执行记录)。G、H 尚未开始。`lastVerified` 与 `lastPublished` 保持空值。
 
 下文的差距、工期与初始实测保留为规划时的历史基准。当前安装和检查命令以 [跟版流程](sync.md) 与各阶段执行记录为准。
 
@@ -174,4 +174,4 @@ VS 的 27 个 Handler 声明了 213 个消息名，Java Handler 静态可识别 
 | 上游 UI 可移植性 | 在上游副本预生成版本，单跑 `vite build --base ./`，成功生成 ESM 入口与 128 个资源目录条目。证明可改资源基址打包，尚未证明新版能在 VS Code 内启动 |
 | 跟版工具 | 临时双仓库测试通过，实际重跑 0.5.6 → v0.7 和 v0.6.9 → v0.7。批删实验替换底层删除方法，未接触用户数据 |
 
-**尚未验证**真实 IDE 双页交互、打包后安装、Windows/Linux/WSL/SSH/容器、真实 CLI 登录、Java 全量测试和两端同时写配置。当时只产出审计、方案及只读工具。A–E 的后续结果见上方执行文档。后续测试要求见[跟版流程](sync.md)。
+**初始审计未验证**真实 IDE 双页交互、打包后安装、Windows/Linux/WSL/SSH/容器、真实 CLI 登录、Java 全量测试和两端同时写配置。当时只产出审计、方案及只读工具。A–F 的后续结果见上方执行文档。后续测试要求见[跟版流程](sync.md)。

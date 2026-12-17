@@ -1,8 +1,8 @@
 {
   "raw": "25c7d523a8d7352ca5e73f0e1436929015a6a1f7",
   "patched": {
-    "webview": "b244ae4a7c4bdec0e12c2946a8f30b3302b99413",
-    "ai-bridge": "636ab7767c53051c44fcf22ef2a6317e91138f8b"
+    "webview": "19d3d33aed4f9ed581f1166f4d382141d643a71b",
+    "ai-bridge": "7e5f3951a0a58370cb9d74e54a396bdec7b4689f"
   },
   "samples": {
     "path": "docs/opencode/samples/opencode-1.18.32",
@@ -75,7 +75,7 @@
         "webview/src/hooks/windowCallbacks/registerCallbacks/usageModeCallbacks.ts",
         "webview/src/useAppChatController.ts"
       ],
-      "tests": "chat、messageQueue、stream.integration、stream-c、steer-c、history-c、codex-runtime-d、codexModes、codexHistory、longHistory、historyAnnotations、historyPages",
+      "tests": "chat、messageQueue、stream.integration、stream-c、steer-c、history-c、codex-runtime-d、codexModes、codexHistory、longHistory、historyAnnotations、historyPages。F 复测 cliHistory、cli-runtime-history-f、cli、cliOptions、cli-models-f",
       "retireWhen": "上游支持有代次的确认、恢复、停止与插入协议"
     },
     {
@@ -89,7 +89,7 @@
         "webview/src/hooks/useModelProviderState.ts",
         "webview/src/hooks/useSessionSuppliers.ts"
       ],
-      "tests": "preview、chat、preview-host、session-profile、codexModes、codexCatalog",
+      "tests": "preview、chat、preview-host、session-profile、codexModes、codexCatalog。F 复测 cli、cliOptions、cli-models-f",
       "retireWhen": "按 D/F/G 各渠道适配进度拆掉对应开关"
     },
     {
@@ -114,7 +114,7 @@
         "webview/src/contexts/UIStateContext.tsx",
         "webview/src/useAppGlobalEffects.ts"
       ],
-      "tests": "preview、preview-host、runtime-provider、codex、codexModes、codexHistory、codexCatalog、chatInteraction.integration、interactions",
+      "tests": "preview、preview-host、runtime-provider、codex、codexModes、codexHistory、codexCatalog、chatInteraction.integration、interactions。F 复测 cliUpdates、cli-updates-f",
       "retireWhen": "E/G 恢复有权限校验及真实回执的操作，平台豁免保留"
     },
     {
@@ -125,7 +125,7 @@
         "ai-bridge/services/codex/codex-cli-probe.js",
         "ai-bridge/services/codex/persistent-codex-service.js"
       ],
-      "tests": "codex-cli-d、codex-catalog-integration-d、native-chat-real",
+      "tests": "codex-cli-d、codex-catalog-integration-d、native-chat-real。F 复测 cli-runtime-acp-f、cli-runtime-agy-f",
       "retireWhen": "上游支持 argv 探测输出和当前 CLI 登录态的只读额度查询"
     },
     {
@@ -137,7 +137,7 @@
         "webview/src/components/PermissionDialog.tsx",
         "webview/src/hooks/windowCallbacks/registerCallbacks/permissionCallbacks.ts"
       ],
-      "tests": "codex、chat、codex-interactions-d",
+      "tests": "codex、chat、codex-interactions-d。F 复测 cli、cliOptions、cli-models-f",
       "retireWhen": "上游按宿主能力隐藏渠道，并回传每次投递的令牌和序号"
     },
     {
@@ -148,7 +148,7 @@
         "webview/src/hooks/useCodexWorkspaceDiff.ts",
         "webview/src/hooks/useFileUndo.ts"
       ],
-      "tests": "codexModes、codex-modes-integration-d",
+      "tests": "codexModes、codex-modes-integration-d。F 复测 cli、cliOptions、cli-models-f",
       "retireWhen": "上游区分已选和实际权限，撤销等待 VS 会话匹配的结果"
     },
     {
@@ -161,7 +161,7 @@
         "webview/src/hooks/useCodexNativeCatalog.ts",
         "webview/src/hooks/useCodexPlanUsage.ts"
       ],
-      "tests": "codexCatalog、codex-catalog-d、codex-catalog-integration-d",
+      "tests": "codexCatalog、codex-catalog-d、codex-catalog-integration-d。F 复测 cli、cliOptions、cli-models-f",
       "retireWhen": "上游按 VS 绑定失效目录缓存，支持受保护 TOML 更新和失败重试"
     },
     {
@@ -173,7 +173,7 @@
         "webview/src/types/index.ts",
         "webview/src/utils/subagentResult.ts"
       ],
-      "tests": "codexHistory、codex-history-d、native-history-real、history-annotations-e、repository-history-e",
+      "tests": "codexHistory、codex-history-d、native-history-real、history-annotations-e、repository-history-e。F 复测 cliUpdates、cli-updates-f、cliHistory、cli-runtime-history-f",
       "retireWhen": "上游提供 VS 当前页的真实归档状态、子代理归属和空页续查"
     },
     {
@@ -188,7 +188,7 @@
         "webview/src/hooks/useWindowCallbacks.ts",
         "webview/src/types/startupHistory.ts"
       ],
-      "tests": "history-pages-e、history-recovery-e、longHistory、repositoryHistory、history-profile-e",
+      "tests": "history-pages-e、history-recovery-e、longHistory、repositoryHistory、history-profile-e。F 复测 cliHistory、cli-runtime-history-f",
       "retireWhen": "上游可绑定 VS 分页和呈现回执，区分空页恢复与活动会话，并隔离同仓只读列表"
     },
     {
@@ -213,8 +213,68 @@
         "webview/src/utils/fontSizePreference.ts",
         "webview/src/utils/requestLocalImage.ts"
       ],
-      "tests": "chat-interactions-e、notifications-e、interactions、markdownInteraction",
+      "tests": "chat-interactions-e、notifications-e、interactions、markdownInteraction。F 复测 cliUpdates、cli-updates-f",
       "retireWhen": "上游提供可注入的 VS 偏好存储和图片请求、按页通知，并可关闭 JCEF 手势"
+    },
+    {
+      "responsibility": "F1、F2、F5 常驻请求与审批归属",
+      "paths": [
+        "ai-bridge/services/gemini/persistent-agy-service.js",
+        "ai-bridge/services/grok/grok-acp-client.js",
+        "ai-bridge/services/grok/persistent-acp-service.js",
+        "ai-bridge/services/zcode/persistent-zcode-service.js"
+      ],
+      "tests": "cli-runtime-acp-f、cli-runtime-agy-f、cli-runtime-f",
+      "retireWhen": "上游按原生 turn 与请求校验迟到帧、模式与模型切换，ACP 失败时可拒绝退回 print"
+    },
+    {
+      "responsibility": "F3 原生日志与目录兼容",
+      "paths": [
+        "ai-bridge/services/gemini/stored-step-decoder.js",
+        "ai-bridge/services/opencode/models-service.js",
+        "ai-bridge/services/zcode/history-service.js"
+      ],
+      "tests": "cli-history-f、cli-routing-f、cli-runtime-history-f",
+      "retireWhen": "上游可直接导出步骤解码器、完整保留 OpenCode 标签并验证 ZCode 工作区与会话"
+    },
+    {
+      "responsibility": "F4 共享主机与单次请求",
+      "paths": [
+        "ai-bridge/channel-manager.js",
+        "ai-bridge/services/dsh/message-service.js",
+        "ai-bridge/services/dsh/supervisor.js",
+        "ai-bridge/services/omp/message-service.js"
+      ],
+      "tests": "cli-runtime-controls-f、cli-runtime-transport-f",
+      "retireWhen": "上游提供显式接收与取消，既有 DSH 预设冲突可拒绝且不自动关闭主机"
+    },
+    {
+      "responsibility": "F3 历史响应归属",
+      "paths": [
+        "webview/src/hooks/windowCallbacks/registerCallbacks/messageCallbacks.ts"
+      ],
+      "tests": "cliHistory、cli-runtime-history-f",
+      "retireWhen": "上游原生携带页面代次及列表请求号"
+    },
+    {
+      "responsibility": "F6 安装回执与说明",
+      "paths": [
+        "webview/src/components/CliUpdate/CliUpdateProvider.tsx",
+        "webview/src/components/CliUpdate/UpdateMenu.tsx"
+      ],
+      "tests": "cliUpdates、cli-updates-f",
+      "retireWhen": "上游支持 VS 的确认回执、版本变更检查与安装超时"
+    },
+    {
+      "responsibility": "F4、F5 会话选项与空闲回收",
+      "paths": [
+        "webview/src/components/ChatInputBox/selectors/ModelConfigDropdown.tsx",
+        "webview/src/components/settings/CliSection/GeminiIdleReapCard.tsx",
+        "webview/src/hooks/providers/cliState.ts",
+        "webview/src/hooks/providers/useOmpProvider.ts"
+      ],
+      "tests": "cliOptions、cli-routing-f、cli-runtime-controls-f、cli-runtime-agy-f",
+      "retireWhen": "上游提供可注入的会话选项确认与恢复接口，并可在聊天页配置空闲分钟"
     }
   ]
 }

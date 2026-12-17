@@ -22,6 +22,8 @@ node -e 'const r=require(process.argv[1]); console.log(r.refs); for (const [dir,
 printf '%s\n' "$out"
 ```
 
+**F 的审计实测**　固定上游未变，本地参数为 `6398e7c`。两个区间比对通过，0.5.6 起新增 73、移除 9，v0.6.9 起新增 13、移除 4。两个区间的当前声明均为共有 202、JetBrains 独有 91、VS 独有 29。静态解析能看到更新 Handler 的两项声明。其余八项在会话路由按渠道处理，仍会出现在静态差异中。实际归属与失败测试见 [F 消息表](v0.7-events.md#f-预览协议实测范围)。
+
 **E 的审计实测**　将 VS 参数换成 `4c288eb`，两个区间均通过。0.5.6 至 v0.7 的上游消息新增 73、移除 9，Java 350 条路径。v0.6.9 至 v0.7 新增 13、移除 4，Java 84 条路径。与 E 静态声明交集 200，JetBrains 独有 93、VS 独有 29。工具按指定提交的 blob 读取 SettingsHandler 的共享偏好表，识别限定格式的键名拼接，拒绝未审查的表达式，不执行项目代码。动态直连和本地替代另见 [E 协议](v0.7-events.md#e-预览协议实测范围)。
 
 后续将两个上游参数依次改为**上次已验收的完整 SHA**和**目标发布的完整 SHA**。VS 参数省略时使用当前 HEAD。来源必须能做祖先校验。浅克隆缺少对象时先在 CI 补全历史，分叉或重打标签时人工确认来源。不要把未完成的 0.5.6 移植写入正式验收记录。
@@ -115,6 +117,8 @@ node scripts/upstream/candidate/check-patches.mjs
 npm run check:baseline
 npm run package:history
 ```
+
+F 在独立导出执行 `npm run package:cli`，生成 `ccgui-phase-f-preview.vsix`。解包后执行 C–F 的宿主用例。当前与旧版分别执行 `npm run try:cli -- --install-only` 和 `npm run try:cli -- --legacy --install-only`。详见 [F 手测](verify-cli-providers.md)。需要重建 E 时使用第五阶段代码独立打包，保留已有原件。
 
 E 的 `package:history` 调用 `package:preview`，独立输出 `ccgui-phase-e-preview.vsix`。用 `npm run try:history -- --install-only` 做无界面安装，另加 `--legacy` 复核旧能力环境。见 [E 成品验证与性能](phases/05-history-chat.md#执行记录) 和 [手测](verify-history-chat.md)。D 的 `ccgui-phase-d-preview.vsix` 必须保留，若需重建，在 `4ac60ee` 的独立导出执行 `npm run package:codex`。C 的回退包从 `1b46f08` 独立导出，不能用 D 的源码重建 C。打包先执行 `npm run check`。已有包时用 `npm run package:preview -- ccgui-review.vsix` 指定未占用的本地文件名。当前使用 VS 自有的版本生成和构建入口。**不能原样执行上游的 Gradle 版本读取及资源拷贝**。同时补测依赖的实际运行位置，区分 CI 的 Node、Extension Host 内置 Node、用户配置的外部 Node。
 
