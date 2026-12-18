@@ -14,6 +14,7 @@ export class CcGuiPanel implements vscode.WebviewViewProvider {
   private readonly _sidebarDisposables = new Map<vscode.WebviewView, vscode.Disposable[]>();
   private _activeWebview?: vscode.Webview;
   private _activePanel?: vscode.WebviewPanel;
+  private _sidePanel?: vscode.WebviewPanel;
   private _tabCounter = 0;
 
   constructor(
@@ -83,13 +84,28 @@ export class CcGuiPanel implements vscode.WebviewViewProvider {
     return undefined;
   }
 
+  openChatBeside(): void {
+    if (this._sidePanel) {
+      // Joining groups can leave the side chat in the first column with the user's files.
+      const column = this._sidePanel.viewColumn;
+      this._sidePanel.reveal(column === vscode.ViewColumn.One ? vscode.ViewColumn.Beside : column, false);
+      return;
+    }
+    this._sidePanel = this._createChatTab(vscode.ViewColumn.Beside, this._activeWebview);
+  }
+
   openChatTab(title?: string, template?: SessionTemplate, source = this._activeWebview): void {
-    // Keep new chat tabs in the current chat's editor group when available.
-    const viewColumn = this._activePanel?.viewColumn ?? vscode.ViewColumn.Active;
     if (template && template.provider !== 'claude') {
       void vscode.window.showWarningMessage('Choose a Claude template for this preview.');
       return;
     }
+    const viewColumn = this._activePanel?.viewColumn ?? vscode.ViewColumn.Active;
+    this._createChatTab(viewColumn, source, title, template);
+  }
+
+  private _createChatTab(
+    viewColumn: vscode.ViewColumn, source?: vscode.Webview, title?: string, template?: SessionTemplate
+  ): vscode.WebviewPanel {
     const panel = vscode.window.createWebviewPanel(
       'ccGui.chatTab',
       this._tabTitle(title),
@@ -97,6 +113,7 @@ export class CcGuiPanel implements vscode.WebviewViewProvider {
       { ...this._webviewOptions(), retainContextWhenHidden: true }
     );
     this._bindTab(panel, { template, source });
+    return panel;
   }
 
   private _bindTab(panel: vscode.WebviewPanel, { template, state, source }: {
@@ -119,6 +136,7 @@ export class CcGuiPanel implements vscode.WebviewViewProvider {
       }
     });
     const disposeDisposable = panel.onDidDispose(() => {
+      if (this._sidePanel === panel) this._sidePanel = undefined;
       messageDisposables.forEach((disposable) => disposable.dispose());
       viewStateDisposable.dispose();
       disposeDisposable.dispose();

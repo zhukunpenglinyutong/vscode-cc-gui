@@ -16,7 +16,7 @@ exports.run = async function () {
   for (const { command } of commands) assert.ok(registered.has(command), command);
 
   if (process.env.CCGUI_TEST_CANDIDATE === 'yes') {
-    assert.equal(commands.length, 15);
+    assert.equal(commands.length, 16);
     assert.deepEqual(commands.filter(c => c.enablement === 'false').map(c => c.command).sort(),
       ['ccGui.generateCommitMessage', 'ccGui.runSetupWizard']);
     await vscode.commands.executeCommand('ccGui.openPanel');
@@ -28,16 +28,19 @@ exports.run = async function () {
     await vscode.commands.executeCommand('ccGui.sendFilePath', doc.uri);
     await vscode.commands.executeCommand('ccGui.quickFixWithClaude',
       { uri:doc.uri, diagnostic:new vscode.Diagnostic(editor.selection, 'offline check') });
-    await vscode.commands.executeCommand('ccGui.newSession');
+    const titleAction = extension.packageJSON.contributes.menus['editor/title']
+      .find(item => item.command === 'ccGui.openChatBeside');
+    await vscode.commands.executeCommand(titleAction.command);
     await new Promise((accept, reject) => {
       const subscription = vscode.window.tabGroups.onDidChangeTabs(check);
       const timeout = setTimeout(() => {
         subscription.dispose();
-        reject(new Error('No chat tab'));
+        reject(new Error('No chat tab beside the open file'));
       }, 15000);
       function check() {
-        if (vscode.window.tabGroups.all.some(group => group.tabs.some(tab =>
-          tab.input instanceof vscode.TabInputWebview && tab.input.viewType.includes('ccGui.chatTab')))) {
+        const side = vscode.window.tabGroups.all.find(group => group.viewColumn === vscode.ViewColumn.Two);
+        const input = side?.activeTab?.input;
+        if (input instanceof vscode.TabInputWebview && input.viewType.includes('ccGui.chatTab')) {
           clearTimeout(timeout);
           subscription.dispose();
           accept();
@@ -45,6 +48,7 @@ exports.run = async function () {
       }
       check();
     });
+    assert.ok(vscode.window.visibleTextEditors.some(item => item.document === doc && item.viewColumn === vscode.ViewColumn.One));
   }
   fs.writeFileSync(path.join(root, 'result.json'), JSON.stringify({
     host: vscode.version, node: process.versions.node, commands: commands.length, version: extension.packageJSON.version,

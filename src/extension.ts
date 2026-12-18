@@ -37,6 +37,10 @@ export function activate(context: vscode.ExtensionContext) {
       await vscode.commands.executeCommand('ccGui.mainView.focus');
     }),
 
+    vscode.commands.registerCommand('ccGui.openChatBeside', () => {
+      panel.openChatBeside();
+    }),
+
     vscode.commands.registerCommand('ccGui.newSession', () => {
       panel.openChatTab();
     }),

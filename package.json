@@ -94,6 +94,11 @@
       {
         "command": "ccGui.openPanel",
         "title": "%ccGui.command.openPanel.title%",
+        "category": "%ccGui.command.category%"
+      },
+      {
+        "command": "ccGui.openChatBeside",
+        "title": "%ccGui.command.openChatBeside.title%",
         "category": "%ccGui.command.category%",
         "icon": "media/icon-editor.svg"
       },
@@ -178,7 +183,7 @@
     "menus": {
       "editor/title": [
         {
-          "command": "ccGui.openPanel",
+          "command": "ccGui.openChatBeside",
           "group": "navigation@100"
         }
       ],
