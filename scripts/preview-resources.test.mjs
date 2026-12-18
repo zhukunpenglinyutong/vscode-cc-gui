@@ -22,80 +22,62 @@ test('the editor opens CC GUI with a color icon independent of the sidebar masks
   }
 });
 
-function editorHost(t) {
+function editorHost(t, version = '1.106.0') {
   const { bridge, vscode, commands } = activatePreview(t);
-  const tabs = [], focused = [], reveals = [];
+  const tabs = [], focused = [];
   const subscribe = () => ({ dispose() {} });
-  vscode.ViewColumn = { Active: -1, Beside: -2, One: 1, Two: 2 };
+  vscode.version = version;
   vscode.commands.executeCommand = command => focused.push(command);
   vscode.window.createWebviewPanel = (viewType, title, placement) => {
-    let close;
     const tab = {
-      viewType, title, placement, viewColumn: tabs.length ? vscode.ViewColumn.Two : vscode.ViewColumn.One,
+      viewType, title, placement,
       webview: {
         asWebviewUri: () => 'https://test.invalid', cspSource: 'https://test.invalid',
         postMessage() {}, onDidReceiveMessage: subscribe,
       },
-      onDidChangeViewState: subscribe,
-      onDidDispose(listener) { close = listener; return subscribe(); },
-      dispose: () => close(),
-      reveal: (column, preserveFocus) => reveals.push([tab.title, column, preserveFocus]),
+      onDidChangeViewState: subscribe, onDidDispose: subscribe,
     };
     tabs.push(tab);
     return tab;
   };
-  return { bridge, vscode, commands, tabs, focused, reveals, openBeside: commands.get(titleCommand) };
+  return { bridge, vscode, commands, tabs, focused, openBeside: commands.get(titleCommand) };
 }
 
-test('the editor title opens and reuses a side chat independently of the current tab and sidebar', async t => {
-  const { bridge, vscode, commands, tabs, focused, reveals, openBeside } = editorHost(t);
+test('the editor title focuses the secondary sidebar without opening another editor tab', async t => {
+  const { bridge, vscode, commands, tabs, focused, openBeside } = editorHost(t);
+  const secondary = manifest.contributes.views['cc-gui-secondary'].find(view => view.type === 'webview');
+  await openBeside();
+  assert.equal(tabs.length, 0);
   commands.get('ccGui.newSession')();
   const [center] = tabs;
   const original = bridge._sessions.get(center.webview);
   assert.equal(center.placement.viewColumn, vscode.ViewColumn.Active);
   await openBeside();
-  assert.equal(tabs.length, 2);
-  const side = tabs[1];
-  assert.equal(side.viewType, 'ccGui.chatTab');
-  assert.deepEqual(side.placement, { viewColumn: vscode.ViewColumn.Beside, preserveFocus: false });
-  const session = bridge._sessions.get(side.webview);
-  assert.notEqual(session.panelId, original.panelId);
-  await openBeside();
-  assert.equal(tabs.length, 2);
-  assert.deepEqual(reveals, [[side.title, side.viewColumn, false]]);
-  assert.equal(bridge._sessions.get(side.webview), session);
-  assert.deepEqual(focused, []);
-
-  side.dispose();
-  assert.equal(bridge._sessions.get(side.webview), undefined);
-  await openBeside();
-  assert.equal(tabs[2].placement.viewColumn, vscode.ViewColumn.Beside);
+  assert.deepEqual(focused, [secondary.id + '.focus', secondary.id + '.focus']);
+  assert.equal(tabs.length, 1);
   assert.equal(bridge._sessions.get(center.webview), original);
   await commands.get('ccGui.openPanel')();
-  assert.deepEqual(focused, ['ccGui.mainView.focus']);
+  assert.equal(focused.at(-1), 'ccGui.mainView.focus');
 });
 
-test('a failed side split keeps the current session and allows another click', async t => {
-  const { bridge, vscode, commands, tabs, focused, openBeside } = editorHost(t);
+test('the title uses the primary sidebar on hosts without secondary sidebar contributions', async t => {
+  const { tabs, focused, openBeside } = editorHost(t, '1.105.1');
+  await openBeside();
+  assert.deepEqual(focused, ['ccGui.mainView.focus']);
+  assert.equal(tabs.length, 0);
+});
+
+test('a failed sidebar focus preserves the current chat and allows retry without splitting', async t => {
+  const { bridge, vscode, commands, tabs, focused, openBeside } = editorHost(t, '1.151.0-insider');
   commands.get('ccGui.newSession')();
   const original = bridge._sessions.get(tabs[0].webview);
-  t.mock.method(vscode.window, 'createWebviewPanel', () => { throw new Error('Split failed'); }, { times: 1 });
-  await assert.rejects(async () => openBeside(), /Split failed/);
+  t.mock.method(vscode.commands, 'executeCommand', async () => { throw new Error('Focus failed'); }, { times: 1 });
+  await assert.rejects(async () => openBeside(), /side bar/i);
   assert.equal(bridge._sessions.get(tabs[0].webview), original);
   assert.deepEqual(focused, []);
   await openBeside();
-  assert.equal(tabs[1].placement.viewColumn, vscode.ViewColumn.Beside);
-});
-
-test('after joining editor groups the icon moves the same chat back to the side', async t => {
-  const { vscode, commands, tabs, reveals, openBeside } = editorHost(t);
-  commands.get('ccGui.newSession')();
-  await openBeside();
-  const side = tabs[1];
-  side.viewColumn = vscode.ViewColumn.One;
-  await openBeside();
-  assert.deepEqual(reveals, [[side.title, vscode.ViewColumn.Beside, false]]);
-  assert.equal(tabs.length, 2);
+  assert.deepEqual(focused, ['ccGui.secondaryView.focus']);
+  assert.equal(tabs.length, 1);
 });
 
 function previewPanel() {

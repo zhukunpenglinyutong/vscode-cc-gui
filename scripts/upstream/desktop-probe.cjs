@@ -20,7 +20,6 @@ exports.run = async function () {
     assert.deepEqual(commands.filter(c => c.enablement === 'false').map(c => c.command).sort(),
       ['ccGui.generateCommitMessage', 'ccGui.runSetupWizard']);
     await vscode.commands.executeCommand('ccGui.openPanel');
-    if (process.env.CCGUI_DESKTOP_UI !== '1') await vscode.commands.executeCommand('ccGui.secondaryView.focus');
     const doc = await vscode.workspace.openTextDocument(path.join(root, 'P', 'one.js'));
     const editor = await vscode.window.showTextDocument(doc);
     editor.selection = new vscode.Selection(0, 0, 1, 0);
@@ -30,24 +29,14 @@ exports.run = async function () {
       { uri:doc.uri, diagnostic:new vscode.Diagnostic(editor.selection, 'offline check') });
     const titleAction = extension.packageJSON.contributes.menus['editor/title']
       .find(item => item.command === 'ccGui.openChatBeside');
+    const groups = vscode.window.tabGroups.all;
+    const tabs = groups.flatMap(group => group.tabs);
     await vscode.commands.executeCommand(titleAction.command);
-    await new Promise((accept, reject) => {
-      const subscription = vscode.window.tabGroups.onDidChangeTabs(check);
-      const timeout = setTimeout(() => {
-        subscription.dispose();
-        reject(new Error('No chat tab beside the open file'));
-      }, 15000);
-      function check() {
-        const side = vscode.window.tabGroups.all.find(group => group.viewColumn === vscode.ViewColumn.Two);
-        const input = side?.activeTab?.input;
-        if (input instanceof vscode.TabInputWebview && input.viewType.includes('ccGui.chatTab')) {
-          clearTimeout(timeout);
-          subscription.dispose();
-          accept();
-        }
-      }
-      check();
-    });
+    await vscode.commands.executeCommand(titleAction.command);
+    // Wait for the workbench to process pending editor changes before checking the groups.
+    await vscode.window.showTextDocument(doc, vscode.ViewColumn.One, true);
+    assert.equal(vscode.window.tabGroups.all.length, groups.length, 'The title action split the editor');
+    assert.deepEqual(vscode.window.tabGroups.all.flatMap(group => group.tabs), tabs);
     assert.ok(vscode.window.visibleTextEditors.some(item => item.document === doc && item.viewColumn === vscode.ViewColumn.One));
   }
   fs.writeFileSync(path.join(root, 'result.json'), JSON.stringify({

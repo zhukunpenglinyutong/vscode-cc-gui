@@ -37,8 +37,15 @@ export function activate(context: vscode.ExtensionContext) {
       await vscode.commands.executeCommand('ccGui.mainView.focus');
     }),
 
-    vscode.commands.registerCommand('ccGui.openChatBeside', () => {
-      panel.openChatBeside();
+    vscode.commands.registerCommand('ccGui.openChatBeside', async () => {
+      // Before 1.106, VS Code puts views from unknown containers in Explorer.
+      const [major, minor] = vscode.version.split('.').map(Number);
+      const supportsSecondary = major > 1 || (major === 1 && minor >= 106);
+      try {
+        await vscode.commands.executeCommand(supportsSecondary ? 'ccGui.secondaryView.focus' : 'ccGui.mainView.focus');
+      } catch {
+        throw new Error('Could not open the CC GUI side bar. Try the CC GUI icon in the Activity Bar.');
+      }
     }),
 
     vscode.commands.registerCommand('ccGui.newSession', () => {

@@ -5,7 +5,7 @@
   "ccGui.views.secondaryView.name": "CC GUI",
   "ccGui.command.category": "CC GUI",
   "ccGui.command.openPanel.title": "開啟 CC GUI",
-  "ccGui.command.openChatBeside.title": "在側邊開啟 CC GUI",
+  "ccGui.command.openChatBeside.title": "在側邊欄中開啟 CC GUI",
   "ccGui.command.newSession.title": "新增聊天頁籤",
   "ccGui.command.renameActiveChatTab.title": "重新命名目前聊天頁籤",
   "ccGui.command.openDevTools.title": "開啟 Webview 開發者工具",

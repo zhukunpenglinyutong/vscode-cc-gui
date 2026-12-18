@@ -31,6 +31,10 @@ async function send(frame, text) {
 
 async function exercise(page) {
   const [a,b] = await chatFrames(page);
+  const secondary = await page.locator('[id="workbench.parts.auxiliarybar"]').boundingBox();
+  const inputs = await Promise.all([a,b].map(frame => frame.locator('.input-editable').boundingBox()));
+  assert.ok(secondary && inputs.some(box => box && box.x >= secondary.x
+    && box.x + box.width <= secondary.x + secondary.width), 'Expected a chat input in the Secondary Side Bar');
   const draft = a.locator('.input-editable');
   await draft.fill('offline draft');
   await send(b,'quick');
