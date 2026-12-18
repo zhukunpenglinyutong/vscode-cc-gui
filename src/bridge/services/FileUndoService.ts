@@ -3,11 +3,22 @@ import { evidenceOwner } from './PageChannel';
 import { isRecord, isUndoOperation, UndoConflict } from './fileUndoPlan';
 import { captureUndoTarget, replaceText } from './fileUndoTarget';
 import { FileUndoEvidence } from './fileUndoEvidence';
+import type { ChatBinding } from './ChatSessions';
 
 interface UndoScope {
   webview: vscode.Webview;
   sessionId: string;
   provider: string;
+  binding?: ChatBinding;
+}
+
+function verifySession({ webview, provider, sessionId, binding }: UndoScope) {
+  if (!binding) return;
+  if (binding.page.view !== webview || binding.provider !== provider || binding.sessionId !== sessionId
+    || binding.status !== 'Idle' || binding.codexArchived || binding.followUpId || binding.cancelTransition
+    || !vscode.workspace.isTrusted) {
+    throw new UndoConflict('Wait for the current turn and review this change in its original chat.');
+  }
 }
 
 type FileResult = {
@@ -58,10 +69,12 @@ export class FileUndoService {
       const owner = evidenceOwner(scope.webview);
       const stale = () => new UndoConflict('Session changed. Review the diff in the current chat.');
       if (!owner) throw stale();
-      const receipt = { ...scope, webview: owner };
+      verifySession(scope);
+      const receipt = { provider:scope.provider, sessionId:scope.sessionId, webview:owner };
       const snapshot = await captureUndoTarget(filePath, () => this.getCwd(scope.webview));
       const { target, content } = snapshot;
       const verify = () => {
+        verifySession(scope);
         if (evidenceOwner(scope.webview) !== owner) throw stale();
         snapshot.verify();
       };

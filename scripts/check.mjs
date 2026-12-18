@@ -44,6 +44,7 @@ try {
       if (process.env[key]) env[key] = realpathSync(process.env[key]);
     }
     const suites = launchers ? [
+      'scripts/codex-windows-probe.test.mjs',
       'ai-bridge/utils/cli-path.test.js', 'ai-bridge/utils/claude-cli-path.test.js',
       'ai-bridge/services/commit-message.test.js', 'ai-bridge/services/codex/codex-cli-resolver.test.js',
       'ai-bridge/services/claude/mcp-status/process-launcher.test.js',

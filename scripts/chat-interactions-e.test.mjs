@@ -78,6 +78,40 @@ test('notification getters and acknowledgements use the requesting page and pres
   assert.ok(!JSON.stringify(messages).includes('sensitive'));
 });
 
+test('sound preview uses the stored sound and rejects Webview file paths', async t => {
+  const { send, state, bridge } = await preview(t);
+  state.set('ccg.soundConfig', {enabled:true, onlyWhenUnfocused:true, selectedSound:'success'});
+  const played = [];
+  const handler = bridge._dispatcher.handlers.find(entry => entry.supportedEvents.includes('test_sound'));
+  handler.context.callbacks.playSound = content => { played.push(JSON.parse(content)); };
+  assert.equal(await send('test_sound:{"soundId":"custom","path":"/other.wav"}'), false);
+  assert.deepEqual(played, []);
+  assert.equal(await send('test_sound:'), true);
+  assert.equal(played.length, 1);
+  assert.equal(played[0].soundId, 'success');
+  assert.equal(state.get('ccg.soundConfig').onlyWhenUnfocused, true);
+});
+
+test('a Windows completion plays a synchronous notification and respects the focus preference', () => {
+  const calls = [];
+  const { registerChatSurface, notifyChat } = loadHost('src/bridge/services/ChatNotifications.ts',
+    { window:{ state:{focused:true} } }, { child_process:{ execFile:(...args) => calls.push(args) } });
+  const page = {};
+  const state = new Map([['ccg.soundConfig', { enabled:true, selectedSound:'success' }]]);
+  registerChatSurface(page, state, { current:() => page });
+  const platform = Object.getOwnPropertyDescriptor(process, 'platform');
+  try {
+    Object.defineProperty(process, 'platform', { value:'win32' });
+    notifyChat(page, 'complete');
+    state.set('ccg.soundConfig', {enabled:true, onlyWhenUnfocused:true});
+    notifyChat(page, 'complete');
+  } finally {
+    Object.defineProperty(process, 'platform', platform);
+  }
+  assert.equal(calls.length, 1);
+  assert.match(calls[0][1].at(-1), /PlaySync\(\)/);
+});
+
 test('local image preview verifies the real workspace and image format, responds only to the original request', async t => {
   const {send, cwd, root, workspace, messages} = await preview(t);
   const other = join(root, 'P-extra');

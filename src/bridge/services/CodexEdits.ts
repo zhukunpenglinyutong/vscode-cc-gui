@@ -1,7 +1,6 @@
 import { createHash } from 'crypto';
 import { isDeepStrictEqual } from 'util';
 import type { BridgeMessage } from '../types';
-import { postJson } from '../handlers/helpers';
 import { UndoFileHandler } from '../handlers/UndoFileHandler';
 import type { ChatBinding } from './ChatSessions';
 import type { DiffService } from './DiffService';
@@ -122,22 +121,10 @@ export class CodexEdits {
     this.snapshots.delete(binding);
   }
 
-  async handle(message: BridgeMessage, binding: ChatBinding, data: Record<string, unknown>) {
+  async handle(message: BridgeMessage, binding: ChatBinding) {
     if (message.event === 'show_editable_diff') {
-      if (typeof data.filePath !== 'string') return false;
-      await this.diff.showFileChangeDiff(message.content, message.webview);
-      return true;
+      return this.diff.showFileChangeDiff(message.content, message.webview);
     }
-    if (data.provider !== 'codex' || !binding.sessionId || data.sessionId !== binding.sessionId
-      || binding.status !== 'Idle' || binding.codexArchived || binding.cancelTransition
-      || typeof data.requestId !== 'string' || !data.requestId) {
-      const type = message.event === 'undo_file_changes' ? 'undo_file_result' : 'undo_all_file_result';
-      postJson(message.webview, type, {
-        requestId: typeof data.requestId === 'string' ? data.requestId : undefined, success: false,
-        status: 'conflict', error: 'Wait for the current turn and review this change in its original chat.',
-      });
-      return false;
-    }
-    return this.undoHandler.handle(message);
+    return this.undoHandler.handle(message, binding);
   }
 }

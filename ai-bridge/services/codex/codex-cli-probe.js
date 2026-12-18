@@ -9,7 +9,7 @@
 
 import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
-import { buildCliSpawnEnv } from '../../utils/cli-path.js';
+import { buildCliSpawnEnv, resolveCliSpawn } from '../../utils/cli-path.js';
 import { getCodemossDir, isMainEntryModule } from '../../utils/path-utils.js';
 import { resolveCodexCli } from './codex-cli-resolver.js';
 
@@ -24,12 +24,14 @@ const resolveLikeTheDaemon = () => resolveCodexCli({
 
 function readCodexVersion([file, ...args]) {
   try {
-    return execFileSync(file, [...args, '--version'], {
+    // Windows npm shims require the same launch rules as app-server.
+    const launch = resolveCliSpawn(file, [...args, '--version'], {
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'ignore'],
       timeout: VERSION_TIMEOUT_MS,
       env: buildCliSpawnEnv(file),
     });
+    return execFileSync(launch.file, launch.args, launch.options);
   } catch {
     return null;
   }

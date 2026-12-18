@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { readNotifications, saveNotification, type Choices } from './chatPreferences';
+import { confirmChange, readNotifications, saveNotification, type Choices } from './chatPreferences';
 import { getChatZoom, saveChatZoom, subscribeChatZoom } from '../webview/src/utils/chatZoomPreference';
 import { NotificationSettingsGroup } from '../webview/src/components/settings/BasicConfigSection/NotificationSettingsGroup';
 import ListboxSelect from '../webview/src/components/settings/shared/ListboxSelect';
@@ -57,5 +57,12 @@ export function NotificationChoices() {
       soundOnlyWhenUnfocused={!!choices?.sound_only_when_unfocused}
       onSoundOnlyWhenUnfocusedChange={value => change('sound_only_when_unfocused', value)}
     />}
+    {(choices?.sound_notification_enabled || choices?.ask_user_question_sound_notification_enabled) &&
+      <button type="button" className={styles.soundTestBtn} disabled={pending}
+        title={t('settings.basic.soundNotification.testSound')}
+        aria-label={t('settings.basic.soundNotification.testSound')}
+        onClick={() => void confirmChange('test_sound:')}>
+        <span className="codicon codicon-play" aria-hidden="true" />
+      </button>}
   </>;
 }

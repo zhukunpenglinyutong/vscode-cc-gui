@@ -20,7 +20,7 @@ const shared = new Set([
 ]);
 const trusted = new Set([
   'refresh_slash_commands', 'list_files', 'resolve_file_path', 'resolve_drop_paths',
-  'open_file', 'open_class', 'get_context_usage', 'steerCapabilitiesRequest', 'steer_message',
+  'open_file', 'open_class', 'show_editable_diff', 'get_context_usage', 'steerCapabilitiesRequest', 'steer_message',
   'permission_decision', 'ask_user_question_response', 'plan_approval_response', 'load_session',
 ]);
 
@@ -40,6 +40,7 @@ export function previewRoute(message: BridgeMessage, binding: ChatBinding, cli: 
   if (event === 'get_cli_status') return trustedClaudeDirectory(binding.workspace, binding.cwd, vscode.workspace.isTrusted)
     ? 'dispatch' : false;
   if (chatPreferenceEvents.includes(event)) return confirmed ? 'dispatch' : false;
+  if (event === 'test_sound') return confirmed && !content ? 'dispatch' : false;
   if (event === 'preview_local_image' || event === 'open_browser_external') return 'dispatch';
   if (binding.provider === 'codex') {
     if (event === 'set_provider') return content === 'codex';
@@ -97,6 +98,9 @@ export function previewRoute(message: BridgeMessage, binding: ChatBinding, cli: 
     return false;
   }
   if (event === 'update_title' || event === 'update_history_title') return confirmed ? 'dispatch' : false;
+  if (event === 'undo_file_changes' || event === 'undo_all_file_changes') {
+    return binding.provider === 'claude' && confirmed && !running ? 'dispatch' : false;
+  }
   if (event === 'load_history_data' || event === 'deep_search_history') return content === 'claude' ? 'dispatch' : false;
   return trusted.has(event) || (isSend(event) && confirmed) ? 'dispatch' : false;
 }

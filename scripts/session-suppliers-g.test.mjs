@@ -149,6 +149,25 @@ test('verified history restores only the saved ID and keeps a damaged binding un
   assert.equal(await p.send('send_message', { text:'blocked' }), false);
 });
 
+test('local Claude settings expose the full picker list, not credentials or a previous catalog', async t => {
+  const { page, change, env } = await fixture(t);
+  change(section => { section.current = '__local_settings_json__'; });
+  const settings = join(env.CLAUDE_CONFIG_DIR, 'settings.json');
+  const options = ['deepseek-v4-flash','doubao-seed-code','deepseek-v4-pro'].map(model =>
+    ({ model:model + '[1m]', label:model, token:'demo-only' }));
+  writeFileSync(settings, JSON.stringify({ env:{ ANTHROPIC_AUTH_TOKEN:'demo-only' },
+    model:'doubao-seed-code', modelPicker:{ replaceBuiltInOptions:true, options } }));
+  const p = await page();
+  const selected = await menu(p);
+  assert.equal(selected.supplierId, '__local_settings_json__');
+  assert.equal(selected.modelCatalog.defaultModel, 'doubao-seed-code');
+  assert.deepEqual(selected.modelCatalog.models.map(model => model.id),
+    ['deepseek-v4-flash','doubao-seed-code','deepseek-v4-pro']);
+  writeFileSync(settings, '{');
+  assert.ok((await menu(p)).error);
+  assert.equal(readFileSync(settings, 'utf8'), '{');
+});
+
 test('Claude picker uses the trusted global config root and only projects model metadata', async t => {
   const { page, change, vscode, bridge } = await fixture(t);
   const directory = bridge._workspacePath;

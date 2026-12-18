@@ -1,5 +1,5 @@
 import { notifyChat } from './ChatNotifications';
-import { randomUUID } from 'crypto';
+import { createHash, randomUUID } from 'crypto';
 import { isDeepStrictEqual } from 'util';
 import { callWindowFunction } from '../handlers/helpers';
 import type { BridgeMessage } from '../types';
@@ -19,6 +19,7 @@ interface Entry {
   dialogToken: string;
   deliverySequence: number;
   deadlineAt: number;
+  commandKey?: string;
   timer?: ReturnType<typeof setTimeout>;
   delivered?: ChatBinding['webview'];
   answering?: boolean;
@@ -66,6 +67,7 @@ function offered(entry: Entry, result: Data) {
 
 export class CodexInteractions {
   private readonly entries = new Map<string, Entry>();
+  private readonly resolvedCommands = new Set<string>();
   private sequence = 0;
   private readonly verified = new Set<string>();
   private readonly childTurns = new Map<string, string>();
@@ -86,8 +88,10 @@ export class CodexInteractions {
     });
   }
 
-  private close(entry: Entry) {
+  private close(entry: Entry, confirmed = false) {
     if (entry.closed) return;
+    // A local timeout or failed reply must not suppress a native retry.
+    if (confirmed && entry.commandKey) this.resolvedCommands.add(entry.commandKey);
     entry.closed = true;
     clearTimeout(entry.timer);
     entry.delivered = undefined;
@@ -115,13 +119,20 @@ export class CodexInteractions {
     if (typeof rpcId !== 'string' && !(typeof rpcId === 'number' && Number.isSafeInteger(rpcId))) return;
     const existing = [...this.entries.values()].find(e => !e.closed && e.rpcId === rpcId);
     if (event.kind === 'interactionResolved') {
-      if (existing && existing.event.threadId === event.threadId && (!event.turnId || existing.event.turnId === event.turnId)) this.close(existing);
+      if (existing && existing.event.threadId === event.threadId && (!event.turnId || existing.event.turnId === event.turnId)) {
+        this.close(existing, true);
+      }
       return;
     }
     if (existing || !isRecord(params) || typeof method !== 'string' || !methods.has(method)
       || params.threadId !== event.threadId || params.turnId !== event.turnId) return;
+    // The Webview drops closed dialogs after acknowledging them. Retain only a
+    // fingerprint until the turn ends so replay cannot re-open the same prompt.
+    const commandKey = method === 'item/commandExecution/requestApproval' && typeof params.itemId === 'string' && params.itemId
+      ? createHash('sha256').update(JSON.stringify([rpcId, params])).digest('hex') : undefined;
+    if (commandKey && this.resolvedCommands.has(commandKey)) return;
     const deadlineAt = Date.now() + this.timeout;
-    const entry: Entry = {event, rpcId, method, params, interactionKey:randomUUID(), dialogToken:randomUUID(),
+    const entry: Entry = {event, rpcId, method, params, commandKey, interactionKey:randomUUID(), dialogToken:randomUUID(),
       deliverySequence:0, deadlineAt};
     this.entries.set(entry.interactionKey,entry);
     entry.timer = setTimeout(() => this.expire(entry),this.timeout);
@@ -217,7 +228,7 @@ export class CodexInteractions {
       const followUp = response.followUp;
       this.report(entry,{replied:true, followUp: isRecord(followUp) && followUp.threadId === this.binding.sessionId
         && typeof followUp.text === 'string' ? followUp : undefined});
-      this.close(entry);
+      this.close(entry, true);
       return true;
     } catch (cause) {
       entry.answering = false;
@@ -230,6 +241,7 @@ export class CodexInteractions {
   }
 
   finish(completed: boolean) {
+    this.resolvedCommands.clear();
     this.verified.clear();
     this.childTurns.clear();
     for (const entry of this.entries.values()) {

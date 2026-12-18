@@ -18,6 +18,7 @@ interface TabOptions {
 export class CcGuiPanel implements vscode.WebviewViewProvider {
   /** Primary/secondary sidebar webviews (left Activity Bar + right Secondary Side Bar). */
   private readonly _sidebarViews = new Set<vscode.WebviewView>();
+  private readonly _secondaryTabs = new Set<vscode.WebviewPanel>();
   private readonly _sidebarDisposables = new Map<vscode.WebviewView, vscode.Disposable[]>();
   private _activeWebview?: vscode.Webview;
   private _activePanel?: vscode.WebviewPanel;
@@ -35,7 +36,11 @@ export class CcGuiPanel implements vscode.WebviewViewProvider {
         },
       }));
     }
-    bridge.onCreateTab(source => this.openChatTab(undefined, undefined, source));
+    bridge.onCreateTab(source => {
+      const secondary = Array.from(this._sidebarViews).some(view =>
+        view.viewType === 'ccGui.secondaryView' && this.bridge.capturePage(view.webview) === source);
+      this._createTab({ source }, undefined, secondary);
+    });
   }
 
   resolveWebviewView(webviewView: vscode.WebviewView, context?: vscode.WebviewViewResolveContext<unknown>) {
@@ -103,14 +108,18 @@ export class CcGuiPanel implements vscode.WebviewViewProvider {
     this._createTab({ template, source }, title);
   }
 
-  private _createTab(options: TabOptions, title?: string) {
-    const viewColumn = this._activePanel?.viewColumn ?? vscode.ViewColumn.Active;
+  private _createTab(options: TabOptions, title?: string, secondary = false) {
+    // Sidebar views cannot host editor tabs. Reuse the live group even after a tab moves.
+    const viewColumn = secondary
+      ? Array.from(this._secondaryTabs).find(tab => tab.viewColumn !== undefined)?.viewColumn ?? vscode.ViewColumn.Beside
+      : this._activePanel?.viewColumn ?? vscode.ViewColumn.Active;
     const panel = vscode.window.createWebviewPanel(
       'ccGui.chatTab',
       this._tabTitle(title),
       { viewColumn, preserveFocus: false },
       { ...this._webviewOptions(), retainContextWhenHidden: true }
     );
+    if (secondary) this._secondaryTabs.add(panel);
     this._bindTab(panel, options);
   }
 
@@ -134,6 +143,7 @@ export class CcGuiPanel implements vscode.WebviewViewProvider {
       }
     });
     const disposeDisposable = panel.onDidDispose(() => {
+      this._secondaryTabs.delete(panel);
       messageDisposables.forEach((disposable) => disposable.dispose());
       viewStateDisposable.dispose();
       disposeDisposable.dispose();

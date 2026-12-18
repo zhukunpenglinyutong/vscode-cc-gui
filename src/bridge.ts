@@ -580,7 +580,7 @@ export class BridgeServer {
     dispatcher.register(new NodeProcessHandler(bridgeContext));
     dispatcher.register(new ContextUsageHandler(bridgeContext));
     dispatcher.register(new RewindHandler(bridgeContext));
-    dispatcher.register(new UndoFileHandler(this._fileUndo));
+    dispatcher.register(new UndoFileHandler(this._fileUndo, this._preview ? view => this._sessions.get(view) : undefined));
     dispatcher.register(new UsageStatisticsHandler(bridgeContext));
     dispatcher.register(new ClaudePlanUsageHandler(bridgeContext, this._claudePlanUsage));
     dispatcher.register(new TokenTrackerHandler(bridgeContext));

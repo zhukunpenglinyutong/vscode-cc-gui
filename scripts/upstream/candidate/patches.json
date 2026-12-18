@@ -1,8 +1,8 @@
 {
   "raw": "25c7d523a8d7352ca5e73f0e1436929015a6a1f7",
   "patched": {
-    "webview": "f10637875b6645889e8baffd31adefaa7d7fddfd",
-    "ai-bridge": "15609eaaf8bea50846de9e338441b4c84c9aa9d1"
+    "webview": "59cdbf5843d4a0518167821a6221418c24176b98",
+    "ai-bridge": "2b9e38fa75ee4e0f03968ca60cea7543af97bacd"
   },
   "samples": {
     "path": "docs/opencode/samples/opencode-1.18.32",
@@ -138,7 +138,7 @@
         "ai-bridge/services/codex/codex-cli-probe.js",
         "ai-bridge/services/codex/persistent-codex-service.js"
       ],
-      "tests": "codex-cli-d、codex-catalog-integration-d、native-chat-real。F 复测 cli-runtime-acp-f、cli-runtime-agy-f、session-suppliers-g、sessionSuppliers、session-supplier、api-config",
+      "tests": "codex-cli-d、codex-windows-probe、codex-catalog-integration-d、native-chat-real。F 复测 cli-runtime-acp-f、cli-runtime-agy-f、session-suppliers-g、sessionSuppliers、session-supplier、api-config",
       "retireWhen": "上游支持 argv 探测输出和当前 CLI 登录态的只读额度查询，且上游能冻结 VS 页绑定和原生文件版本，区分 CLI 授权，并隔离守护进程继承的凭据"
     },
     {
@@ -159,9 +159,10 @@
         "webview/src/components/ChatInputBox/selectors/ModeSelect.tsx",
         "webview/src/components/StatusPanel/StatusPanel.tsx",
         "webview/src/hooks/useCodexWorkspaceDiff.ts",
-        "webview/src/hooks/useFileUndo.ts"
+        "webview/src/hooks/useFileUndo.ts",
+        "webview/src/utils/sessionFileLedger.ts"
       ],
-      "tests": "codexModes、codex-modes-integration-d。F 复测 cli、cliOptions、cli-models-f",
+      "tests": "codexModes、codex-modes-integration-d、file-review、fileReview。F 复测 cli、cliOptions、cli-models-f",
       "retireWhen": "上游区分已选和实际权限，撤销等待 VS 会话匹配的结果"
     },
     {

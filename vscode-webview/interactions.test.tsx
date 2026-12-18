@@ -137,6 +137,8 @@ it('opens only the display and notification controls, commits acknowledged choic
   expect(settings.queryByRole('checkbox', {name:/Play alert sounds only when VS Code/i})).toBeTruthy();
   expect(settings.queryByRole('checkbox', {name:/Show system notifications only when VS Code/i})).toBeNull();
   expect(sent).toHaveBeenLastCalledWith('set_ask_user_question_sound_notification_enabled:{"askUserQuestionSoundNotificationEnabled":true}');
+  await act(async () => { fireEvent.click(settings.getByRole('button', { name:'Test' })); });
+  expect(sent).toHaveBeenLastCalledWith('test_sound:');
   await act(async () => { window.dispatchEvent(new Event('ccgui-binding')); });
   settings.unmount();
   expect(dialog.querySelector('input')).toBeNull();
