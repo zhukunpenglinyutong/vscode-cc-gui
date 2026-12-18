@@ -1,7 +1,7 @@
 {
   "raw": "25c7d523a8d7352ca5e73f0e1436929015a6a1f7",
   "patched": {
-    "webview": "f10637875b6645889e8baffd31adefaa7d7fddfd",
+    "webview": "59cdbf5843d4a0518167821a6221418c24176b98",
     "ai-bridge": "15609eaaf8bea50846de9e338441b4c84c9aa9d1"
   },
   "samples": {
@@ -159,9 +159,10 @@
         "webview/src/components/ChatInputBox/selectors/ModeSelect.tsx",
         "webview/src/components/StatusPanel/StatusPanel.tsx",
         "webview/src/hooks/useCodexWorkspaceDiff.ts",
-        "webview/src/hooks/useFileUndo.ts"
+        "webview/src/hooks/useFileUndo.ts",
+        "webview/src/utils/sessionFileLedger.ts"
       ],
-      "tests": "codexModes、codex-modes-integration-d。F 复测 cli、cliOptions、cli-models-f",
+      "tests": "codexModes、codex-modes-integration-d、file-review、fileReview。F 复测 cli、cliOptions、cli-models-f",
       "retireWhen": "上游区分已选和实际权限，撤销等待 VS 会话匹配的结果"
     },
     {

@@ -95,7 +95,7 @@ const FileChangeRow = memo(({ fileChange, allowReview, isUndoing, onOpen, onShow
       )}
 
       {/* Actions */}
-      {allowReview && <div className="file-change-actions">
+      <div className="file-change-actions">
         <button
           className="file-change-action-btn diff-btn"
           onClick={handleShowDiff}
@@ -104,7 +104,7 @@ const FileChangeRow = memo(({ fileChange, allowReview, isUndoing, onOpen, onShow
         >
           <span className="codicon codicon-diff" />
         </button>
-        <button
+        {allowReview && <button
           className="file-change-action-btn undo-btn"
           onClick={handleUndo}
           title={t('statusPanel.undoChanges')}
@@ -115,8 +115,8 @@ const FileChangeRow = memo(({ fileChange, allowReview, isUndoing, onOpen, onShow
           ) : (
             <span className="codicon codicon-discard" />
           )}
-        </button>
-      </div>}
+        </button>}
+      </div>
     </div>
   );
 });
