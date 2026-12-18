@@ -7,9 +7,10 @@ import manifest from '../package.json' with { type: 'json' };
 import { delayedReply } from './test/delayed-reply.mjs';
 import { activatePreview, openPage, waitFor } from './test/runtime-c-host.mjs';
 
-async function nativePage(t, legacy, workspaceState) {
+async function nativePage(t, legacy, workspaceState, legacySandbox) {
   const { bridge, vscode, root, children, commands, providers } = activatePreview(t, process.env.CCGUI_PACKAGED, legacy);
   if (workspaceState) bridge.context.workspaceState = workspaceState;
+  if (legacySandbox !== undefined) await bridge.context.globalState.update('ccg.codex_sandbox_mode', legacySandbox);
   vscode.workspace.isTrusted = true;
   const page = openPage(bridge);
   await page.reload();
@@ -83,6 +84,49 @@ test('a fresh Codex workspace runs its first turn with full access and on-reques
   assert.ok(await p.send('send_message', { text: 'hello again', permissionMode: 'acceptEdits' }));
   await p.done();
   assert.equal(p.receipts().at(-1).effective.sandbox, 'workspace-write');
+});
+
+test('sandboxed-auto narrows a full-access default before the native turn and on reopen', async t => {
+  const p = await nativePage(t, false, workspacePreferences());
+  assert.ok(await p.send('set_codex_approval_preset', 'sandboxed-auto'));
+  assert.ok(await p.send('send_message', { text: 'hello', permissionMode: 'acceptEdits' }));
+  await p.done();
+  const { effective, selection } = p.receipts().at(-1);
+  assert.equal(effective.sandbox, 'workspace-write');
+  assert.equal(effective.approvalPolicy, 'never');
+  assert.equal(selection.approvalPreset, 'sandboxed-auto');
+  assert.equal(selection.sandboxSelection, 'workspace-write');
+  assert.equal(await p.send('set_codex_sandbox_selection', { selection: 'danger-full-access' }), false);
+  assert.deepEqual(p.receipts().at(-1).selection, selection);
+  assert.ok(await p.send('create_new_session'));
+  assert.deepEqual(p.receipts().at(-1).selection, selection);
+});
+
+test('legacy workspace-write limits the first Codex turn until an explicit workspace choice', async t => {
+  const store = workspacePreferences();
+  const p = await nativePage(t, false, store, 'workspace-write');
+  assert.deepEqual(p.receipts().at(-1).selection, {
+    ...initialAccess, sandboxSelection: 'workspace-write', sandboxSource: 'migrated',
+  });
+  assert.ok(await p.send('send_message', { text: 'hello', permissionMode: 'acceptEdits' }));
+  await p.done();
+  assert.equal(p.receipts().at(-1).effective.sandbox, 'workspace-write');
+  assert.ok(await p.send('codex_update_settings', { settings: fullAuto }));
+  assert.ok(await p.send('create_new_session'));
+  assert.deepEqual(p.receipts().at(-1).selection, fullAuto);
+  p.bridge._changeWorkspace(join(p.cwd, '..', 'Q'));
+  assert.equal(p.receipts().at(-1).selection.sandboxSelection, 'workspace-write');
+  assert.equal(p.bridge.context.globalState.get('ccg.codex_sandbox_mode'), 'workspace-write');
+});
+
+test('damaged legacy or conflicting workspace settings cannot grant unrestricted Codex access', async t => {
+  const store = workspacePreferences();
+  const p = await nativePage(t, false, store, { bad: true });
+  assert.equal(p.receipts().at(-1).selection.sandboxSelection, 'workspace-write');
+  store.get = key => key.endsWith('.access') ? { ...initialAccess, approvalPreset: 'sandboxed-auto' } : undefined;
+  assert.ok(await p.send('create_new_session'));
+  assert.equal(p.receipts().at(-1).selection.permissionMode, 'default');
+  assert.equal(p.receipts().at(-1).selection.sandboxSelection, 'workspace-write');
 });
 
 test('new tabs use their issuing page and saved Codex options without joining its running turn', async t => {

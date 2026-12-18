@@ -1,14 +1,27 @@
 {
   "raw": "25c7d523a8d7352ca5e73f0e1436929015a6a1f7",
   "patched": {
-    "webview": "0db929e7b9813ed05fd8db977c45669ca34bcde0",
-    "ai-bridge": "d1198d388b5621286c580c6e1016dfe6a8a78002"
+    "webview": "54ddf42afb4bb2c63fc4445c0ff17989bc7f4d35",
+    "ai-bridge": "15609eaaf8bea50846de9e338441b4c84c9aa9d1"
   },
   "samples": {
     "path": "docs/opencode/samples/opencode-1.18.32",
     "tree": "95ae8de0ae51f9bf27fb0f9dfcbca0018404b724"
   },
   "groups": [
+    {
+      "responsibility": "清理迁移文件的行尾空格和文件末尾空行",
+      "paths": [
+        "ai-bridge/services/claude/steer-service.test.js",
+        "ai-bridge/services/opencode/message-service.test.js",
+        "webview/src/components/AppHeader.test.tsx",
+        "webview/src/components/ProviderDialog/useProviderForm.ts",
+        "webview/src/components/settings/ProviderList/useProviderListBridge.ts",
+        "webview/src/hooks/useGrokPlanUsage.test.tsx"
+      ],
+      "tests": "git diff --check、check-patches.mjs",
+      "retireWhen": "上游文件通过 git diff --check"
+    },
     {
       "responsibility": "Claude 发送与上下文",
       "paths": [

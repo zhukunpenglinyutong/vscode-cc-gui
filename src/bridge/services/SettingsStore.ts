@@ -6,6 +6,7 @@ import { isLikelyNodeExecutable } from '../../nodeDetectorUtils';
 import { LanguageConfigPayload, resolveLanguageConfig } from '../../language';
 import { defaultCodexAccess } from '../codexAccess';
 import { StateStore } from './StateStore';
+import { trustedClaudeDirectory } from './ClaudeRuntime';
 import { basicFont } from './basicFont';
 import {
   MIN_NODE_MAJOR_VERSION,
@@ -223,10 +224,14 @@ export class SettingsStore {
   }
 
   getWorkingDirectoryPayload(workspacePath: string): { customWorkingDir: string; effectiveWorkingDir: string; workspacePath: string } {
-    const customWorkingDir = this.state.getString('ccg.working_directory', '');
+    const saved = this.state.get<unknown>('ccg.working_directory', '');
+    const customWorkingDir = typeof saved === 'string' ? saved : '';
+    // Older releases saved one directory across projects. Keep it for the
+    // original workspace without binding new pages to a stale or foreign path.
+    const usable = customWorkingDir && trustedClaudeDirectory(workspacePath, customWorkingDir, vscode.workspace.isTrusted);
     return {
       customWorkingDir,
-      effectiveWorkingDir: customWorkingDir || workspacePath,
+      effectiveWorkingDir: usable ? customWorkingDir : workspacePath,
       workspacePath,
     };
   }

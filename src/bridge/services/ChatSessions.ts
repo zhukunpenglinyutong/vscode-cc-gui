@@ -96,7 +96,7 @@ export class ChatSessions {
 
   get pages() { return this.bindings.values(); }
 
-  register(webview: Webview, workspace: string, cwd: string, mode: string, effort: string, template?: SessionTemplate,
+  register(webview: Webview, workspace: string, cwd: string, effort: string, template?: SessionTemplate,
     source?: Webview) {
     const existing = this.get(webview);
     if (existing) return existing;
@@ -105,7 +105,8 @@ export class ChatSessions {
     const binding: ChatBinding = {
       page: new PageChannel(webview), panelId: randomUUID(), webview, generation: 1, workspace, cwd: template?.cwd || cwd,
       provider, model: template?.model ?? '',
-      mode: template?.permissionMode || (provider === 'claude' ? mode : 'default'),
+      // Legacy ccg.permission_mode was shared by every provider and has no owner.
+      mode: template?.permissionMode || 'default',
       effort: template?.reasoningEffort ?? (provider === 'claude' ? effort : ''),
       sessionId: '', status: 'Idle',
     };

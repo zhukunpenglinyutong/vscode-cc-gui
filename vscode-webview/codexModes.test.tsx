@@ -46,6 +46,23 @@ it('opens a new Codex tab with full access selected and waits for the actual san
   });
 });
 
+it('keeps the host sandbox on a rejected change and accepts the narrowed approval preset', async () => {
+  window.__INITIAL_TAB_PROVIDER__ = 'codex';
+  const addToast = vi.fn();
+  const { result } = renderHook(() => useModelProviderState({ addToast, t: useTranslation().t }));
+  const migrated = { permissionMode: 'acceptEdits', collaborationMode: 'default', approvalPreset: 'request',
+    sandboxSelection: 'workspace-write', sandboxSource: 'migrated' };
+  receive({ requestType: 'codex_mode_snapshot', selection: migrated });
+  expect(result.current).toMatchObject({ codexSandboxSelection: 'workspace-write', codexSandboxSource: 'migrated' });
+  expect(sent.mock.calls.some(([line]) => line.startsWith('codex_update_settings:'))).toBe(false);
+  const selection = { ...migrated, approvalPreset: 'sandboxed-auto', sandboxSource: 'user' };
+  receive({ requestType: 'codex_update_settings', selection });
+  sent.mockResolvedValueOnce(false);
+  await act(async () => result.current.handleCodexSandboxSelectionChange('danger-full-access'));
+  expect(addToast).toHaveBeenCalledWith(expect.any(String), 'error');
+  expect(result.current).toMatchObject({ codexSandboxSelection: 'workspace-write', codexApprovalPreset: 'sandboxed-auto' });
+});
+
 it('applies the host selection and clears old model and effort when the next workspace has none', async () => {
   const addToast = vi.fn();
   const view = renderHook(() => {

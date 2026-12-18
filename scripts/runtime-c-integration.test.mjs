@@ -6,6 +6,29 @@ import { activatePreview, openPage, waitFor } from './test/runtime-c-host.mjs';
 // Only VS Code and the SDK boundary are synthetic. The real host spawns daemon.js.
 const packaged = process.argv[2];
 
+test('fresh Claude pages cannot inherit the legacy shared mode or accept a stale bypass on send', async t => {
+  const { bridge, vscode, children } = activatePreview(t, packaged);
+  vscode.workspace.isTrusted = true;
+  await bridge.context.globalState.update('ccg.permission_mode', 'bypassPermissions');
+  const first = openPage(bridge);
+  await first.reload();
+  assert.equal(first.binding().mode, 'default');
+  assert.ok(await first.send('set_mode', 'bypassPermissions'));
+  assert.equal(first.binding().mode, 'bypassPermissions');
+  assert.ok(await first.send('set_mode', 'default'));
+  const second = openPage(bridge);
+  await second.reload();
+  const state = second.messages.findLast(m => m.name === 'applyBackendTabState');
+  assert.equal(JSON.parse(state.args[0]).permissionMode, 'default');
+  assert.equal(await second.send('send_message', { text: 'hold', permissionMode: 'bypassPermissions' }), false);
+  assert.equal(children.length, 0);
+  assert.equal(second.binding().mode, 'default');
+  assert.ok(await second.send('send_message', { text: 'hold' }));
+  assert.equal(bridge._sessions.request(second.active()[0]).sent.permissionMode, 'default');
+  assert.ok(await second.send('interrupt_session'));
+  assert.equal(bridge.context.globalState.get('ccg.permission_mode'), 'bypassPermissions');
+});
+
 test('Claude preview isolates concurrent pages across real IPC, stop, reload, crash and explicit restart', async t => {
   const { bridge, vscode, children } = activatePreview(t, packaged);
   const p = openPage(bridge), q = openPage(bridge);

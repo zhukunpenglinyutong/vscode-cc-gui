@@ -20,6 +20,7 @@ import { isRecord } from './bridge/services/fileUndoPlan';
 import { MessageDispatcher } from './bridge/MessageDispatcher';
 import type { BridgeContext, BridgeMessage, Reply } from './bridge/types';
 import { CodexRuntime } from './bridge/services/CodexRuntime';
+import { CodexPreferences } from './bridge/services/CodexPreferences';
 import { CodexHistory } from './bridge/services/CodexHistory';
 import { ClaudeStream } from './bridge/services/ClaudeStream';
 import { DaemonPool, type DaemonPacket } from './bridge/services/DaemonPool';
@@ -134,7 +135,7 @@ export class BridgeServer {
         includeEditorContext: this._settingsStore.getAutoOpenFileEnabled(),
       }), () => this._settingsStore.getPermissionDialogTimeoutSeconds() * 1000,
       this._fileUndo, this._diffService, () => this._providerStore.isCodexLocalConfigAuthorized(),
-      this.context.workspaceState);
+      new CodexPreferences(this.context.workspaceState, this._settingsStore));
   }
   private _reviews?: MarkdownReviews;
   get reviews() {
@@ -370,7 +371,7 @@ export class BridgeServer {
   }
 
   getPermissionMode(): string {
-    return this._sessions.get(this._webview)?.mode ?? this.context.globalState.get<string>('ccg.permission_mode') ?? 'default';
+    return this._sessions.get(this._webview)?.mode ?? 'default';
   }
 
   getReasoningEffort(): string {
@@ -378,7 +379,7 @@ export class BridgeServer {
   }
 
   getEffectiveWorkingDirectory(): string {
-    return this._sessions.get(this._webview)?.cwd || this._state('working_directory', '') || this._workspacePath;
+    return this._sessions.get(this._webview)?.cwd ?? this._settingsStore.getWorkingDirectoryPayload(this._workspacePath).effectiveWorkingDir;
   }
 
   requestAiText(
@@ -470,7 +471,7 @@ export class BridgeServer {
         },
         directoryChanged: webview => {
           const binding = this._sessions.get(webview);
-          const cwd = this._state('working_directory', '') || this._workspacePath;
+          const { effectiveWorkingDir: cwd } = this._settingsStore.getWorkingDirectoryPayload(this._workspacePath);
           if (binding && binding.cwd !== cwd) this._switch(binding, binding.provider, { cwd });
         },
         playSound: (content) => {
@@ -612,8 +613,8 @@ export class BridgeServer {
 
   registerWebview(webview: vscode.Webview, template?: SessionTemplate, setTitle?: (title: string) => void,
     source?: vscode.Webview): string {
-    const binding = this._sessions.register(webview, this._workspacePath,
-      this._state('working_directory', '') || this._workspacePath, this._state('permission_mode', 'default'),
+    const { effectiveWorkingDir: cwd } = this._settingsStore.getWorkingDirectoryPayload(this._workspacePath);
+    const binding = this._sessions.register(webview, this._workspacePath, cwd,
       this._state('reasoning_effort', ''), template, source);
     if (setTitle) binding.page.setTitle = setTitle;
     return binding.panelId;
@@ -673,8 +674,9 @@ export class BridgeServer {
   private _changeWorkspace(workspace: string) {
     if (workspace === this._workspacePath) return;
     this._workspacePath = workspace;
+    const { effectiveWorkingDir: cwd } = this._settingsStore.getWorkingDirectoryPayload(workspace);
     for (const binding of this._sessions.pages) {
-      const next = this._switch(binding, binding.provider, { workspace, cwd: this._state('working_directory', '') || workspace });
+      const next = this._switch(binding, binding.provider, { workspace, cwd });
       if (this._preview && next.provider === 'codex') this._codex.options(next);
     }
   }

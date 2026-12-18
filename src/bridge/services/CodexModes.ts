@@ -46,7 +46,16 @@ function mergeSettings(prior: Settings, patch: unknown) {
   if (!isRecord(patch) || !Object.keys(patch).length || Object.entries(patch).some(([key, value]) =>
     !Object.prototype.hasOwnProperty.call(choices, key) || typeof value !== 'string' || !choices[key].has(value))) return;
   const next = { ...prior, ...patch };
-  if (next.approvalPreset === 'auto' && next.sandboxSelection === 'danger-full-access') return;
+  if (next.sandboxSelection === 'danger-full-access') {
+    if (next.approvalPreset === 'auto') return;
+    if (next.approvalPreset === 'sandboxed-auto') {
+      // A preset-only change can tighten inherited access. Never accept an
+      // explicit conflicting sandbox, including in a saved workspace snapshot.
+      if ('sandboxSelection' in patch) return;
+      next.sandboxSelection = 'workspace-write';
+      next.sandboxSource = 'user';
+    }
+  }
   return next;
 }
 

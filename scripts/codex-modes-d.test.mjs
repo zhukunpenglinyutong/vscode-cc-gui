@@ -78,6 +78,19 @@ test('settings are page scoped and a queued revision is not an effective native 
   assert.equal(calls.length, 4);
 });
 
+test('sandboxed-auto preserves read-only and refuses contradictory snapshots before dispatch', async t => {
+  const { send, calls, modes, binding } = fixture(t);
+  assert.ok(await send('set_codex_sandbox_selection', { selection: 'read-only' }));
+  assert.ok(await send('set_codex_approval_preset', 'sandboxed-auto'));
+  assert.equal(modes.params(binding).sandboxSelection, 'read-only');
+  for (const approvalPreset of ['auto', 'sandboxed-auto']) {
+    const settings = { approvalPreset, sandboxSelection: 'danger-full-access' };
+    assert.equal(await send('codex_update_settings', { settings }), false);
+    assert.equal(modes.params(binding), undefined);
+  }
+  assert.equal(calls.length, 2);
+});
+
 test('an unconfirmed access change blocks dependent operations and never updates another binding', async t => {
   let reject;
   const { modes, send, calls, binding, messages } = fixture(t, () => new Promise((_, fail) => { reject = fail; }));

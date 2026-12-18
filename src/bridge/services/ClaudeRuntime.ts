@@ -93,6 +93,7 @@ export function prepareClaudeRuntime(
   const rawMode = params.permissionMode ?? binding.mode;
   const permissionMode = rawMode === 'autoEdit' ? 'acceptEdits' : rawMode;
   if (typeof permissionMode !== 'string' || !modes.has(permissionMode)) return false;
+  if (permissionMode === 'bypassPermissions' && binding.mode !== permissionMode) return false;
   const ultracode = params.ultracode ?? binding.claudeUltracode ?? false;
   if (typeof ultracode !== 'boolean' || (ultracode && !canRequestUltracode(cliOverride))) return false;
   const attachments = claudeAttachments(params.attachments);

@@ -260,4 +260,3 @@ test('parseOpenCodeEvent and dispatcher emit usage on step_finish events', () =>
     cost_usd: 0,
   });
 });
-

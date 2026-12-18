@@ -100,8 +100,8 @@ export class CodexRuntime {
     private readonly extension: string, private readonly node: () => string | undefined,
     private readonly sequence: () => number, private readonly enrich: (data: Data) => void,
     private readonly dialogTimeout: () => number, undo: FileUndoService, diff: DiffService, authorized: () => boolean,
-    workspaceState: vscode.Memento) {
-    this.modes = new CodexModes(this.call, this.run.bind(this), undo, diff, new CodexPreferences(workspaceState));
+    preferences: CodexPreferences) {
+    this.modes = new CodexModes(this.call, this.run.bind(this), undo, diff, preferences);
     this.catalog = new CodexCatalog(this.call, authorized);
   }
 

@@ -1,10 +1,12 @@
 import { createHash } from 'crypto';
 import * as vscode from 'vscode';
 import { validCliModel } from '../../cli/cliTools';
+import { defaultCodexAccess } from '../codexAccess';
 import type { BridgeMessage } from '../types';
 import type { ChatBinding } from './ChatSessions';
 import { trustedClaudeDirectory } from './ClaudeRuntime';
 import { evidenceOwner } from './PageChannel';
+import type { SettingsStore } from './SettingsStore';
 
 type Field = 'model' | 'effort' | 'access';
 export const validCodexEffort = (value: unknown): value is string =>
@@ -26,7 +28,8 @@ export class CodexPreferences {
   private readonly latestAccess = new Map<string, number>();
   private sequence = 0;
 
-  constructor(private readonly store?: vscode.Memento) {}
+  constructor(private readonly store?: vscode.Memento,
+    private readonly legacy?: Pick<SettingsStore, 'getCodexSandboxMode'>) {}
 
   // Memento may expose a tentative value through get() before update() settles.
   private read(key: string) {
@@ -42,7 +45,13 @@ export class CodexPreferences {
       if (!binding.sessionId || !validCliModel(binding.model)) binding.model = validCliModel(model) ? model : '';
       binding.effort = validCodexEffort(effort) ? effort : '';
     }
-    return prefix ? { access: this.read(prefix + 'access') } : undefined;
+    if (!prefix) return;
+    const access = this.read(prefix + 'access');
+    // Only inherit a restriction. Reading a workspace must not write either store.
+    if (access === undefined && this.legacy?.getCodexSandboxMode() === 'workspace-write') {
+      return { access: { ...defaultCodexAccess, sandboxSelection: 'workspace-write', sandboxSource: 'migrated' } };
+    }
+    return { access };
   }
 
   async select(binding: ChatBinding, message: BridgeMessage, field: 'model' | 'effort') {

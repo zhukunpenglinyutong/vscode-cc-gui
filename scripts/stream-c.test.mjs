@@ -91,7 +91,7 @@ test('follow-up activity is epoch-scoped, owns the writer and can be stopped aft
   assert.equal(binding.followUpId, undefined);
   emit('claude_follow_up_activity', { active: true });
   finish(id);
-  const other = bridge._sessions.register({ postMessage() {} }, binding.workspace, binding.cwd, 'default', '');
+  const other = bridge._sessions.register({ postMessage() {} }, binding.workspace, binding.cwd, '');
   assert.equal(bridge._sessions.hasWriter(other, 'origin'), true);
   assert.equal(bridge._sessions.busy('claude', 'origin'), true);
   const message = { type: 'assistant', uuid: 'once', message: { id: 'api', content: [{ type: 'text', text: 'note' }] } };

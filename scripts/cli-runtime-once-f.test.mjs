@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, readdirSync, readFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, symlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { activatePreview, openPage, waitFor } from './test/runtime-c-host.mjs';
 import { installCliF } from './test/cli-f.mjs';
@@ -32,14 +32,50 @@ test('provider switches explain workspace failures and accept a trusted empty fo
   await reject('kimi', 'workspace_untrusted');
   vscode.workspace.isTrusted = true;
   await bridge.context.globalState.update('ccg.working_directory', empty);
-  bridge._changeWorkspace(join(root, 'P'));
+  bridge._changeWorkspace(join(root, 'missing'));
   await reject('codex', 'working_directory_unavailable');
+  bridge._changeWorkspace(join(root, 'P'));
+  assert.equal(page.binding().cwd, join(root, 'P'));
   bridge._changeWorkspace(empty);
+  assert.equal(page.binding().cwd, empty);
   assert.deepEqual(readdirSync(empty), []);
   assert.ok(await change('codex', 'retry'));
   assert.equal(page.binding().provider, 'codex');
   assert.ok(await change('kimi', 'cli'));
   assert.equal(page.binding().provider, 'kimi');
+});
+
+test('new chats ignore stale legacy directories and retain valid workspace subdirectories', async t => {
+  const { bridge, vscode, root } = activatePreview(t, packaged);
+  vscode.workspace.isTrusted = true;
+  const project = join(root, 'P');
+  const other = join(root, 'Q');
+  const subdir = join(project, 'sub');
+  const link = join(project, 'outside');
+  mkdirSync(subdir);
+  symlinkSync(other, link, 'junction');
+  const state = bridge.context.globalState;
+  for (const saved of [other, link, join(project, 'missing'), { bad: true }]) {
+    await state.update('ccg.working_directory', saved);
+    const page = openPage(bridge);
+    assert.equal(page.binding().cwd, project);
+    assert.deepEqual(state.get('ccg.working_directory'), saved);
+    if (saved === other) {
+      await page.reload();
+      assert.ok(await page.send('send_message', { text: 'quick' }));
+      await waitFor('Claude turn', () => !page.active().length);
+      assert.ok(await page.send('create_new_session', { provider: 'codex' }));
+      assert.equal(page.binding().cwd, project);
+    }
+  }
+  await state.update('ccg.working_directory', subdir);
+  const p = openPage(bridge);
+  assert.equal(p.binding().cwd, subdir);
+  bridge._changeWorkspace(other);
+  assert.equal(p.binding().cwd, other);
+  bridge._changeWorkspace(project);
+  assert.equal(p.binding().cwd, subdir);
+  assert.equal(state.get('ccg.working_directory'), subdir);
 });
 
 test('Kimi, OpenCode and Pi attach images, resume exact ids and stop only the selected turn',async t=>{
