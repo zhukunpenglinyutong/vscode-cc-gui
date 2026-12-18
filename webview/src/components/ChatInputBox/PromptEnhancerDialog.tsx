@@ -1,28 +1,37 @@
 import { useEffect, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
+import type { EnhanceUsageInfo } from './hooks/usePromptEnhancer';
+import { PromptEnhancerMeta } from './PromptEnhancerMeta';
+import { PromptEnhancerContent } from './PromptEnhancerContent';
+import { PromptEnhancerFooter } from './PromptEnhancerFooter';
 
 interface PromptEnhancerDialogProps {
   isOpen: boolean;
   isLoading: boolean;
   originalPrompt: string;
   enhancedPrompt: string;
+  usageInfo?: EnhanceUsageInfo | null;
   onUseEnhanced: () => void;
   onKeepOriginal: () => void;
   onClose: () => void;
+  onOpenSettings?: () => void;
 }
 
 /**
  * PromptEnhancerDialog - Prompt enhancement dialog
- * Displays original and enhanced prompts, letting the user choose which version to use
+ * Displays original and enhanced prompts, letting the user choose which version to use.
+ * Shows which mode / CLI / model is performing the enhancement.
  */
 export const PromptEnhancerDialog = ({
   isOpen,
   isLoading,
   originalPrompt,
   enhancedPrompt,
+  usageInfo = null,
   onUseEnhanced,
   onKeepOriginal,
   onClose,
+  onOpenSettings,
 }: PromptEnhancerDialogProps) => {
   const { t } = useTranslation();
 
@@ -30,11 +39,11 @@ export const PromptEnhancerDialog = ({
   const handleKeyDown = useCallback((e: KeyboardEvent) => {
     if (e.key === 'Escape') {
       onClose();
-    } else if (e.key === 'Enter' && !isLoading && enhancedPrompt) {
+    } else if (e.key === 'Enter' && enhancedPrompt) {
       e.preventDefault();
       onUseEnhanced();
     }
-  }, [onClose, onUseEnhanced, isLoading, enhancedPrompt]);
+  }, [onClose, onUseEnhanced, enhancedPrompt]);
 
   useEffect(() => {
     if (isOpen) {
@@ -63,66 +72,31 @@ export const PromptEnhancerDialog = ({
             <span className="codicon codicon-sparkle" />
             <h3>{t('promptEnhancer.title')}</h3>
           </div>
-          <button className="prompt-enhancer-close" onClick={onClose}>
+          <button className="prompt-enhancer-close" onClick={onClose} type="button" aria-label={t('common.close', { defaultValue: 'Close' })}>
             <span className="codicon codicon-close" />
           </button>
         </div>
+
+        {/* Usage meta: mode / CLI / model + settings shortcut */}
+        <PromptEnhancerMeta usageInfo={usageInfo} onOpenSettings={onOpenSettings} />
 
         {/* Content area */}
-        <div className="prompt-enhancer-content">
-          {/* Original prompt */}
-          <div className="prompt-section">
-            <div className="prompt-section-header">
-              <span className="codicon codicon-edit" />
-              <span>{t('promptEnhancer.originalPrompt')}</span>
-            </div>
-            <div className="prompt-text original-prompt">
-              {originalPrompt}
-            </div>
-          </div>
-
-          {/* Enhanced prompt */}
-          <div className="prompt-section">
-            <div className="prompt-section-header">
-              <span className="codicon codicon-sparkle" />
-              <span>{t('promptEnhancer.enhancedPrompt')}</span>
-            </div>
-            <div className="prompt-text enhanced-prompt">
-              {isLoading ? (
-                <div className="prompt-loading">
-                  <span className="codicon codicon-loading codicon-modifier-spin" />
-                  <span>{t('promptEnhancer.enhancing')}</span>
-                </div>
-              ) : (
-                enhancedPrompt || t('promptEnhancer.enhancing')
-              )}
-            </div>
-          </div>
-        </div>
+        <PromptEnhancerContent
+          isLoading={isLoading}
+          originalPrompt={originalPrompt}
+          enhancedPrompt={enhancedPrompt}
+        />
 
         {/* Footer buttons */}
-        <div className="prompt-enhancer-footer">
-          <button
-            className="prompt-enhancer-btn secondary"
-            onClick={onKeepOriginal}
-            disabled={isLoading}
-          >
-            <span className="codicon codicon-close" />
-            {t('promptEnhancer.keepOriginal')}
-          </button>
-          <button
-            className="prompt-enhancer-btn primary"
-            onClick={onUseEnhanced}
-            disabled={isLoading || !enhancedPrompt}
-          >
-            <span className="codicon codicon-check" />
-            {t('promptEnhancer.useEnhanced')}
-          </button>
-        </div>
+        <PromptEnhancerFooter
+          isLoading={isLoading}
+          enhancedPrompt={enhancedPrompt}
+          onKeepOriginal={onKeepOriginal}
+          onUseEnhanced={onUseEnhanced}
+        />
       </div>
     </div>
   );
 };
 
 export default PromptEnhancerDialog;
-

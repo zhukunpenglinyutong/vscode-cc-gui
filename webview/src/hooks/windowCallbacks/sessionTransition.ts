@@ -6,8 +6,14 @@
  * and streaming refs when a new session is initiated.
  */
 
-import type { MutableRefObject, RefObject } from 'react';
+import type { MutableRefObject } from 'react';
+import type { ReplaySnapshotState } from '../useStreamingMessages';
+import type { StartupHistoryLoadState } from '../../types/startupHistory';
 import { forceWebviewRepaint } from '../../utils/forceWebviewRepaint';
+import { resetClaudeBackgroundTasks } from '../../utils/claudeBackgroundTasks';
+import { clearPendingStreamStart } from '../../utils/streamLifecycle';
+import { setClaudeFollowUpSession } from '../useClaudeFollowUpActivity';
+import { finishSessionTransition, isCurrentSessionTransitionCallback, isSessionTransitionPreparing } from '../../utils/sessionTransitionState';
 
 export interface ResetTransientUiStateOptions {
   clearToasts: () => void;
@@ -19,11 +25,11 @@ export interface ResetTransientUiStateOptions {
 
   // Streaming refs
   isStreamingRef: MutableRefObject<boolean>;
-  useBackendStreamingRenderRef: MutableRefObject<boolean>;
   streamingMessageIndexRef: MutableRefObject<number>;
   streamingContentRef: MutableRefObject<string>;
   streamingThinkingRef: MutableRefObject<string>;
   clearStreamingBlockResets?: () => void;
+  replaySnapshotStateRef?: MutableRefObject<ReplaySnapshotState>;
   autoExpandedThinkingKeysRef: MutableRefObject<Set<string>>;
   contentUpdateTimeoutRef: MutableRefObject<number | null>;
   thinkingUpdateTimeoutRef: MutableRefObject<number | null>;
@@ -34,35 +40,31 @@ export interface ResetTransientUiStateOptions {
   /**
    * Discards messages still waiting in the send queue. Every session-reset
    * path funnels through this reset (beginSessionTransition AND the
-   * host-driven clearMessages callback), so queueing the cleanup here keeps
+   * Java-driven clearMessages callback), so queueing the cleanup here keeps
    * queued messages from firing into a freshly cleared/replaced session.
    */
   clearQueuedMessages?: () => void;
 
-  /** Optional: reset scroll position when leaving a session. */
-  messagesContainerRef?: RefObject<HTMLDivElement | null>;
-}
+  /**
+   * Drops the restored-history banner. Java retires the restore on every
+   * session swap, so its state never belongs to the session that follows.
+   */
+  setStartupHistoryLoadState?: (state: StartupHistoryLoadState | null) => void;
 
-/**
- * Drop any in-flight / buffered message snapshots so a session transition
- * cannot be undone by a deferred updateMessages timer (streaming coalescer)
- * that was scheduled before the user clicked "new session".
- */
-export const invalidatePendingMessageSnapshots = (): void => {
-  if (typeof window.__cancelPendingUpdateMessages === 'function') {
-    window.__cancelPendingUpdateMessages();
-  }
-  // Pre-mount buffer used by main.tsx before React handlers are registered.
-  const pending = (window as unknown as Record<string, unknown>).__pendingUpdateMessages;
-  if (pending !== undefined) {
-    delete (window as unknown as Record<string, unknown>).__pendingUpdateMessages;
-  }
-  // Reject any already-in-flight updateMessages sequence numbers from the
-  // previous session. Sequences are monotonic per daemon connection; bumping
-  // to max(current, 1) is enough when no sequence was ever seen (stays 0→1).
-  const currentMin = window.__minAcceptedUpdateSequence ?? 0;
-  window.__minAcceptedUpdateSequence = currentMin + 1;
-};
+  /**
+   * Releases steer attempts (timers and recovery copies) of the session being
+   * left. Only the accepted transition path reaches this reset, so a failed
+   * swap keeps its attempts for the session that is still on screen.
+   */
+  resetSteerState?: () => void;
+
+  /**
+   * Clear the live steer capability on session/provider switch. A `steer:true`
+   * from the previous session must not render a button in the new one before
+   * the daemon has advertised support for it.
+   */
+  resetSteerCapabilities?: () => void;
+}
 
 /**
  * Clear all transient UI state (streaming refs + React state flags).
@@ -71,11 +73,8 @@ export const invalidatePendingMessageSnapshots = (): void => {
  */
 export const buildResetTransientUiState = (opts: ResetTransientUiStateOptions) => {
   return () => {
-    // Must run first: a deferred processUpdateMessages (setTimeout ~16ms from
-    // streaming coalescer) would otherwise re-apply the old session's snapshot
-    // after setMessages([]) and resurrect the previous conversation in the UI.
-    invalidatePendingMessageSnapshots();
-
+    resetClaudeBackgroundTasks();
+    setClaudeFollowUpSession(null);
     opts.clearToasts();
     opts.setStatus('');
     opts.setLoading(false);
@@ -87,54 +86,72 @@ export const buildResetTransientUiState = (opts: ResetTransientUiStateOptions) =
     if (opts.clearQueuedMessages) {
       opts.clearQueuedMessages();
     }
+    opts.setStartupHistoryLoadState?.(null);
+    // Steer attempts belong to the session being left: their timers must not
+    // fire into the next one, and a late receipt must not settle its rows.
+    // A failed swap never reaches this reset, so its attempts stay intact.
+    opts.resetSteerState?.();
+    // Capabilities belong to the session/provider that advertised them: a
+    // stale `steer:true` would render a button that the new session rejects.
+    opts.resetSteerCapabilities?.();
+    // The old send's loading immunity and resync timer end with its transcript.
+    clearPendingStreamStart();
     opts.isStreamingRef.current = false;
-    opts.useBackendStreamingRenderRef.current = false;
     opts.streamingMessageIndexRef.current = -1;
     opts.streamingContentRef.current = '';
     opts.streamingThinkingRef.current = '';
     opts.clearStreamingBlockResets?.();
+    if (opts.replaySnapshotStateRef) opts.replaySnapshotStateRef.current = null;
     opts.autoExpandedThinkingKeysRef.current.clear();
     // Reset active turn ID to prevent stale streaming assistant recovery.
     // NOTE: turnIdCounterRef is intentionally NOT reset — it must stay monotonically
     // increasing across sessions so that stale messages from an old session can never
     // collide with a new session's turn IDs (and React keys like "turn-N" stay unique).
     opts.streamingTurnIdRef.current = -1;
+    window.__resetActiveInterTurnId?.();
     // Clear stream-end idempotency guard to avoid stale state across sessions.
     window.__streamEndProcessedTurnId = undefined;
     if (opts.contentUpdateTimeoutRef.current != null) {
-      cancelAnimationFrame(opts.contentUpdateTimeoutRef.current);
+      clearTimeout(opts.contentUpdateTimeoutRef.current);
       opts.contentUpdateTimeoutRef.current = null;
     }
     if (opts.thinkingUpdateTimeoutRef.current != null) {
-      cancelAnimationFrame(opts.thinkingUpdateTimeoutRef.current);
+      clearTimeout(opts.thinkingUpdateTimeoutRef.current);
       opts.thinkingUpdateTimeoutRef.current = null;
     }
-
-    // Reset scroll so the new session's WelcomeScreen is not under leftover
-    // scroll offset from a long previous conversation.
-    const container = opts.messagesContainerRef?.current;
-    if (container) {
-      container.scrollTop = 0;
+    // Cancel any updateMessages deferred during the outgoing session's streaming.
+    // beginSessionTransition reaches this via window.__resetTransientUiState
+    // (not clearMessages, which cancels them itself), so without this a buffered
+    // frame would later fire its deferred processUpdateMessages — with
+    // isStreamingRef already cleared here — and resurrect the cleared messages.
+    if (typeof window.__cancelPendingUpdateMessages === 'function') {
+      window.__cancelPendingUpdateMessages();
     }
-
-    // Clear JCEF native-rendering ghosting left by the outgoing session's message
-    // list / overlays. Schedule once after React unmounts (double rAF inside
-    // forceWebviewRepaint) and once more on the next macrotask for heavy markdown
-    // unmounts that can outlive two animation frames.
+    // Clear JCEF native-rendering ghosting left by the outgoing session's overlays
+    // and input-box content after the transition unmounts/reflows them.
     forceWebviewRepaint('session-transition');
-    window.setTimeout(() => {
-      forceWebviewRepaint('session-transition-delayed');
-    }, 50);
   };
 };
 
 /**
  * Release the session transition guard flags set by beginSessionTransition
- * (useSessionManagement).
+ * (useSessionManagement). Flushes any history snapshot that arrived while the
+ * guard was active so updateMessages racing the transition is not lost.
  */
-export const releaseSessionTransition = (): void => {
+export const releaseSessionTransition = (accepted = true, token?: string): boolean => {
+  if (!isCurrentSessionTransitionCallback(token) || accepted && isSessionTransitionPreparing()) return false;
   if (window.__sessionTransitioning) {
     window.__sessionTransitioning = false;
   }
   window.__sessionTransitionToken = null;
+  finishSessionTransition();
+  if (typeof window.__flushDeferredTransitionUpdateMessages === 'function') {
+    window.__flushDeferredTransitionUpdateMessages();
+  }
+  return true;
+};
+
+/** Drop a deferred transition snapshot (new transition / clearMessages). */
+export const clearDeferredTransitionUpdateMessages = (): void => {
+  window.__deferredTransitionUpdateMessages = null;
 };

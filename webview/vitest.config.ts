@@ -1,8 +1,9 @@
 import { defineConfig } from 'vitest/config';
 
 export default defineConfig({
+  // Match the production Webview when a menu imports VS Code settings adapters.
+  resolve: { dedupe: ['react', 'react-dom', 'react-i18next'] },
   test: {
-    // Align with jetbrains-cc-gui: happy-dom handles Selection + KaTeX styles better than jsdom.
     environment: 'happy-dom',
     setupFiles: ['./vitest-setup.ts'],
     include: ['src/**/*.test.ts', 'src/**/*.test.tsx'],

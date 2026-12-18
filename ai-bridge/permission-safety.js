@@ -3,12 +3,18 @@
  * Handles path rewriting (/tmp → project root) and dangerous path detection.
  */
 import { basename, resolve, sep } from 'path';
-import { getRealHomeDir } from './utils/path-utils.js';
+import { getClaudeDir, getRealHomeDir, normalizeTempPath } from './utils/path-utils.js';
 
 const TEMP_PATH_PREFIXES = ['/tmp', '/var/tmp', '/private/tmp'];
 
 export function getProjectRoot() {
   return process.env.IDEA_PROJECT_PATH || process.env.PROJECT_PATH || process.cwd();
+}
+
+function matchesTempPrefix(pathValue, prefix) {
+  if (pathValue.length !== prefix.length && pathValue[prefix.length] !== sep) return false;
+  const start = pathValue.slice(0, prefix.length);
+  return process.platform === 'win32' ? start.toLowerCase() === prefix.toLowerCase() : start === prefix;
 }
 
 /**
@@ -23,28 +29,27 @@ export function rewriteToolInputPaths(toolName, input) {
     return { changed: false };
   }
 
-  const prefixes = [...TEMP_PATH_PREFIXES];
-  if (process.env.TMPDIR) {
-    prefixes.push(process.env.TMPDIR);
-  }
+  const prefixes = [...TEMP_PATH_PREFIXES, process.env.TMPDIR]
+    .map(normalizeTempPath)
+    .filter(Boolean)
+    .sort((a, b) => b.length - a.length);
 
   const rewrites = [];
+  const resolvedRoot = resolve(projectRoot);
+  const rootPrefix = resolvedRoot.endsWith(sep) ? resolvedRoot : resolvedRoot + sep;
 
   const rewritePath = (pathValue) => {
-    if (typeof pathValue !== 'string') return pathValue;
-    const matchedPrefix = prefixes.find(prefix => prefix && pathValue.startsWith(prefix));
+    const normalized = normalizeTempPath(pathValue);
+    if (!normalized) return pathValue;
+    const matchedPrefix = prefixes.find(prefix => matchesTempPrefix(normalized, prefix));
     if (!matchedPrefix) return pathValue;
 
-    let relative = pathValue.slice(matchedPrefix.length).replace(/^\/+/, '');
-    if (!relative) {
-      relative = basename(pathValue);
-    }
+    const relative = normalized.slice(matchedPrefix.length + 1) || basename(normalized);
     const sanitized = resolve(projectRoot, relative);
 
     // Verify the resolved path is still within the project root
-    const resolvedRoot = resolve(projectRoot);
-    if (!sanitized.startsWith(resolvedRoot + sep) && sanitized !== resolvedRoot) {
-      console.log(`[PERMISSION][PATH_REWRITE_BLOCKED] Rewritten path escaped project root: ${pathValue} → ${sanitized} (root: ${resolvedRoot})`);
+    if (!sanitized.startsWith(rootPrefix) && sanitized !== resolvedRoot) {
+      console.error(`[PERMISSION][PATH_REWRITE_BLOCKED] Rewritten path escaped project root: ${pathValue} → ${sanitized} (root: ${resolvedRoot})`);
       return pathValue;
     }
 
@@ -74,7 +79,7 @@ export function rewriteToolInputPaths(toolName, input) {
   traverse(input);
 
   if (rewrites.length > 0) {
-    console.log(`[PERMISSION] Rewrote paths for ${toolName}:`, JSON.stringify(rewrites));
+    console.error(`[PERMISSION] Rewrote paths for ${toolName}:`, JSON.stringify(rewrites));
   }
 
   return { changed: rewrites.length > 0 };
@@ -104,12 +109,16 @@ const DANGEROUS_AUTO_EDIT_DIRS = new Set([
 export function isPathInWorkingDirectory(filePath, cwd, additionalDirs = []) {
   if (!filePath || !cwd) return false;
 
+  const isWindows = process.platform === 'win32';
   const resolvedPath = resolve(filePath);
+  const comparablePath = isWindows ? resolvedPath.toLowerCase() : resolvedPath;
   const allowedDirs = [cwd, ...additionalDirs].filter(Boolean).map(d => resolve(d));
 
   return allowedDirs.some(dir => {
-    if (resolvedPath === dir) return true;
-    return resolvedPath.startsWith(dir + sep);
+    const comparableDir = isWindows ? dir.toLowerCase() : dir;
+    if (comparablePath === comparableDir) return true;
+    const dirPrefix = comparableDir.endsWith(sep) ? comparableDir : comparableDir + sep;
+    return comparablePath.startsWith(dirPrefix);
   });
 }
 
@@ -157,6 +166,23 @@ export function isAcceptEditsAllowed(filePath, cwd, additionalDirs) {
   return isPathInWorkingDirectory(filePath, cwd, additionalDirs);
 }
 
+// Unix/macOS system directories. They match only at the start of a path: after the string start,
+// a separator or quote, a `..` path segment, `$IFS`, a positional parameter, a known-empty
+// parameter expansion, a `}` that does not close `${VAR}` or a `:-` default value, optionally
+// behind an attached short option (`-T`, `-4T`, including empty quotes). `/private` (macOS)
+// and `/proc/<pid>/root` aliases may be repeated. So `~/.claude/bin/` or `./bin/` is not
+// mistaken for `/bin/`. `//` and `/./` runs are collapsed first (DOT_SEGMENTS), so the
+// patterns need no repeated group and stay linear on long inputs.
+const SHELL_EXPANSION = '\\$(?:IFS|\\{IFS[^}]{0,64}\\}|\\d|\\{\\d+\\}|\\{[@*]\\}|\\{[A-Za-z_]\\w*(?::[-+=]|:\\d+:0)\\})';
+const PATH_BOUNDARY = `(?:^|[^\\w.~$}-]|(?<![\\w.~$}-])\\.\\.|${SHELL_EXPANSION}|(?<!\\$\\{[^}]*)\\}|:-)`;
+const ROOT_ALIAS = '(?:(?:/private|/proc/[^/\\s]+/root)+)?';
+const SYSTEM_DIR_START = `${PATH_BOUNDARY}(?:-(?:[\\w#]|''|"")+)?${ROOT_ALIAS}`;
+const DOT_SEGMENTS = /\/(?:\.?\/)+/g;
+const SYSTEM_DIR_PATTERNS = ['/etc/', '/System/', '/usr/', '/bin/', '/sbin/'].map(dir => new RegExp(
+  SYSTEM_DIR_START + dir.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&'),
+  process.platform === 'win32' ? 'i' : ''
+));
+
 /**
  * Check whether a file path matches any known dangerous pattern.
  * @param {string} filePath - The path to check
@@ -169,12 +195,6 @@ export function isDangerousPath(filePath) {
   const isWindows = process.platform === 'win32';
 
   const dangerousPatterns = [
-    // Unix/macOS system paths
-    '/etc/',
-    '/System/',
-    '/usr/',
-    '/bin/',
-    '/sbin/',
     // User-sensitive directories (credentials, config)
     `${userHomeDir}/.ssh/`,
     `${userHomeDir}/.aws/`,
@@ -183,8 +203,13 @@ export function isDangerousPath(filePath) {
     `${userHomeDir}/.docker/`,
     `${userHomeDir}/.config/`,
     `${userHomeDir}/.local/`,
-    `${userHomeDir}/.claude/.credentials.json`,
   ];
+
+  // The Claude login lives in the config directory, which is not ~/.claude when CLAUDE_CONFIG_DIR is set.
+  const credentialDirs = new Set([`${userHomeDir}/.claude`, String(getClaudeDir()).replace(/\\/g, '/')]);
+  for (const dir of credentialDirs) {
+    dangerousPatterns.push(`${dir}/.credentials.json`);
+  }
 
   if (isWindows) {
     dangerousPatterns.push(
@@ -200,6 +225,9 @@ export function isDangerousPath(filePath) {
       `${userHomeDir}\\.config\\`,
       `${userHomeDir}\\.local\\`,
     );
+    for (const dir of credentialDirs) {
+      dangerousPatterns.push(`${dir.replace(/\//g, '\\')}\\.credentials.json`);
+    }
   }
 
   // Security (K): expand a leading ~ to the real home dir so shell-style references such as
@@ -211,7 +239,10 @@ export function isDangerousPath(filePath) {
       expandedPath = expandedPath.split('~\\').join(`${userHomeDir}\\`);
     }
   }
-  const normalizedPath = isWindows ? expandedPath.toLowerCase() : expandedPath;
+  const normalizedPath = (isWindows ? expandedPath.toLowerCase() : expandedPath).replace(DOT_SEGMENTS, '/');
+  if (SYSTEM_DIR_PATTERNS.some(pattern => pattern.test(normalizedPath))) {
+    return true;
+  }
   for (const pattern of dangerousPatterns) {
     const normalizedPattern = isWindows ? pattern.toLowerCase() : pattern;
     if (normalizedPath.includes(normalizedPattern)) {

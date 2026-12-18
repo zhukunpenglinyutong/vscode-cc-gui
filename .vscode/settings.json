@@ -2,5 +2,11 @@
     "i18n-ally.localesPaths": [
         "webview/src/i18n",
         "webview/src/i18n/locales"
-    ]
+    ],
+    "explorer.fileNesting.enabled": true,
+    "explorer.fileNesting.expand": false,
+    "explorer.fileNesting.patterns": {
+        "package.json": "package-lock.json, yarn.lock, pnpm-lock.yaml, bun.lockb, bun.lock, package.nls.json, package.nls.*.json",
+        "README.md": "README.*.md"
+    }
 }

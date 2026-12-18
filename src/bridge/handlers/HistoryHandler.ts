@@ -1,4 +1,56 @@
 import { BridgeContext, BridgeHandler, BridgeMessage } from '../types';
+import type { ChatBinding } from '../services/ChatSessions';
+import type { CodexHistory } from '../services/CodexHistory';
+import type { HistoryService } from '../services/HistoryService';
+import { isCliOnlyProvider, hasLocalHistorySupport } from '../../cli/cliTools';
+import { PreviewAnnotations } from '../services/PreviewAnnotations';
+import { requestObject } from '../services/chatRequest';
+
+const changes = new Set(['toggle_favorite','toggle_favorite_session','update_title','update_history_title','regenerate_session_title']);
+
+export class PreviewHistoryHandler {
+  private readonly annotations = new PreviewAnnotations();
+
+  constructor(private readonly trusted: (binding: ChatBinding) => boolean,
+    private readonly history: (view: BridgeMessage['webview']) => HistoryService,
+    private readonly native: () => CodexHistory) {}
+
+  handle(message: BridgeMessage, binding: ChatBinding) {
+    const { event, content, webview } = message;
+    if (isCliOnlyProvider(binding.provider) && (event === 'load_history_data' || event === 'deep_search_history')) {
+      const provider = binding.provider;
+      const request = content === provider ? undefined : requestObject(content);
+      const id = request?.requestId;
+      if (content !== provider && (request?.provider !== provider || typeof id !== 'string' || !/^[\w-]{1,128}$/.test(id))) return false;
+      const current = () => this.trusted(binding) && binding.page.view === webview && binding.provider === provider;
+      return current() && hasLocalHistorySupport(provider)
+        && this.history(webview).cli.list(provider,webview,current,typeof id === 'string' ? id : undefined);
+    }
+    if (event === 'load_turn_directory' || event === 'load_history_turn') {
+      return this.trusted(binding) && !!binding.turns?.directory(binding,content,event === 'load_history_turn');
+    }
+    if (event === 'load_' + binding.provider + '_history_page') {
+      return this.trusted(binding) && !!binding.turns?.earlier(binding,content);
+    }
+    if (event === 'read_repository_history') {
+      if (isCliOnlyProvider(binding.provider)) return false;
+      return this.trusted(binding) && this.history(webview).previewRepository(message,binding,this.native());
+    }
+    if (changes.has(event)) return this.annotate(message,binding);
+  }
+
+  private async annotate(message: BridgeMessage, binding: ChatBinding) {
+    const result = await this.annotations.change(message,binding,this.history(message.webview),this.native(),
+      () => this.trusted(binding));
+    if (result?.title && result.sessionId === binding.sessionId) {
+      binding.titleSource = result.generated ? 'generated' : 'manual';
+      binding.title = result.title;
+      binding.page.setTitle?.(result.title);
+    }
+    return !!result;
+  }
+}
+
 export class HistoryHandler implements BridgeHandler {
   readonly supportedEvents = [
     'load_history_data',
@@ -20,7 +72,7 @@ export class HistoryHandler implements BridgeHandler {
 
   constructor(private readonly context: BridgeContext) {}
 
-  handle({ event, content, webview }: BridgeMessage): boolean {
+  async handle({ event, content, webview, reply }: BridgeMessage): Promise<boolean> {
     switch (event) {
       case 'load_history_data':
         this.context.callbacks.loadHistoryData(content, webview);
@@ -29,25 +81,21 @@ export class HistoryHandler implements BridgeHandler {
         this.context.callbacks.deepSearchHistory(content, webview);
         return true;
       case 'load_session':
-        this.context.callbacks.loadSession(
-          this.extractSessionId(content),
-          this.extractProvider(content),
-          webview,
-        );
+        await this.context.callbacks.transition(content, true, webview, reply);
         return true;
       case 'delete_session':
       case 'delete_history_session':
-        this.context.callbacks.deleteHistorySession(content, webview);
+        await this.context.callbacks.deleteHistorySession(content, webview);
         return true;
       case 'delete_sessions':
-        this.context.callbacks.deleteHistorySessions(content, webview);
+        await this.context.callbacks.deleteHistorySessions(content, webview);
         return true;
       case 'export_session':
         this.context.callbacks.exportHistorySession(content, webview);
         return true;
       case 'update_title':
       case 'update_history_title':
-        this.context.callbacks.updateHistoryTitle(content, webview);
+        if (!await this.context.callbacks.updateHistoryTitle(content, webview)) reply?.(false, 'stale_history');
         return true;
       case 'delete_title':
         this.context.callbacks.deleteHistoryTitle(content, webview);
@@ -67,30 +115,6 @@ export class HistoryHandler implements BridgeHandler {
         return true;
       default:
         return false;
-    }
-  }
-
-  private extractSessionId(content: string): string {
-    const trimmed = content.trim();
-    if (!trimmed.startsWith('{')) return trimmed;
-    try {
-      const payload = JSON.parse(trimmed);
-      if (typeof payload?.sessionId === 'string') return payload.sessionId.trim();
-      if (typeof payload?.id === 'string') return payload.id.trim();
-    } catch {
-      // Fall back to the legacy raw content path below.
-    }
-    return trimmed;
-  }
-
-  private extractProvider(content: string): string | undefined {
-    const trimmed = content.trim();
-    if (!trimmed.startsWith('{')) return undefined;
-    try {
-      const payload = JSON.parse(trimmed);
-      return typeof payload?.provider === 'string' ? payload.provider.trim() : undefined;
-    } catch {
-      return undefined;
     }
   }
 }

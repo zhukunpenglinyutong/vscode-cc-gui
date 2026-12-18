@@ -1,8 +1,9 @@
+import { confirmChange } from '../../../vscode-webview/chatPreferences';
 import { isJavaFqcnCandidate, normalizeFileNavigationTarget, parseFileLinkTarget } from './linkify';
 
-const BRIDGE_UNAVAILABLE_WARNED = new Set<string>();
 /** Canonical GitHub repository URL, used by star/promo banners across the UI. */
-export const GITHUB_REPO_URL = 'https://github.com/zhukunpenglinyutong/vscode-cc-gui';
+export const GITHUB_REPO_URL = 'https://github.com/zhukunpenglinyutong/jetbrains-cc-gui';
+
 const SAFE_BROWSER_PROTOCOLS = /^(https?|mailto):/i;
 
 /** Regex to detect path traversal: matches ".." as a path segment, not as part of filenames */
@@ -158,95 +159,21 @@ const isValidFqcn = (className: string): boolean => {
 };
 
 const callBridge = (payload: string) => {
-  if (window.sendToJava) {
-    window.sendToJava(payload);
-    return true;
+  try {
+    if (window.sendToJava) {
+      const delivered: unknown = window.sendToJava(payload);
+      return delivered !== false;
+    }
+  } catch {
+    // Host/page replacement may throw; callers need a refused dispatch to preserve retries.
+    return false;
   }
-  // Track warned payloads to avoid spam, but don't log to console
-  BRIDGE_UNAVAILABLE_WARNED.add(payload);
   return false;
 };
 
 export const sendBridgeEvent = (event: string, content = '') => {
   return callBridge(`${event}:${content}`);
 };
-
-export type DropPathResolveRequest = {
-  uris?: string[];
-  names?: string[];
-  texts?: string[];
-  absolutePaths?: string[];
-};
-
-type DropPathsCallback = (paths: string[]) => void;
-
-const pendingDropPathResolves = new Map<string, {
-  callback: DropPathsCallback;
-  timeoutId: ReturnType<typeof setTimeout>;
-}>();
-let dropPathsHandlerInstalled = false;
-let dropPathRequestSeq = 0;
-
-function installDropPathsHandler() {
-  if (dropPathsHandlerInstalled) return;
-  dropPathsHandlerInstalled = true;
-  const previous = window.onDropPathsResolved;
-  window.onDropPathsResolved = (json: string) => {
-    try {
-      previous?.(json);
-    } catch {
-      // ignore previous handler errors
-    }
-    try {
-      const data = typeof json === 'string' ? JSON.parse(json) : json;
-      const requestId = String(data?.requestId ?? '');
-      const paths = Array.isArray(data?.paths)
-        ? data.paths.filter((p: unknown): p is string => typeof p === 'string' && p.trim().length > 0)
-        : [];
-      const entry = pendingDropPathResolves.get(requestId);
-      if (!entry) return;
-      clearTimeout(entry.timeoutId);
-      pendingDropPathResolves.delete(requestId);
-      entry.callback(paths);
-    } catch {
-      // ignore malformed payload
-    }
-  };
-}
-
-/**
- * Ask the extension host to resolve drag-drop candidates to absolute OS paths.
- * Prefer this over bare webview filenames (Mac/Windows path differences).
- */
-export function resolveDropPathsWithHost(
-  payload: DropPathResolveRequest,
-  callback: DropPathsCallback,
-  timeoutMs = 5000,
-): void {
-  installDropPathsHandler();
-  const requestId = `drop-${Date.now()}-${++dropPathRequestSeq}`;
-  const timeoutId = setTimeout(() => {
-    pendingDropPathResolves.delete(requestId);
-    // Fallback: return whatever absolute paths the webview already had
-    callback(payload.absolutePaths?.filter(Boolean) ?? []);
-  }, timeoutMs);
-  pendingDropPathResolves.set(requestId, { callback, timeoutId });
-  const sent = sendBridgeEvent(
-    'resolve_drop_paths',
-    JSON.stringify({
-      requestId,
-      uris: payload.uris ?? [],
-      names: payload.names ?? [],
-      texts: payload.texts ?? [],
-      absolutePaths: payload.absolutePaths ?? [],
-    }),
-  );
-  if (!sent) {
-    clearTimeout(timeoutId);
-    pendingDropPathResolves.delete(requestId);
-    callback(payload.absolutePaths?.filter(Boolean) ?? []);
-  }
-}
 
 export const resolveFilePath = (filePath?: string) => {
   if (!filePath) {
@@ -301,7 +228,23 @@ export const openBrowser = (url?: string) => {
   if (!SAFE_BROWSER_PROTOCOLS.test(url)) {
     return;
   }
-  sendBridgeEvent('open_browser', url);
+  if (window.__ccguiPageState) void confirmChange('open_browser:' + url, 'link');
+  else sendBridgeEvent('open_browser', url);
+};
+
+/**
+ * Open a URL in the OS default browser (outside the IDE's embedded JCEF
+ * preview). Use for external docs whose SPA pages render blank inside JCEF.
+ */
+export const openBrowserExternal = (url?: string) => {
+  if (!url) {
+    return;
+  }
+  if (!SAFE_BROWSER_PROTOCOLS.test(url)) {
+    return;
+  }
+  if (window.__ccguiPageState) void confirmChange('open_browser_external:' + url, 'link');
+  else sendBridgeEvent('open_browser_external', url);
 };
 
 export const sendToJava = (message: string, payload: any = {}) => {
@@ -338,17 +281,19 @@ export const showMultiEditDiff = (
  * @param filePath - Absolute path to the file
  * @param operations - Array of edit operations
  * @param status - File status: 'A' (added) or 'M' (modified)
+ * @param transcriptIdentity - Identifies a reviewed transcript before Java assigns its session ID
  */
 export const showEditableDiff = (
   filePath: string,
   operations: Array<{ oldString: string; newString: string; replaceAll?: boolean }>,
-  status: 'A' | 'M'
+  status: import('../types/fileChanges').FileChangeStatus,
+  transcriptIdentity?: string,
 ) => {
   // Security: Validate file path (defense-in-depth, backend also validates)
   if (!isValidMutatingPath(filePath)) {
     return;
   }
-  sendToJava('show_editable_diff', { filePath, operations, status });
+  sendToJava('show_editable_diff', { filePath, operations, status, transcriptIdentity });
 };
 
 /**
@@ -427,15 +372,17 @@ export const rewindFiles = (sessionId: string, userMessageId: string) => {
  * @param filePath - Absolute path to the file
  * @param status - File status: 'A' (added) or 'M' (modified)
  * @param operations - Array of edit operations to reverse
+ * @param requestId - Correlates the reply with this submission even after a retry
  */
 export const undoFileChanges = (
   filePath: string,
-  status: 'A' | 'M',
-  operations: Array<{ oldString: string; newString: string; replaceAll?: boolean }>
+  status: import('../types/fileChanges').FileChangeStatus,
+  operations: Array<{ oldString: string; newString: string; replaceAll?: boolean }>,
+  requestId?: string,
 ) => {
   // Security: Validate file path (defense-in-depth, backend also validates)
   if (!isValidMutatingPath(filePath)) {
-    return;
+    return false;
   }
-  sendToJava('undo_file_changes', { filePath, status, operations });
+  return sendBridgeEvent('undo_file_changes', JSON.stringify({ filePath, status, operations, requestId }));
 };

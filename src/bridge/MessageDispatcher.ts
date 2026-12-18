@@ -8,15 +8,21 @@ export class MessageDispatcher {
   }
 
   async dispatch(message: BridgeMessage): Promise<boolean> {
-    for (const handler of this.handlers) {
-      if (!handler.supportedEvents.includes(message.event)) {
-        continue;
+    try {
+      for (const handler of this.handlers) {
+        if (!handler.supportedEvents.includes(message.event)) continue;
+        if (await handler.handle(message)) {
+          message.reply?.(true);
+          return true;
+        }
       }
-      if (await handler.handle(message)) {
-        return true;
-      }
+      message.reply?.(false, 'unsupported');
+      return false;
+    } catch (error) {
+      if (!message.reply) throw error;
+      message.reply(false, 'handler_failed');
+      return false;
     }
-    return false;
   }
 
   hasHandlerFor(event: string): boolean {

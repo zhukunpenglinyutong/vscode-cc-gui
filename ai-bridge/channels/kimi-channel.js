@@ -4,7 +4,6 @@
  */
 import { sendMessage as kimiSendMessage } from '../services/kimi/message-service.js';
 import { listModels as kimiListModels } from '../services/kimi/models-service.js';
-import { applyOpenedFilesToCliMessage } from '../services/cli-opened-files.js';
 
 /**
  * Execute a Kimi command.
@@ -22,17 +21,18 @@ export async function handleKimiCommand(command, args, stdinData) {
           cwd,
           model,
           reasoningEffort,
-          openedFiles,
+          attachments,
         } = stdinData;
         await kimiSendMessage(
-          applyOpenedFilesToCliMessage(message, openedFiles || null),
+          message,
           sessionId || '',
           cwd || '',
           model || '',
-          reasoningEffort || ''
+          reasoningEffort || '',
+          attachments || []
         );
       } else {
-        await kimiSendMessage(args[0], args[1], args[2], args[3], args[4]);
+        await kimiSendMessage(args[0], args[1], args[2], args[3], args[4], []);
       }
       break;
     }

@@ -16,13 +16,16 @@ const BASIC_TABS: { key: BasicTab; icon: string; labelKey: string }[] = [
 ];
 
 interface BasicConfigSectionProps {
+  onLanguageChange?: (language: string) => void;
+  notifications?: React.ReactNode;
+  environmentHint?: string;
   theme: 'light' | 'dark' | 'system';
   onThemeChange: (theme: 'light' | 'dark' | 'system') => void;
   fontSizeLevel: number;
   onFontSizeLevelChange: (level: number) => void;
   nodePath: string;
   onNodePathChange: (path: string) => void;
-  onSaveNodePath: (pathOverride?: string) => void;
+  onSaveNodePath: () => void;
   savingNodePath: boolean;
   nodeVersion?: string | null;
   minNodeVersion?: number;
@@ -30,6 +33,10 @@ interface BasicConfigSectionProps {
   onClaudeCliPathChange?: (path: string) => void;
   onSaveClaudeCliPath?: () => void;
   savingClaudeCliPath?: boolean;
+  claudeConfigDir?: string;
+  onClaudeConfigDirChange?: (path: string) => void;
+  onSaveClaudeConfigDir?: () => void;
+  savingClaudeConfigDir?: boolean;
   workingDirectory?: string;
   onWorkingDirectoryChange?: (dir: string) => void;
   onSaveWorkingDirectory?: () => void;
@@ -53,33 +60,41 @@ interface BasicConfigSectionProps {
   // Auto open file configuration
   autoOpenFileEnabled?: boolean;
   onAutoOpenFileEnabledChange?: (enabled: boolean) => void;
+  // Startup history loading configuration
+  loadHistoryOnStartup?: boolean;
+  onLoadHistoryOnStartupChange?: (enabled: boolean) => void;
+  historyLoadTimeoutSeconds?: number;
+  onHistoryLoadTimeoutChange?: (seconds: number) => void;
   // Send shortcut configuration
   sendShortcut?: 'enter' | 'cmdEnter';
   onSendShortcutChange?: (shortcut: 'enter' | 'cmdEnter') => void;
   // Chat background color configuration
   chatBgColor?: string;
   onChatBgColorChange?: (color: string) => void;
-  // Shared chat header / status bar color
-  chatBarColor?: string;
-  onChatBarColorChange?: (color: string) => void;
   // User message bubble color configuration
   userMsgColor?: string;
   onUserMsgColorChange?: (color: string) => void;
+  // Shared chat header and status bar color configuration
+  chatBarColor?: string;
+  onChatBarColorChange?: (color: string) => void;
   // Diff theme configuration
   diffTheme?: DiffThemeMode;
   onDiffThemeChange?: (theme: DiffThemeMode) => void;
   // Diff expanded by default configuration
   diffExpandedByDefault?: boolean;
   onDiffExpandedByDefaultChange?: (enabled: boolean) => void;
+  bashGroupCollapsedByDefault?: boolean;
+  onBashGroupCollapsedByDefaultChange?: (collapsed: boolean) => void;
+  editGroupCollapsedByDefault?: boolean;
+  onEditGroupCollapsedByDefaultChange?: (collapsed: boolean) => void;
   // AI commit generation configuration
   commitGenerationEnabled?: boolean;
   onCommitGenerationEnabledChange?: (enabled: boolean) => void;
   // Status bar widget configuration
+  sessionGitRepositoryMatchingEnabled?: boolean;
+  onSessionGitRepositoryMatchingEnabledChange?: (enabled: boolean) => void;
   statusBarWidgetEnabled?: boolean;
   onStatusBarWidgetEnabledChange?: (enabled: boolean) => void;
-  // Debug log configuration
-  enableDebugLog?: boolean;
-  onEnableDebugLogChange?: (enabled: boolean) => void;
   // AI title generation configuration
   aiTitleGenerationEnabled?: boolean;
   onAiTitleGenerationEnabledChange?: (enabled: boolean) => void;
@@ -107,16 +122,17 @@ interface BasicConfigSectionProps {
   // Detailed output information configuration
   detailedOutputEnabled?: boolean;
   onDetailedOutputEnabledChange?: (enabled: boolean) => void;
+  systemNotificationOnlyWhenUnfocused?: boolean;
+  onSystemNotificationOnlyWhenUnfocusedChange?: (enabled: boolean) => void;
+  askUserQuestionSoundNotificationEnabled?: boolean;
+  onAskUserQuestionSoundNotificationEnabledChange?: (enabled: boolean) => void;
   // Permission dialog timeout configuration
   permissionDialogTimeoutSeconds?: number;
   onPermissionDialogTimeoutChange?: (seconds: number) => void;
-  // Stream stall timeout (seconds of no streaming activity)
-  streamStallTimeoutSeconds?: number;
-  onStreamStallTimeoutChange?: (seconds: number) => void;
 }
 
 const BasicConfigSection = (props: BasicConfigSectionProps) => {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const [activeTab, setActiveTab] = useState<BasicTab>('appearance');
 
   return (
@@ -125,7 +141,7 @@ const BasicConfigSection = (props: BasicConfigSectionProps) => {
       <p className={styles.sectionDesc}>{t('settings.basic.description')}</p>
 
       {/* Tab selector */}
-      <div className={styles.basicTabSelector}>
+      <div className={styles.basicTabSelector + ' ccgui-settings-tabs'} lang={i18n.language}>
         {BASIC_TABS.map((tab) => (
           <button
             key={tab.key}
@@ -141,6 +157,7 @@ const BasicConfigSection = (props: BasicConfigSectionProps) => {
       {/* Tab content */}
       {activeTab === 'appearance' && (
         <AppearanceTab
+          onLanguageChange={props.onLanguageChange}
           theme={props.theme}
           onThemeChange={props.onThemeChange}
           fontSizeLevel={props.fontSizeLevel}
@@ -156,10 +173,10 @@ const BasicConfigSection = (props: BasicConfigSectionProps) => {
           onBrowseCodeFontFile={props.onBrowseCodeFontFile}
           chatBgColor={props.chatBgColor}
           onChatBgColorChange={props.onChatBgColorChange}
-          chatBarColor={props.chatBarColor}
-          onChatBarColorChange={props.onChatBarColorChange}
           userMsgColor={props.userMsgColor}
           onUserMsgColorChange={props.onUserMsgColorChange}
+          chatBarColor={props.chatBarColor}
+          onChatBarColorChange={props.onChatBarColorChange}
           diffTheme={props.diffTheme}
           onDiffThemeChange={props.onDiffThemeChange}
         />
@@ -167,20 +184,29 @@ const BasicConfigSection = (props: BasicConfigSectionProps) => {
 
       {activeTab === 'behavior' && (
         <BehaviorTab
+          notifications={props.notifications}
           sendShortcut={props.sendShortcut}
           onSendShortcutChange={props.onSendShortcutChange}
           streamingEnabled={props.streamingEnabled}
           onStreamingEnabledChange={props.onStreamingEnabledChange}
           autoOpenFileEnabled={props.autoOpenFileEnabled}
           onAutoOpenFileEnabledChange={props.onAutoOpenFileEnabledChange}
+          loadHistoryOnStartup={props.loadHistoryOnStartup}
+          onLoadHistoryOnStartupChange={props.onLoadHistoryOnStartupChange}
+          historyLoadTimeoutSeconds={props.historyLoadTimeoutSeconds}
+          onHistoryLoadTimeoutChange={props.onHistoryLoadTimeoutChange}
           diffExpandedByDefault={props.diffExpandedByDefault}
           onDiffExpandedByDefaultChange={props.onDiffExpandedByDefaultChange}
+          bashGroupCollapsedByDefault={props.bashGroupCollapsedByDefault}
+          onBashGroupCollapsedByDefaultChange={props.onBashGroupCollapsedByDefaultChange}
+          editGroupCollapsedByDefault={props.editGroupCollapsedByDefault}
+          onEditGroupCollapsedByDefaultChange={props.onEditGroupCollapsedByDefaultChange}
           commitGenerationEnabled={props.commitGenerationEnabled}
           onCommitGenerationEnabledChange={props.onCommitGenerationEnabledChange}
+          sessionGitRepositoryMatchingEnabled={props.sessionGitRepositoryMatchingEnabled}
+          onSessionGitRepositoryMatchingEnabledChange={props.onSessionGitRepositoryMatchingEnabledChange}
           statusBarWidgetEnabled={props.statusBarWidgetEnabled}
           onStatusBarWidgetEnabledChange={props.onStatusBarWidgetEnabledChange}
-          enableDebugLog={props.enableDebugLog}
-          onEnableDebugLogChange={props.onEnableDebugLogChange}
           aiTitleGenerationEnabled={props.aiTitleGenerationEnabled}
           onAiTitleGenerationEnabledChange={props.onAiTitleGenerationEnabledChange}
           newSessionConfirmEnabled={props.newSessionConfirmEnabled}
@@ -202,15 +228,18 @@ const BasicConfigSection = (props: BasicConfigSectionProps) => {
           onAskUserQuestionNotificationEnabledChange={props.onAskUserQuestionNotificationEnabledChange}
           detailedOutputEnabled={props.detailedOutputEnabled}
           onDetailedOutputEnabledChange={props.onDetailedOutputEnabledChange}
+          systemNotificationOnlyWhenUnfocused={props.systemNotificationOnlyWhenUnfocused}
+          onSystemNotificationOnlyWhenUnfocusedChange={props.onSystemNotificationOnlyWhenUnfocusedChange}
+          askUserQuestionSoundNotificationEnabled={props.askUserQuestionSoundNotificationEnabled}
+          onAskUserQuestionSoundNotificationEnabledChange={props.onAskUserQuestionSoundNotificationEnabledChange}
           permissionDialogTimeoutSeconds={props.permissionDialogTimeoutSeconds}
           onPermissionDialogTimeoutChange={props.onPermissionDialogTimeoutChange}
-          streamStallTimeoutSeconds={props.streamStallTimeoutSeconds}
-          onStreamStallTimeoutChange={props.onStreamStallTimeoutChange}
         />
       )}
 
       {activeTab === 'environment' && (
         <EnvironmentTab
+          environmentHint={props.environmentHint}
           nodePath={props.nodePath}
           onNodePathChange={props.onNodePathChange}
           onSaveNodePath={props.onSaveNodePath}
@@ -221,6 +250,10 @@ const BasicConfigSection = (props: BasicConfigSectionProps) => {
           onClaudeCliPathChange={props.onClaudeCliPathChange}
           onSaveClaudeCliPath={props.onSaveClaudeCliPath}
           savingClaudeCliPath={props.savingClaudeCliPath}
+          claudeConfigDir={props.claudeConfigDir}
+          onClaudeConfigDirChange={props.onClaudeConfigDirChange}
+          onSaveClaudeConfigDir={props.onSaveClaudeConfigDir}
+          savingClaudeConfigDir={props.savingClaudeConfigDir}
           workingDirectory={props.workingDirectory}
           onWorkingDirectoryChange={props.onWorkingDirectoryChange}
           onSaveWorkingDirectory={props.onSaveWorkingDirectory}

@@ -11,6 +11,7 @@ import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { resolveCliSpawn } from '../../utils/cli-path.js';
 
 const DEFAULT_OUTPUT_BYTE_LIMIT = 1024 * 1024; // 1 MiB soft default if agent omits limit
 const MAX_TERMINALS = 32;
@@ -183,36 +184,60 @@ export function writeTempScript(commandLine) {
   return scriptPath;
 }
 
-/**
- * Signal a terminal child. Children are spawned `detached: true`, so on POSIX
- * each leads its own process group — signal the whole group (`-pid`) or
- * grandchildren of the login shell survive as orphans. Falls back to the
- * direct child when the group is already gone (ESRCH) or on Windows.
- */
-function killChildTree(child, signal) {
-  if (!child || child.exitCode !== null) return;
-  if (process.platform !== 'win32' && typeof child.pid === 'number') {
+function killTerminalProcess(child, signal) {
+  if (!child) return;
+  if (process.platform !== 'win32' && typeof child.pid === 'number' && child.pid > 0) {
     try {
       process.kill(-child.pid, signal);
       return;
     } catch {
-      // group gone or not permitted — fall through to the direct child
+      // EPERM / ESRCH: fall back to direct child.kill
     }
   }
   try {
     child.kill(signal);
   } catch {
-    // ignore
+    // ignore EPERM / ESRCH
   }
 }
 
+/**
+ * Once a terminal's process group is seen gone, its id may be reused by an unrelated
+ * group, so later checks must not probe (and then signal) it again.
+ */
+function groupAlive(state) {
+  if (state.groupGone) return false;
+  const alive = isProcessGroupAlive(state.child);
+  if (!alive) state.groupGone = true;
+  return alive;
+}
+
+function isProcessGroupAlive(child) {
+  if (!child) return false;
+  if (process.platform !== 'win32' && typeof child.pid === 'number' && child.pid > 0) {
+    try {
+      process.kill(-child.pid, 0);
+      return true;
+    } catch (err) {
+      if (err && err.code === 'EPERM') return true;
+      return false;
+    }
+  }
+  return child.exitCode === null && child.signalCode === null;
+}
+
+/**
+ * Host for ACP terminal/* lifecycle commands and child process execution.
+ */
 export class AcpTerminalHost {
   /**
-   * @param {object} opts
-   * @param {string} [opts.defaultCwd]
-   * @param {NodeJS.ProcessEnv} [opts.env]
-   * @param {(event: string, data?: any) => void} [opts.onEvent]
-   * @param {(info: {command:string,args:string[],cwd:string,sessionId:string}) => Promise<boolean>} [opts.authorizeCreate]
+   * Creates an ACP terminal host instance.
+   *
+   * @param {object} [opts] Host configuration options
+   * @param {string} [opts.defaultCwd] Default working directory for spawned commands
+   * @param {NodeJS.ProcessEnv} [opts.env] Base environment variables for spawned commands
+   * @param {(event: string, data?: any) => void} [opts.onEvent] Event listener callback
+   * @param {(info: {command:string,args:string[],cwd:string,sessionId:string}) => Promise<boolean>} [opts.authorizeCreate] Authorization callback before spawning
    */
   constructor({ defaultCwd = process.cwd(), env = process.env, onEvent, authorizeCreate } = {}) {
     this.defaultCwd = defaultCwd || process.cwd();
@@ -223,6 +248,11 @@ export class AcpTerminalHost {
     this.terminals = new Map();
   }
 
+  /**
+   * Returns the number of tracked terminals.
+   *
+   * @return {number} count of active or retained terminal entries
+   */
   size() {
     return this.terminals.size;
   }
@@ -251,6 +281,12 @@ export class AcpTerminalHost {
     }
   }
 
+  /**
+   * Spawns a new terminal command after checking authorization and registers its output stream.
+   *
+   * @param {object} [params] Terminal creation parameters
+   * @return {Promise<{terminalId: string}>} created terminal identifier object
+   */
   async create(params = {}) {
     const command = params.command;
     if (!command || !String(command).trim()) {
@@ -289,10 +325,9 @@ export class AcpTerminalHost {
     const terminalId = randomUUID();
     const rawEnv = buildEnv(this.env, params.env);
 
-    // Clean env: explicitly build minimal user env without any IDEA_* pollution
-    // so that when Grok's wrapper does /bin/bash -lc 'cmd' (or direct), the bash/mvn
-    // see normal user env (not "launched from inside IDEA").
-    const cleanEnv = {
+    // Unix login shells rebuild the user environment without IDEA_* pollution.
+    // Native Windows tools also need SystemRoot, ComSpec and the profile paths.
+    const cleanEnv = process.platform === 'win32' ? rawEnv : {
       PATH: rawEnv.PATH || process.env.PATH,
       HOME: rawEnv.HOME || process.env.HOME,
       USER: rawEnv.USER || process.env.USER,
@@ -305,12 +340,8 @@ export class AcpTerminalHost {
     };
     if (rawEnv.NODE_PATH) cleanEnv.NODE_PATH = rawEnv.NODE_PATH;
 
-    // Always run through the user's login shell (profiles / normal env).
-    // Array form only — never pass a full "/bin/bash -lc '…'" string as argv[0]/path.
-    // Flag shape matches daemon.js: bash uses -lc, fish -c, others -l -c.
-    // Always respect the user's login shell ($SHELL).
-    // If not set, prefer zsh on macOS only if the binary exists,
-    // otherwise fall back to bash or POSIX sh.
+    // Windows command strings need cmd syntax even when Git Bash sets SHELL.
+    // Unix commands retain the user's login shell and its profiles.
     function resolveDefaultShell() {
       if (process.platform === 'win32') return 'cmd.exe';
       if (process.platform === 'darwin') {
@@ -323,7 +354,9 @@ export class AcpTerminalHost {
       return '/bin/sh';
     }
 
-    const loginShell = rawEnv.SHELL || process.env.SHELL || resolveDefaultShell();
+    const loginShell = process.platform === 'win32'
+      ? rawEnv.ComSpec || rawEnv.COMSPEC || resolveDefaultShell()
+      : rawEnv.SHELL || process.env.SHELL || resolveDefaultShell();
     let commandLine = unwrapShellWrapperCommand(command, args);
     if (!commandLine.trim()) {
       throw Object.assign(new Error('command is empty after unwrapping shell wrapper'), {
@@ -332,59 +365,54 @@ export class AcpTerminalHost {
     }
 
     let scriptPath = null;
-    if (needsFileExecution(commandLine)) {
+    if (process.platform !== 'win32' && needsFileExecution(commandLine)) {
       // Complex payload (shebang / heredoc / ! / heavy quoting) — write to temp script.
       // This bypasses the outer wrapper mangling that corrupts heredoc, bang, nested quotes.
       scriptPath = writeTempScript(commandLine);
       commandLine = scriptPath; // pass the path; loginShell will exec it
     }
 
-    // Execution strategy (robust against noexec):
-    // - Normal commands: loginShell -lc/-l -c "commandLine"
-    // - Complex payloads (heredoc/!/shebang): write to temp script, then
-    //   ALWAYS invoke via the user's login shell: loginShell -c "/tmp/.../cmd.sh"
-    //   This works even when /tmp has noexec.
+    // Unix shells read complex scripts as files, which also works on noexec mounts.
     let child;
-    try {
-      if (scriptPath) {
-        // Execute the temp script directly via the login shell as a file, not via -c.
-        // This bypasses the outer ACP wrapper entirely and avoids treating the path as code.
-        // Strategy: loginShell -l scriptPath  (or equivalent per shell)
-        const shellBase = path.basename(String(loginShell || ''));
-        let scriptArgs;
-        if (shellBase === 'fish') {
-          scriptArgs = [scriptPath];
-        } else if (shellBase === 'bash' || shellBase === 'zsh' || shellBase === 'sh') {
-          scriptArgs = ['-l', scriptPath];
-        } else {
-          scriptArgs = [scriptPath];
-        }
-        child = spawn(loginShell, scriptArgs, {
-          cwd,
-          env: cleanEnv,
-          stdio: ['ignore', 'pipe', 'pipe'],
-          detached: true,
-        });
+    if (process.platform === 'win32') {
+      const options = { cwd, env: cleanEnv, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true };
+      if (args.length > 0 && !isShellExecutable(command)) {
+        // Keep argv intact; shell escaping would turn literal metacharacters into code.
+        const invocation = resolveCliSpawn(String(command), args, options);
+        child = spawn(invocation.file, invocation.args, invocation.options);
       } else {
-        const args = loginShellSpawnArgs(loginShell, commandLine);
-        child = spawn(loginShell, args, {
-          cwd,
-          env: cleanEnv,
-          stdio: ['ignore', 'pipe', 'pipe'],
-          detached: true,
+        child = spawn(loginShell, ['/d', '/s', '/c', `"${commandLine}"`], {
+          ...options,
+          windowsVerbatimArguments: true,
         });
       }
-    } catch (error) {
-      // Synchronous spawn failure (e.g. invalid cwd) — clean up the temp
-      // script dir or it leaks in /tmp.
-      if (scriptPath) {
-        try {
-          fs.rmSync(path.dirname(scriptPath), { recursive: true, force: true });
-        } catch {
-          // ignore
-        }
+    } else if (scriptPath) {
+      // Execute the temp script directly via the login shell as a file, not via -c.
+      // This bypasses the outer ACP wrapper entirely and avoids treating the path as code.
+      // Strategy: loginShell -l scriptPath  (or equivalent per shell)
+      const shellBase = path.basename(String(loginShell || ''));
+      let scriptArgs;
+      if (shellBase === 'fish') {
+        scriptArgs = [scriptPath];
+      } else if (shellBase === 'bash' || shellBase === 'zsh' || shellBase === 'sh') {
+        scriptArgs = ['-l', scriptPath];
+      } else {
+        scriptArgs = [scriptPath];
       }
-      throw error;
+      child = spawn(loginShell, scriptArgs, {
+        cwd,
+        env: cleanEnv,
+        stdio: ['ignore', 'pipe', 'pipe'],
+        detached: true,
+      });
+    } else {
+      const args = loginShellSpawnArgs(loginShell, commandLine);
+      child = spawn(loginShell, args, {
+        cwd,
+        env: cleanEnv,
+        stdio: ['ignore', 'pipe', 'pipe'],
+        detached: true,
+      });
     }
 
     const state = {
@@ -400,14 +428,38 @@ export class AcpTerminalHost {
       exitCode: null,
       signal: null,
       exited: false,
+      closedPipes: false,
       released: false,
       child,
       exitPromise: null,
+      closePromise: null,
       scriptPath, // may be null; used for cleanup on close
     };
 
+    const cleanupTempScript = () => {
+      if (state.scriptPath) {
+        const toRemove = state.scriptPath;
+        state.scriptPath = null;
+        try {
+          fs.rmSync(path.dirname(toRemove), { recursive: true, force: true });
+        } catch {
+          // ignore
+        }
+      }
+    };
+
+    let resolveClose;
+    state.closePromise = new Promise((resolve) => {
+      resolveClose = resolve;
+    });
+
     state.exitPromise = new Promise((resolve) => {
+      let exitDrainTimer = null;
       const finish = (code, signal) => {
+        if (exitDrainTimer) {
+          clearTimeout(exitDrainTimer);
+          exitDrainTimer = null;
+        }
         if (state.exited) return;
         state.exited = true;
         state.exitCode = code == null ? null : Number(code);
@@ -421,17 +473,26 @@ export class AcpTerminalHost {
       };
       child.on('error', (err) => {
         this.#append(state, `[spawn error] ${err.message || String(err)}\n`);
+        state.closedPipes = true;
+        resolveClose();
         finish(1, null);
       });
+      child.on('exit', (code, signal) => {
+        // When a command backgrounds a child (e.g. `sleep 30 &`), the login shell
+        // exits immediately while the backgrounded grandchild keeps stdout/stderr
+        // open, delaying `close`. Give buffered output a short window to drain,
+        // then mark the terminal exited so `wait_for_exit` does not hang.
+        exitDrainTimer = setTimeout(() => {
+          cleanupTempScript();
+          finish(code, signal);
+        }, 50);
+        exitDrainTimer.unref?.();
+      });
       child.on('close', (code, signal) => {
-        // Best-effort cleanup of any temp script we created for complex payloads.
-        if (state.scriptPath) {
-          try {
-            fs.rmSync(path.dirname(state.scriptPath), { recursive: true, force: true });
-          } catch {
-            // ignore
-          }
-        }
+        state.closedPipes = true;
+        groupAlive(state);
+        resolveClose();
+        cleanupTempScript();
         finish(code, signal);
       });
     });
@@ -506,36 +567,63 @@ export class AcpTerminalHost {
     };
   }
 
-  async kill(params = {}) {
-    const state = this.#get(params.terminalId || params.terminal_id);
-    if (!state.exited && state.child && !state.child.killed) {
-      killChildTree(state.child, 'SIGTERM');
-      // Force kill shortly after if still running
-      setTimeout(() => {
-        if (!state.exited && state.child && !state.child.killed) {
-          killChildTree(state.child, 'SIGKILL');
+  async #terminateProcess(state) {
+    if (!state?.child) return;
+    const needsKill = () =>
+      !state.exited || !state.closedPipes || groupAlive(state);
+
+    if (needsKill()) {
+      killTerminalProcess(state.child, 'SIGTERM');
+      const sigkillTimer = setTimeout(() => {
+        if (needsKill()) {
+          killTerminalProcess(state.child, 'SIGKILL');
         }
-      }, 500).unref?.();
-    }
-    // Wait briefly for exit so subsequent output has status
-    if (!state.exited) {
+      }, 500);
+      sigkillTimer.unref?.();
+
+      const waitUntil = Date.now() + 1000;
       await Promise.race([
-        state.exitPromise,
+        state.closePromise,
         new Promise((r) => setTimeout(r, 1000)),
       ]);
+      while (groupAlive(state) && Date.now() < waitUntil) {
+        await new Promise((r) => setTimeout(r, 20));
+      }
+      if (!needsKill()) {
+        clearTimeout(sigkillTimer);
+      }
     }
-    // Best-effort cleanup of any temp script
+
     if (state.scriptPath) {
+      const toRemove = state.scriptPath;
+      state.scriptPath = null;
       try {
-        fs.rmSync(path.dirname(state.scriptPath), { recursive: true, force: true });
+        fs.rmSync(path.dirname(toRemove), { recursive: true, force: true });
       } catch {
         // ignore
       }
     }
+  }
+
+  /**
+   * Terminates a running terminal process (and its process group on POSIX).
+   *
+   * @param {object} [params] Kill parameters containing terminalId
+   * @return {Promise<object>} empty JSON-RPC result object
+   */
+  async kill(params = {}) {
+    const state = this.#get(params.terminalId || params.terminal_id);
+    await this.#terminateProcess(state);
     this.onEvent('kill', { terminalId: state.terminalId });
     return {};
   }
 
+  /**
+   * Releases a terminal entry and terminates its process if still running.
+   *
+   * @param {object} [params] Release parameters containing terminalId
+   * @return {Promise<object>} empty JSON-RPC result object
+   */
   async release(params = {}) {
     const id = params.terminalId || params.terminal_id;
     const state = this.terminals.get(id);
@@ -543,19 +631,8 @@ export class AcpTerminalHost {
       // Idempotent release
       return {};
     }
-    if (!state.exited && state.child && !state.child.killed) {
-      killChildTree(state.child, 'SIGTERM');
-      killChildTree(state.child, 'SIGKILL');
-    }
+    await this.#terminateProcess(state);
     state.released = true;
-    // Best-effort cleanup of any temp script
-    if (state && state.scriptPath) {
-      try {
-        fs.rmSync(path.dirname(state.scriptPath), { recursive: true, force: true });
-      } catch {
-        // ignore
-      }
-    }
     this.terminals.delete(id);
     this.onEvent('release', { terminalId: id });
     return {};

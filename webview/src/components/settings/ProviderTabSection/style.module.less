@@ -33,25 +33,20 @@
   border: none;
   border-radius: 4px;
   background: transparent;
-  /* Unselected — same muted secondary language as dialog "取消" */
-  color: var(--text-secondary);
+  color: var(--text-primary);
   font-size: 13px;
-  font-weight: 500;
   cursor: pointer;
-  transition: background 0.15s ease, color 0.15s ease;
+  transition: all 0.2s;
   flex: 1;
   justify-content: center;
 
-  &:hover:not(.active) {
+  &:hover {
     background: var(--bg-hover);
-    color: var(--text-primary);
   }
 
-  /* Selected — same solid primary as dialog "授权并启用" */
   &.active {
     background: var(--button-primary-background, #0078d4);
     color: #ffffff;
-    font-weight: 500;
   }
 }
 

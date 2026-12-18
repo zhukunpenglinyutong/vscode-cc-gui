@@ -1,131 +1,47 @@
-import * as fs from 'fs';
-import * as path from 'path';
+import { execFile } from 'child_process';
+import { homedir } from 'os';
+import { isAbsolute, join } from 'path';
 
-const PLATFORM_PACKAGE_BY_TARGET: Record<string, string> = {
-  'x86_64-unknown-linux-musl': '@openai/codex-linux-x64',
-  'aarch64-unknown-linux-musl': '@openai/codex-linux-arm64',
-  'x86_64-apple-darwin': '@openai/codex-darwin-x64',
-  'aarch64-apple-darwin': '@openai/codex-darwin-arm64',
-  'x86_64-pc-windows-msvc': '@openai/codex-win32-x64',
-  'aarch64-pc-windows-msvc': '@openai/codex-win32-arm64',
+export const CODEX_MIN = '0.146.0';
+export const cliErrors = {
+  missing: 'Codex CLI not found. Install the official Codex CLI or check CODEX_BIN.',
+  old: 'Update Codex CLI to ' + CODEX_MIN + ' or newer and retry.',
+  failed: 'Cannot start Codex CLI. Check Node.js, executable permissions and the platform package.',
 };
 
-function isFile(filePath: string): boolean {
-  try {
-    return fs.statSync(filePath).isFile();
-  } catch {
-    return false;
-  }
-}
+export type CodexProbe = { status: 'ready'; version: string; command: string[]; preview?: true }
+  | { status: keyof typeof cliErrors; version?: string; command?: string[]; preview?: true };
 
-export interface CodexCliIntegrity {
-  complete: boolean;
-  targetTriple?: string;
-  platformPackage?: string;
-  binaryPath?: string;
-  checkedPaths?: string[];
-  reason?: string;
-}
-
-export function resolveCodexTargetTriple(platform = process.platform, arch = process.arch): string | null {
-  if ((platform === 'linux' || platform === 'android') && arch === 'x64') {
-    return 'x86_64-unknown-linux-musl';
-  }
-  if ((platform === 'linux' || platform === 'android') && arch === 'arm64') {
-    return 'aarch64-unknown-linux-musl';
-  }
-  if (platform === 'darwin' && arch === 'x64') {
-    return 'x86_64-apple-darwin';
-  }
-  if (platform === 'darwin' && arch === 'arm64') {
-    return 'aarch64-apple-darwin';
-  }
-  if (platform === 'win32' && arch === 'x64') {
-    return 'x86_64-pc-windows-msvc';
-  }
-  if (platform === 'win32' && arch === 'arm64') {
-    return 'aarch64-pc-windows-msvc';
-  }
-  return null;
-}
-
-export function getCodexCliIntegrity(
-  sdkRootDir: string,
-  platform = process.platform,
-  arch = process.arch,
-): CodexCliIntegrity {
-  const targetTriple = resolveCodexTargetTriple(platform, arch);
-  if (!targetTriple) {
-    return {
-      complete: false,
-      reason: `Unsupported platform: ${platform} (${arch})`,
-    };
-  }
-
-  const platformPackage = PLATFORM_PACKAGE_BY_TARGET[targetTriple];
-  const codexPackageJson = path.join(sdkRootDir, 'node_modules', '@openai', 'codex', 'package.json');
-  if (!fs.existsSync(codexPackageJson)) {
-    return {
-      complete: false,
-      targetTriple,
-      platformPackage,
-      reason: 'Missing @openai/codex package',
-    };
-  }
-
-  const platformPackageDir = path.join(sdkRootDir, 'node_modules', ...platformPackage.split('/'));
-  const platformPackageJson = path.join(platformPackageDir, 'package.json');
-  if (!fs.existsSync(platformPackageJson)) {
-    return {
-      complete: false,
-      targetTriple,
-      platformPackage,
-      reason: `Missing optional dependency ${platformPackage}`,
-    };
-  }
-
-  const binaryName = platform === 'win32' ? 'codex.exe' : 'codex';
-  const targetRoot = path.join(platformPackageDir, 'vendor', targetTriple);
-  const packageBinaryPath = path.join(targetRoot, 'bin', binaryName);
-  const packageManifestPath = path.join(targetRoot, 'codex-package.json');
-  const legacyBinaryPath = path.join(targetRoot, 'codex', binaryName);
-  const binaryPath = isFile(packageBinaryPath) && isFile(packageManifestPath)
-    ? packageBinaryPath
-    : isFile(legacyBinaryPath)
-      ? legacyBinaryPath
-      : '';
-  const checkedPaths = [packageBinaryPath, legacyBinaryPath];
-
-  if (!binaryPath) {
-    return {
-      complete: false,
-      targetTriple,
-      platformPackage,
-      checkedPaths,
-      reason: `Missing Codex CLI binary. Checked: ${checkedPaths.join(', ')}`,
-    };
-  }
-
-  if (platform !== 'win32') {
-    try {
-      fs.accessSync(binaryPath, fs.constants.X_OK);
-    } catch {
-      return {
-        complete: false,
-        targetTriple,
-        platformPackage,
-        binaryPath,
-        checkedPaths,
-        reason: `Codex CLI binary is not executable at ${binaryPath}`,
-      };
+function decode(text: string): CodexProbe {
+  const result: unknown = JSON.parse(text);
+  if (result === null) return { status: 'missing' };
+  if (typeof result === 'object' && result && 'command' in result && 'versionLine' in result) {
+    const { command, versionLine } = result;
+    const match = typeof versionLine === 'string' ? /^codex-cli\s+(\d+\.\d+\.\d+)(-\S+)?$/.exec(versionLine) : null;
+    const version = match?.[1];
+    if (version && Array.isArray(command) && command.length > 0 && command.length <= 2 &&
+      command.every((entry: unknown) => typeof entry === 'string' && isAbsolute(entry))) {
+      const [major, minor] = version.split('.').map(Number);
+      const status = !major && minor < Number(CODEX_MIN.split('.')[1]) ? 'old' : 'ready';
+      return match?.[2] ? { status, version, command, preview: true } : { status, version, command };
     }
   }
+  return { status: 'failed' };
+}
 
-  return {
-    complete: true,
-    targetTriple,
-    platformPackage,
-    binaryPath,
-    checkedPaths,
-  };
+/** Probe with the same external Node as the daemon, outside the project's cwd.
+ * Keep argv intact for legacy installations launched through Node. */
+export function probeCodex(extension: string, node?: string, env = process.env): Promise<CodexProbe> {
+  if (!node) return Promise.resolve({ status: 'failed' });
+  const script = join(extension, 'ai-bridge/services/codex/codex-cli-probe.js');
+  return new Promise(resolve => {
+    execFile(node, [script, '--json'], {
+      cwd: env.HOME || homedir(), env, timeout: 12000, maxBuffer: 65536, windowsHide: true,
+    }, (error, stdout) => {
+      if (!error) {
+        try { return resolve(decode(stdout)); } catch { /* Invalid probe output cannot authorize a launch. */ }
+      }
+      resolve({ status: 'failed' });
+    });
+  });
 }

@@ -180,7 +180,6 @@
   color: #1976d2;
 }
 
-
 /* ============================================================
    Message Queue Styles
    ============================================================ */
@@ -206,6 +205,78 @@
   font-size: 12px;
   color: var(--text-primary);
   min-height: 28px;
+  /* Anchor for the insert-line pseudo-elements below */
+  position: relative;
+}
+
+/* Drag state: insert line drawn in the 4px gap above / below the hovered row */
+.message-queue-item.insert-above::before,
+.message-queue-item.insert-below::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--accent-primary);
+  pointer-events: none;
+}
+
+.message-queue-item.insert-above::before {
+  top: -4px;
+}
+
+.message-queue-item.insert-below::after {
+  bottom: -4px;
+}
+
+/* Drag state: item currently being dragged */
+.message-queue-item.dragging {
+  opacity: 0.5;
+  transform: scale(0.98);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+}
+
+/* Drag state: item currently hovered as drop target */
+.message-queue-item.drag-over {
+  border-color: var(--accent-primary);
+  border-style: dashed;
+  background: color-mix(in srgb, var(--accent-primary) 5%, transparent);
+}
+
+/* Drag handle (gripper icon) used to reorder queue items */
+.message-queue-drag-handle {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 12px;
+  height: 18px;
+  /* Pull the handle closer to the row edge and the number badge to keep the row compact */
+  margin: 0 -4px 0 -4px;
+  border-radius: 4px;
+  color: var(--text-muted);
+  cursor: grab;
+  user-select: none;
+  touch-action: none;
+  transition: all 0.15s;
+}
+
+.message-queue-drag-handle:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.message-queue-drag-handle:active {
+  cursor: grabbing;
+}
+.message-queue-drag-handle:focus-visible {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: -1px;
+}
+
+.message-queue-drag-handle .codicon {
+  font-size: 12px;
 }
 
 .message-queue-number {
@@ -231,6 +302,10 @@
   color: var(--text-secondary);
 }
 
+.message-queue-send-now,
+.message-queue-edit,
+.message-queue-steer,
+.message-queue-requeue,
 .message-queue-remove {
   flex-shrink: 0;
   display: flex;
@@ -247,13 +322,53 @@
   transition: all 0.15s;
 }
 
+.message-queue-send-now:hover,
+.message-queue-edit:hover {
+  background: var(--button-primary);
+  color: white;
+}
+
+.message-queue-steer:hover {
+  background: var(--bg-hover);
+  color: var(--accent-primary);
+}
+
+.message-queue-requeue:hover {
+  background: var(--bg-hover);
+  color: var(--accent-primary);
+}
+
 .message-queue-remove:hover {
   background: var(--error-color);
   color: white;
 }
 
+.message-queue-send-now:focus-visible,
+.message-queue-edit:focus-visible,
+.message-queue-steer:focus-visible,
+.message-queue-requeue:focus-visible,
+.message-queue-remove:focus-visible {
+  outline: 2px solid var(--button-primary);
+  outline-offset: 1px;
+}
+
+.message-queue-send-now .codicon,
+.message-queue-edit .codicon,
+.message-queue-steer .codicon,
+.message-queue-requeue .codicon,
 .message-queue-remove .codicon {
   font-size: 12px;
+}
+
+/* Non-queued rows (steering / steered / steered-failed) are settled: they stay
+   visible but cannot be edited or dragged, so they read as muted. */
+.message-queue-item-steering,
+.message-queue-item-steered {
+  opacity: 0.7;
+}
+
+.message-queue-item-steered-failed {
+  border-color: var(--error-color);
 }
 
 /* Light theme adaptation */

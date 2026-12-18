@@ -19,7 +19,6 @@ export const truncate = (text: string, maxLength = 60) => {
   }
   return `${text.substring(0, maxLength)}...`;
 };
-
 /**
  * Truncate a long path from the front, keeping whole trailing segments:
  * 'webview/src/components/ChatInputBox/selectors/index.ts' -> '…/ChatInputBox/selectors/index.ts'

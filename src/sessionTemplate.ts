@@ -1,10 +1,15 @@
 import * as vscode from 'vscode';
-import { BridgeServer } from './bridge';
-import { CcGuiPanel } from './panel';
+import type { BridgeServer } from './bridge';
+import type { CcGuiPanel } from './panel';
+import type { RuntimeProviderId } from './bridge/types';
+
+export function supportsTemplates(provider: RuntimeProviderId, claudeOnly = false): boolean {
+  return provider === 'claude' || (!claudeOnly && provider === 'codex');
+}
 
 export interface SessionTemplate {
   name: string;
-  provider: 'claude' | 'codex';
+  provider: RuntimeProviderId;
   model: string;
   permissionMode: string;
   reasoningEffort: string;
@@ -21,9 +26,12 @@ export class SessionTemplateService {
     private readonly context: vscode.ExtensionContext,
     private readonly bridge: BridgeServer,
     private readonly panel: CcGuiPanel,
+    private readonly claudeOnly = false,
   ) {}
 
   async saveCurrentSessionAsTemplate(): Promise<void> {
+    const provider = this.bridge.getActiveProvider();
+    if (!supportsTemplates(provider, this.claudeOnly)) return this.unsupported();
     const name = (await vscode.window.showInputBox({
       title: 'Save Session Template',
       prompt: 'Template name',
@@ -33,20 +41,33 @@ export class SessionTemplateService {
     if (!name) return;
 
     const templates = this.getAllTemplates();
+    // Hidden templates stay available to the full extension after rollback.
+    if (templates.some(item => item.name === name && !supportsTemplates(item.provider, this.claudeOnly))) {
+      return this.unsupported();
+    }
     if (templates.some((template) => template.name === name)) {
+      const snapshot = JSON.stringify(templates);
       const overwrite = await vscode.window.showWarningMessage(
         `Template "${name}" already exists. Overwrite it?`,
         { modal: true },
         'Overwrite',
       );
       if (overwrite !== 'Overwrite') return;
+      if (JSON.stringify(this.getAllTemplates()) !== snapshot) {
+        void vscode.window.showWarningMessage('Session templates changed. Review the list and save again.');
+        return;
+      }
     }
 
+    if (this.bridge.getActiveProvider() !== provider) {
+      void vscode.window.showWarningMessage('The provider changed. Save the template again.');
+      return;
+    }
     const now = new Date().toISOString();
     const existing = templates.find((template) => template.name === name);
     const template: SessionTemplate = {
       name,
-      provider: this.bridge.getActiveProvider(),
+      provider,
       model: this.bridge.getSelectedModel(),
       permissionMode: this.bridge.getPermissionMode(),
       reasoningEffort: this.bridge.getReasoningEffort(),
@@ -70,9 +91,10 @@ export class SessionTemplateService {
       return;
     }
 
+    const available = templates.filter(item => supportsTemplates(item.provider, this.claudeOnly));
+    if (!available.length) return this.unsupported();
     const picked = await vscode.window.showQuickPick(
-      templates
-        .slice()
+      available
         .sort((a, b) => a.name.localeCompare(b.name))
         .map((template) => ({
           label: template.name,
@@ -88,8 +110,8 @@ export class SessionTemplateService {
     );
     if (!picked) return;
 
-    await this.applyTemplate(picked.template);
-    this.panel.openChatTab(picked.template.name);
+    if (!supportsTemplates(picked.template.provider, this.claudeOnly)) return this.unsupported();
+    this.panel.openChatTab(picked.template.name, picked.template);
     vscode.window.showInformationMessage(`Created session from template: ${picked.template.name}`);
   }
 
@@ -97,7 +119,9 @@ export class SessionTemplateService {
     return this.context.globalState.get<SessionTemplate[]>(SESSION_TEMPLATES_KEY, []);
   }
 
-  private async applyTemplate(template: SessionTemplate): Promise<void> {
-    this.bridge.applySessionTemplate(template);
+  private unsupported(): void {
+    void vscode.window.showWarningMessage(this.claudeOnly
+      ? 'This preview supports Claude templates only. Existing templates are unchanged.'
+      : 'Session templates support Claude and Codex only. Your session is unchanged.');
   }
 }

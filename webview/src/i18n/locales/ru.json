@@ -1,7 +1,74 @@
 {
+  "startupHistory": {
+    "unloaded": "История восстановленного сеанса ещё не загружена.",
+    "loading": "Загрузка истории…",
+    "loaded_one": "Загружено сообщений: {{count}}.",
+    "loaded_other": "Загружено сообщений: {{count}}.",
+    "missing": "Сохранённая история больше недоступна. Новый сеанс готов.",
+    "timeout": "Время загрузки истекло. Нажмите «Повторить».",
+    "cancelled": "Загрузка отменена. Нажмите «Повторить».",
+    "failed": "Не удалось загрузить историю. Нажмите «Повторить».",
+    "superseded": "Загрузку истории прервали новые действия. Нажмите «Повторить», чтобы загрузить её.",
+    "load": "Загрузить историю",
+    "retry": "Повторить",
+    "cancel": "Отмена"
+  },
+  "markdownReview": {
+    "legacyContextCard": "Контекст рецензии Markdown",
+    "contextCard_one": "Рецензия Markdown · {{count}} элемент",
+    "contextCard_few": "Рецензия Markdown · {{count}} элемента",
+    "contextCard_many": "Рецензия Markdown · {{count}} элементов",
+    "contextCard_other": "Рецензия Markdown · {{count}} элемента",
+    "contextDetails": "Снимок источника и ссылка",
+    "settings": {
+      "submitShortcut": {
+        "label": "Сочетание клавиш для отправки комментариев Markdown",
+        "enter": "Enter отправляет, Ctrl+Enter вставляет перевод строки",
+        "ctrlEnter": "Ctrl+Enter отправляет, Enter вставляет перевод строки",
+        "hint": "Действует при добавлении и сохранении комментариев. Shift+Enter всегда вставляет перевод строки; в macOS используйте Command. Подтверждение ввода IME не отправляет."
+      },
+      "title": "Рецензии Markdown (текущий проект)",
+      "on": "Включено",
+      "off": "Отключено",
+      "error": "Не удалось обновить настройки рецензий. Откройте настройки заново и повторите попытку.",
+      "enabled": {
+        "label": "Включить аннотации в предпросмотре Markdown (бета)",
+        "hint": "Добавляет элементы управления рецензией в собственный предпросмотр Markdown текущего проекта. При отключении слой скрывается сразу, а комментарии сохраняются. После включения уже открытый предпросмотр нужно один раз открыть заново, чтобы появились элементы управления."
+      },
+      "autoAddToChat": {
+        "label": "Автоматически добавлять комментарии в черновик чата (бета)",
+        "hint": "По умолчанию выключено. При создании или изменении комментария его последний снимок добавляется в поле чата выбранного CC GUI. Проверьте черновик перед отправкой. При завершении или удалении комментария его автоматически добавленный черновик тоже отзывается; комментарии, добавленные вручную, и цитаты сохраняются."
+      },
+      "autoDeleteAffected": {
+        "label": "Автоматически удалять комментарии, которые больше не удаётся найти (бета)",
+        "hint": "Комментарий сохраняется с пометкой «Исходный текст изменён», пока начало или конец цитаты ещё можно найти; правки и переносы строк сами по себе его не удаляют. Он удаляется только тогда, когда не удаётся найти ни один фрагмент. Форматированное выделение может охватывать целый блок источника. Очистка не доказывает завершение: агент должен сообщать о незавершённых пунктах. Автоматически добавленные черновики отзываются вместе с удалённым комментарием; ручные добавления и цитаты не затрагиваются."
+      },
+      "persist": {
+        "label": "Сохранять комментарии и ожидающие снимки после перезапуска (бета)",
+        "hint": "По умолчанию выключено: данные хранятся только пока проект открыт. Включите, чтобы сохранять в рабочей области проекта. При отключении сохранённое содержимое удаляется при следующем сохранении IDE, а текущие комментарии сохраняются. Сообщения чата по-прежнему используют своё хранилище. Пока опция выключена, при закрытии проекта или перезапуске IDE комментарии и неотправленные черновики теряются."
+      },
+      "versionRequired": "Для аннотаций Markdown требуется IntelliJ IDEA 2024.3 или новее."
+    },
+    "count_one": "{{count}} пункт рецензии",
+    "count_few": "{{count}} пункта рецензии",
+    "count_many": "{{count}} пунктов рецензии",
+    "count_other": "{{count}} пункта рецензии",
+    "removeBatch": "Убрать рецензию из черновика",
+    "remove": "Убрать",
+    "snapshot": "Этот черновик — снимок; последующие изменения комментариев в источнике его не меняют.",
+    "tooLarge": "Рецензия слишком большая. Уберите часть пунктов перед отправкой.",
+    "block": "Блок источника",
+    "source": "Выделенный текст",
+    "quote": "Цитата",
+    "attached": "Позиция найдена",
+    "ambiguous": "Несколько возможных мест",
+    "orphaned": "Исходный текст изменён"
+  },
   "common": {
     "ready": "Готово",
     "loading": "Загрузка",
+    "expand": "Развернуть",
+    "collapse": "Свернуть",
     "save": "Сохранить",
     "cancel": "Отмена",
     "confirm": "Подтвердить",
@@ -23,10 +90,7 @@
     "info": "Информация",
     "seconds": "с",
     "minutes": "м",
-    "optional": "Необязательно",
-    "collapse": "Свернуть",
-    "expand": "Развернуть",
-    "gotIt": "Понятно"
+    "optional": "Необязательно"
   },
   "chat": {
     "sendMessage": "Отправить сообщение в {{provider}}",
@@ -47,8 +111,50 @@
     "currentMode": "Текущий режим: {{mode}}",
     "currentModel": "Текущая модель: {{model}}",
     "removeAttachment": "Удалить вложение",
+    "queue": {
+      "sendNow": "Отправить сейчас (прервёт текущий ответ)",
+      "sendNowLabel": "Отправить сообщение {{position}} из очереди сейчас",
+      "edit": "Редактировать сообщение в очереди",
+      "remove": "Удалить из очереди",
+      "editLabel": "Редактировать сообщение {{position}} в очереди",
+      "removeLabel": "Удалить сообщение {{position}} из очереди",
+      "reorderLabel": "Изменить порядок сообщения {{position}}",
+      "reorderHint": "Перетащите, чтобы изменить порядок, или используйте стрелки после фокуса",
+      "mergedIntoDraft": "Сообщение из очереди добавлено в текущий черновик",
+      "attachmentsNotRestored": "Вложения сообщения из очереди не удалось восстановить",
+      "editBlockedAttachments": "Вложения нельзя восстановить здесь, поэтому сообщение остаётся в очереди",
+      "steerNow": "Вставить в текущий ход",
+      "steerLabel": "Вставить сообщение {{position}} в ход",
+      "steering": "Вставка в этот ход…",
+      "steered": "Вставлено в этот ход",
+      "requeueNow": "Вернуть в очередь",
+      "requeueConfirm": "Это сообщение могло уже выполниться. Возврат в очередь может выполнить его повторно. Продолжить?",
+      "steer": "Вставить в текущий ход",
+      "requeue": "Вернуть в очередь",
+      "requeueLabel": "Вернуть сообщение {{position}} в очередь"
+    },
+    "steer": {
+      "badgeDeferred": "Начат отдельный ход",
+      "badgeUnconfirmed": "Отправлено, не подтверждено",
+      "badgeSteered": "Вставлено в этот ход",
+      "badgePending": "Вставка в этот ход…",
+      "undelivered": "Вставленное сообщение не доставлено. Оно осталось в очереди, чтобы его можно было отправить снова.",
+      "rejected": {
+        "no_active_turn": "Нет выполняющегося хода, в который можно вставить это сообщение.",
+        "session_mismatch": "Сеанс сменился до того, как сообщение удалось вставить.",
+        "runtime_closed": "Среда Claude закрылась до вставки этого сообщения.",
+        "unsupported_cli_version": "Эта версия CLI Claude не умеет вставлять сообщения в текущий ход.",
+        "invalid_steer_id": "Запрос на вставку отклонён из-за неверного формата.",
+        "invalid_session": "Сеанс не был готов к этой вставке.",
+        "attachment_limit": "Слишком много вложений для вставки в текущий ход (предел 10).",
+        "message_too_large": "Это сообщение слишком велико для вставки в текущий ход.",
+        "unsupported_provider": "Этот поставщик не может вставлять сообщения в текущий ход.",
+        "duplicate_steer_id": "Это сообщение уже вставлено в текущий ход, не повторяйте."
+      }
+    },
     "closePreview": "Закрыть предпросмотр",
     "loadingDropdown": "Загрузка...",
+    "modelsLoadFailed": "Не удалось загрузить модели. Нажмите, чтобы повторить",
     "addAttachment": "Добавить вложение",
     "stopGeneration": "Остановить генерацию",
     "generatingResponse": "Генерирую ответ",
@@ -64,6 +170,7 @@
     "noAvailableAgents": "Нет доступных агентов",
     "collapse": "Свернуть",
     "expand": "Развернуть",
+    "bridgeUnavailable": "Мост сейчас недоступен",
     "backToTop": "Наверх",
     "backToBottom": "Вниз",
     "refresh": "Обновить",
@@ -83,18 +190,39 @@
     "localProject": "Локальный",
     "disabled": "Отключено",
     "sdkNotInstalled": "SDK {{provider}} не установлен. Установите SDK для начала работы.",
+    "codexUltraCapabilitiesLoading": "Проверяем доступность Ultra. Повторите отправку после загрузки модели.",
+    "codexUltraCapabilitiesUnavailable": "Не удалось проверить доступность Ultra. Повторите загрузку моделей или выберите другой уровень усилий.",
+    "sessionTransitionTakingLonger": "Смена сеанса занимает больше времени, чем ожидалось. Попробуйте открыть его снова; сообщения в очереди приостановлены.",
+    "sessionTransitionInProgress": "Смена сеанса уже выполняется. Подождите немного.",
     "sdkStatusLoading": "Проверка статуса SDK...",
+    "pasteImagePreparing": "Подготовка вставленного изображения...",
+    "sdkStatusUnavailable": "Не удалось проверить состояние SDK.",
+    "retrySdkStatus": "Повторить",
     "openSourceBanner": "Этот проект гарантированно 100% с открытым исходным кодом и бесплатный (остерегайтесь пиратских проектов)",
+    "openSourceBannerStar": "Star",
+    "openSourceBannerStarAria": "Открыть репозиторий на GitHub и поставить звезду",
     "goInstallSdk": "Перейти к установке",
     "commandNotImplemented": "Функция `{{command}}` ещё не реализована.",
     "clearCommandDescription": "Очистить историю и начать новый чат",
     "attachmentFile": "[Вложение: {{fileName}}]",
     "unknownFile": "Неизвестный файл",
     "attachmentsUploaded": "[Вложения загружены]",
+    "streamingConnected": "{{provider}} обрабатывает запрос",
     "showEarlierMessages": "Показать предыдущие сообщения ({{count}})",
+    "directory": {
+      "earlier": "Загрузить предыдущие сообщения",
+      "title": "Список вопросов",
+      "search": "Поиск вопросов",
+      "return": "Ход {{number}} · Вернуться к последним сообщениям"
+    },
+    "showEarlierTurns": "Показать предыдущие ходы: {{count}} (загружено, осталось: {{remaining}})",
+    "loadEarlierTurns": "Загрузить с диска предыдущие ходы: {{count}} (осталось {{remaining}} из {{total}})",
+    "loadingEarlierTurns": "Загрузка предыдущих ходов...",
     "totalDuration": "Этот ответ занял",
     "tokenUsage": "вход {{input}} / выход {{output}}",
     "tokenUsageDetail": "Итог хода — вход {{input}} · запись кэша {{cacheWrite}} · чтение кэша {{cacheRead}} · выход {{output}}",
+    "tokenUsageThinking": "Размышления {{thinking}}",
+    "cacheHitsWithRatio": " (попадания в кэш {{tokens}}, {{ratio}})",
     "search": {
       "ariaLabel": "Поиск в беседе",
       "placeholder": "Поиск в беседе…",
@@ -108,28 +236,106 @@
       "matchCase": "Учитывать регистр (Alt+C)",
       "wholeWord": "Слово целиком (Alt+W)",
       "regex": "Регулярное выражение (Alt+R)",
-      "invalidRegex": "Недопустимое регулярное выражение",
-      "openTooltip": "Поиск в беседе (Cmd/Ctrl+F)"
+      "invalidRegex": "Недопустимое регулярное выражение"
     },
     "compactSummary": {
+      "receivedTime": "Время записи",
       "summarizedConversation": "Сводка беседы",
       "compactSummary": "Краткое резюме",
       "messagesUpTo": "Сведено {{count}} сообщений до этого момента",
       "messagesFrom": "Сведено {{count}} сообщений начиная с этого момента",
       "userContext": "Контекст: «{{context}}»",
       "expand": "Развернуть сводку",
-      "collapse": "Свернуть сводку"
+      "collapse": "Свернуть сводку",
+      "nativeCompleted": "Контекст сжат",
+      "nativeInProgress": "Сжатие контекста",
+      "nativeFailed": "Ошибка сжатия",
+      "nativeInterrupted": "Сжатие прервано",
+      "manual": "Вручную",
+      "auto": "Автоматически",
+      "timeUnknown": "Время неизвестно",
+      "turnTime": "Начало хода"
     },
-    "openSourceBannerStar": "Star",
-    "openSourceBannerStarAria": "Открыть репозиторий на GitHub и поставить звезду",
-    "cacheHitsWithRatio": "(попадания в кэш {{tokens}}, {{ratio}})",
-    "planModeEnabled": "Режим Plan включён",
-    "commandProviderOnly": "{{command}} доступна только для провайдера {{provider}}",
-    "bridgeUnavailable": "Мост сейчас недоступен"
+    "codexCompactUsage": "Use /compact without arguments",
+    "codexCompactStarted": "Codex is compacting the conversation",
+    "codexReviewUsage": "Use /review without arguments",
+    "codexReviewStarted": "Codex is reviewing the workspace",
+    "codexDiffUsage": "Use /diff without arguments",
+    "codexApprovalsUsage": "Use /approvals without arguments",
+    "codexCliOutdated": "Codex CLI {{version}} устарел: некоторые модели и режимы разрешений могут работать неправильно. Обновите его до версии {{minimumVersion}} или новее.",
+    "codexSandboxConflict": "Codex automatic review cannot use danger-full-access. Choose workspace-write or request approval.",
+    "continueRefiningPlan": "Продолжить доработку этого плана:",
+    "backgroundTasksRunning": "Фоновых задач выполняется: {{count}}",
+    "backgroundTasksRunning_one": "Выполняется {{count}} фоновая задача",
+    "backgroundTasksRunning_other": "Фоновых задач выполняется: {{count}}",
+    "stopBackgroundTasks": "Остановить фоновые задачи",
+    "backgroundTasksPill": "Фоновых задач: {{count}}",
+    "backgroundTasksPill_one": "Фоновых задач: {{count}}",
+    "backgroundTasksPill_other": "Фоновых задач: {{count}}",
+    "backgroundTasksTitle": "Фоновые задачи",
+    "backgroundTasksActive": "Выполняется: {{count}}",
+    "backgroundTasksActive_one": "Выполняется: {{count}}",
+    "backgroundTasksActive_other": "Выполняется: {{count}}",
+    "backgroundTasksStopAfterAnswer": "Можно остановить после ответа",
+    "backgroundTaskDetails": {
+      "type": "Тип",
+      "taskId": "ID задачи",
+      "runId": "ID запуска",
+      "parent": "Родительская задача",
+      "elapsed": "Выполняется"
+    },
+    "backgroundTaskTypes": {
+      "local_bash": "Команда",
+      "local_agent": "Субагент",
+      "remote_agent": "Удалённый агент",
+      "local_workflow": "Рабочий процесс",
+      "in_process_teammate": "Напарник",
+      "monitor_mcp": "Монитор",
+      "other": "Задача"
+    },
+    "planUsage": {
+      "title": "Расход плана Claude",
+      "balanceLabel": "Баланс: ",
+      "balanceRemaining": "Баланс: {{value}}",
+      "balanceDetail": "Всего {{total}} · Использовано {{used}}",
+      "grokTitle": "Расход плана Grok",
+      "geminiTitle": "Расход плана Antigravity",
+      "codexTitle": "Расход плана Codex",
+      "seriesGemini": "Gemini",
+      "series3p": "Claude и GPT",
+      "staleIdle": "Это последнее считанное значение. Оно обновится при следующем использовании Grok",
+      "loading": "Загрузка расхода…",
+      "unavailable": "Данные о расходе недоступны",
+      "dash": "Расход —",
+      "tooltipWindow": "{{period}} · использовано {{percent}}",
+      "tooltipReset": "Сброс: {{value}} (местное время)",
+      "clickToSwitch": "Нажмите, чтобы переключить окно",
+      "remaining": "Осталось",
+      "status": {
+        "fast": "Быстрый расход",
+        "steady": "В норме",
+        "slow": "Медленный расход",
+        "low": "Мало квоты",
+        "empty": "Исчерпано",
+        "unused": "Не использовано",
+        "unknown": "Темп неизвестен",
+        "stale": "Прошлые данные"
+      },
+      "resetIn": "До сброса {{time}}",
+      "forecast": "При таком темпе квота закончится примерно через {{time}}, на {{early}} раньше сброса.",
+      "updated": "Обновлено {{time}}",
+      "stale": "Данные могут быть устаревшими (не удалось обновить)"
+    }
   },
   "settings": {
     "title": "Настройки",
     "basic": {
+      "bashGroupCollapsed": {
+        "label": "Сворачивать сводки инструментов",
+        "hint": "Для всех CLI. Если выключено, последняя группа открыта до начала следующей. Ручной выбор сохраняется.",
+        "enabled": "Вкл.",
+        "disabled": "Выкл."
+      },
       "title": "Основные настройки",
       "description": "Тема, язык и окружение Node.js",
       "tabs": {
@@ -139,8 +345,8 @@
       },
       "theme": {
         "label": "Тема",
-        "system": "Как в IDE",
-        "systemDesc": "Следует за темой IDE",
+        "system": "Как в VS Code",
+        "systemDesc": "Следует за темой VS Code",
         "light": "Светлая",
         "lightDesc": "Свежая и яркая, для работы днём",
         "dark": "Тёмная",
@@ -148,7 +354,7 @@
       },
       "language": {
         "label": "Язык",
-        "followIde": "Следовать IDE",
+        "followIde": "Следовать VS Code",
         "simplifiedChinese": "简体中文",
         "traditionalChinese": "繁體中文",
         "english": "English",
@@ -172,6 +378,11 @@
         "label": "Путь к Claude CLI (переопределение)",
         "placeholder": "напр. /usr/local/bin/claude — оставьте пустым для использования встроенного SDK",
         "hint": "Необязательно. Если задано, плагин запускает этот исполняемый файл вместо встроенного @anthropic-ai/claude-agent-sdk. При сохранении демон перезапускается."
+      },
+      "claudeConfigDir": {
+        "label": "Каталог конфигурации Claude (переопределение)",
+        "placeholder": "напр. ~/.claude-work — оставьте пустым, чтобы использовать CLAUDE_CONFIG_DIR или ~/.claude",
+        "hint": "Необязательно. История чата, действия с сессиями и процесс Claude читают этот каталог вместо ~/.claude. settings.json плагина и серверы MCP следуют этому каталогу; страницы навыков и Hooks по-прежнему используют ~/.claude. Статистика использования добавляет его к ~/.claude (суммарно, без разбивки по профилям), а работающий сервер статистики подхватит его при следующей синхронизации; уже учтённое использование сохраняется, если очистить поле. Укажите абсолютный путь или ~/…; с node из WSL подойдёт путь Linux, например /home/me/.claude-work, а CLAUDE_CONFIG_DIR из Windows не используется. Используйте вместе с путём к Claude CLI того же профиля. При сохранении демон перезапускается."
       },
       "workingDirectory": {
         "label": "Рабочая директория",
@@ -223,6 +434,17 @@
         "disabled": "Отключено",
         "hint": "При включении выбор файла в дереве проекта автоматически отправит его путь в AI (примечание: отправляется только путь к файлу, а не его содержимое). При отключении требуется ручное действие."
       },
+      "loadHistoryOnStartup": {
+        "label": "Загружать историю при запуске",
+        "enabled": "Включено",
+        "disabled": "Выключено",
+        "hint": "Автоматически загружает историю восстановленных сеансов. После ошибки или истечения времени повторите загрузку вручную."
+      },
+      "historyLoadTimeout": {
+        "label": "Время ожидания загрузки истории",
+        "unit": "секунд",
+        "hint": "Общий предел для автоматического восстановления и ручной загрузки (5–120 секунд). Повторить можно в беседе."
+      },
       "promptEnhancer": {
         "label": "Prompt Enhancer",
         "modelLabel": "Enhancer Model",
@@ -233,23 +455,79 @@
           "claude": "Claude Code",
           "codex": "Codex",
           "grok": "Grok CLI",
+          "kimi": "Kimi CLI",
+          "opencode": "OpenCode",
+          "pi": "PI CLI",
+          "omp": "OMP CLI",
+          "minimax": "MiniMax Code",
           "zcode": "ZCode"
         },
         "currentProviderAuto": "Currently using automatic selection: {{provider}}",
         "currentProviderManual": "Currently using manually selected provider: {{provider}}",
-        "currentProviderUnavailable": "The selected provider is currently unavailable: {{provider}}"
+        "currentProviderUnavailable": "The selected provider is currently unavailable: {{provider}}",
+        "modeLabel": "Режим выбора",
+        "modeAuto": "Авто",
+        "modeManual": "Вручную",
+        "autoSummary": "Следует текущему чат CLI · сейчас {{provider}}",
+        "autoUnavailable": "Нет доступного CLI. Переключитесь на ручной выбор."
       },
       "diffExpanded": {
         "label": "Разворачивать diff по умолчанию",
-        "enabled": "Развёрнуто",
-        "disabled": "Свёрнуто",
+        "enabled": "Включено",
+        "disabled": "Выключено",
         "hint": "Diff-блоки в чате будут сразу развёрнуты. Можно свернуть кликом."
       },
       "taskCompletionNotification": {
-        "label": "Уведомление о завершении задачи",
+        "label": "Системное уведомление о завершении задачи",
         "enabled": "Включено",
         "disabled": "Выключено",
-        "hint": "При включении показывает toast в панели чата при завершении задачи. При выключении не показывается."
+        "hint": "При включении показывает системное уведомление при завершении задачи AI. При выключении уведомление не появляется."
+      },
+      "askUserQuestionNotification": {
+        "label": "Системное уведомление о вопросе",
+        "enabled": "Включено",
+        "disabled": "Выключено",
+        "hint": "При включении показывает системное уведомление, когда Claude задаёт вопрос, чтобы вы его не пропустили. При выключении уведомление не появляется."
+      },
+      "detailedOutput": {
+        "label": "Подробная информация о выводе",
+        "enabled": "Включено",
+        "disabled": "Отключено",
+        "hint": "Если включено, внизу сообщений при наличии данных показывается оценочная стоимость хода, а попадания в кэш отображаются внутри сводки входных Token. Расход Token всегда остаётся видимым."
+      },
+      "askUserQuestionSoundNotification": {
+        "label": "Звуковой сигнал при вопросе",
+        "enabled": "Включено",
+        "disabled": "Выключено",
+        "hint": "Воспроизводить звук, когда ассистент запрашивает ответ или разрешение."
+      },
+      "systemNotificationOnlyWhenUnfocused": {
+        "label": "Показывать системные уведомления только когда VS Code не в фокусе",
+        "enabled": "Включено",
+        "disabled": "Выключено",
+        "hint": "При включении системные уведомления о завершении задачи и вопросе показываются только когда VS Code не в фокусе."
+      },
+      "soundNotification": {
+        "label": "Звуковой сигнал завершения задачи",
+        "enabled": "Включено",
+        "disabled": "Выключено",
+        "hint": "При включении звук уведомления воспроизводится, когда ИИ завершает задачу, чтобы вы узнали об этом даже вдали от экрана.",
+        "onlyWhenUnfocused": "Воспроизводить звуковые сигналы только когда VS Code не в фокусе",
+        "onlyWhenUnfocusedHint": "При включении звуковые сигналы о завершении задачи и вопросе воспроизводятся только когда VS Code не в фокусе.",
+        "selectSound": "Звук уведомления",
+        "soundDefault": "По умолчанию",
+        "soundChime": "Перезвон",
+        "soundBell": "Колокол",
+        "soundDing": "Динь",
+        "soundSuccess": "Успех",
+        "soundCustom": "Пользовательский...",
+        "customSound": "Пользовательский звуковой файл",
+        "customSoundPlaceholder": "Выберите или введите путь к аудиофайлу",
+        "customSoundHint": "Поддерживаются форматы WAV, MP3, AIFF",
+        "testSound": "Проверить",
+        "browse": "Обзор",
+        "useDefault": "Использовать по умолчанию",
+        "customSoundSaved": "Пользовательский звук сохранён"
       },
       "sendShortcut": {
         "label": "Клавиша отправки",
@@ -261,13 +539,25 @@
       "permissionDialogTimeout": {
         "label": "Таймаут диалогов разрешений и вопросов",
         "unit": "секунд",
-        "hint": "Установите таймаут для диалогов вопросов ИИ и диалогов запроса разрешений (30~3600 секунд). После таймаута диалог закроется автоматически, и ИИ продолжит работу."
+        "hint": "Установите таймаут для диалогов вопросов Claude и диалогов запроса разрешений (30~3600 секунд). После таймаута диалог закроется автоматически, и Claude продолжит работу."
+      },
+      "ideBackground": {
+        "label": "Использовать фоновое изображение IDEA",
+        "enabled": "Включено",
+        "disabled": "Отключено",
+        "hint": "Показывать фоновое изображение IDEA в чате. Если изображение не задано, используется цвет фона чата."
       },
       "chatBgColor": {
         "label": "Цвет фона чата",
         "custom": "Пользовательский",
         "reset": "Сбросить",
         "hint": "Цвет фона чата. Оставьте пустым для цвета по умолчанию."
+      },
+      "chatBarColor": {
+        "label": "Цвет заголовка и строки состояния",
+        "custom": "Свой цвет",
+        "reset": "Сбросить",
+        "hint": "Используйте общий цвет темы для заголовка сеанса и строки состояния задач. Оставьте пустым, чтобы следовать текущей теме интерфейса."
       },
       "userMsgColor": {
         "label": "Цвет сообщений пользователя",
@@ -281,23 +571,11 @@
         "disabled": "Отключено",
         "hint": "При отключении создание нового чата в существующем диалоге будет происходить напрямую, без подтверждения."
       },
-      "detailedOutput": {
-        "label": "Подробная информация о выводе",
-        "enabled": "Включено",
-        "disabled": "Отключено",
-        "hint": "Если включено, внизу сообщений при наличии данных показывается оценочная стоимость хода, а попадания в кэш отображаются внутри сводки входных Token. Расход Token всегда остаётся видимым."
-      },
-      "askUserQuestionNotification": {
-        "label": "Уведомление о вопросе пользователю",
+      "sessionGitRepositoryMatching": {
+        "label": "Сопоставлять сессии по удалённому Git-репозиторию",
         "enabled": "Включено",
         "disabled": "Выключено",
-        "hint": "При включении показывает системное уведомление, когда ИИ задаёт вопрос, чтобы вы его не пропустили. При выключении уведомление не появляется."
-      },
-      "chatBarColor": {
-        "label": "Chat bar color",
-        "custom": "Custom",
-        "reset": "Reset",
-        "hint": "Applies to the chat header and status bar. Leave empty to follow the theme default."
+        "hint": "Показывать историю Codex и Claude Code из других каталогов с тем же нормализованным удалённым хостом, владельцем и репозиторием. Если данные Git недоступны, сопоставление идёт по рабочему каталогу."
       }
     },
     "providers": "Управление провайдерами",
@@ -314,6 +592,7 @@
       "manage": "Управление моделями",
       "pricing": {
         "title": "Стоимость (USD за 1M токенов)",
+        "optionalLabel": "Необязательно",
         "hint": "Необязательно. Оставьте поле пустым, чтобы использовать ставку по умолчанию для этого типа токенов.",
         "inputLabel": "Ввод",
         "outputLabel": "Вывод",
@@ -324,21 +603,20 @@
         "cacheWriteShort": "Запись кэша",
         "cacheReadShort": "Чтение кэша",
         "invalidValue": "Стоимость должна быть неотрицательным числом",
-        "defaultPricing": "Используется цена по умолчанию",
-        "optionalLabel": "Необязательно"
+        "defaultPricing": "Используется цена по умолчанию"
+      },
+      "contextWindow": {
+        "label": "Максимальный контекст (K токенов)",
+        "placeholder": "например, 500",
+        "hint": "Необязательно. Укажите целое число тысяч токенов (500 = 500 000 токенов). Используется только для отображения контекста в плагине.",
+        "invalidValue": "Максимальный контекст должен быть положительным целым числом в единицах K",
+        "summary": "Контекст: {{value}} токенов"
       },
       "configuredSectionTitle": "Настроенные модели Claude",
       "configuredSectionDesc": "Модели активного провайдера Claude или settings.json уже отображаются в списке выбора. Здесь можно изменить только стоимость.",
       "configuredEditHint": "Эта модель управляется активным провайдером Claude или settings.json. Здесь можно изменить только стоимость.",
       "customSectionTitle": "Пользовательские модели",
-      "editPricing": "Изменить стоимость",
-      "contextWindow": {
-        "label": "Context window (K tokens)",
-        "placeholder": "e.g. 200 for 200K",
-        "hint": "Optional. Enter thousands of tokens (200 = 200,000). Codex only.",
-        "invalidValue": "Maximum context must be a positive integer in K units",
-        "summary": "Context: {{value}} tokens"
-      }
+      "editPricing": "Изменить стоимость"
     },
     "dependencies": "Зависимости SDK",
     "dependenciesDesc": "Управление установкой и обновлением зависимостей AI SDK",
@@ -348,8 +626,8 @@
       "installPolicyTip": "Проблемы с установкой? Скопируйте ошибку в терминальный CLI AI для решения",
       "claudeSdkName": "Claude Code SDK",
       "claudeSdkDescription": "Необходим для функций Claude AI. Включает Claude Code SDK и связанные зависимости.",
-      "codexSdkName": "Codex SDK",
-      "codexSdkDescription": "Необходим для функций Codex AI. Включает OpenAI Codex SDK.",
+      "codexMigratedTitle": "Codex переехал в «Управление провайдерами → CLI»",
+      "codexMigratedDesc": "Codex больше не устанавливает SDK здесь: он использует уже установленный на компьютере Codex CLI (@openai/codex), а чат работает через официальный app-server. Проверьте состояние в разделе «Управление провайдерами → CLI». Если он не установлен, выполните в терминале npm install -g @openai/codex и нажмите Re-check на этой странице.",
       "loading": "Загрузка статуса зависимостей...",
       "install": "Установить",
       "installing": "Установка...",
@@ -365,22 +643,11 @@
       "uninstallSuccess": "{{name}} удалён",
       "uninstallFailed": "Ошибка удаления: {{error}}",
       "updating": "Обновление...",
-      "updateSuccess": "{{name}} успешно обновлён"
+      "updateSuccess": "{{name}} успешно обновлён",
+      "cliTransportBadge": "CLI · {{transport}}"
     },
     "usage": "Статистика использования",
     "usageDesc": "Просмотр потребления токенов, статистики затрат и анализа тенденций",
-    "socialDocs": "Официальная документация",
-    "socialTitle": "Подписывайтесь",
-    "socialGithub": "Репозиторий GitHub — поставьте звезду!",
-    "socialX": "X (Twitter) @ZPeng31310",
-    "socialZhihu": "Zhihu @vscodeai",
-    "socialXiaohongshu": "Xiaohongshu (RED)",
-    "socialDouyin": "Douyin — наведите, чтобы сканировать и подписаться",
-    "socialYoutube": "YouTube-канал",
-    "douyinQrAlt": "QR-код Douyin",
-    "douyinId": "Douyin ID: nengyongai",
-    "douyinCopied": "Douyin ID скопирован в буфер обмена",
-    "douyinCopyFailed": "Не удалось скопировать. Пожалуйста, скопируйте вручную.",
     "mcp": "MCP-серверы",
     "mcpDesc": "Настройка и управление серверами Model Context Protocol",
     "permissions": "Разрешения",
@@ -400,7 +667,12 @@
         "providerUnavailable": "Недоступно",
         "currentProviderAuto": "Сейчас используется автоматический выбор: {{provider}}",
         "currentProviderManual": "Сейчас используется выбранный вручную провайдер: {{provider}}",
-        "currentProviderUnavailable": "Выбранный провайдер сейчас недоступен: {{provider}}"
+        "currentProviderUnavailable": "Выбранный провайдер сейчас недоступен: {{provider}}",
+        "modeLabel": "Режим выбора",
+        "modeAuto": "Авто",
+        "modeManual": "Вручную",
+        "autoSummary": "Следует текущему чат CLI · сейчас {{provider}}",
+        "autoUnavailable": "Нет доступного CLI. Переключитесь на ручной выбор."
       },
       "prompt": {
         "label": "Дополнительный промпт",
@@ -477,8 +749,7 @@
         "enabled": "Включено",
         "disabled": "Выключено",
         "hint": "При включении после первой реплики новой сессии будет автоматически сгенерирован короткий заголовок моделью Haiku. При выключении в качестве заголовка остаётся первое сообщение пользователя."
-      },
-      "loadError": "Не удалось загрузить настройки"
+      }
     },
     "codexFeatureUnavailable": "Этот раздел настроек недоступен для Codex. Переключитесь на Claude Code.",
     "sidebar": {
@@ -491,12 +762,56 @@
     "versionHistoryDesc": "Просмотр всех записей об обновлениях версий",
     "communityQrTip": "Отсканируйте WeChat для вступления в сообщество",
     "communityQrAlt": "QR-код официального сообщества WeChat",
+    "socialDocs": "Официальная документация",
+    "socialTitle": "Подписывайтесь",
+    "socialGithub": "Репозиторий GitHub — поставьте звезду!",
+    "socialX": "X (Twitter) @ZPeng31310",
+    "socialZhihu": "Zhihu @vscodeai",
+    "socialXiaohongshu": "Xiaohongshu (RED)",
+    "socialDouyin": "Douyin — наведите, чтобы сканировать и подписаться",
+    "socialYoutube": "YouTube-канал",
+    "douyinQrAlt": "QR-код Douyin",
+    "douyinId": "Douyin ID: nengyongai",
+    "douyinCopied": "Douyin ID скопирован в буфер обмена",
+    "douyinCopyFailed": "Не удалось скопировать. Пожалуйста, скопируйте вручную.",
     "sponsor": "Поддержать проект",
     "sponsorDesc": "Если этот проект вам полезен, поддержите его развитие!",
     "alipay": "Alipay",
     "wechatPay": "WeChat Pay",
     "paypal": "PayPal",
     "provider": {
+      "backup": {
+        "exportInvalidConfig": "Ошибка экспорта: сохранённая конфигурация провайдера не прошла проверку. Файл резервной копии не создан.",
+        "errorProvider": "Проверьте сохранённого провайдера № {{index}} (без учёта локальных настроек и входа через CLI).",
+        "errorField": "Поле: {{field}}.",
+        "import": "Импорт",
+        "export": "Экспорт",
+        "importFile": "Импорт резервной копии CC GUI",
+        "importTitle": "Импорт провайдеров {{engine}}",
+        "exportTitle": "Экспорт провайдеров {{engine}}",
+        "scope": "Переносятся только сохранённые провайдеры этой вкладки, включая ключи. Локальные сеансы входа CLI и состояние активации не переносятся.",
+        "mergeHint": "Импортируйте только доверенные файлы. Одинаковые настройки пропускаются, отличающиеся добавляются без перезаписи и активации. Имена, заметки, ID и даты не учитываются при поиске дубликатов.",
+        "selectFile": "Выбрать файл",
+        "passwordOptional": "Пароль экспорта (необязательно)",
+        "passwordRequired": "Введите пароль файла",
+        "confirmPassword": "Повторите пароль",
+        "plaintextWarning": "Я понимаю: без пароля ключи API будут экспортированы открытым текстом. Файл необходимо хранить в безопасном месте.",
+        "passwordHint": "Минимум 8 символов; рекомендуется длинный уникальный пароль. Утраченный пароль восстановить нельзя.",
+        "passwordShort": "Пароль должен содержать не менее 8 символов.",
+        "passwordMismatch": "Пароли не совпадают.",
+        "working": "Обработка, подождите…",
+        "importSuccess": "Импорт завершён: добавлено {{imported}}, пропущено дубликатов: {{skipped}}.",
+        "exportSuccess": "Настройки экспортированы.",
+        "exportPartial": "Экспортировано провайдеров: {{exported}}. Пропущено из-за ошибок проверки: {{skipped}} ({{positions}}; нумерация без учёта локальных настроек и входа через CLI).",
+        "invalidFile": "Неверный файл, неподдерживаемая версия или некорректные настройки. Ничего не импортировано.",
+        "wrongEngine": "Файл относится к другой вкладке. Выберите соответствующую вкладку Claude Code или Codex.",
+        "tooLarge": "Файл или настройки слишком велики (не более 8 MiB и 2000 провайдеров).",
+        "empty": "Нет настроек провайдеров для обработки.",
+        "wrongPassword": "Неверный пароль или повреждённый зашифрованный файл. Ничего не импортировано.",
+        "failed": "Операция не удалась. Проверьте права доступа и настройки файла, затем повторите попытку.",
+        "busy": "Другой импорт или экспорт уже выполняется. Повторите попытку позже.",
+        "timeout": "Время ожидания истекло. Операция может ещё выполняться; перед повтором проверьте список или экспортированный файл."
+      },
       "currentConfig": "Текущая конфигурация ClaudeCode",
       "loading": "Загрузка...",
       "noConfig": "Нет конфигурации",
@@ -578,7 +893,7 @@
             "proxyConfigCodeLabel": "~/.claude/settings.json",
             "proxyConfigCode": "{\n  \"env\": {\n    \"HTTP_PROXY\": \"http://127.0.0.1:7897\",\n    \"HTTPS_PROXY\": \"http://127.0.0.1:7897\"\n  }\n}",
             "issuePrefix": "Если это всё ещё не работает, сообщите о проблеме на GitHub: ",
-            "issueUrl": "https://github.com/zhukunpenglinyutong/vscode-cc-gui/issues"
+            "issueUrl": "https://github.com/zhukunpenglinyutong/idea-claude-code-gui/issues"
           },
           "codex": {
             "title": "Настройка аккаунта подписки Codex",
@@ -592,7 +907,7 @@
             "proxyConfigCodeLabel": "",
             "proxyConfigCode": "",
             "issuePrefix": "Если это всё ещё не работает, сообщите о проблеме на GitHub: ",
-            "issueUrl": "https://github.com/zhukunpenglinyutong/vscode-cc-gui/issues"
+            "issueUrl": "https://github.com/zhukunpenglinyutong/idea-claude-code-gui/issues"
           }
         }
       },
@@ -629,6 +944,8 @@
         "modelMapping": "Маппинг моделей (будет добавлен в JSON env)",
         "mainModel": "Основная модель",
         "mainModelPlaceholder": "например, claude-sonnet-4-6",
+        "fableModel": "Модель Fable по умолчанию",
+        "fableModelPlaceholder": "например, claude-fable-5",
         "haikuModel": "Модель Haiku по умолчанию",
         "haikuModelPlaceholder": "например, claude-haiku-4-5",
         "sonnetModel": "Модель Sonnet по умолчанию",
@@ -650,27 +967,24 @@
         "visualView": "Визуально",
         "formatJson": "Форматировать",
         "invalidJson": "Некорректный формат JSON, переключитесь в режим кода для исправления",
-        "presetGroup": "Быстрые пресеты",
-        "fableModel": "Модель Fable по умолчанию",
-        "fableModelPlaceholder": "например, claude-fable-5"
+        "presetGroup": "Быстрые пресеты"
       },
       "presets": {
         "custom": "Своё",
         "zhipu": "Zhipu GLM",
-        "kimi": "Kimi K2",
+        "kimi": "Kimi",
+        "kimiCoding": "Kimi Coding",
         "deepseek": "DeepSeek",
         "minimax": "MiniMax",
         "xiaomi": "Xiaomi MiMo",
         "xiaomiPlan": "Xiaomi MiMo Plan",
         "qwen": "Alibaba Qwen",
-        "openrouter": "OpenRouter",
-        "kimiCoding": "Kimi Coding",
         "bailian": "Bailian",
         "bailianCoding": "Bailian Coding",
         "longcat": "LongCat",
-        "opencodeGo": "OpenCode Go"
-      },
-      "disabled": "Отключено"
+        "opencodeGo": "OpenCode Go",
+        "openrouter": "OpenRouter"
+      }
     },
     "comingSoon": "Скоро...",
     "permissionsComingSoon": "Настройка разрешений скоро...",
@@ -687,6 +1001,9 @@
         "editTitle": "Редактировать провайдер: {{name}}",
         "addDescription": "Настройте нового провайдера Codex, данные записываются в ~/.codex/",
         "editDescription": "Изменения будут немедленно применены к ~/.codex/",
+        "officialPreset": "Прямое подключение OpenAI",
+        "officialSectionHint": "Используйте вручную введенный OPENAI_API_KEY с официальной конечной точкой https://api.openai.com/v1.",
+        "presetHint": "Эти пресеты включают только сторонние или прокси-конечные точки, совпадающие с набором провайдеров Claude Code.",
         "providerName": "Имя провайдера",
         "providerNamePlaceholder": "например, Codex Official",
         "configJson": "Конфигурация",
@@ -727,40 +1044,36 @@
         "envKeyInvalid": "Invalid key name (must start with letter/underscore, alphanumeric only)",
         "envKeyProtected": "Cannot set built-in variable: {{key}}",
         "envKeyDuplicate": "Duplicate key: {{key}}",
-        "envValueTooLong": "Значение слишком длинное (макс. {{max}} символов)",
-        "officialPreset": "OpenAI Официальный прямой",
-        "officialSectionHint": "Используйте вручную введённые учётные данные с официальной конечной точкой https://api.openai.com.",
-        "presetHint": "Эти предустановки направляют запросы на сторонние или прокси-эндпоинты, а не в официальный API OpenAI.",
-        "noEnvVars": "Переменные окружения не заданы"
+        "envValueTooLong": "Значение слишком длинное (макс. {{max}} символов)"
       }
     },
     "agent": {
-      "title": "Агенты",
+      "title": "Промпты",
       "create": "Создать",
-      "createAgent": "Создать агента",
-      "createAgentHint": "Нажмите для перехода на страницу настройки агентов",
-      "customAgents": "Пользовательские агенты",
-      "noAgents": "Нет пользовательских агентов",
-      "noAgentsDropdown": "Нет агентов",
+      "createAgent": "Создать промпта",
+      "createAgentHint": "Нажмите для перехода на страницу настройки промптов",
+      "customAgents": "Пользовательские промпты",
+      "noAgents": "Нет пользовательских промптов",
+      "noAgentsDropdown": "Нет промптов",
       "loadFailed": "Ошибка загрузки",
       "loading": "Загрузка...",
       "menu": "Меню",
-      "addSuccess": "Агент успешно создан",
-      "updateSuccess": "Агент успешно обновлён",
-      "deleteSuccess": "Агент успешно удалён",
+      "addSuccess": "Промпт успешно создан",
+      "updateSuccess": "Промпт успешно обновлён",
+      "deleteSuccess": "Промпт успешно удалён",
       "operationSuccess": "Операция выполнена успешно",
       "operationFailed": "Ошибка операции",
       "deleteConfirmTitle": "Подтвердить удаление",
-      "deleteConfirmMessage": "Вы уверены, что хотите удалить агента «{{name}}»? Это действие необратимо.",
-      "clearAgent": "Сбросить выбранного агента",
+      "deleteConfirmMessage": "Вы уверены, что хотите удалить промпта «{{name}}»? Это действие необратимо.",
+      "clearAgent": "Сбросить выбранного промпта",
       "dialog": {
-        "addTitle": "Создать агента",
-        "editTitle": "Редактировать агента",
+        "addTitle": "Создать промпта",
+        "editTitle": "Редактировать промпта",
         "name": "Имя",
-        "namePlaceholder": "Введите имя агента",
-        "nameRequired": "Введите имя агента",
+        "namePlaceholder": "Введите имя промпта",
+        "nameRequired": "Введите имя промпта",
         "prompt": "Промпт",
-        "promptPlaceholder": "Введите роль, тон, рабочий процесс, предпочтения по инструментам и правила агента. (Необязательно)",
+        "promptPlaceholder": "Введите роль, тон, рабочий процесс, предпочтения по инструментам и правила промпта. (Необязательно)",
         "promptHint": "Промпт будет отправлен AI как системные инструкции в начале диалога",
         "confirmAdd": "Создать",
         "saveChanges": "Сохранить"
@@ -800,9 +1113,51 @@
         "saveChanges": "Сохранить"
       }
     },
-    "configure": "Настроить",
+    "gemini": {
+      "idleReapLabel": "Автоматически останавливать простаивающие ходы",
+      "idleReapHelp": "Завершает ход Gemini, если он не выдаёт вывод указанное количество минут — обычно это CLI, зависший в интерактивном запросе, или зависший бэкенд. 0 отключает автоматическую остановку.",
+      "idleReapDisabled": "Отключено"
+    },
     "cli": {
-      "hint": "These CLIs must be installed and configured in your system terminal. The plugin only detects installation status and version — it will never install them for you. Confirm each CLI works in the terminal before coming back here to use it.",
+      "hint": "Установите и настройте CLI в терминале. Codex из Homebrew можно обновить одним нажатием.",
+      "update": {
+        "auto": "Напоминать об обновлениях в чате (каждые 6 ч)",
+        "check": "Проверить обновления",
+        "available": "Доступно обновление CLI",
+        "how": "Инструкция",
+        "skip": "Пропустить версию",
+        "later": "Напомнить через 24 часа",
+        "current": "Нет стабильных версий новее v{{version}}",
+        "failed": "Не удалось проверить обновления. Повторите попытку позже.",
+        "guide": "Версии берутся из npm. В других каналах релиз может появиться позже. Дождитесь завершения задач и обновите CLI в терминале тем же способом, которым устанавливали его.",
+        "newRelease": "Доступно обновление {{name}}",
+        "now": "Обновить",
+        "after": "После ответа",
+        "cancelQueue": "Отменить",
+        "more": "Другие параметры обновления",
+        "details": "Об обновлении",
+        "disable": "Отключить напоминания",
+        "settings": "Настройки CLI",
+        "restore": "Включить напоминания",
+        "queued": "Обновление запланировано",
+        "wait": "Запустится после ответа",
+        "checking": "Проверка {{name}}",
+        "installing": "Установка {{name}}",
+        "steps": {
+          "checking": "Проверка источника и версии",
+          "installing": "Загрузка и установка Codex CLI",
+          "verifying": "Проверка новой версии"
+        },
+        "updateFailed": "Homebrew не удалось завершить обновление. Повторите попытку или откройте подробности.",
+        "verifying": "Проверка новой версии {{name}}",
+        "updated": "{{name}} обновлён",
+        "nextLaunch": "v{{version}} · При следующем запуске CLI",
+        "installFailed": "Не удалось обновить {{name}}",
+        "busy": "Codex занят. Повторите попытку позже.",
+        "changed": "Установка изменилась. Проверьте ещё раз.",
+        "verifyFailed": "Не удалось подтвердить версию. Повторите попытку или откройте подробности.",
+        "brewGuide": "Homebrew обновит Codex. Чат и черновик сохранятся. Новая версия вступит в силу при следующем запуске CLI."
+      },
       "refresh": "Re-check",
       "retry": "Retry",
       "loading": "Checking CLI installation status…",
@@ -812,11 +1167,23 @@
         "notInstalled": "Not installed"
       },
       "viewInstallGuide": "Install guide",
-      "howToInstall": "View install guide",
+      "howToInstall": "Install guide",
       "copy": "Copy",
       "copied": "Copied to clipboard",
       "copyFailed": "Failed to copy",
       "tools": {
+        "codex": {
+          "name": "Codex CLI",
+          "description": "Обнаруживает установленный Codex CLI. Проверка версии не читает настройки аккаунта; чат использует app-server."
+        },
+        "minimax": {
+          "name": "MiniMax Code",
+          "description": "Терминальный кодинг-агент MiniMax. Требуется Node.js 22.19+ / 24+ (не 23); команды: minimax / mcode"
+        },
+        "zcode": {
+          "name": "ZCode",
+          "description": "Десктопное кодинг-приложение Zhipu ZCode с моделями GLM"
+        },
         "grok": {
           "name": "Grok CLI",
           "description": "xAI Grok terminal coding agent"
@@ -831,19 +1198,15 @@
         },
         "pi": {
           "name": "PI CLI",
-          "description": "Minimal terminal coding agent with multi-provider model support"
+          "description": "Минималистичный терминальный агент для кодирования с поддержкой нескольких провайдеров"
         },
         "omp": {
           "name": "OMP CLI",
           "description": "Терминальный агент для кодирования Oh My Pi с поддержкой нескольких провайдеров"
         },
-        "minimax": {
-          "name": "MiniMax Code",
-          "description": "Терминальный кодинг-агент MiniMax. Требуется Node.js 22.19+ / 24+ (не 23); команды: minimax / mcode"
-        },
-        "zcode": {
-          "name": "ZCode",
-          "description": "Десктопное кодинг-приложение Zhipu ZCode с моделями GLM"
+        "gemini": {
+          "name": "Antigravity CLI",
+          "description": "Терминальный агент кодирования Google Antigravity (agy)"
         }
       },
       "installDialog": {
@@ -858,17 +1221,174 @@
         "altCommand": "Alternative install method",
         "openDocs": "Open official docs"
       },
-      "listTitle": "Local CLI tools",
-      "summary": "{{installed}} / {{total}} installed",
-      "moreComingSoon": "More coming soon",
-      "copyPath": "Copy path",
+      "listTitle": "Локальные CLI-инструменты",
+      "summary": "{{installed}} / {{total}} установлено",
+      "moreComingSoon": "Скоро будет больше",
+      "copyPath": "Копировать путь",
       "visibility": {
         "hide": "Скрыть в меню выбора провайдера",
         "show": "Показать в меню выбора провайдера"
       }
+    },
+    "permissionsPanel": {
+      "codexSandboxTitle": "Codex Sandbox Mode",
+      "codexSandboxDesc": "По умолчанию Codex использует режим danger-full-access. Он может выполнять команды, читать и изменять файлы за пределами рабочей области с правами вашей учётной записи. Чтобы ограничить запись, выберите workspace-write или read-only.",
+      "workspaceWriteTitle": "workspace-write",
+      "workspaceWriteDesc": "Read/write is limited to the workspace. System-level operations are restricted for safety.",
+      "fullAccessTitle": "danger-full-access",
+      "fullAccessDesc": "Allows higher system access, suitable for commands like adb or docker that require extra permissions.",
+      "hint": "This setting only affects Codex process sandboxing and does not change Claude Code permission behavior.",
+      "desired": "Desired: {{mode}}",
+      "effective": "Effective: {{mode}}",
+      "conflict": "Native policy rejected the requested access range.",
+      "source": "Source: {{source}}",
+      "readOnlyTitle": "Read only",
+      "readOnlyDesc": "Inspect files without writing to the workspace.",
+      "suggestModeReadOnlyHint": "В режиме предложений доступно только чтение. Перед изменением файлов Codex запрашивает подтверждение. При переключении режима сохранённая настройка песочницы ({{mode}}) может измениться."
+    },
+    "hooks": {
+      "title": "Hooks",
+      "description": "Просматривайте и безопасно редактируйте хуки Codex и Claude Code.",
+      "refresh": "Обновить",
+      "provider": "Провайдер",
+      "scope": "Область",
+      "all": "Все",
+      "allProviders": "Все провайдеры",
+      "allScopes": "Все области",
+      "global": "Пользователь",
+      "project": "Проект",
+      "projectLocal": "Проект (локальное переопределение)",
+      "search": "Поиск хуков",
+      "searchPlaceholder": "События, команды или пути",
+      "noMatches": "Нет хуков, соответствующих фильтрам.",
+      "toggleUnavailable": "Индивидуальное переключение недоступно до проверки поведения провайдера.",
+      "enabled": "Включён",
+      "disabled": "Выключен",
+      "enable": "Включить хук",
+      "disable": "Выключить хук",
+      "managedToggleHint": "Переключатель CC GUI сохраняет исходную конфигурацию для восстановления.",
+      "nativeToggleHint": "Меняет пользовательскую настройку Codex. Выполнение также зависит от доверия, функций и политик.",
+      "toggleFailed": "Не удалось переключить хук",
+      "loading": "Поиск хуков…",
+      "empty": "Хуки не найдены.",
+      "valid": "Формат распознан",
+      "validationWarning": "Нужна проверка",
+      "matcher": "Условие совпадения",
+      "noCommand": "Нет команды",
+      "readOnly": "Только чтение",
+      "viewSource": "Показать источник",
+      "editSource": "Изменить источник",
+      "sourcePreview": "Предпросмотр источника",
+      "sourceTab": "Источник",
+      "detailsTab": "Сведения",
+      "viewMode": "Вид хуков",
+      "loadingSource": "Загрузка источника…",
+      "sourceEditor": "Редактор источника",
+      "affectedFile": "Затронутый файл",
+      "backupDirectory": "Каталог резервных копий",
+      "latestBackup": "Восстановить последнюю копию текущего сеанса редактирования",
+      "lastModified": "Последнее изменение",
+      "event": "Событие",
+      "format": "Формат",
+      "revision": "Ревизия",
+      "command": "Команда",
+      "validationIssues": "Ошибки проверки",
+      "providerFields": "Поля провайдера",
+      "noProviderFields": "Нет дополнительных полей",
+      "none": "Нет",
+      "reviewChanges": "Проверить изменения",
+      "hideChanges": "Скрыть изменения",
+      "noChanges": "Нет изменений для сохранения",
+      "technicalInfo": "Технические сведения",
+      "moreActions": "Другие действия",
+      "conflictTitle": "Источник изменён вне CC GUI",
+      "conflictDescription": "Загрузите внешнюю версию или сохраните черновик и синхронизируйте последнюю ревизию.",
+      "reloadExternal": "Загрузить внешнюю версию",
+      "keepDraft": "Сохранить черновик и синхронизировать",
+      "discardDraft": "Удалить черновик",
+      "discardChangesTitle": "Удалить несохранённые изменения?",
+      "discardChangesMessage": "Несохранённые изменения будут потеряны при закрытии.",
+      "backupOnSave": "Перед сохранением создаётся резервная копия",
+      "save": "Сохранить",
+      "saving": "Сохранение…",
+      "restore": "Восстановить последнюю копию текущего сеанса редактирования",
+      "saveFailed": "Ошибка сохранения",
+      "sourceLoadFailed": "Ошибка загрузки источника",
+      "noPreview": "Нет предпросмотра.",
+      "sourceNotice": "Нужна проверка {{count}} источников; операции с ними ограничены.",
+      "sharedProjectWarning": "Конфигурация проекта может попасть в коммит и повлиять на других. Проверьте изменения перед отправкой.",
+      "bridgeUnavailable": "Нет связи с IDE. Откройте настройки заново.",
+      "sourceTimeout": "Время чтения истекло. Перезагрузите источник перед правкой.",
+      "mutationTimeout": "Время подтверждения истекло. Обновите перед повтором: изменение могло сохраниться.",
+      "mutationConfirmedLate": "Получено позднее подтверждение сохранения. Черновик сохранён; перезагрузите источник.",
+      "issues": {
+        "COMMAND_MISSING": "Нет команды",
+        "TYPE_MISSING": "Нет типа",
+        "HOOKS_NOT_OBJECT": "hooks должен быть объектом",
+        "SETTINGS_NOT_OBJECT": "Настройки должны быть объектом",
+        "INVALID_JSON": "Некорректный JSON",
+        "HOOK_ENTRY_NOT_OBJECT": "Элемент хука должен быть объектом",
+        "INVALID_TOML": "Некорректный TOML",
+        "CODEX_HOOKS_NOT_TABLE": "hooks Codex должен быть таблицей",
+        "CODEX_HOOK_EVENT_NOT_ARRAY": "События должны быть массивами",
+        "CODEX_HOOK_ENTRY_NOT_TABLE": "Элемент должен быть таблицей",
+        "CODEX_ENABLED_INVALID": "Некорректное поле включения",
+        "CODEX_MATCHER_INVALID": "Некорректное условие",
+        "CODEX_COMMANDS_INVALID": "Нет допустимой команды или инструмента MCP",
+        "CODEX_HOOKS_FEATURE_DISABLED": "Функция хуков отключена",
+        "READ_FAILED": "Ошибка чтения",
+        "CODEX_EVENT_UNSUPPORTED": "Событие не поддерживается проверенной схемой",
+        "CODEX_HANDLER_UNSUPPORTED": "Тип обработчика не поддерживается",
+        "CODEX_HOOK_FILE_FIELDS_INVALID": "Некорректные поля файла",
+        "CODEX_STATE_INLINE_UNSUPPORTED": "Встроенное состояние нельзя безопасно изменить; используйте таблицу.",
+        "LINKED_SOURCE_READ_ONLY": "Связанные файлы доступны только для чтения. Измените исходный файл напрямую.",
+        "HOOK_SOURCE_UNAVAILABLE": "Исходный файл недоступен."
+      },
+      "sharedToggleTitle": "Подтвердите изменение общего проекта",
+      "sharedToggleMessage": "Это изменит общий файл .claude/settings.json и может повлиять на других участников. Данные восстановления сохраняются только на этом компьютере.",
+      "confirmSharedToggle": "Изменить общую конфигурацию",
+      "sensitiveSourceWarning": "Файл может содержать учётные данные и конфиденциальные настройки. Откройте содержимое, когда будете готовы к редактированию.",
+      "revealSource": "Показать конфигурацию",
+      "errors": {
+        "HOOK_SHARED_CONFIRMATION_REQUIRED": "Сначала подтвердите изменение общей конфигурации проекта.",
+        "HOOK_CATALOG_TIMEOUT": "Время обновления хуков истекло. Обновите список перед изменением другого хука.",
+        "HOOK_REVISION_CONFLICT": "Файл изменён вне этой страницы. Обновите и повторите попытку.",
+        "HOOK_RESTORE_CONFLICT": "Не удалось восстановить хук: это событие в файле больше не является списком. Исправьте файл и повторите попытку.",
+        "HOOK_TOGGLE_LOCKED": "С этим файлом уже выполняется другое изменение. Повторите попытку чуть позже.",
+        "HOOK_TOGGLE_LOCK_FAILED": "Не удалось заблокировать файл для этого изменения.",
+        "HOOK_FILE_LOCKED": "С этим файлом уже выполняется другое изменение. Повторите попытку чуть позже.",
+        "HOOK_NOT_FOUND": "Этого хука больше нет в файле. Обновите список.",
+        "HOOK_NOT_DISABLED": "Этот хук не отключён. Обновите список.",
+        "HOOK_ALREADY_DISABLED": "Этот хук уже отключён. Обновите список.",
+        "HOOK_STATE_WRITE_FAILED": "Не удалось сохранить запись об отключённом хуке. Изменение файла по возможности отменено.",
+        "HOOK_TOGGLE_FAILED": "Не удалось изменить хук.",
+        "INVALID_HOOK_PATH": "Этот файл нельзя изменить здесь. Связанные файлы и файлы вне известных расположений доступны только для чтения.",
+        "INVALID_BACKUP_PATH": "Файл резервной копии недоступен.",
+        "SOURCE_TOO_LARGE": "Файл больше 128 КБ, его нельзя редактировать здесь.",
+        "INVALID_REQUEST": "Недопустимый запрос. Обновите страницу и повторите попытку.",
+        "WRITE_FAILED": "Не удалось сохранить файл.",
+        "RESTORE_FAILED": "Не удалось восстановить резервную копию.",
+        "UNSUPPORTED_HOOK_PROVIDER": "Этот тип хука нельзя изменить здесь.",
+        "UNKNOWN_ERROR": "Неизвестная ошибка."
+      }
     }
   },
   "history": {
+    "today": "Сегодня",
+    "yesterday": "Вчера",
+    "lastWeek": "За 7 дней",
+    "lastMonth": "За 30 дней",
+    "older": "Ранее",
+    "all": "Все",
+    "favorites": "Избранное",
+    "recent": "Недавние",
+    "messages": "По сообщениям",
+    "size": "По размеру",
+    "filterType": "Фильтр по типу сеанса",
+    "sortGroup": "Порядок внутри групп",
+    "current": "Текущий",
+    "moreActions": "Ещё",
+    "copyId": "Копировать ID",
     "title": "История",
     "sessionDeleted": "Чат удалён",
     "confirmDelete": "Подтвердить удаление",
@@ -894,10 +1414,12 @@
     "loading": "Загрузка истории...",
     "loadFailed": "Ошибка загрузки",
     "noSessions": "Нет чатов в истории",
-    "noSessionsDesc": "В текущем проекте не найдено чатов с Claude",
+    "noSessionsDesc": "В текущем проекте не найдено записей сессий",
     "totalSessions": "{{count}} чатов · {{total}} сообщений",
+    "totalSessionsOnly": "{{count}} чатов",
     "messageCount": "{{count}} сообщений",
-    "searchPlaceholder": "Поиск по чатам...",
+    "messageCountUnknown": "Количество сообщений неизвестно",
+    "searchPlaceholder": "Поиск по названию или ID",
     "noSearchResults": "Чаты не найдены",
     "tryOtherKeywords": "Попробуйте другие ключевые слова",
     "deepSearchTooltip": "Глубокий поиск (сбросить кэш)",
@@ -906,6 +1428,16 @@
     "cancelEditButton": "Отмена",
     "titleTooLong": "Название слишком длинное (максимум 50 символов)",
     "titleUpdated": "Название обновлено",
+    "regenerateTitle": "Перегенерировать заголовок по содержанию диалога",
+    "titleRegenerated": "Заголовок перегенерирован",
+    "titleRegenerateFailed": {
+      "generic": "Не удалось перегенерировать заголовок",
+      "emptySession": "Нет содержания диалога для генерации заголовка",
+      "disabled": "Генерация заголовков ИИ отключена в настройках",
+      "sessionNotFound": "Файл сессии не найден",
+      "generationFailed": "Не удалось сгенерировать заголовок, попробуйте позже",
+      "customTitle": "У этой сессии есть ручное название — оно имеет приоритет над названием от ИИ"
+    },
     "copySessionId": "Копировать ID сессии для CLI resume",
     "sessionIdCopied": "ID сессии скопирован",
     "copyFailed": "Не удалось скопировать",
@@ -916,27 +1448,12 @@
     "confirmConvert": "Преобразовать в сессию CLI?",
     "convertConfirmMessage": "Это изменит entrypoint сессии, чтобы она отображалась в списке /resume CLI Claude Code.",
     "timeAgo": {
-      "yearsAgo_one": "{{count}} год назад",
-      "yearsAgo_other": "{{count}} лет назад",
-      "monthsAgo_one": "{{count}} месяц назад",
-      "monthsAgo_other": "{{count}} месяцев назад",
-      "daysAgo_one": "{{count}} день назад",
-      "daysAgo_other": "{{count}} дней назад",
-      "hoursAgo_one": "{{count}} час назад",
-      "hoursAgo_other": "{{count}} часов назад",
-      "minutesAgo_one": "{{count}} минуту назад",
-      "minutesAgo_other": "{{count}} минут назад",
-      "justNow": "только что",
-      "yearsAgo_few": "{{count}} года назад",
-      "yearsAgo_many": "{{count}} лет назад",
-      "monthsAgo_few": "{{count}} месяца назад",
-      "monthsAgo_many": "{{count}} месяцев назад",
-      "daysAgo_few": "{{count}} дня назад",
-      "daysAgo_many": "{{count}} дней назад",
-      "hoursAgo_few": "{{count}} часа назад",
-      "hoursAgo_many": "{{count}} часов назад",
-      "minutesAgo_few": "{{count}} минуты назад",
-      "minutesAgo_many": "{{count}} минут назад"
+      "yearsAgo": "г. назад",
+      "monthsAgo": "мес. назад",
+      "daysAgo": "дн. назад",
+      "hoursAgo": "ч. назад",
+      "minutesAgo": "мин. назад",
+      "secondsAgo": "сек. назад"
     },
     "conversionErrors": {
       "INVALID_SESSION_ID": "Недействительный ID сеанса",
@@ -957,9 +1474,23 @@
       "sdk-cli": "Этот сеанс был создан плагином через SDK и по умолчанию не отображается в CLI. Нажмите 'Преобразовать в CLI', чтобы он появился в списке /resume терминала CLI",
       "claude-vscode": "Этот сеанс был создан расширением VS Code и по умолчанию не отображается в CLI. Нажмите 'Преобразовать в CLI', чтобы он появился в списке /resume терминала CLI",
       "remote": "Этот сеанс был создан удаленным экземпляром Claude Code"
-    }
+    },
+    "loadMore": "Load more",
+    "sessionInUse": "Используемые чаты нельзя удалить.",
+    "deleteFailed": "Не удалось удалить чат. Повторите попытку.",
+    "confirmDirectoryTitle": "Открыть сессию в другом каталоге?",
+    "confirmDirectoryMessage": "Команды и изменения файлов будут выполняться в каталоге, указанном ниже.",
+    "executionDirectory": "Каталог запуска"
   },
   "permission": {
+    "waiting": {
+      "question": "Ожидается ваш ответ",
+      "permission": "Ожидается разрешение",
+      "plan": "Ожидается одобрение плана",
+      "queued": "В очереди: {{count}}"
+    },
+    "timedOut": "Время истекло",
+    "allowSession": "Разрешить для этого сеанса",
     "dialogTitle": "Запрос разрешения",
     "allow": "Разрешить однократно",
     "allowAlways": "Разрешить всегда",
@@ -980,10 +1511,29 @@
       "readDirectory": "Читаю директорию",
       "timeoutWarning": "Ответьте в течение {{seconds}} сек, иначе диалог закроется"
     },
-    "timeoutWarning": "Ответьте в течение {{seconds}} сек, иначе диалог закроется"
+    "userCancelled": "Permission request cancelled",
+    "previewUnavailable": "Native file preview is unavailable. You can deny or cancel this request.",
+    "requestedPermissions": "Requested native permissions",
+    "allowWithRule": "Allow with this command rule",
+    "allowWithNetworkRule": "Allow with this network rule",
+    "codexDeliveryRetry": "Codex не получил ваш выбор ({{error}}). Выберите ещё раз.",
+    "codexDeliveryFailed": "Codex не получил ваш выбор ({{error}}). Если диалог не продолжается, нажмите «Стоп» и отправьте сообщение снова.",
+    "codexDeliveryUnconfirmed": "Codex ещё не подтвердил получение вашего выбора ({{error}}). Он ещё может вступить в силу, поэтому не отвечайте повторно; если диалог не продолжается, нажмите «Стоп» и отправьте сообщение снова."
+  },
+  "modelConfig": {
+    "approvals": "Подтверждения",
+    "ultracode": {
+      "label": "Ultracode",
+      "description": "Встроенный процесс Claude с автоматическим делегированием задач. Сохраняет выбранный уровень рассуждения."
+    },
+    "geminiSandbox": {
+      "label": "Песочница",
+      "description": "Запускать команды Gemini CLI в песочнице терминала (--sandbox). Применяется со следующего хода."
+    }
   },
   "askUserQuestion": {
-    "title": "У ИИ есть вопросы к вам",
+    "ompTitle": "У OMP есть несколько вопросов к вам",
+    "title": "У Claude есть вопросы к вам",
     "progress": "Вопрос {{current}} / {{total}}",
     "multiSelectHint": "Можно выбрать несколько вариантов",
     "cancel": "Отмена",
@@ -996,14 +1546,20 @@
     "timeoutWarning": "Ответьте в течение {{seconds}} сек, иначе диалог закроется",
     "expand": "Развернуть",
     "collapse": "Свернуть",
-    "clickToAnswer": "Нажмите, чтобы ответить"
+    "clickToAnswer": "Нажмите, чтобы ответить",
+    "recordTitle": "Вопросы Codex",
+    "recordAnswer": "Ваш ответ",
+    "recordSkipped": "Пропущено (закрыто без ответа)",
+    "answerNotSent": "Ваш ответ на вопрос Codex не отправлен, потому что сейчас открыт другой чат. Вернитесь в тот чат и отправьте ответ снова."
   },
   "planApproval": {
+    "sendFeedback": "Отправить отзыв",
+    "revise": "Предложить правки",
     "title": "План готов к утверждению",
-    "subtitle": "ИИ составил план и ждёт одобрения.",
+    "subtitle": "Claude составил план и ждёт одобрения.",
     "requestedPermissions": "Запрашиваемые разрешения",
     "executionMode": "Режим выполнения",
-    "executionModeDescription": "Как ИИ будет выполнять план:",
+    "executionModeDescription": "Как Claude будет выполнять план:",
     "approve": "Утвердить и выполнить",
     "reject": "Отклонить",
     "toApprove": "чтобы утвердить",
@@ -1029,7 +1585,11 @@
     "invalidJsonConfig": "Неверный формат JSON",
     "providerAdded": "Провайдер добавлен",
     "providerUpdated": "Провайдер обновлён",
-    "providerDeleted": "Провайдер удалён"
+    "providerDeleted": "Провайдер удалён",
+    "codexSettingsDispatchFailed": "Не удалось отправить настройки Codex в IDE. Откройте чат заново и повторите попытку.",
+    "codexSettingsRuntimeInactive": "Среда выполнения Codex неактивна. Откройте чат заново и повторите попытку.",
+    "codexSettingsServiceUnavailable": "Сервис Codex недоступен. Откройте чат заново и повторите попытку.",
+    "codexSettingsUpdateFailed": "Не удалось подтвердить настройки Codex. Откройте чат заново и повторите попытку."
   },
   "config": {
     "clickToCopy": "Нажмите для копирования",
@@ -1041,6 +1601,39 @@
       "loading": "Загрузка провайдеров...",
       "empty": "Нет доступных провайдеров",
       "switched": "Переключено на {{provider}}"
+    },
+    "antigravityQuota": {
+      "title": "Квота Antigravity",
+      "cliMissing": "Чтобы посмотреть квоту, установите Antigravity CLI (agy).",
+      "cliOutdated": "Требуется Antigravity CLI {{version}} или новее. Выполните agy update.",
+      "noQuota": "Данные о квоте не получены. Проверьте, в какой аккаунт выполнен вход в agy.",
+      "timeout": "Истекло время ожидания квоты. Откройте панель снова, чтобы повторить запрос.",
+      "queryFailed": "Не удалось получить квоту. Откройте панель снова, чтобы повторить запрос.",
+      "buckets": {
+        "gemini-5h": "Gemini · 5 часов",
+        "gemini-weekly": "Gemini · Неделя",
+        "gemini-argon-wtu-weekly": "Gemini Argon · Неделя",
+        "3p-5h": "Claude и GPT · 5 часов",
+        "3p-weekly": "Claude и GPT · Неделя"
+      }
+    },
+    "providerQuota": {
+      "loading": "Загрузка квоты...",
+      "unavailable": "Квота недоступна",
+      "lastUpdated": "Обновлено {{value}}",
+      "windowRemainingPercent": "Осталось {{percent}}%",
+      "windowRemainingPercentWithReset": "Осталось {{percent}}% · Сброс {{value}}",
+      "windowUsedOnly": "Использовано {{used}}",
+      "windowUnavailable": "Недоступно"
+    },
+    "codexQuota": {
+      "title": "Квота Codex",
+      "fiveHour": "Использование за 5 ч",
+      "weekly": "Недельное использование",
+      "monthly": "Использование за месяц",
+      "periodUsage": "Использование за {{period}}",
+      "reset": "Квота сброшена. Откройте меню после следующего запроса к Codex, чтобы увидеть расход.",
+      "apiKeyMode": "В режиме API-ключа квота подписки отсутствует"
     },
     "nodeProcesses": {
       "title": "Менеджер процессов Node",
@@ -1085,23 +1678,119 @@
   "markdown": {
     "copyCode": "Копировать код",
     "copyMessage": "Копировать сообщение",
-    "copySuccess": "Скопировано!"
+    "copySuccess": "Скопировано!",
+    "quoteMessage": "Цитировать сообщение",
+    "quoteSuccess": "Процитировано!"
+  },
+  "contextMenu": {
+    "cut": "Вырезать",
+    "copy": "Копировать",
+    "paste": "Вставить",
+    "newline": "Вставить перенос строки",
+    "quote": "Цитировать",
+    "copyLink": "Копировать адрес ссылки"
   },
   "usage": {
-    "checkingLabel": "Проверка tokentracker-cli…",
-    "installingLabel": "Установка tokentracker-cli…",
-    "installingDesc": "Это может занять минуту. После установки приложение снова выполнит проверку и запустит локальный сервер.",
-    "startingLabel": "Запуск сервера tokentracker…",
-    "guideTitle": "Установите tokentracker-cli, чтобы видеть статистику использования",
-    "guideDesc": "Статистику использования предоставляет tokentracker-cli. Он запускает локальный сервер, который собирает данные об использовании токенов из ваших AI-инструментов и показывает их на дашборде.",
-    "guideInstallLabel": "Команда установки",
-    "guideCopy": "Копировать",
-    "guideCopied": "Скопировано",
-    "guideInstallNow": "Установить",
-    "guideNoteHooks": "При первом запуске сервер tokentracker записывает hooks в установленные AI-инструменты (так он собирает данные об использовании).",
-    "guideNoteTelemetry": "Это приложение отключило анонимную телеметрию.",
-    "errorTitle": "Не удалось запустить сервер tokentracker",
-    "errorRetry": "Повторить"
+    "title": "Статистика",
+    "day": "День",
+    "week": "Нед.",
+    "month": "Мес.",
+    "total": "Всего",
+    "custom": "Даты",
+    "from": "С",
+    "to": "По",
+    "all": "Все",
+    "source": "Источник",
+    "sources": "Источники",
+    "tokens": "Всего токенов",
+    "estimate": "Оценка затрат",
+    "chats": "Чаты",
+    "chatCount": "Чатов {{n}}",
+    "trend": "Динамика",
+    "zoom": "Увеличить",
+    "last7": "7 дней",
+    "last30": "30 дней",
+    "avg30": "Сред. 30 д.",
+    "chat30": "Чаты 30 д.",
+    "ranking": "Рейтинг",
+    "model": "Модель",
+    "modelCount": "Моделей {{n}}",
+    "viewAll": "Все модели ({{n}})",
+    "clear": "Сбросить фильтр",
+    "heat": "Активность",
+    "active": "Дней активности {{n}}",
+    "since": "Начало",
+    "low": "Мало",
+    "high": "Много",
+    "daily": "По дням",
+    "projects": "Проекты",
+    "analysis": "Анализ",
+    "project": "Проект",
+    "date": "Дата",
+    "n": "Всего",
+    "usd": "Цена",
+    "input": "Ввод",
+    "output": "Вывод",
+    "cache": "Кэш",
+    "reasoning": "Рассуждение",
+    "avg": "В среднем за день",
+    "avgCost": "Цена за день",
+    "unknown": "Нет данных",
+    "empty": "Нет данных за период",
+    "more": "Ещё",
+    "less": "Скрыть",
+    "close": "Закрыть",
+    "share": "Поделиться картинкой",
+    "todayUsage": "Расход за день",
+    "peak": "Пик",
+    "sourceMix": "Расход по источникам",
+    "scanPlugin": "Сканируйте для установки",
+    "warm": "Тёплый",
+    "plain": "Светлый",
+    "dark": "Тёмный",
+    "saveImage": "Сохранить",
+    "copyImage": "Копировать",
+    "zoomImage": "Увеличить",
+    "fitImage": "Целиком",
+    "copy": "Копировать",
+    "copied": "Скопировано",
+    "copyError": "Скопируйте вручную",
+    "export": "Экспорт CSV",
+    "saved": "Сохранено",
+    "exportError": "Ошибка экспорта",
+    "theme": "Сменить тему",
+    "wide": "Изменить ширину",
+    "details": "Источники",
+    "hideSync": "Скрыть панель синхронизации",
+    "showSync": "Показать панель синхронизации",
+    "refresh": "Обновить",
+    "pause": "Пауза",
+    "resume": "Продолжить",
+    "retry": "Повторить",
+    "done": "Готово",
+    "paused": "Пауза",
+    "find": "Поиск журналов",
+    "finding": "Поиск",
+    "check": "Проверка…",
+    "save": "Подсчёт",
+    "read": "Синхронизация",
+    "waiting": "Ожидание",
+    "error": "Частичный сбой",
+    "failed": "Ошибка",
+    "busy": "Синхронизация в другом окне",
+    "unreadable": "Ошибка чтения",
+    "files": "Файлов {{n}}",
+    "last": "Обновлено",
+    "local": "Локально",
+    "first": "Создание первого отчёта",
+    "credit": "Дизайн вдохновлён открытым проектом",
+    "stop": ".",
+    "privacy": "В сводке только итоги. Дневной CSV не содержит названий проектов, путей и переписки.",
+    "costHint": "Оценка по локальным ценам в USD. — означает отсутствие цены. Счёт может отличаться.",
+    "partialCost": "Нижняя граница: модели без локального тарифа не учтены.",
+    "countsHint": "Чаты — сообщения пользователя. Пропуски обозначены знаком —. Кэш включает чтение и запись. Вывод может включать рассуждение.",
+    "failureHint": "Часть журналов недоступна. Результаты могут быть неполными.",
+    "firstHint": "История обрабатывается локально. При выходе прогресс сохраняется."
   },
   "mcp": {
     "title": "MCP-серверы",
@@ -1111,6 +1800,42 @@
     "manualConfig": "Ручная настройка",
     "addFromMarket": "Добавить из маркета MCP",
     "marketComingSoon": "Функция маркета MCP ещё не реализована, скоро будет",
+    "import": {
+      "menuLabel": "Импорт из GitHub Copilot",
+      "title": "Импорт из GitHub Copilot",
+      "description": "Вставьте конфигурацию MCP из GitHub Copilot (корневой ключ «servers»), чтобы импортировать её серверы.",
+      "placeholder": "{\n  \"servers\": {\n    \"my-server\": {\n      \"command\": \"npx\",\n      \"args\": [\"-y\", \"my-mcp-server\"]\n    }\n  }\n}",
+      "previewButton": "Предпросмотр",
+      "previewTitle": "Серверы для импорта",
+      "empty": "Вставьте конфигурацию и нажмите «Предпросмотр».",
+      "footerHint": "Перед импортом проверьте серверы и переименования.",
+      "renamedFrom": "переименован из {{id}}",
+      "renameSummary": "{{count}} переименовано из-за конфликтов имён",
+      "confirm": "Импортировать {{count}} серверов"
+    },
+    "market": {
+      "title": "Маркетплейс MCP",
+      "subtitle": "Просматривайте источники реестра и добавляйте устанавливаемые серверы MCP.",
+      "searchPlaceholder": "Поиск серверов, издателей или тегов",
+      "allSources": "Все источники",
+      "refresh": "Обновить маркетплейс",
+      "loading": "Загрузка элементов маркетплейса…",
+      "empty": "Серверы MCP не найдены.",
+      "selectServer": "Выберите сервер, чтобы просмотреть сведения об установке.",
+      "footerHint": "Проверьте команды, URL-адреса, заголовки и подстановки переменных окружения перед добавлением сервера.",
+      "addServer": "Добавить сервер",
+      "official": "официальный",
+      "installable": "устанавливаемый",
+      "browseOnly": "только просмотр",
+      "repository": "Репозиторий",
+      "docs": "Документация",
+      "homepage": "Домашняя страница",
+      "installOption": "Вариант установки",
+      "riskWarning": "Этот вариант выполняет команду на вашем компьютере. Проверьте её перед добавлением.",
+      "riskWarningUnverified": "Этот вариант выполняет нераспознанную команду. Добавляйте только если доверяете источнику.",
+      "noInstall": "Этот источник предоставляет только метаданные обнаружения. Добавьте этот сервер вручную после проверки инструкций в его репозитории.",
+      "configPreview": "Предварительный просмотр конфигурации"
+    },
     "description": "Описание",
     "command": "Команда",
     "url": "URL",
@@ -1192,7 +1917,7 @@
         "title": "Ключевые возможности",
         "toolExtension": {
           "label": "Расширение инструментов",
-          "description": "Добавление возможностей доступа к файловой системе и сети для ИИ"
+          "description": "Добавление возможностей доступа к файловой системе и сети для Claude"
         },
         "dataConnection": {
           "label": "Подключение данных",
@@ -1252,11 +1977,32 @@
     "noParams": "Без параметров",
     "required": "Обязательно",
     "optional": "Необязательно",
-    "refreshServer": "Обновить {{name}}"
+    "refreshServer": "Обновить {{name}}",
+    "nativeStatus": "Native Codex MCP status"
   },
   "tools": {
+    "overwriteFile": "Перезаписать файл",
+    "browserAccessHint": {
+      "title": "Эта ошибка браузера возникла вне CC GUI",
+      "description": "Внешний браузерный инструмент не смог получить доступ к странице. Это не ошибка CC GUI.",
+      "report": "Сообщите о ней поставщику этого инструмента."
+    },
     "toolCall": "Вызываю инструмент",
     "runCommand": "Выполняю команду",
+    "commandRead": "Прочитать {{path}}",
+    "commandList": "Список {{path}}",
+    "commandSearch": "Найти {{query}} в {{path}}",
+    "commandApprovalReason": "Причина одобрения",
+    "patchToggleDiff": "Показать изменения",
+    "errorOutput": "Подробности ошибки",
+    "resultUnknown": "Отдельный результат инструмента недоступен",
+    "patchNoDiff": "Разница недоступна",
+    "patchKind": {
+      "add": "Добавлен",
+      "delete": "Удалён",
+      "update": "Изменён",
+      "move": "Перемещён"
+    },
     "contextEngine": "Анализирую контекст",
     "task": "Выполняю задачу",
     "readFile": "Читаю файл",
@@ -1276,6 +2022,7 @@
     "listFiles": "Просматриваю файлы",
     "findFile": "Ищу файл",
     "todoList": "Список задач",
+    "previewOnly": "Только предпросмотр",
     "editFileTitle": "Редактирую файл",
     "clickToOpen": "Нажмите для открытия {{filePath}}",
     "refreshFileInIdea": "Обновить файл в IDEA",
@@ -1283,17 +2030,49 @@
     "showDiffInIdea": "Показать изменения в IDEA",
     "diffButton": "Diff",
     "editBatchTitle": "Редактирую файлы",
+    "editGroupProgress": "Завершено: {{completed}}/{{total}}",
+    "editGroupAllCompleted": "Всё готово",
+    "editGroupFailed": "Ошибок: {{count}}",
+    "editGroupEditCount": "Правок: {{count}}",
     "searchBatchTitle": "Ищу",
     "editPrefix": "Редактирую: {{fileName}}",
     "lineRange": "Строки {{start}}-{{end}}",
     "lineSingle": "Строка {{line}}",
     "filePath": "Путь к файлу:",
     "unknownTool": "Неизвестный инструмент",
+    "activity": {
+      "imageUnavailable": "Предпросмотр недоступен. Проверьте, доступно ли исходное изображение.",
+      "command": "{{count}} команд",
+      "search": "{{count}} поисков",
+      "read": "{{count}} чтений",
+      "write": "{{count}} записей",
+      "image": "{{count}} снимков",
+      "command_one": "{{count}} команда",
+      "search_one": "{{count}} поиск",
+      "read_one": "{{count}} чтение",
+      "write_one": "{{count}} запись",
+      "image_one": "{{count}} снимок",
+      "command_few": "{{count}} команды",
+      "search_few": "{{count}} поиска",
+      "read_few": "{{count}} чтения",
+      "write_few": "{{count}} записи",
+      "image_few": "{{count}} снимка",
+      "collapse": "Свернуть группу",
+      "expand": "Раскрыть и оставить открытой",
+      "pinned": "Закреплено",
+      "unknown": "Нет результата"
+    },
     "bashGroupBatchRun": "Выполняю команды",
     "bashGroupBatchExecution": "Выполняю",
     "bashGroupCompleted": "завершено",
     "bashGroupAllCompleted": "Все завершены",
     "bashGroupFailed": "ошибка",
+    "bashGroupCopyCommand": "Копировать команду",
+    "bashGroupCopyOutput": "Копировать вывод",
+    "bashGroupOutput": "Вывод",
+    "bashGroupOutputFailed": "Ошибка",
+    "bashGroupRunning": "Выполняется…",
+    "bashGroupNoOutput": "(нет вывода)",
     "promptLabel": "Промпт",
     "reportFindings": {
       "title": "Результаты ревью",
@@ -1326,7 +2105,28 @@
     "allCompleted": "Все завершены {{completed}}/{{total}} задач",
     "stopped": "Остановлено"
   },
+  "subagent": {
+    "process": {
+      "title": "Процесс агента",
+      "prompt": "Промпт",
+      "thought": "Размышление",
+      "filesRead_one": "Прочитан {{count}} файл",
+      "filesRead_other": "Прочитано {{count}} файлов",
+      "otherTools": "Другие инструменты",
+      "result": "Результат",
+      "showFullOutput": "Показать полный вывод",
+      "loading": "Загрузка процесса агента…",
+      "unavailable": "Журнал процесса недоступен, пока у сессии нет id.",
+      "reportGenerated": "Сформирован структурированный аналитический отчёт",
+      "historyTruncated": "История сокращена: пропущено записей — {{count}}. Исходная задача и последние действия сохранены.",
+      "unitMs": "мс",
+      "unitS": "с",
+      "unitTools": "инструментов",
+      "unitTokens": "токенов"
+    }
+  },
   "statusPanel": {
+    "reviewChanged": "Записанные изменения обновились. Проверьте их ещё раз перед отменой.",
     "todoTab": "План",
     "tasksTab": "Задачи",
     "subagentTab": "Субагент",
@@ -1340,8 +2140,8 @@
     "collapse": "Свернуть панель статуса",
     "undoChanges": "Отменить изменения",
     "undoConfirmTitle": "Отмена изменений файла",
-    "undoWillDelete": "Файл был создан ИИ. Отмена удалит его.",
-    "undoWillRestore": "Файл вернётся к состоянию до изменений ИИ.",
+    "undoWillDelete": "Файл был создан Claude. Отмена удалит его.",
+    "undoWillRestore": "Файл вернётся к состоянию до изменений Claude.",
     "undoCannotUndo": "Это действие необратимо.",
     "confirmUndo": "Подтвердить отмену",
     "undoSuccess": "Изменения {{fileName}} отменены",
@@ -1404,7 +2204,7 @@
       "title": "Что такое навыки?",
       "overview": {
         "title": "Обзор",
-        "description": "Навыки — это динамически загружаемые наборы инструкций, скрипты и папки ресурсов, которые улучшают работу ИИ для конкретных задач. Навыки учат ИИ выполнять определённые задачи воспроизводимым способом — например, создавать документы по бренд-гайдлайнам, анализировать данные по корпоративным процессам или автоматизировать личные задачи."
+        "description": "Навыки — это динамически загружаемые наборы инструкций, скрипты и папки ресурсов, которые улучшают работу Claude для конкретных задач. Навыки учат Claude выполнять определённые задачи воспроизводимым способом — например, создавать документы по бренд-гайдлайнам, анализировать данные по корпоративным процессам или автоматизировать личные задачи."
       },
       "structure": {
         "title": "Структура навыка",
@@ -1437,7 +2237,7 @@
         "title": "Советы по использованию",
         "item1": "Убедитесь, что директория навыка содержит валидный файл SKILL.md",
         "item2": "Имена навыков должны использовать строчные буквы, цифры и дефисы (kebab-case)",
-        "item3": "Навыки автоматически применяются в чатах ИИ после загрузки",
+        "item3": "Навыки автоматически применяются в чатах Claude после загрузки",
         "item4": "Управляйте статусом отдельных навыков с помощью переключателей",
         "item5": "Упомяните имя навыка в чате для использования, например, «Используй навык pdf для извлечения полей формы»"
       },
@@ -1498,39 +2298,28 @@
     }
   },
   "models": {
+    "gemini": {
+      "vanishedSelection": "Модель {{model}} больше недоступна — включена модель по умолчанию для CLI."
+    },
     "addModel": "Добавить модель",
+    "searchPlaceholder": "Поиск моделей",
+    "clearSearch": "Очистить поиск",
+    "noModelsFound": "Модели не найдены",
+    "noSearchMatches": "Нет моделей, соответствующих «{{query}}»",
+    "hiddenModelCount": "+ {{count}} дополнительных моделей. Введите текст для поиска.",
+    "pinned": "Закреплённые",
+    "pin": "Закрепить",
+    "unpin": "Открепить",
+    "retiredBadge": "Снята с поддержки",
+    "retiredCustomHint": "API больше не предоставляет этот ID модели. Он отправляется без изменений, так как вы добавили его как пользовательскую модель.",
     "claude": {
       "sonnet46": {
         "label": "Sonnet 4.6",
         "description": "Sonnet 4.6 · Модель по умолчанию"
       },
-      "opus46": {
-        "label": "Opus 4.7",
-        "description": "Opus 4.7 · Предыдущая флагманская модель"
-      },
-      "opus46_1m": {
-        "label": "Opus 4.6",
-        "description": "Opus 4.6 · Высокопроизводительная модель рассуждений"
-      },
-      "haiku45": {
-        "label": "Haiku 4.5",
-        "description": "Haiku 4.5 · Самая быстрая для быстрых ответов"
-      },
-      "fable51": {
-        "label": "Fable 5.1",
-        "description": "Fable 5.1 · Предыдущее поколение Fable"
-      },
-      "fable5": {
-        "label": "Fable 5",
-        "description": "Fable 5 · Предыдущее поколение Fable"
-      },
       "sonnet5": {
         "label": "Sonnet 5",
         "description": "Sonnet 5 · Модель по умолчанию"
-      },
-      "opus5": {
-        "label": "Opus 5",
-        "description": "Opus 5 · Предыдущее поколение Opus"
       },
       "sonnet55": {
         "label": "Sonnet 5.5",
@@ -1540,9 +2329,25 @@
         "label": "Opus 5.5",
         "description": "Opus 5.5 · Последнее обновление Opus"
       },
+      "opus5": {
+        "label": "Opus 5",
+        "description": "Opus 5 · Предыдущее поколение Opus"
+      },
+      "opus46_1m": {
+        "label": "Opus 4.6",
+        "description": "Opus 4.6 · Высокопроизводительная модель рассуждений"
+      },
+      "haiku45": {
+        "label": "Haiku 4.5",
+        "description": "Haiku 4.5 · Самая быстрая для быстрых ответов"
+      },
       "fable52": {
         "label": "Fable 5.2",
         "description": "Fable 5.2 · Самая мощная · класс Mythos"
+      },
+      "fable51": {
+        "label": "Fable 5.1",
+        "description": "Fable 5.1 · Предыдущее поколение Fable"
       }
     },
     "longContext": {
@@ -1552,54 +2357,6 @@
       "tooltipDisabled": "1M контекст недоступен для Haiku"
     },
     "codex": {
-      "gpt53codex": {
-        "label": "GPT-5.3-Codex",
-        "description": "Новейшая агентная модель для кодинга с улучшенными возможностями."
-      },
-      "gpt55": {
-        "label": "GPT-5.5",
-        "description": "Новейшая передовая модель с усиленными возможностями."
-      },
-      "gpt54": {
-        "label": "GPT-5.4",
-        "description": "Новейшая модель с расширенными возможностями."
-      },
-      "gpt52codex": {
-        "label": "GPT-5.2-Codex",
-        "description": "Агентная модель для кодинга класса frontier."
-      },
-      "gpt51codexMax": {
-        "label": "GPT-5.1-Codex-Max",
-        "description": "Флагманская модель Codex для глубоких и быстрых рассуждений."
-      },
-      "gpt54mini": {
-        "label": "GPT-5.4-Mini",
-        "description": "Более лёгкая агентная модель для кодинга класса frontier."
-      },
-      "gpt53codexSpark": {
-        "label": "GPT-5.3-Codex-Spark",
-        "description": "Сверхбыстрая модель для кодинга."
-      },
-      "gpt52": {
-        "label": "GPT-5.2",
-        "description": "Оптимизирована для профессиональной работы и длительных агентных задач."
-      },
-      "gpt51codexMini": {
-        "label": "GPT-5.1-Codex-Mini",
-        "description": "Оптимизирована для Codex. Дешевле, быстрее, но менее мощная."
-      },
-      "gpt56sol": {
-        "label": "GPT-5.6 Sol",
-        "description": "Передовая модель для сложной профессиональной работы."
-      },
-      "gpt56terra": {
-        "label": "GPT-5.6 Terra",
-        "description": "Модель GPT-5.6, сочетающая интеллект и экономичность."
-      },
-      "gpt56luna": {
-        "label": "GPT-5.6 Luna",
-        "description": "Модель GPT-5.6, оптимизированная для экономичных рабочих нагрузок."
-      },
       "gpt6astra": {
         "label": "GPT-6 Astra",
         "description": "Флагман нового поколения для автономной работы с компьютером и длительных агентных задач."
@@ -1612,19 +2369,31 @@
         "label": "GPT-6 Sol",
         "description": "Передовая модель GPT-6 для сложной профессиональной работы."
       },
+      "gpt56sol": {
+        "label": "GPT-5.6 Sol",
+        "description": "Передовая модель для сложной профессиональной работы."
+      },
+      "gpt56terra": {
+        "label": "GPT-5.6 Terra",
+        "description": "Модель GPT-5.6, сочетающая интеллект и экономичность."
+      },
       "gpt6luna": {
         "label": "GPT-6 Luna",
         "description": "Модель GPT-6, оптимизированная для экономичных рабочих нагрузок."
       },
-      "gpt61terra": {
-        "label": "GPT-6.1 Terra",
-        "description": "Модель GPT-6.1, сочетающая интеллект и экономичность."
+      "gpt56luna": {
+        "label": "GPT-5.6 Luna",
+        "description": "Модель GPT-5.6, оптимизированная для экономичных рабочих нагрузок."
+      },
+      "gpt55": {
+        "label": "GPT-5.5",
+        "description": "Новейшая передовая модель с усиленными возможностями."
+      },
+      "gpt54": {
+        "label": "GPT-5.4",
+        "description": "Новейшая модель с расширенными возможностями."
       }
-    },
-    "searchPlaceholder": "Поиск моделей",
-    "noModelsFound": "Модели не найдены",
-    "hiddenModelCount": "+ {{count}} дополнительных моделей. Введите текст для поиска.",
-    "cliLoadFailed": "Failed to load models. Click to retry."
+    }
   },
   "modes": {
     "default": {
@@ -1650,9 +2419,78 @@
     },
     "bypassPermissions": {
       "label": "Полный автомат",
+      "shortLabel": "Полный",
       "tooltip": "Пропуск всех проверок разрешений",
-      "description": "Полностью автоматический, пропускает все проверки разрешений [Используйте с осторожностью]",
-      "shortLabel": "Полный"
+      "description": "Полностью автоматический, пропускает все проверки разрешений [Используйте с осторожностью]"
+    },
+    "sandbox": {
+      "label": "Режим песочницы",
+      "shortLabel": "Песочница",
+      "tooltip": "Изолированное выполнение (только Gemini CLI)",
+      "description": "Запуск в песочнице с включёнными ограничениями терминала (Gemini CLI)"
+    }
+  },
+  "workspaceDiff": {
+    "title": "Изменения рабочей области",
+    "staged": "В индексе",
+    "unstaged": "Не в индексе",
+    "untracked": "Не отслеживаемые",
+    "noChanges": "Изменения не обнаружены",
+    "binary": "Бинарный",
+    "truncated": "Снимок рабочей области был слишком большим и был усечён",
+    "notGit": "Текущий каталог не является рабочим деревом Git",
+    "refresh": "Обновить",
+    "fileCount": "{{count}} файлов",
+    "fileCount_one": "{{count}} файл",
+    "fileCount_few": "{{count}} файла",
+    "fileCount_many": "{{count}} файлов",
+    "fileCount_other": "{{count}} файла"
+  },
+  "codexModes": {
+    "default": {
+      "label": "Предложение (одобрение)",
+      "tooltip": "Codex read-only sandbox + approval_policy=on-request — запрашивает подтверждение перед изменением файлов; команды только для чтения могут выполняться без запроса, а часть записей через shell может отклоняться напрямую.",
+      "description": "Самый безопасный вариант. Запрашивает подтверждение перед изменением файлов; команды только для чтения выполняются без запроса, а часть записей через shell может отклоняться напрямую."
+    },
+    "plan": {
+      "label": "Режим планирования",
+      "tooltip": "Нативный режим совместного планирования",
+      "description": "Создаёт нативный план перед реализацией; песочница и подтверждения остаются независимыми"
+    },
+    "acceptEdits": {
+      "label": "Авто-правки",
+      "tooltip": "Codex approval_policy=on-request – asks for approval when needed",
+      "description": "Автоматическое создание и редактирование файлов через apply_patch с сохранением одобрения команд."
+    },
+    "auto": {
+      "label": "Одобрять за меня",
+      "shortLabel": "Авто",
+      "tooltip": "Codex approvals_reviewer=auto_review — автоматический проверяющий обрабатывает подходящие запросы.",
+      "description": "Сохраняет песочницу workspace-write и передаёт пользователю запросы, которые нельзя одобрить автоматически."
+    },
+    "bypassPermissions": {
+      "label": "Полный автомат",
+      "tooltip": "Codex approval_policy=never — выполняет команды и записывает файлы без запросов (песочница рабочей области применяется).",
+      "description": "Режим без вмешательства. Codex выполняет правки и команды немедленно."
+    }
+  },
+  "ompApprovals": {
+    "title": "Выберите режим подтверждений OMP",
+    "default": {
+      "label": "По умолчанию",
+      "description": "Полный автомат, если не задан tools.approvalMode"
+    },
+    "alwaysAsk": {
+      "label": "Спрашивать",
+      "description": "Спрашивает перед правками и командами"
+    },
+    "write": {
+      "label": "Автоодобрение правок",
+      "description": "Спрашивает только перед командами"
+    },
+    "yolo": {
+      "label": "Полный автомат",
+      "description": "Никогда не спрашивает"
     }
   },
   "ompModes": {
@@ -1677,34 +2515,6 @@
       "description": "Запускает этот диалог с моделью, настроенной для роли plan в omp. Переопределяет выбор в списке моделей."
     }
   },
-  "codexModes": {
-    "default": {
-      "label": "Предложение (одобрение)",
-      "tooltip": "Codex approval_policy=on-request — запрашивает перед редактированием файлов или выполнением команд.",
-      "description": "Самый безопасный вариант. Каждая запись или команда требует вашего одобрения."
-    },
-    "plan": {
-      "label": "Режим планирования",
-      "tooltip": "Режим планирования — только чтение",
-      "description": "Использует только инструменты чтения, генерирует план для утверждения"
-    },
-    "acceptEdits": {
-      "label": "Авто-правки",
-      "tooltip": "Codex approval_policy=on-request – asks for approval when needed",
-      "description": "Автоматическое создание и редактирование файлов через apply_patch с сохранением одобрения команд."
-    },
-    "auto": {
-      "label": "Одобрять за меня",
-      "shortLabel": "Авто",
-      "tooltip": "Codex approvals_reviewer=auto_review — автоматический проверяющий обрабатывает подходящие запросы.",
-      "description": "Сохраняет песочницу workspace-write и передаёт пользователю запросы, которые нельзя одобрить автоматически."
-    },
-    "bypassPermissions": {
-      "label": "Полный автомат",
-      "tooltip": "Codex approval_policy=never — выполняет команды и записывает файлы без запросов (песочница рабочей области применяется).",
-      "description": "Режим без вмешательства. Codex выполняет правки и команды немедленно."
-    }
-  },
   "providers": {
     "claude": {
       "label": "Claude Code"
@@ -1712,35 +2522,23 @@
     "codex": {
       "label": "Codex"
     },
+    "minimax": {
+      "label": "MiniMax Code"
+    },
+    "zcode": {
+      "label": "ZCode"
+    },
     "gemini": {
-      "label": "Gemini Cli"
+      "label": "Antigravity CLI"
     },
     "opencode": {
       "label": "OpenCode"
-    },
-    "grok": {
-      "label": "Grok CLI"
-    },
-    "kimi": {
-      "label": "Kimi CLI"
     },
     "pi": {
       "label": "PI CLI"
     },
     "omp": {
       "label": "OMP CLI"
-    },
-    "beta": {
-      "badge": "Beta",
-      "title": "Beta Feature",
-      "message": "This feature is still in Beta. If you encounter any bugs, please report them to the author promptly."
-    },
-    "manageCli": "Настройки CLI",
-    "minimax": {
-      "label": "MiniMax Code"
-    },
-    "zcode": {
-      "label": "ZCode"
     }
   },
   "promptEnhancer": {
@@ -1755,7 +2553,18 @@
     "keepOriginal": "Оставить исходный",
     "enhanceFailed": "Не удалось улучшить",
     "emptyPrompt": "Сначала введите промпт",
-    "copyEnhanced": "Копировать улучшенный"
+    "copyEnhanced": "Копировать улучшенный",
+    "modeLabel": "Режим",
+    "modeAuto": "Авто",
+    "modeManual": "Вручную",
+    "modeUnavailable": "Недоступно",
+    "providerLabel": "CLI",
+    "providerUnresolved": "CLI не определён",
+    "modelLabel": "Модель",
+    "modelUnresolved": "Модель по умолчанию",
+    "openSettings": "Настроить",
+    "openSettingsTooltip": "Открыть настройки улучшения промпта",
+    "resolvingUsage": "Определение конфигурации…"
   },
   "fileContext": {
     "placeholder": "Файловый контекст",
@@ -1802,6 +2611,10 @@
     "xhigh": {
       "label": "Максимальная",
       "description": "Максимальная глубина рассуждений"
+    },
+    "ultra": {
+      "label": "Ultra",
+      "description": "Максимальное рассуждение с автоматическим делегированием задач"
     }
   },
   "errorBoundary": {
@@ -1839,6 +2652,16 @@
     "codexNetworkErrorChecks": "Проверьте:\n1. Сетевое подключение\n2. Настройки прокси\n3. Не блокирует ли файрвол",
     "codexError": "Ошибка Codex:",
     "codexErrorCheck": "Проверьте сеть и настройки Codex",
+    "geminiAuthRequired": "Требуется аутентификация Gemini CLI:",
+    "geminiAuthCause": "- Причина: Gemini CLI (agy) не выполнен вход или срок действия учётных данных истёк.",
+    "geminiAuthResolution": "- Решение: запустите 'agy' во внешнем терминале и пройдите интерактивный вход через Google.",
+    "geminiAuthNote": "- Примечание: плагин не управляет учётными данными Google и не выполняет вход в Google внутри плагина.",
+    "geminiErrorDetails": "Подробности ошибки",
+    "geminiIdleReapStopped": "Ход Gemini остановлен автоматически: от Gemini CLI (agy) нет вывода уже {{window}}.",
+    "geminiIdleReapCauseAlive": "- Вероятная причина: процесс CLI жив, но молчит — скорее всего, он застрял на интерактивном запросе (чаще всего аутентификации) или приостановлен из-за бэкенда/сети.",
+    "geminiIdleReapCauseExited": "- Вероятная причина: процесс CLI уже завершился, не вернув результат.",
+    "geminiIdleReapWhatToDo": "- Что делать: запустите 'agy' во внешнем терминале, чтобы проверить вход, затем отмените и повторите попытку; если ход действительно молчал (например, длинная сборка), увеличьте лимит.",
+    "geminiIdleReapSetting": "- Этот лимит настраивается: задайте gemini.idleReapMinutes в настройках плагина Gemini (0 отключает автоматическую остановку).",
     "codexThinkingHint": "Codex не вернул рассуждения. См. docs/codex/docs/config.md — настройте hide_agent_reasoning/show_raw_agent_reasoning. Убедитесь, что аккаунт OpenAI верифицирован.",
     "userDeniedPermission": "Пользователь отклонил разрешение для {{toolName}}",
     "userDidNotProvideAnswers": "Пользователь не ответил",
@@ -1851,7 +2674,19 @@
     "uploadedImages": "Загружено {{count}} изображений",
     "uploadedAttachments": "Вложения загружены",
     "emptyMessage": "Пустое сообщение",
-    "attachment": "Вложение"
+    "attachment": "Вложение",
+    "workspaceSubstituted": "[Уведомление] Рабочий каталог заменён: запрошен \"{{requested}}\", используется \"{{effective}}\" ({{reason}}).",
+    "workspaceReasonUnsafe": "небезопасный рабочий каталог",
+    "workspaceReasonPluginInternal": "внутренний каталог плагина",
+    "workspaceReasonMissing": "каталог не существует",
+    "workspaceReasonNotADirectory": "не является каталогом",
+    "workspaceReasonTemporary": "временный каталог",
+    "attachmentNotDelivered": {
+      "notice": "[Уведомление] Вложение не доставлено: \"{{name}}\" ({{reason}}).",
+      "nonImage": "поддерживаются только вложения-изображения",
+      "tooLarge": "изображение превышает лимит 2 MB на изображение",
+      "invalid": "данные изображения отсутствуют или нечитаемы"
+    }
   },
   "changelog": {
     "title": "Что нового",
@@ -1868,10 +2703,94 @@
     "copied": "Скопировано",
     "openDependencySettings": "Открыть управление зависимостями",
     "recommended": "Рекомендуется",
+    "updateClaudeSdk": "Обновить SDK",
+    "updatingClaudeSdk": "Обновление...",
+    "updateClaudeSdkSuccess": "Обновлено до {{version}}. Отправьте сообщение ещё раз.",
+    "updateClaudeSdkFailed": "Не удалось обновить: {{error}}",
+    "updateClaudeSdkFailedUnknown": "Не удалось обновить. Подробности — в управлении зависимостями.",
+    "updateClaudeSdkTimedOut": "За 15 минут результата нет. Проверьте состояние обновления в управлении зависимостями.",
+    "updateClaudeSdkCustomCli": "SDK обновлён до {{version}}, но плагин запускает ваш Claude CLI ({{path}}). Обновите его по варианту 2.",
+    "updateClaudeSdkAlreadyLatest": "{{version}} — уже самый новый SDK, который поддерживает плагин, а этой модели нужен более новый Claude Code. Обновите плагин, когда выйдет новая версия, или выберите другую модель.",
+    "codexWriterConflict": {
+      "title": "Диалог Codex занят",
+      "intro": "Другой клиент Codex или окно чата удерживает право записи в этот диалог.",
+      "reason": "Это не означает, что срок действия диалога истёк. Плагин не удаляет блокировки и не останавливает другие клиенты автоматически.",
+      "solutions": {
+        "releaseWriter": {
+          "title": "Освободить диалог в использующем его клиенте",
+          "step0": "Остановите задачу, затем закройте или освободите диалог в клиенте Codex или окне, которое его использует.",
+          "step1": "После освобождения вернитесь сюда и отправьте сообщение снова. Не удаляйте файлы блокировки для принудительного доступа."
+        }
+      }
+    },
+    "codexThreadClosing": {
+      "title": "Диалог Codex ещё закрывается",
+      "intro": "Codex не закончил закрытие этого диалога и пока не может его восстановить.",
+      "reason": "При явном сообщении о закрытии плагин ненадолго повторяет восстановление до запуска задачи. Если ошибка сохраняется, отображается исходное сообщение.",
+      "solutions": {
+        "waitForClose": {
+          "title": "Дождаться завершения закрытия",
+          "step0": "Дождитесь освобождения диалога предыдущим клиентом Codex или окном чата и повторите попытку.",
+          "step1": "Если ошибка повторяется, после освобождения диалога предыдущим клиентом откройте его заново из истории."
+        }
+      }
+    },
+    "codexThreadHistoryMissing": {
+      "title": "История Codex не найдена",
+      "intro": "Текущая среда Codex не может найти исходную историю этого диалога.",
+      "reason": "Причиной может быть другой каталог истории или незавершённая первая инициализация. Это не доказывает, что история удалена.",
+      "solutions": {
+        "checkStorage": {
+          "title": "Проверить исходное расположение истории",
+          "step0": "Убедитесь, что Codex использует исходный CODEX_HOME и ту же среду, особенно при переключении между локальной системой и WSL.",
+          "step1": "После восстановления исходного каталога или резервной копии заново откройте диалог из истории."
+        },
+        "startNewIfMissing": {
+          "title": "Начать заново, только если история невосстановима",
+          "step0": "Создайте новый диалог и повторно передайте нужный контекст, только если исходную историю восстановить невозможно. Отображаемые здесь сообщения не восстанавливают внутренний контекст Codex автоматически."
+        }
+      }
+    },
+    "codexThreadArchived": {
+      "title": "Диалог Codex в архиве",
+      "intro": "Codex сообщает, что этот диалог архивирован и его нельзя продолжить напрямую.",
+      "reason": "Архивирование не означает истечение срока действия. Для восстановления не нужно создавать новый диалог.",
+      "solutions": {
+        "unarchive": {
+          "title": "Разархивировать исходный диалог",
+          "step0": "Разархивируйте его в исходном клиенте Codex или выполните команду разархивирования, указанную в исходной ошибке.",
+          "step1": "Обновите список истории плагина, заново откройте диалог и отправьте сообщение."
+        }
+      }
+    },
+    "codexThreadResumeConfiguration": {
+      "title": "Конфигурация Codex мешает восстановлению",
+      "intro": "Codex не смог загрузить конфигурацию или инициализировать обязательный MCP-сервер.",
+      "reason": "Новый диалог не исправит ту же конфигурацию. Плагин не отключает обязательные службы автоматически.",
+      "solutions": {
+        "repairConfiguration": {
+          "title": "Исправить конфигурацию, указанную Codex",
+          "step0": "В исходной ошибке найдите параметр конфигурации или обязательный MCP-сервер, вызвавший сбой.",
+          "step1": "Исправьте конфигурацию, учётные данные или подключение в настройках Codex, провайдера или MCP, затем заново откройте диалог и повторите попытку."
+        }
+      }
+    },
     "codexThreadResume": {
-      "title": "Поток сеанса больше не действителен",
-      "intro": "Создание нового сеанса решит эту проблему. Идентификатор потока текущего сеанса больше не существует на сервере Codex.",
-      "reason": "Codex удаляет старые потоки по истечении времени, что может вызвать эту ошибку при возобновлении предыдущего сеанса."
+      "title": "Не удалось восстановить диалог Codex",
+      "intro": "Codex не смог восстановить этот диалог. Причина пока не установлена.",
+      "reason": "Ошибка восстановления не доказывает истечение срока действия. Плагин сохраняет исходный диалог и не заменяет его пустым без уведомления.",
+      "solutions": {
+        "inspectCause": {
+          "title": "Проверить исходную ошибку перед повтором",
+          "step0": "Изучите исходную ошибку и проверьте провайдера, среду Codex и каталог истории этого диалога.",
+          "step1": "Если ответ или запуск инструмента уже появились, проверьте результат перед повторной отправкой, чтобы не выполнить задачу дважды."
+        },
+        "checkCli": {
+          "title": "Проверить совместимость Codex CLI",
+          "step0": "Сравните версию в терминале со страницей CLI плагина. Для заданного вручную пути запустите именно этот файл с --version.",
+          "step1": "Если ошибка указывает на неподдерживаемую версию CLI или протокола, обновите Codex по официальной инструкции и обновите обнаружение CLI."
+        }
+      }
     },
     "sdkNativeBinaryMissing": {
       "title": "Установка SDK не завершена — отсутствует нативный бинарник",
@@ -1890,6 +2809,40 @@
         }
       }
     },
+    "claudeCodeVersionTooOld": {
+      "title": "Claude Code SDK слишком старый для этой модели",
+      "intro": "Плагин запускает Claude Code из собственного SDK, а не команду claude из вашего терминала. Эта встроенная версия старше той, что требуется для этой модели.",
+      "reason": "SDK устанавливается отдельно от плагина, поэтому обновление плагина или команды claude в терминале его не обновляет.",
+      "solutions": {
+        "updateSdk": {
+          "title": "Вариант 1: обновить Claude Code SDK",
+          "step0": "Устанавливает последнюю поддерживаемую версию SDK. Затем плагин перезапускает процесс Claude, поэтому сообщение можно сразу отправить снова."
+        },
+        "updateCustomCli": {
+          "title": "Вариант 2: обновить свой Claude CLI",
+          "step0": "Если вы указали «Путь к Claude CLI (переопределение)», плагин запускает этот файл вместо SDK. Обновите его в терминале:"
+        }
+      }
+    },
+    "claudeCodeWindowsTooOld": {
+      "title": "Claude Code не может запуститься в этой версии Windows",
+      "intro": "Windows не дала Claude Code запуститься, так как не нашла нужную системную функцию (ошибка 0xC0000139). Обычно это значит, что Windows слишком старая: Claude Code 2.1.118 и новее использует ClosePseudoConsole, для которой нужна Windows 10 версии 1809 или Windows Server 2019.",
+      "reason": "Windows отклоняет программу ещё при загрузке, до запуска Claude Code, поэтому смена модели, провайдера или настроек разрешений не поможет.",
+      "solutions": {
+        "updateWindows": {
+          "title": "Вариант 1: обновить Windows",
+          "step0": "Обновите систему до Windows 10 версии 1809 или новее либо до Windows Server 2019 или новее. В этих версиях недостающая функция есть."
+        },
+        "useOlderSdk": {
+          "title": "Вариант 2: перейти на более старый SDK",
+          "step0": "В управлении зависимостями переключите версию SDK на v0.2.112 или более раннюю. Новые модели могут не принимать эту версию. Если модель требует более новый Claude Code, выберите другую модель или обновите Windows: обновление SDK вернёт эту ошибку."
+        },
+        "checkCustomCli": {
+          "title": "Вариант 3: проверить свой Claude CLI",
+          "step0": "Если вы указали «Путь к Claude CLI (переопределение)», плагин запускает этот файл вместо SDK, поэтому смена SDK ничего не даст. Очистите путь или укажите более старый Claude Code. Если Windows уже обновлена, проверьте это в первую очередь."
+        }
+      }
+    },
     "spawnEbusy": {
       "title": "spawn EBUSY — не удалось запустить дочерний процесс",
       "intro": "Эта ошибка обычно вызвана несовместимой версией Node.js или неполной установкой SDK. Попробуйте два варианта ниже по порядку:",
@@ -1905,6 +2858,69 @@
           "step1": "2. Откройте управление зависимостями и переустановите последний SDK:"
         }
       }
+    },
+    "codexCliVersionTooOld": {
+      "title": "Codex CLI слишком старый для этого режима разрешений",
+      "intro": "Режимы «Полный автомат» и «Автоодобрение» используют настройку автоматической проверки. Этот Codex CLI её не распознаёт и отклонил запрос, поэтому сообщение не было обработано.",
+      "reason": "Плагин запускает Codex CLI, найденный на вашем компьютере, поэтому обновление плагина не обновляет CLI. Если ошибка сохраняется после обновления, возможно, в PATH раньше находится более старый codex.",
+      "solutions": {
+        "updateCodexCli": {
+          "title": "Вариант 1: установить или обновить CLI по официальной инструкции",
+          "step0": "1. Откройте официальную инструкцию и выберите подходящий для вашей среды вариант: автономный установщик, npm или Homebrew. Обновляйте тем же способом, каким установили; не выполняйте npm uninstall для автономной установки:",
+          "step1": "2. В новом терминале убедитесь, что версия изменилась, затем перезапустите IDE, чтобы плагин начал использовать новый CLI:"
+        },
+        "useDefaultMode": {
+          "title": "Вариант 2: временно сменить режим разрешений",
+          "step0": "Переключитесь на «Обычный режим». Он не использует автоматическую проверку, поэтому можно продолжать работу до обновления CLI. Если ошибка сохраняется, обновите CLI, как описано в варианте 1."
+        }
+      }
+    },
+    "codexCliAppServerTooOld": {
+      "title": "Codex CLI слишком старый и не запускается",
+      "intro": "Локальный Codex CLI нормально выводит версию, но он слишком старый и не понимает параметр --listen, который плагин передаёт codex app-server, поэтому сразу завершается.",
+      "reason": "Плагин запускает Codex CLI, найденный на вашем компьютере, поэтому обновление плагина не обновляет CLI. Если ошибка сохраняется после обновления, возможно, в PATH раньше находится более старый codex.",
+      "solutions": {
+        "updateCodexCli": {
+          "title": "Вариант 1: установить или обновить CLI по официальной инструкции",
+          "step0": "1. Откройте официальную инструкцию и выберите подходящий для вашей среды вариант: автономный установщик, npm или Homebrew. Обновляйте тем же способом, каким установили; не выполняйте npm uninstall для автономной установки:",
+          "step1": "2. В новом терминале убедитесь, что версия изменилась, затем перезапустите IDE, чтобы плагин начал использовать новый CLI:"
+        },
+        "pointCodexBin": {
+          "title": "Вариант 2: указать плагину рабочий бинарник",
+          "step0": "Перечислите все codex в PATH (в Windows: where codex). Если рабочий не первый, задайте переменную окружения CODEX_BIN с полным путём к нему и перезапустите IDE. Плагин также автоматически переходит к более поздним установкам."
+        }
+      }
+    },
+    "codexCliUnavailable": {
+      "title": "Не удалось запустить Codex CLI",
+      "intro": "Среда Codex CLI завершилась, не успев ответить. В ошибке выше указан путь к сбойному CLI и его собственный вывод. Обычно причина - неполная установка Codex CLI, а не ошибка плагина.",
+      "reason": "Плагин запускает \"codex app-server\" из найденного на компьютере Codex CLI. Наполовину установленная копия (например, глобальная установка npm без бинарника для платформы) завершается с кодом 1 и утягивает за собой весь ход.",
+      "solutions": {
+        "reinstallCodexCli": {
+          "title": "Вариант 1: установить или обновить CLI по официальной инструкции",
+          "step0": "1. Откройте официальную инструкцию и выберите подходящий для вашей среды вариант: автономный установщик, npm или Homebrew. Обновляйте тем же способом, каким установили; не выполняйте npm uninstall для автономной установки:",
+          "step1": "2. Проверьте версию в новом терминале, обновите страницу «Управление провайдерами → CLI» и отправьте сообщение снова:"
+        },
+        "pointCodexBin": {
+          "title": "Вариант 2: указать плагину рабочий бинарник",
+          "step0": "Перечислите все codex в PATH (в Windows: where codex). Если рабочий не первый, задайте переменную окружения CODEX_BIN с полным путём к нему и перезапустите IDE. Плагин также автоматически переходит к более поздним установкам."
+        }
+      }
     }
+  },
+  "codex": {
+    "plan": {
+      "title": "Codex plan",
+      "ready": "Plan ready",
+      "execute": "Execute plan",
+      "executing": "Executing…",
+      "adjust": "Continue adjusting"
+    }
+  },
+  "sessionSupplier": {
+    "label": "Поставщик",
+    "choose": "Выберите поставщика",
+    "nextTurn": "Применится со следующего хода",
+    "unavailable": "Поставщик недоступен. Откройте меню снова, чтобы повторить попытку, или выберите другого поставщика."
   }
 }

@@ -7,18 +7,18 @@ import {
   isCustomBaseUrl,
   loadClaudeSettings,
   setupApiKey,
-  buildCliEnv,
   buildWebviewControlledSettingsOverride,
 } from '../../config/api-config.js';
 import { selectWorkingDirectory } from '../../utils/path-utils.js';
-import { mapModelIdToSdkName, resolveModelFromSettings, setModelEnvironmentVariables } from '../../utils/model-utils.js';
+import { resolveModelFromSettings, resolveSdkModelName, setModelEnvironmentVariables } from '../../utils/model-utils.js';
 import { AsyncStream } from '../../utils/async-stream.js';
 import { canUseTool } from '../../permission-handler.js';
 import { buildContentBlocks, loadAttachments } from './attachment-service.js';
 import { buildIDEContextPrompt } from '../system-prompts.js';
 import { buildQuickFixPrompt } from '../quickfix-prompts.js';
-import { emitAccumulatedUsage, mergeUsage } from '../../utils/usage-utils.js';
+import { flushPendingStreamDelta, processStreamEvent } from './stream-event-processor.js';
 import {
+  buildClaudeChatEnv,
   ensureClaudeSdk,
   AUTO_RETRY_CONFIG,
   isRetryableError,
@@ -32,19 +32,22 @@ import {
   truncateErrorContent,
   emitUsageTag,
   buildConfigErrorPayload,
-  extractResultError
+  extractResultError,
+  normalizeSdkCompactSummary
 } from './message-utils.js';
+import { MAX_SEND_ERROR_LENGTH, prependSdkStderr, redactSecrets } from './message-output-filter.js';
 import { createPreToolUseHook } from './permission-mode.js';
 import { loadMcpServersConfigAsRecord } from './mcp-status/config-loader.js';
 import { setActiveQueryResult } from './message-session-registry.js';
 import {
-  normalizeStreamDelta,
   resolveSnapshotDelta,
-  resetTurnBlockState,
   prepareAssistantSnapshotBlock,
 } from './stream-delta-normalizer.js';
 import { generateSessionTitle } from '../session-title-service.js';
-import { getClaudeCliPathOverride } from '../../utils/claude-cli-path.js';
+import { projectTrustFor, settingSourcesFor } from './project-trust.js';
+import { getClaudeCliPathOverride, claudeCliSdkOptions } from '../../utils/claude-cli-path.js';
+import { buildSessionClaudeConfig, buildSessionClaudeSettingsOverride } from '../../config/session-supplier.js';
+import { createUltracodeQuery, withUltracodeSetting } from './ultracode.js';
 
 // ========== Internal helpers for deduplication ==========
 
@@ -74,16 +77,26 @@ function resolveThinkingConfig(settings) {
 /**
  * Build query options object shared by both send functions.
  */
-function buildQueryOptions({ workingDirectory, permissionMode, sdkModelName, maxThinkingTokens, streamingEnabled, systemPromptAppend, preToolUseHook, sdkStderrLines, mcpServers, modelId }) {
+function buildQueryOptions({ workingDirectory, permissionMode, sdkModelName, maxThinkingTokens, streamingEnabled, systemPromptAppend, preToolUseHook, sdkStderrLines, mcpServers, modelId, settingsEnv, resolvedModelId, ultracode, childEnv, projectTrusted }) {
   const claudeCliOverride = getClaudeCliPathOverride();
+  const stderr = (data) => {
+    try {
+      const text = (data ?? '').toString().trim();
+      if (text) {
+        sdkStderrLines.push(text);
+        if (sdkStderrLines.length > 50) sdkStderrLines.shift();
+        console.error(`[SDK-STDERR] ${text}`);
+      }
+    } catch (_) { /* ignore */ }
+  };
   return {
     cwd: workingDirectory,
     permissionMode,
     model: sdkModelName,
     maxTurns: 1000,
     enableFileCheckpointing: true,
-    env: buildCliEnv(),
-    settings: buildWebviewControlledSettingsOverride(modelId),
+    env: buildClaudeChatEnv(childEnv, settingsEnv),
+    settings: withUltracodeSetting(buildWebviewControlledSettingsOverride(modelId, settingsEnv, resolvedModelId), ultracode),
     ...(maxThinkingTokens !== undefined && { maxThinkingTokens }),
     ...(streamingEnabled && { includePartialMessages: true }),
     additionalDirectories: Array.from(
@@ -91,28 +104,19 @@ function buildQueryOptions({ workingDirectory, permissionMode, sdkModelName, max
     ),
     canUseTool,
     hooks: { PreToolUse: [{ hooks: [preToolUseHook] }] },
-    settingSources: ['user', 'project', 'local'],
+    settingSources: settingSourcesFor(projectTrusted),
     // bypassPermissions requires this flag per SDK contract (sdk.d.ts: "Must be set to
     // true when using permissionMode: 'bypassPermissions'"). Without it a future SDK
     // version could silently drop bypass and change permission behavior.
     ...(permissionMode === 'bypassPermissions' && { allowDangerouslySkipPermissions: true }),
     ...(mcpServers && { mcpServers }),
-    ...(claudeCliOverride && { pathToClaudeCodeExecutable: claudeCliOverride }),
+    ...claudeCliSdkOptions(claudeCliOverride, { stderr }),
     systemPrompt: {
       type: 'preset',
       preset: 'claude_code',
       ...(systemPromptAppend && { append: systemPromptAppend })
     },
-    stderr: (data) => {
-      try {
-        const text = (data ?? '').toString().trim();
-        if (text) {
-          sdkStderrLines.push(text);
-          if (sdkStderrLines.length > 50) sdkStderrLines.shift();
-          console.error(`[SDK-STDERR] ${text}`);
-        }
-      } catch (_) { /* ignore */ }
-    }
+    stderr
   };
 }
 
@@ -178,64 +182,15 @@ function processStreamMessage(msg, state, logPrefix) {
   // Handle stream_event type (streaming deltas from SDK)
   if (state.streamingEnabled && msg.type === 'stream_event') {
     state.hasStreamEvents = true;
-    const event = msg.event;
-    if (event) {
-      // Usage tracking during streaming (following CLI's accumulation logic):
-      // - message_start: ACCUMULATE usage across all turns (not reset!)
-      // - message_delta: incremental output_tokens updates
-      // - The accumulatedUsage represents the cumulative total across all turns in multi-turn tool use.
-      if (event.type === 'message_start') {
-        // Turn boundary: re-numbered content blocks. Clear the index-keyed block
-        // maps so the prior turn's accumulator / locked stream-mode cannot corrupt
-        // or duplicate this turn's index-0 block (see resetTurnBlockState). Mirrors
-        // stream-event-processor.js — both streaming paths must reset identically.
-        resetTurnBlockState(state);
-        // Emit BLOCK_RESET — mirrors stream-event-processor.js, see there for rationale.
-        if (state.streamingEnabled) {
-          process.stdout.write('[BLOCK_RESET]\n');
-        }
-        if (event.message?.usage) {
-          // IMPORTANT: Must use mergeUsage(state.accumulatedUsage, ...) to accumulate across turns.
-          // Using mergeUsage(null, ...) would reset and only show the last turn's usage.
-          state.accumulatedUsage = mergeUsage(state.accumulatedUsage, event.message.usage);
-        }
-      }
-      if (event.type === 'message_delta' && event.usage) {
-        state.accumulatedUsage = mergeUsage(state.accumulatedUsage, event.usage);
-        emitAccumulatedUsage(state.accumulatedUsage);
-      }
-      if (event.type === 'content_block_delta' && event.delta) {
-        if (event.delta.type === 'text_delta' && event.delta.text) {
-          const delta = normalizeStreamDelta(state, 'text', event.index, event.delta.text);
-          if (delta) {
-            process.stdout.write(`[CONTENT_DELTA] ${JSON.stringify(delta)}\n`);
-            state.lastAssistantContent += delta;
-          }
-        } else if (event.delta.type === 'thinking_delta' && event.delta.thinking) {
-          const delta = normalizeStreamDelta(state, 'thinking', event.index, event.delta.thinking);
-          if (delta) {
-            process.stdout.write(`[THINKING_DELTA] ${JSON.stringify(delta)}\n`);
-            state.lastThinkingContent += delta;
-          }
-        }
-      }
-      if (event.type === 'content_block_start' && event.content_block) {
-        const hasPreviousBlock =
-          (state.textBlockContentByIndex instanceof Map && state.textBlockContentByIndex.size > 0)
-          || (state.thinkingBlockContentByIndex instanceof Map
-            && state.thinkingBlockContentByIndex.size > 0);
-        if (hasPreviousBlock) {
-          resetTurnBlockState(state);
-          process.stdout.write('[BLOCK_RESET]\n');
-        }
-      }
-    }
+    processStreamEvent(msg, state);
     return;
   }
 
+  if (msg.type === 'assistant' || msg.type === 'result') flushPendingStreamDelta(state);
+
   // Assistant messages can represent one normalized content block rather than
   // one cumulative response. Prepare the boundary before emitting [MESSAGE] so
-  // the host never merges a new thinking block into the previous one.
+  // Java never merges a new thinking block into the previous one.
   if (state.streamingEnabled && msg.type === 'assistant') {
     const content = msg.message?.content;
     const blocks = Array.isArray(content)
@@ -258,7 +213,7 @@ function processStreamMessage(msg, state, logPrefix) {
     const c = msg.message?.content;
     if (!Array.isArray(c) || !c.some(b => b.type === 'tool_use')) shouldOutput = false;
   }
-  if (shouldOutput) console.log('[MESSAGE]', JSON.stringify(msg));
+  if (shouldOutput) console.log('[MESSAGE]', JSON.stringify(normalizeSdkCompactSummary(msg)));
 
   // Process assistant content blocks
   if (msg.type === 'assistant') {
@@ -324,15 +279,16 @@ function emitTextDelta(currentText, state, blockIndex = 0) {
     return;
   }
   // Single-source the delta through the normalizer (see resolveSnapshotDelta).
-  // Emit gate (unchanged from the tail-fill fix):
-  //   - !hasStreamEvents: pre-stream fallback, emit the whole computed delta
-  //   - hasStreamEvents && hadPrevious: genuine tail-fill / snapshot correction
-  //   - hasStreamEvents && !hadPrevious: stream will deliver this block, suppress
-  const { delta, hadPrevious } = resolveSnapshotDelta(state, 'text', blockIndex, currentText);
-  if (delta && (!state.hasStreamEvents || hadPrevious)) {
+  // Emit gate:
+  //   - kind never streamed this message: the snapshot is the only source (no
+  //     stream events, or a relay that streams thinking_delta but no text_delta)
+  //   - hadPrevious: genuine tail-fill / snapshot correction
+  //   - otherwise the stream already delivers this kind, suppress
+  const { delta, hadPrevious, kindStreamed, text } = resolveSnapshotDelta(state, 'text', blockIndex, currentText);
+  if (delta && (!kindStreamed || hadPrevious)) {
     process.stdout.write(`[CONTENT_DELTA] ${JSON.stringify(delta)}\n`);
   }
-  state.lastAssistantContent = currentText;
+  state.lastAssistantContent = text;
 }
 
 /** Emit thinking content delta with streaming fallback support. */
@@ -341,17 +297,17 @@ function emitThinkingDelta(thinkingText, state, blockIndex = 0) {
     console.log('[THINKING]', thinkingText);
     return;
   }
-  const { delta, hadPrevious } = resolveSnapshotDelta(state, 'thinking', blockIndex, thinkingText);
-  if (delta && (!state.hasStreamEvents || hadPrevious)) {
+  const { delta, hadPrevious, kindStreamed, text } = resolveSnapshotDelta(state, 'thinking', blockIndex, thinkingText);
+  if (delta && (!kindStreamed || hadPrevious)) {
     process.stdout.write(`[THINKING_DELTA] ${JSON.stringify(delta)}\n`);
   }
-  state.lastThinkingContent = thinkingText;
+  state.lastThinkingContent = text;
 }
 
 /**
  * Execute a query call with auto-retry logic for transient API errors.
  */
-async function executeWithRetry({ createQueryResult, streamingEnabled, resumeSessionId, workingDirectory, logPrefix, outerStreamState, userMessage }) {
+async function executeWithRetry({ createQueryResult, streamingEnabled, resumeSessionId, workingDirectory, logPrefix, outerStreamState, userMessage, supplier }) {
   let retryAttempt = 0;
   let lastRetryError = null;
   const lp = logPrefix ? ` ${logPrefix}` : '';
@@ -371,7 +327,7 @@ async function executeWithRetry({ createQueryResult, streamingEnabled, resumeSes
     try {
       let result;
       try {
-        result = createQueryResult();
+        result = await createQueryResult();
       } catch (queryError) {
         if (shouldRetry(queryError, retryAttempt, state.messageCount)) {
           ({ retryAttempt, lastRetryError } = await performRetry(queryError, retryAttempt, state, resumeSessionId, workingDirectory, streamingEnabled, outerStreamState, lp));
@@ -394,6 +350,8 @@ async function executeWithRetry({ createQueryResult, streamingEnabled, resumeSes
           continue;
         }
         throw loopError;
+      } finally {
+        flushPendingStreamDelta(state);
       }
 
       // Success
@@ -411,7 +369,7 @@ async function executeWithRetry({ createQueryResult, streamingEnabled, resumeSes
 
       // Fire-and-forget: generate AI title for new sessions (not resumes)
       if (userMessage && state.currentSessionId && !resumeSessionId) {
-        void generateSessionTitle(userMessage, state.currentSessionId, workingDirectory);
+        void generateSessionTitle(userMessage, state.currentSessionId, workingDirectory, supplier);
       }
 
       break;
@@ -462,26 +420,23 @@ function logLoopError(error, lp) {
  * Handle top-level catch for both send functions: emit stream end on error and format error payload.
  */
 function handleSendError(error, streamState, sdkStderrLines) {
-  const payload = buildConfigErrorPayload(error);
-  if (sdkStderrLines.length > 0) {
-    const sdkErrorText = sdkStderrLines.slice(-10).join('\n');
-    payload.error = `SDK-STDERR:\n\`\`\`\n${sdkErrorText}\n\`\`\`\n\n${payload.error}`;
-    payload.details.sdkError = sdkErrorText;
-  }
-  payload.error = truncateString(payload.error);
-  // Emit SEND_ERROR before STREAM_END so the bridge still has the request webview
-  // mapping when delivering the failure to the chat UI.
-  const serialized = JSON.stringify(payload);
-  console.error('[SEND_ERROR]', serialized);
-  console.log(`[SEND_ERROR] ${serialized}`);
   if (streamState.streamingEnabled && streamState.streamStarted && !streamState.streamEnded) {
     // NOTE: Do NOT emit accumulatedUsage at stream end, even on error.
     // If assistant messages were received, emitUsageTag already sent the correct usage.
     // If no assistant message was received, the usage would be incomplete anyway.
     process.stdout.write('[STREAM_END]\n');
-    streamState.streamEnded = true;
   }
+  const payload = buildConfigErrorPayload(error);
+  if (sdkStderrLines.length > 0) {
+    const sdkErrorText = redactSecrets(sdkStderrLines.slice(-10).join('\n'));
+    payload.error = prependSdkStderr(payload.error, sdkErrorText);
+    payload.details.sdkError = sdkErrorText;
+  }
+  payload.error = truncateString(payload.error, MAX_SEND_ERROR_LENGTH);
+  console.error('[SEND_ERROR]', JSON.stringify(payload));
 }
+
+export const __testing = { handleSendError, buildQueryOptions };
 
 // ========== Exported send functions ==========
 
@@ -496,7 +451,7 @@ function handleSendError(error, streamState, sdkStderrLines) {
  * @param {string} agentPrompt - Agent prompt (optional)
  * @param {boolean} streaming - Whether to enable streaming (optional, defaults to config value)
  */
-export async function sendMessage(message, resumeSessionId = null, cwd = null, permissionMode = null, model = null, openedFiles = null, agentPrompt = null, streaming = null, disableThinking = false, reasoningEffort = null) {
+export async function sendMessage(message, resumeSessionId = null, cwd = null, permissionMode = null, model = null, openedFiles = null, agentPrompt = null, streaming = null, disableThinking = false, reasoningEffort = null, ultracode = undefined, supplierId = null, projectTrusted = false) {
   console.log('[DIAG] ========== sendMessage() START ==========');
   console.log('[DIAG] params:', { msgLen: message ? message.length : 0, resumeSessionId: resumeSessionId || '(new)', cwd, permissionMode, model });
 
@@ -504,7 +459,10 @@ export async function sendMessage(message, resumeSessionId = null, cwd = null, p
   let streamingEnabled = false;
   const outerStreamState = { streamStarted: false, streamEnded: false, accumulatedUsage: null };
   try {
-    const { baseUrl, apiKeySource, baseUrlSource } = setupApiKey();
+    const supplier = buildSessionClaudeConfig(supplierId);
+    const { baseUrl, apiKeySource, baseUrlSource } = supplier
+      ? { baseUrl: supplier.env.ANTHROPIC_BASE_URL, apiKeySource: 'session supplier', baseUrlSource: 'session supplier' }
+      : setupApiKey();
     if (isCustomBaseUrl(baseUrl)) {
       console.log('[DEBUG] Custom Base URL detected:', baseUrl);
     }
@@ -515,11 +473,12 @@ export async function sendMessage(message, resumeSessionId = null, cwd = null, p
     try { process.chdir(workingDirectory); } catch (e) { console.error('[WARNING] chdir failed:', e.message); }
     console.log('[DEBUG] Working directory:', workingDirectory);
 
-    const sdkModelName = mapModelIdToSdkName(model);
-    const settings = loadClaudeSettings();
+    const settings = supplier?.settings ?? loadClaudeSettings();
     const resolvedModel = resolveModelFromSettings(model, settings?.env);
+    // Exact id, not the family alias - see resolveSdkModelName.
+    const sdkModelName = resolveSdkModelName(model, resolvedModel);
     console.log('[DEBUG] Model:', model, '->', sdkModelName, '(API:', resolvedModel + ')');
-    setModelEnvironmentVariables(resolvedModel, model);
+    setModelEnvironmentVariables(resolvedModel, model, settings?.env, supplier?.env ?? process.env);
 
     const systemPromptAppend = buildSystemPromptAppend(openedFiles, agentPrompt, message);
 
@@ -532,8 +491,10 @@ export async function sendMessage(message, resumeSessionId = null, cwd = null, p
     console.log('[DEBUG] Config:', { effectivePermissionMode, alwaysThinkingEnabled, maxThinkingTokens, streamingEnabled, reasoningEffort: normalizedReasoningEffort });
 
     const preToolUseHook = createPreToolUseHook(effectivePermissionMode, workingDirectory);
-    const mcpServers = await loadMcpServersConfigAsRecord(workingDirectory);
-    const options = buildQueryOptions({ workingDirectory, permissionMode: effectivePermissionMode, sdkModelName, maxThinkingTokens, streamingEnabled, systemPromptAppend, preToolUseHook, sdkStderrLines, mcpServers, modelId: model });
+    const trusted = projectTrustFor(projectTrusted, cwd, workingDirectory);
+    const mcpServers = await loadMcpServersConfigAsRecord(workingDirectory, trusted);
+    const options = buildQueryOptions({ workingDirectory, permissionMode: effectivePermissionMode, sdkModelName, maxThinkingTokens, streamingEnabled, systemPromptAppend, preToolUseHook, sdkStderrLines, mcpServers, modelId: model, settingsEnv: settings?.env, resolvedModelId: resolvedModel, ultracode, childEnv: supplier?.env, projectTrusted: trusted });
+    options.settings = buildSessionClaudeSettingsOverride(supplier, options.settings);
 
     if (normalizedReasoningEffort) {
       options.effort = normalizedReasoningEffort;
@@ -545,13 +506,19 @@ export async function sendMessage(message, resumeSessionId = null, cwd = null, p
     const queryFn = await loadSdkQueryFunction('');
 
     await executeWithRetry({
-      createQueryResult: () => queryFn({ prompt: message, options }),
+      createQueryResult: () => ultracode === true
+        ? createUltracodeQuery(queryFn, new AsyncStream(), {
+          type: 'user', session_id: resumeSessionId || '', parent_tool_use_id: null,
+          message: { role: 'user', content: message },
+        }, options)
+        : queryFn({ prompt: message, options }),
       streamingEnabled,
       resumeSessionId,
       workingDirectory,
       logPrefix: '',
       outerStreamState,
-      userMessage: message
+      userMessage: message,
+      supplier,
     });
 
   } catch (error) {
@@ -573,7 +540,8 @@ export async function sendMessageWithAttachments(message, resumeSessionId = null
   let streamingEnabled = false;
   const outerStreamState = { streamStarted: false, streamEnded: false, accumulatedUsage: null };
   try {
-    setupApiKey();
+    const supplier = buildSessionClaudeConfig(stdinData?.supplierId);
+    if (!supplier) setupApiKey();
     console.log('[MESSAGE_START]');
 
     const workingDirectory = selectWorkingDirectory(cwd);
@@ -585,11 +553,11 @@ export async function sendMessageWithAttachments(message, resumeSessionId = null
 
     const systemPromptAppend = buildSystemPromptAppend(openedFiles, agentPrompt, message);
 
-    const sdkModelName = mapModelIdToSdkName(model);
-    const settings = loadClaudeSettings();
+    const settings = supplier?.settings ?? loadClaudeSettings();
     const resolvedAttachModel = resolveModelFromSettings(model, settings?.env);
+    const sdkModelName = resolveSdkModelName(model, resolvedAttachModel);
     console.log('[DEBUG] (withAttachments) Model:', model, '->', resolvedAttachModel);
-    setModelEnvironmentVariables(resolvedAttachModel, model);
+    setModelEnvironmentVariables(resolvedAttachModel, model, settings?.env, supplier?.env ?? process.env);
 
     const contentBlocks = await buildContentBlocks(attachments, message);
     const userMessage = {
@@ -608,8 +576,10 @@ export async function sendMessageWithAttachments(message, resumeSessionId = null
     streamingEnabled = streamingParam != null ? streamingParam : (settings?.streamingEnabled ?? false);
     console.log('[DEBUG] (withAttachments) Config:', { normalizedPermissionMode, alwaysThinkingEnabled, maxThinkingTokens, streamingEnabled, reasoningEffort });
 
-    const mcpServers = await loadMcpServersConfigAsRecord(workingDirectory);
-    const options = buildQueryOptions({ workingDirectory, permissionMode: normalizedPermissionMode, sdkModelName, maxThinkingTokens, streamingEnabled, systemPromptAppend, preToolUseHook, sdkStderrLines, mcpServers, modelId: model });
+    const trusted = projectTrustFor(stdinData?.projectTrusted, cwd, workingDirectory);
+    const mcpServers = await loadMcpServersConfigAsRecord(workingDirectory, trusted);
+    const options = buildQueryOptions({ workingDirectory, permissionMode: normalizedPermissionMode, sdkModelName, maxThinkingTokens, streamingEnabled, systemPromptAppend, preToolUseHook, sdkStderrLines, mcpServers, modelId: model, settingsEnv: settings?.env, resolvedModelId: resolvedAttachModel, ultracode: stdinData?.ultracode, childEnv: supplier?.env, projectTrusted: trusted });
+    options.settings = buildSessionClaudeSettingsOverride(supplier, options.settings);
 
     if (reasoningEffort) {
       options.effort = reasoningEffort;
@@ -624,6 +594,9 @@ export async function sendMessageWithAttachments(message, resumeSessionId = null
       createQueryResult: () => {
         // Recreate inputStream for each retry (AsyncStream can only be consumed once)
         const inputStream = new AsyncStream();
+        if (stdinData?.ultracode === true) {
+          return createUltracodeQuery(queryFn, inputStream, userMessage, options);
+        }
         inputStream.enqueue(userMessage);
         inputStream.done();
         return queryFn({ prompt: inputStream, options });
@@ -633,7 +606,8 @@ export async function sendMessageWithAttachments(message, resumeSessionId = null
       workingDirectory,
       logPrefix: '(withAttachments)',
       outerStreamState,
-      userMessage: message
+      userMessage: message,
+      supplier,
     });
 
   } catch (error) {

@@ -1,22 +1,31 @@
 /**
- * Session file-change ledger: net baseline → current per file (not sum of ops).
+ * Session file-change ledger: net baseline → current per file when reconstructable.
  *
  * Rules:
  * - First successful edit of a file locks a reconstructed "before" baseline
  * - Later edits only advance "current"
- * - +N/-M = diff(baseline, current) once per file
+ * - +N/-M = diff(baseline, current), or the recorded counts if a baseline is unavailable
  * - multiAgent when ≥2 distinct agents touched the file
  * - Rebuildable from message tool ops so history restore does not drop stats
  */
 
 import type { EditOperation, FileChangeStatus, FileChangeSummary } from '../types/fileChanges';
 import { getFileName } from './helpers';
+import { finalNewlineChange } from './patchLedger';
 import { normalizeToolName } from './toolConstants';
 
 /** Write-style tools that replace entire file content */
 const WRITE_TOOL_NAMES = new Set(['write', 'write_file', 'create_file', 'write_to_file']);
 
 export interface LedgerOp {
+  fileChangeKind?: 'add' | 'update' | 'delete';
+  moveFrom?: string;
+  patch?: string;
+  oldStringKnown?: boolean;
+  /** Keep All fingerprint, numbered for repeats (see useFileChanges editOperationKey) */
+  editKey?: string;
+  sourceId?: string;
+  toolUseId?: string;
   filePath: string;
   toolName: string;
   oldString: string;
@@ -26,6 +35,26 @@ export interface LedgerOp {
   agentId: string;
   lineStart?: number;
   lineEnd?: number;
+}
+
+export function sameLedgerOps(previous: LedgerOp[], next: LedgerOp[]): boolean {
+  return previous === next || (previous.length === next.length && previous.every((op, index) => {
+    const other = next[index];
+    return op.toolUseId === other.toolUseId
+      && op.sourceId === other.sourceId
+      && op.filePath === other.filePath
+      && op.toolName === other.toolName
+      && op.oldString === other.oldString
+      && op.newString === other.newString
+      && op.replaceAll === other.replaceAll
+      && op.agentId === other.agentId
+      && op.lineStart === other.lineStart
+      && op.lineEnd === other.lineEnd
+      && op.fileChangeKind === other.fileChangeKind
+      && op.moveFrom === other.moveFrom
+      && op.patch === other.patch
+      && op.oldStringKnown === other.oldStringKnown;
+  }));
 }
 
 export interface SessionFileLedgerEntry {
@@ -70,14 +99,14 @@ export function applySearchReplace(
   return content.slice(0, index) + newString + content.slice(index + oldString.length);
 }
 
-function isWriteTool(toolName: string): boolean {
+export function isWriteTool(toolName: string): boolean {
   return WRITE_TOOL_NAMES.has(normalizeToolName(toolName));
 }
 
 export interface ReconstructResult {
   current: string;
   baseline: string;
-  /** False when some non-overlapping Edit snippets could not be applied in sequence */
+  /** False when the recorded operations cannot reconstruct both sides of the diff. */
   fullyApplied: boolean;
 }
 
@@ -96,7 +125,14 @@ export function reconstructBaselineAndCurrent(ops: LedgerOp[]): ReconstructResul
   let fullyApplied = true;
 
   for (const op of ops) {
-    if (isWriteTool(op.toolName)) {
+    if (op.moveFrom && !op.oldString && !op.newString) continue;
+    const isWrite = isWriteTool(op.toolName);
+    // Undo can also be refused for an unresolved path. Keep reconstructing
+    // those snippets when the content and replacement count are known.
+    if (op.oldStringKnown === false && ((isWrite && op.fileChangeKind !== 'add') || op.replaceAll)) {
+      fullyApplied = false;
+    }
+    if (isWrite) {
       content = op.newString;
       continue;
     }
@@ -124,6 +160,7 @@ export function reconstructBaselineAndCurrent(ops: LedgerOp[]): ReconstructResul
   if (fullyApplied) {
     for (let i = ops.length - 1; i >= 0; i -= 1) {
       const op = ops[i];
+      if (op.moveFrom && !op.oldString && !op.newString) continue;
       if (isWriteTool(op.toolName)) {
         baseline = op.oldString;
         continue;
@@ -207,9 +244,15 @@ function lcsDiff(oldLines: string[], newLines: string[]): DiffLineStats {
   return { additions, deletions };
 }
 
-export function diffLineStats(oldString: string, newString: string): DiffLineStats {
+export function diffLineStats(oldString: string, newString: string, fullFile = false): DiffLineStats {
   const oldLines = oldString ? oldString.split('\n') : [];
   const newLines = newString ? newString.split('\n') : [];
+  if (fullFile && oldString.endsWith('\n')) oldLines.pop();
+  if (fullFile && newString.endsWith('\n')) newLines.pop();
+  return countLineChanges(oldLines, newLines);
+}
+
+function countLineChanges(oldLines: string[], newLines: string[]): DiffLineStats {
   if (oldLines.length === 0 && newLines.length === 0) {
     return { additions: 0, deletions: 0 };
   }
@@ -230,6 +273,12 @@ function determineStatus(ops: LedgerOp[], baseline: string): FileChangeStatus {
     return 'M';
   }
   const first = ops[0];
+  if (ops.some(op => op.fileChangeKind)) {
+    if (ops[ops.length - 1].fileChangeKind === 'delete') return 'D';
+    if (first.fileChangeKind === 'add') return 'A';
+    if (ops.some(op => op.moveFrom)) return 'R';
+    return 'M';
+  }
   if (isWriteTool(first.toolName)) {
     return 'A';
   }
@@ -247,7 +296,14 @@ export function buildSessionFileLedger(ops: LedgerOp[]): SessionFileLedgerEntry[
 
   for (const op of ops) {
     if (!op.filePath) continue;
-    if (op.oldString === '' && op.newString === '') continue;
+    if (op.oldString === '' && op.newString === '' && !op.fileChangeKind) continue;
+    if (op.moveFrom && op.moveFrom !== op.filePath) {
+      const previous = byPath.get(op.moveFrom);
+      if (previous) {
+        byPath.delete(op.moveFrom);
+        byPath.set(op.filePath, [...previous, ...(byPath.get(op.filePath) ?? [])]);
+      }
+    }
     const list = byPath.get(op.filePath) ?? [];
     list.push(op);
     byPath.set(op.filePath, list);
@@ -256,8 +312,17 @@ export function buildSessionFileLedger(ops: LedgerOp[]): SessionFileLedgerEntry[
   const entries: SessionFileLedgerEntry[] = [];
 
   byPath.forEach((fileOps, filePath) => {
+    if (fileOps[0].fileChangeKind === 'add' && fileOps[fileOps.length - 1].fileChangeKind === 'delete') return;
+    let blankLineOnly = false;
+    let changesFinalNewline = false;
     const operations: EditOperation[] = fileOps.map((o) => {
-      const perOp = diffLineStats(o.oldString, o.newString);
+      const writeWithoutBaseline = isWriteTool(o.toolName) && o.oldStringKnown === false;
+      const fullFile = o.fileChangeKind === 'add' || o.fileChangeKind === 'delete' || writeWithoutBaseline;
+      const patchLines = o.patch?.split('\n');
+      if (patchLines && o.oldString === o.newString) blankLineOnly = true;
+      if (patchLines && finalNewlineChange(patchLines)) changesFinalNewline = true;
+      const perOp = patchLines ? { additions: patchLines.filter(line => line.startsWith('+')).length,
+        deletions: patchLines.filter(line => line.startsWith('-')).length } : diffLineStats(o.oldString, o.newString, fullFile);
       return {
         toolName: o.toolName,
         oldString: o.oldString,
@@ -267,6 +332,13 @@ export function buildSessionFileLedger(ops: LedgerOp[]): SessionFileLedgerEntry[
         replaceAll: o.replaceAll,
         lineStart: o.lineStart,
         lineEnd: o.lineEnd,
+        ledgerKey: JSON.stringify([o.sourceId, o.toolUseId, o.filePath]),
+        ...(o.fileChangeKind ? { fileChangeKind: o.fileChangeKind, toolUseId: o.toolUseId } : {}),
+        ...(o.fileChangeKind === 'add' ? { creationPath: o.filePath } : {}),
+        ...(o.moveFrom ? { moveFrom: o.moveFrom } : {}),
+        ...(o.patch ? { patch: o.patch } : {}),
+        ...(o.oldStringKnown !== undefined ? { oldStringKnown: o.oldStringKnown } : {}),
+        ...(o.editKey ? { editKey: o.editKey } : {}),
       };
     });
 
@@ -276,19 +348,27 @@ export function buildSessionFileLedger(ops: LedgerOp[]): SessionFileLedgerEntry[
     let baseline = reconstructed.baseline;
     let current = reconstructed.current;
 
-    if (reconstructed.fullyApplied) {
-      const net = diffLineStats(baseline, current);
+    if (reconstructed.fullyApplied && !blankLineOnly) {
+      const fullFile = fileOps.some(op => op.fileChangeKind === 'add' || op.fileChangeKind === 'delete');
+      // Keep each terminator with its line so an EOF edit is a replacement
+      // and opposite edits cancel without losing either undo operation.
+      const net = changesFinalNewline
+        ? countLineChanges(baseline.match(/[^\n]*\n|[^\n]+$/g) ?? [], current.match(/[^\n]*\n|[^\n]+$/g) ?? [])
+        : diffLineStats(baseline, current, fullFile);
       additions = net.additions;
       deletions = net.deletions;
     } else {
-      // Non-overlapping MultiEdit snippets without full file: sum per-op (legacy-safe)
+      // Without a complete baseline, report stats for the recorded operations.
       additions = operations.reduce((sum, op) => sum + (op.additions || 0), 0);
       deletions = operations.reduce((sum, op) => sum + (op.deletions || 0), 0);
       baseline = '';
       current = '';
     }
 
-    const agentIds = [...new Set(fileOps.map((o) => o.agentId || 'main').filter(Boolean))];
+    const agentIds = [...new Set(fileOps.flatMap((o) => {
+      const id = o.agentId || 'main';
+      return id ? [id] : [];
+    }))];
     const multiAgent = agentIds.length >= 2;
     const status = determineStatus(fileOps, reconstructed.fullyApplied ? baseline : fileOps[0]?.oldString ?? '');
     const firstLine = fileOps.find((o) => typeof o.lineStart === 'number');
@@ -310,7 +390,7 @@ export function buildSessionFileLedger(ops: LedgerOp[]): SessionFileLedgerEntry[
   });
 
   entries.sort((a, b) => {
-    if (a.status !== b.status) {
+    if ((a.status === 'A') !== (b.status === 'A')) {
       return a.status === 'A' ? -1 : 1;
     }
     return a.filePath.localeCompare(b.filePath);

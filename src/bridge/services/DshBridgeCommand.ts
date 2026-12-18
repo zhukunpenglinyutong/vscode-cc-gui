@@ -1,41 +1,50 @@
 import * as cp from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
-import * as vscode from 'vscode';
+import type * as vscode from 'vscode';
 import { NodeDetector } from '../../nodeDetector';
 import { getDshSettings } from './DshSettingsStore';
+import { isRecord } from './fileUndoPlan';
+
+// v0.7 reads the host endpoint from env. Cancellation must use the original
+// turn's endpoint even if the user has since changed the connection settings.
+export function dshEnvironment(params: Record<string, unknown>): NodeJS.ProcessEnv {
+  const settings = getDshSettings();
+  return {
+    DSH_HOST: typeof params.dshHost === 'string' ? params.dshHost : settings.host,
+    DSH_PORT: String(params.dshPort ?? settings.port),
+    DSH_BIN: typeof params.dshBin === 'string' && params.dshBin ? params.dshBin : settings.bin || process.env.DSH_BIN,
+    DSH_AUTO_START: String(params.dshAutoStart ?? settings.autoStart),
+    __AI_BRIDGE_ENV_PROBED: '1',
+    CCGUI_VSCODE_CLI: '1',
+  };
+}
 
 const CHANNEL_SCRIPT = 'channel-manager.js';
 const MAX_OUTPUT_CHARS = 4_000_000;
-// stderr is drained and only the tail is kept, for diagnostics on
-// timeout/failure — it must never block the child process.
-const MAX_STDERR_CHARS = 8_192;
-
 export interface DshCommandOptions {
   /** Extra stdin payload fields (e.g. cwd / sessionId). */
   payload?: Record<string, unknown>;
+  signal?: AbortSignal;
   timeoutMs: number;
   maxOutputChars?: number;
 }
 
 export interface DshCommandResult {
-  payload: Record<string, any> | null;
+  payload: Record<string, unknown> | null;
   error?: string;
 }
 
 /**
  * Run one read-only-or-lifecycle `dsh` channel command through a one-shot
  * channel-manager process and return its last JSON stdout object.
- *
- * DSH connection settings are passed as explicit stdin fields (dshBin /
- * dshHost / dshPort / dshAutoStart) — never via process.env — so the values
- * the user saved in the settings card are honored on every path.
  */
 export async function runDshBridgeCommand(
   context: vscode.ExtensionContext,
   command: string,
   options: DshCommandOptions,
 ): Promise<DshCommandResult> {
+  if (options.signal?.aborted) return { payload: null, error: 'cancelled' };
   const node = NodeDetector.find(context);
   if (!node) {
     return { payload: null, error: 'Node.js executable not found' };
@@ -46,34 +55,23 @@ export async function runDshBridgeCommand(
     return { payload: null, error: 'channel-manager.js not found' };
   }
 
-  const settings = getDshSettings();
-  const stdinPayload = {
-    dshBin: settings.bin,
-    dshHost: settings.host,
-    dshPort: settings.port,
-    dshAutoStart: settings.autoStart,
-    ...(options.payload ?? {}),
-  };
-
+  const stdinPayload = options.payload ?? {};
+  const env = { ...process.env, ...dshEnvironment(stdinPayload), DSH_USE_STDIN: 'true' };
   const maxOutput = options.maxOutputChars ?? MAX_OUTPUT_CHARS;
 
   return new Promise((resolve) => {
     let settled = false;
     let output = '';
-    let stderrTail = '';
     const child = cp.spawn(node, [script, 'dsh', command], {
       cwd: bridgeDir,
-      env: { ...process.env, DSH_USE_STDIN: 'true' },
+      env,
       stdio: ['pipe', 'pipe', 'pipe'],
     });
 
-    const stderrSuffix = () => {
-      const tail = stderrTail.trim();
-      return tail ? ` (stderr: ${tail})` : '';
-    };
     const finish = (result: DshCommandResult) => {
       if (settled) return;
       settled = true;
+      options.signal?.removeEventListener('abort', cancel);
       clearTimeout(timer);
       if (child.exitCode === null && !child.killed) {
         try { child.kill('SIGKILL'); } catch { /* already gone */ }
@@ -81,8 +79,10 @@ export async function runDshBridgeCommand(
       resolve(result);
     };
 
+    const cancel = () => finish({ payload: null, error: 'cancelled' });
+    options.signal?.addEventListener('abort', cancel, { once: true });
     const timer = setTimeout(() => {
-      finish({ payload: null, error: `Timed out running dsh ${command}${stderrSuffix()}` });
+      finish({ payload: null, error: `Timed out running dsh ${command}` });
     }, options.timeoutMs);
 
     child.stdout?.on('data', (chunk) => {
@@ -91,19 +91,12 @@ export async function runDshBridgeCommand(
         if (output.length > maxOutput) output = output.slice(0, maxOutput);
       }
     });
-    child.stderr?.on('data', (chunk) => {
-      stderrTail += chunk.toString();
-      if (stderrTail.length > MAX_STDERR_CHARS) {
-        stderrTail = stderrTail.slice(-MAX_STDERR_CHARS);
-      }
-    });
-    child.on('error', (error) => {
-      finish({ payload: null, error: error.message });
-    });
-    child.on('close', () => {
-      const payload = extractJsonObject(output);
+    child.stderr?.resume();
+    child.on('error', () => finish({ payload: null, error: 'Cannot start DSH bridge. Check Node.js.' }));
+    child.on('close', code => {
+      const payload = (code ?? child.exitCode) === 0 ? extractJsonObject(output) : null;
       if (!payload) {
-        finish({ payload: null, error: `No JSON output from dsh ${command}${stderrSuffix()}` });
+        finish({ payload: null, error: `No JSON output from dsh ${command}` });
         return;
       }
       finish({ payload });
@@ -119,15 +112,15 @@ export async function runDshBridgeCommand(
  * Extract the last well-formed JSON object from stdout lines (the channel
  * prints diagnostic lines before the result).
  */
-export function extractJsonObject(raw: string): Record<string, any> | null {
+export function extractJsonObject(raw: string): Record<string, unknown> | null {
   if (!raw) return null;
   const lines = raw.split(/\r?\n/);
   for (let i = lines.length - 1; i >= 0; i--) {
     const line = lines[i].trim();
     if (!line.startsWith('{') || !line.endsWith('}')) continue;
     try {
-      const obj = JSON.parse(line);
-      if (obj && typeof obj === 'object') {
+      const obj: unknown = JSON.parse(line);
+      if (isRecord(obj)) {
         return obj;
       }
     } catch {

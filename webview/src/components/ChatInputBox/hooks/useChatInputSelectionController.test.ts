@@ -33,6 +33,12 @@ describe('useChatInputSelectionController', () => {
     const selection = {
       removeAllRanges: vi.fn(),
       addRange: vi.fn(),
+      // A real Selection exposes these; focusInput checks isCollapsed to
+      // decide whether the user is holding a selection. Mock an empty
+      // (collapsed) selection so focus is allowed.
+      toString: () => '',
+      isCollapsed: true,
+      rangeCount: 0,
     };
     vi.spyOn(window, 'getSelection').mockReturnValue(selection as unknown as Selection);
 
@@ -42,12 +48,14 @@ describe('useChatInputSelectionController', () => {
         editableRef: { current: editable },
         getTextContent: () => editable.innerText,
         invalidateCache: vi.fn(),
-        isExternalUpdateRef: { current: false },
+        cancelPendingInput: vi.fn(),
         setHasContent: vi.fn(),
         adjustHeight: vi.fn(),
         clearInput: vi.fn(),
         hasContent: false,
         extractFileTags: () => [],
+        getAttachments: () => [],
+        setAttachments: vi.fn(),
         inlineCompletion: {
           applySuggestion: () => 'full suggestion',
         },

@@ -32,8 +32,8 @@ function configuredDefaultFromDescribe(describe) {
   return provider && model ? `${provider}/${model}` : null;
 }
 
-export async function listModels(settingsOverride) {
-  const settings = settingsOverride || runtimeSettingsFromEnv();
+export async function listModels() {
+  const settings = runtimeSettingsFromEnv();
   let configuredDefaultModel = null;
   try {
     const { client, describe } = await connectExisting(settings);

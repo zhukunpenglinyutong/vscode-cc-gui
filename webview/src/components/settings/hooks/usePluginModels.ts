@@ -11,26 +11,39 @@ const STORAGE_KEY_TO_PROVIDER: Partial<Record<string, 'claude' | 'codex'>> = {
 /**
  * Read plugin-level custom models from localStorage
  */
-function readPluginModels(storageKey: string): CodexCustomModel[] {
-  try {
-    const stored = localStorage.getItem(storageKey);
-    if (!stored) return [];
-    const parsed = JSON.parse(stored);
-    return validateCodexCustomModels(parsed);
-  } catch {
-    return [];
+function stripContextWindowMetadata(value: unknown): unknown {
+  if (!Array.isArray(value)) {
+    return value;
   }
+  return value.map(model => {
+    if (!model || typeof model !== 'object' || Array.isArray(model)) {
+      return model;
+    }
+    return Object.fromEntries(
+      Object.entries(model).filter(([key]) => key !== 'contextWindowTokens'),
+    );
+  });
 }
 
-/**
- * Write plugin-level custom models to localStorage and notify listeners
- */
-function writePluginModels(storageKey: string, models: CodexCustomModel[]) {
+function validatePluginModels(storageKey: string, value: unknown): CodexCustomModel[] {
+  const candidate = storageKey === STORAGE_KEYS.CLAUDE_CUSTOM_MODELS
+    ? stripContextWindowMetadata(value)
+    : value;
+  return validateCodexCustomModels(candidate);
+}
+
+function readPluginModels(storageKey: string) {
   try {
-    localStorage.setItem(storageKey, JSON.stringify(models));
-    window.dispatchEvent(new CustomEvent('localStorageChange', { detail: { key: storageKey } }));
+    const stored = localStorage.getItem(storageKey);
+    if (stored === null) return { models: [], source: null };
+    const parsed: unknown = JSON.parse(stored);
+    const models = validatePluginModels(storageKey, parsed);
+    // A partially readable list must not be replaced by its valid subset.
+    const valid = Array.isArray(parsed) && parsed.length === models.length
+      && new Set(models.map(model => model.id)).size === models.length;
+    return { models, source: valid ? stored : undefined };
   } catch {
-    // localStorage write failure (e.g. quota exceeded)
+    return { models: [], source: undefined };
   }
 }
 
@@ -44,14 +57,16 @@ function readConfiguredClaudePricingModels(): CodexCustomModel[] {
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
       return [];
     }
-    return Object.entries(parsed as Record<string, unknown>)
-      .filter(([id, pricing]) => id.trim() && isValidModelPricing(pricing))
-      .map(([id, pricing]) => ({
-        id: normalizeComparableModelId(id.trim()),
-        label: normalizeComparableModelId(id.trim()),
+    return Object.entries(parsed as Record<string, unknown>).flatMap(([id, pricing]) => {
+      if (!id.trim() || !isValidModelPricing(pricing)) return [];
+      const normalizedId = normalizeComparableModelId(id.trim());
+      if (!normalizedId) return [];
+      return [{
+        id: normalizedId,
+        label: normalizedId,
         pricing: pricing as ModelPricing,
-      }))
-      .filter(model => model.id);
+      }];
+    });
   } catch {
     return [];
   }
@@ -62,11 +77,11 @@ function normalizeComparableModelId(modelId: string): string {
 }
 
 /**
- * Mirror custom model pricing into the Java config file used by usage aggregators.
- * The complete model list is sent because deleting a model or clearing all pricing
- * must replace the provider's persisted pricing map, not merge with stale entries.
+ * Mirror custom model metadata into the Java config file used by usage displays and aggregators.
+ * The complete model list is sent because deleting a model or clearing optional metadata
+ * must replace the provider's persisted maps, not merge with stale entries.
  */
-function syncCustomModelPricing(storageKey: string, models: CodexCustomModel[]) {
+function syncCustomModelMetadata(storageKey: string, models: CodexCustomModel[]) {
   const provider = STORAGE_KEY_TO_PROVIDER[storageKey];
   if (!provider) {
     return;
@@ -95,19 +110,20 @@ interface LocalStorageChangeDetail {
  * Listens for both native StorageEvent (cross-tab) and custom localStorageChange (same-tab) events.
  */
 export function usePluginModels(storageKey: string) {
-  const [models, setModels] = useState<CodexCustomModel[]>(() => readPluginModels(storageKey));
+  const [{ models, source }, setList] = useState(() => readPluginModels(storageKey));
+  const reload = useCallback(() => {
+    const current = readPluginModels(storageKey);
+    setList(current);
+    return current.source;
+  }, [storageKey]);
 
   useEffect(() => {
     const handleStorageChange = (e: StorageEvent) => {
-      if (e.key === storageKey) {
-        setModels(readPluginModels(storageKey));
-      }
+      if (e.key === storageKey || e.key === null) reload();
     };
     const handleCustomChange = (e: Event) => {
       const detail = (e as CustomEvent<LocalStorageChangeDetail>).detail;
-      if (detail?.key === storageKey) {
-        setModels(readPluginModels(storageKey));
-      }
+      if (detail?.key === storageKey) reload();
     };
     window.addEventListener('storage', handleStorageChange);
     window.addEventListener('localStorageChange', handleCustomChange);
@@ -115,14 +131,23 @@ export function usePluginModels(storageKey: string) {
       window.removeEventListener('storage', handleStorageChange);
       window.removeEventListener('localStorageChange', handleCustomChange);
     };
-  }, [storageKey]);
+  }, [storageKey, reload]);
 
   const updateModels = useCallback((newModels: CodexCustomModel[]) => {
-    const validModels = validateCodexCustomModels(newModels);
-    setModels(validModels);
-    writePluginModels(storageKey, validModels);
-    syncCustomModelPricing(storageKey, validModels);
-  }, [storageKey]);
+    const validModels = validatePluginModels(storageKey, newModels);
+    const localOnly = !!window.__ccguiPageState;
+    try {
+      if (localOnly && (source === undefined || validModels.length !== newModels.length
+        || localStorage.getItem(storageKey) !== source)) return false;
+      localStorage.setItem(storageKey, JSON.stringify(validModels));
+    } catch {
+      // The caller keeps the edit open if storage is disabled or full.
+      return false;
+    }
+    window.dispatchEvent(new CustomEvent('localStorageChange', { detail: { key: storageKey } }));
+    if (!localOnly) syncCustomModelMetadata(storageKey, validModels);
+    return true;
+  }, [storageKey, source]);
 
-  return { models, updateModels };
+  return { models, source, reload, updateModels };
 }

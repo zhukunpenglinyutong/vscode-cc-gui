@@ -3,7 +3,7 @@ import './testing/cli-login-home.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { __testing } from './persistent-query-service.js';
+import { __testing, sendMessagePersistent } from './persistent-query-service.js';
 
 /**
  * Create a Promise that can be manually resolved.
@@ -17,6 +17,14 @@ function createDeferred() {
     reject = rej;
   });
   return { promise, resolve, reject };
+}
+
+async function waitForTurnSink(runtime) {
+  const deadline = Date.now() + 2000;
+  while (!runtime.turnSink) {
+    assert.ok(Date.now() < deadline, 'the turn must attach its sink before cleanup is tested');
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  }
 }
 
 function createQueryFactory() {
@@ -64,18 +72,15 @@ function createSequencedQueryFactory(steps) {
     runtimes,
     queryFn({ prompt, options }) {
       let index = 0;
-      // Once the scripted steps are drained, a real SDK stream blocks on next()
-      // and only settles when close() runs. Parking here (instead of inventing
-      // an instant result) keeps the perpetual reader from hot-looping
-      // inter-turn results — those tick readerProgress forever and starve
-      // executeTurn's quiescence gate.
-      let closeReject;
-      const idle = new Promise((_, reject) => { closeReject = reject; });
-      // close() rejects idle even when the reader is parked on a scripted step
-      // rather than awaiting it (e.g. the abort test); attach a side no-op
-      // handler so that rejection never surfaces as an unhandledRejection.
-      // The reader's own await still observes the rejection.
-      idle.catch(() => {});
+      let closeResolve;
+      const closed = new Promise((resolve) => { closeResolve = resolve; });
+      let inputResolve;
+      const inputReady = new Promise((resolve) => { inputResolve = resolve; });
+      const enqueue = prompt.enqueue.bind(prompt);
+      prompt.enqueue = (value) => {
+        enqueue(value);
+        inputResolve();
+      };
       const runtime = {
         prompt,
         options,
@@ -85,12 +90,21 @@ function createSequencedQueryFactory(steps) {
         setMaxThinkingTokens: async () => {},
         close() {
           this.closed = true;
-          closeReject(new Error('runtime closed'));
+          closeResolve();
         },
         async next() {
           const step = steps[index++];
           if (!step) {
-            return idle;
+            // Keep the fake reader parked like the real SDK until disposal.
+            await closed;
+            return { done: true };
+          }
+          if (typeof step !== 'function') {
+            const inputArrived = await Promise.race([
+              inputReady.then(() => true),
+              closed.then(() => false)
+            ]);
+            if (!inputArrived) return { done: true };
           }
           return typeof step === 'function' ? await step() : step;
         }
@@ -101,24 +115,81 @@ function createSequencedQueryFactory(steps) {
   };
 }
 
-/**
- * Wait until executeTurn has cleared the reader-quiescence gate and opened the
- * turn sink. Messages the perpetual reader routes before the sink exists are
- * consumed inter-turn and never reach the turn, so tests must hold their
- * scripted deliveries until the sink is up.
- */
-async function waitForTurnSink(runtime) {
-  while (!runtime.turnSink && !runtime.closed) {
-    await new Promise((resolve) => setTimeout(resolve, 0));
-  }
-}
-
 test.beforeEach(async () => {
   await __testing.resetState();
 });
 
 test.after(async () => {
   await __testing.resetState();
+});
+
+test('startup resume failure reports its original error, emits once, and retires the query', async () => {
+  const factory = createSequencedQueryFactory([() => ({
+    done: false,
+    value: {
+      type: 'result', subtype: 'error_during_execution', is_error: true,
+      errors: ['No conversation found with session ID: pruned-session'],
+    },
+  })]);
+  __testing.setQueryFn(factory.queryFn);
+  const events = [];
+  const output = [];
+  const originalWrite = process.stdout._originalStdoutWrite;
+  const originalLog = console.log;
+  process.stdout._originalStdoutWrite = (line) => {
+    events.push(JSON.parse(line));
+    return true;
+  };
+  console.log = (...args) => { output.push(args); };
+  try {
+    await sendMessagePersistent({
+      sessionId: 'pruned-session', runtimeSessionEpoch: 'expired-epoch',
+      cwd: process.cwd(), message: 'retry this input',
+    });
+    assert.deepEqual(events, [{
+      type: 'daemon', event: 'session_resume_expired',
+      sessionId: 'pruned-session', runtimeSessionEpoch: 'expired-epoch',
+    }]);
+    const sendError = output.find(args => args[0] === '[SEND_ERROR]');
+    assert.ok(sendError, 'the failed request must still report its error');
+    assert.match(JSON.parse(sendError[1]).error, /No conversation found with session ID: pruned-session/);
+    assert.equal(factory.runtimes[0].closed, true);
+    assert.equal(__testing.getRuntimeForSession('pruned-session'), null);
+  } finally {
+    console.log = originalLog;
+    if (originalWrite === undefined) delete process.stdout._originalStdoutWrite;
+    else process.stdout._originalStdoutWrite = originalWrite;
+  }
+});
+
+test('active resume error retires a query whose iterator stays open', async () => {
+  const factory = createSequencedQueryFactory([{
+    done: false,
+    value: {
+      type: 'result', subtype: 'error_during_execution', is_error: true,
+      errors: ['No conversation found with session ID: pruned-session'],
+    },
+  }]);
+  __testing.setQueryFn(factory.queryFn);
+  const events = [];
+  const originalWrite = process.stdout._originalStdoutWrite;
+  process.stdout._originalStdoutWrite = (line) => {
+    events.push(JSON.parse(line));
+    return true;
+  };
+  try {
+    await sendMessagePersistent({
+      sessionId: 'pruned-session', runtimeSessionEpoch: 'expired-epoch',
+      cwd: process.cwd(), message: 'retry this input',
+    });
+    assert.equal(events.length, 1);
+    assert.equal(events[0].event, 'session_resume_expired');
+    assert.equal(factory.runtimes[0].closed, true);
+    assert.equal(__testing.getRuntimeForSession('pruned-session'), null);
+  } finally {
+    if (originalWrite === undefined) delete process.stdout._originalStdoutWrite;
+    else process.stdout._originalStdoutWrite = originalWrite;
+  }
 });
 
 test('reasoningEffort is passed as SDK effort and disables fixed thinking tokens', async () => {
@@ -135,6 +206,28 @@ test('reasoningEffort is passed as SDK effort and disables fixed thinking tokens
   assert.equal(context.maxThinkingTokens, undefined);
   assert.match(context.runtimeSignature, /"effort":"xhigh"/);
 });
+
+test('aggregated routes keep the exact model id and forward the selected effort to the SDK', async () => {
+  const model = 'ccs-claude-provider-a--glm-pro[1m]';
+  const context = await __testing.buildRequestContext({
+    sessionId: '', runtimeSessionEpoch: 'epoch-aggregate-effort', cwd: process.cwd(),
+    message: 'gateway effort', model, reasoningEffort: 'low',
+  }, false);
+  assert.equal(context.options.model, model);
+  assert.equal(context.options.effort, 'low');
+  assert.equal(Object.hasOwn(context.options, 'maxThinkingTokens'), false);
+});
+
+for (const effort of ['xhigh', 'max']) {
+  test(`aggregated routes forward ${effort} to SDK options`, async () => {
+    const context = await __testing.buildRequestContext({
+      sessionId: '', runtimeSessionEpoch: `epoch-aggregate-${effort}`, cwd: process.cwd(),
+      message: 'gateway effort', model: 'ccs-claude-provider-a--glm-pro[1m]', reasoningEffort: effort,
+    }, false);
+    assert.equal(context.options.effort, effort);
+    assert.equal(context.options.model, 'ccs-claude-provider-a--glm-pro[1m]');
+  });
+}
 
 test('fixed thinking tokens remain configured when no reasoningEffort is provided', async () => {
   const context = await __testing.buildRequestContext({
@@ -175,6 +268,48 @@ test('anonymous runtime is isolated by runtimeSessionEpoch', async () => {
   const runtime2 = await __testing.acquireRuntime(secondContext);
   assert.notEqual(runtime1, runtime2);
   assert.equal(factory.runtimes.length, 2);
+});
+
+test('concurrent acquisitions share one runtime for anonymous and named sessions', async () => {
+  for (const requestedSessionId of [null, 'session-concurrent']) {
+    const factory = createQueryFactory();
+    __testing.setQueryFn(factory.queryFn);
+    const context = {
+      requestedSessionId,
+      runtimeSessionEpoch: 'epoch-concurrent',
+      runtimeSignature: 'sig-concurrent',
+      permissionMode: 'default',
+      options: { cwd: process.cwd() },
+    };
+    const [first, second] = await Promise.all([
+      __testing.acquireRuntime(context),
+      __testing.acquireRuntime(context),
+    ]);
+    assert.equal(first, second);
+    assert.equal(first.closed, false);
+    assert.equal(factory.runtimes.length, 1);
+  }
+});
+
+test('a failed acquisition does not block the next request for that session', async () => {
+  const factory = createQueryFactory();
+  let attempts = 0;
+  __testing.setQueryFn((args) => {
+    if (attempts++ === 0) throw new Error('startup failed');
+    return factory.queryFn(args);
+  });
+  const context = {
+    requestedSessionId: 'session-retry',
+    runtimeSessionEpoch: 'epoch-retry',
+    runtimeSignature: 'sig-retry',
+    permissionMode: 'default',
+    options: { cwd: process.cwd() },
+  };
+  const first = __testing.acquireRuntime(context);
+  const second = __testing.acquireRuntime(context);
+  await assert.rejects(first, /startup failed/);
+  assert.equal((await second).closed, false);
+  assert.equal(factory.runtimes.length, 1);
 });
 
 test('same-tab new-session isolation matches fresh runtime isolation expectations', async () => {
@@ -258,49 +393,6 @@ test('restore-history continuation keeps runtime bound to restored session after
   assert.equal(__testing.getRuntimeForSession('hist-restore'), restoredRuntime);
 });
 
-test('concurrent acquisitions share one runtime for anonymous and named sessions', async () => {
-  for (const requestedSessionId of [null, 'session-concurrent']) {
-    const factory = createQueryFactory();
-    __testing.setQueryFn(factory.queryFn);
-    const context = {
-      requestedSessionId,
-      runtimeSessionEpoch: 'epoch-concurrent',
-      runtimeSignature: 'sig-concurrent',
-      permissionMode: 'default',
-      options: { cwd: process.cwd() },
-    };
-    const [first, second] = await Promise.all([
-      __testing.acquireRuntime(context),
-      __testing.acquireRuntime(context),
-    ]);
-    assert.equal(first, second);
-    assert.equal(first.closed, false);
-    assert.equal(factory.runtimes.length, 1);
-    await __testing.resetState();
-  }
-});
-
-test('a failed acquisition does not block the next request for that session', async () => {
-  const factory = createQueryFactory();
-  let attempts = 0;
-  __testing.setQueryFn((args) => {
-    if (attempts++ === 0) throw new Error('startup failed');
-    return factory.queryFn(args);
-  });
-  const context = {
-    requestedSessionId: 'session-retry',
-    runtimeSessionEpoch: 'epoch-retry',
-    runtimeSignature: 'sig-retry',
-    permissionMode: 'default',
-    options: { cwd: process.cwd() },
-  };
-  const first = __testing.acquireRuntime(context);
-  const second = __testing.acquireRuntime(context);
-  await assert.rejects(first, /startup failed/);
-  assert.equal((await second).closed, false);
-  assert.equal(factory.runtimes.length, 1);
-});
-
 test('active session runtime is not disposed by idle cleanup while a turn is executing', async () => {
   const nextDeferred = createDeferred();
   const enteredDeferred = createDeferred();
@@ -324,9 +416,6 @@ test('active session runtime is not disposed by idle cleanup while a turn is exe
 
   const turnPromise = __testing.executeTurn(runtime, context);
   await enteredDeferred.promise;
-  // executeTurn opens its turnSink only after the reader-quiescence gate, so
-  // wait for the sink before delivering more messages — anything the reader
-  // routes earlier is consumed inter-turn and never reaches the turn.
   await waitForTurnSink(runtime);
 
   await __testing.cleanupSessionRuntimes();
@@ -380,7 +469,6 @@ test('active anonymous runtime is not disposed by idle cleanup while a turn is e
 
   const turnPromise = __testing.executeTurn(runtime, context);
   await enteredDeferred.promise;
-  // See above: hold scripted deliveries until the turn sink exists.
   await waitForTurnSink(runtime);
 
   await __testing.cleanupAnonymousRuntimes();
@@ -393,15 +481,8 @@ test('active anonymous runtime is not disposed by idle cleanup while a turn is e
 });
 
 test('executeTurn refreshes lastUsedAt while processing query events', async () => {
-  // Gate the first scripted message on the turn sink: the perpetual reader
-  // calls next() as soon as the runtime is created, so an instantly-resolving
-  // step would be routed inter-turn before executeTurn opens its sink.
-  const gate = createDeferred();
   const factory = createSequencedQueryFactory([
-    async () => {
-      await gate.promise;
-      return { done: false, value: { type: 'assistant', message: { content: [{ type: 'text', text: 'partial' }] } } };
-    },
+    { done: false, value: { type: 'assistant', message: { content: [{ type: 'text', text: 'partial' }] } } },
     { done: false, value: { type: 'result', is_error: false } }
   ]);
   __testing.setQueryFn(factory.queryFn);
@@ -415,10 +496,7 @@ test('executeTurn refreshes lastUsedAt while processing query events', async () 
   const runtime = await __testing.acquireRuntime(context);
   runtime.lastUsedAt = 1;
 
-  const turnPromise = __testing.executeTurn(runtime, context);
-  await waitForTurnSink(runtime);
-  gate.resolve();
-  await turnPromise;
+  await __testing.executeTurn(runtime, context);
 
   assert.ok(runtime.lastUsedAt > 1);
 });
@@ -441,12 +519,9 @@ test('abortCurrentTurn still disposes an active runtime explicitly', async () =>
     message: 'abort me'
   }, false);
   const runtime = await __testing.acquireRuntime(context);
+  runtime.query.interrupt = async () => {};
   const turnPromise = __testing.executeTurn(runtime, context);
   await enteredDeferred.promise;
-  // Let executeTurn clear the quiescence gate and open its sink so abort's
-  // sink.fail('Turn aborted') is what settles the turn promise (otherwise the
-  // abort disposes the runtime first and the gate throws 'Runtime closed').
-  await waitForTurnSink(runtime);
 
   await __testing.abortCurrentTurn();
   nextDeferred.reject(new Error('runtime terminated'));

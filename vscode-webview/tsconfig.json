@@ -1,0 +1,14 @@
+{
+  "extends": "../webview/tsconfig.test.json",
+  "compilerOptions": {
+    "typeRoots": ["../webview/node_modules/@types", "../webview/node_modules"],
+    "paths": {
+      "react": ["../webview/node_modules/@types/react"],
+      "react-dom": ["../webview/node_modules/@types/react-dom"],
+      "react-dom/*": ["../webview/node_modules/@types/react-dom/*"],
+      "react/*": ["../webview/node_modules/@types/react/*"],
+      "*": ["../webview/node_modules/*"]
+    }
+  },
+  "include": ["*.ts", "*.tsx", "../webview/src/global.d.ts", "../webview/src/vite-env.d.ts"]
+}

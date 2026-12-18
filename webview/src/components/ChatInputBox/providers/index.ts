@@ -6,6 +6,7 @@ export {
 
 export {
   slashCommandProvider,
+  ompCommandProvider,
   commandToDropdownItem,
   setupSlashCommandsCallback,
   resetSlashCommandsState,
@@ -40,3 +41,8 @@ export {
   setupDollarCommandsCallback,
   resetDollarCommandsState,
 } from './dollarCommandProvider';
+
+export {
+  codexCommandProvider,
+  codexCommandToDropdownItem,
+} from './codexCommandProvider';

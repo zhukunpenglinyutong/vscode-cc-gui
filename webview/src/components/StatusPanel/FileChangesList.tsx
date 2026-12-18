@@ -3,13 +3,15 @@ import type React from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import type { FileChangeSummary } from '../../types';
-import { showEditableDiff, openFile } from '../../utils/bridge';
+import { openFile } from '../../utils/bridge';
 import FileIcon from './FileIcon';
 
 interface FileChangesListProps {
   fileChanges: FileChangeSummary[];
-  undoingFile: string | null;
+  allowReview?: boolean;
+  undoingFiles: Set<string>;
   isDiscardingAll: boolean;
+  onShowDiff: (fileChange: FileChangeSummary) => void;
   onUndoClick: (fileChange: FileChangeSummary) => void;
   onDiscardAllClick: () => void;
   onKeepAllClick: () => void;
@@ -17,6 +19,7 @@ interface FileChangesListProps {
 
 interface FileChangeRowProps {
   fileChange: FileChangeSummary;
+  allowReview: boolean;
   isUndoing: boolean;
   onOpen: (fileChange: FileChangeSummary) => void;
   onShowDiff: (fileChange: FileChangeSummary) => void;
@@ -24,7 +27,7 @@ interface FileChangeRowProps {
   t: TFunction;
 }
 
-const FileChangeRow = memo(({ fileChange, isUndoing, onOpen, onShowDiff, onUndo, t }: FileChangeRowProps) => {
+const FileChangeRow = memo(({ fileChange, allowReview, isUndoing, onOpen, onShowDiff, onUndo, t }: FileChangeRowProps) => {
   const status = String(fileChange.status || 'M');
   const statusClass = status === 'A' ? 'added' : 'modified';
 
@@ -32,7 +35,7 @@ const FileChangeRow = memo(({ fileChange, isUndoing, onOpen, onShowDiff, onUndo,
     onOpen(fileChange);
   }, [onOpen, fileChange]);
 
-  const handleOpenKeyDown = useCallback((event: React.KeyboardEvent<HTMLSpanElement>) => {
+  const handleOpenKeyDown = useCallback((event: React.KeyboardEvent<HTMLButtonElement>) => {
     if (event.key === 'Enter' || event.key === ' ') {
       event.preventDefault();
       onOpen(fileChange);
@@ -58,16 +61,15 @@ const FileChangeRow = memo(({ fileChange, isUndoing, onOpen, onShowDiff, onUndo,
       <FileIcon filePath={fileChange.filePath} />
 
       {/* File name — keyboard accessible since it acts as a button */}
-      <span
+      <button
+        type="button"
         className="file-change-name"
-        role="button"
-        tabIndex={0}
         onClick={handleOpen}
         onKeyDown={handleOpenKeyDown}
         title={fileChange.filePath}
       >
         {fileChange.fileName}
-      </span>
+      </button>
 
       {/* Multiple agents in this session edited the same file */}
       {fileChange.multiAgent === true && (
@@ -84,7 +86,7 @@ const FileChangeRow = memo(({ fileChange, isUndoing, onOpen, onShowDiff, onUndo,
         </span>
       )}
 
-      {/* Stats — net session baseline→current, not sum of ops */}
+      {/* Use net session stats when the ledger can reconstruct the baseline. */}
       {(fileChange.additions > 0 || fileChange.deletions > 0) && (
         <span className="file-change-stats">
           {fileChange.additions > 0 && <span className="additions">+{fileChange.additions}</span>}
@@ -93,10 +95,11 @@ const FileChangeRow = memo(({ fileChange, isUndoing, onOpen, onShowDiff, onUndo,
       )}
 
       {/* Actions */}
-      <div className="file-change-actions">
+      {allowReview && <div className="file-change-actions">
         <button
           className="file-change-action-btn diff-btn"
           onClick={handleShowDiff}
+          disabled={isUndoing}
           title={t('statusPanel.showDiff')}
         >
           <span className="codicon codicon-diff" />
@@ -113,7 +116,7 @@ const FileChangeRow = memo(({ fileChange, isUndoing, onOpen, onShowDiff, onUndo,
             <span className="codicon codicon-discard" />
           )}
         </button>
-      </div>
+      </div>}
     </div>
   );
 });
@@ -122,8 +125,10 @@ FileChangeRow.displayName = 'FileChangeRow';
 
 const FileChangesList = memo(({
   fileChanges,
-  undoingFile,
+  allowReview = !window.__ccguiPageState,
+  undoingFiles,
   isDiscardingAll,
+  onShowDiff,
   onUndoClick,
   onDiscardAllClick,
   onKeepAllClick,
@@ -134,29 +139,20 @@ const FileChangesList = memo(({
     openFile(fileChange.filePath, fileChange.lineStart, fileChange.lineEnd);
   }, []);
 
-  const handleShowDiff = useCallback((fileChange: FileChangeSummary) => {
-    const operations = fileChange.operations.map((op) => ({
-      oldString: op.oldString,
-      newString: op.newString,
-      replaceAll: op.replaceAll,
-    }));
-    // Use editable diff view for selective accept/reject of changes
-    const status = fileChange.status === 'A' ? 'A' : 'M';
-    showEditableDiff(fileChange.filePath, operations, status);
-  }, []);
-
   if (fileChanges.length === 0) {
     return <div className="status-panel-empty">{t('statusPanel.noFileChanges')}</div>;
   }
 
+  const hasPendingChanges = isDiscardingAll || fileChanges.some(file => undoingFiles.has(file.filePath));
+
   return (
     <div className="file-changes-container">
       {/* Batch action buttons */}
-      <div className="file-changes-actions-bar">
+      {allowReview && <div className="file-changes-actions-bar">
         <button
           className="file-changes-action-btn discard-all-btn"
           onClick={onDiscardAllClick}
-          disabled={isDiscardingAll}
+          disabled={hasPendingChanges}
           title={t('statusPanel.discardAll')}
         >
           {isDiscardingAll ? (
@@ -169,12 +165,13 @@ const FileChangesList = memo(({
         <button
           className="file-changes-action-btn keep-all-btn"
           onClick={onKeepAllClick}
+          disabled={hasPendingChanges}
           title={t('statusPanel.keepAll')}
         >
           <span className="codicon codicon-check-all" />
           <span>{t('statusPanel.keepAll')}</span>
         </button>
-      </div>
+      </div>}
 
       {/* File list */}
       <div className="file-changes-list">
@@ -182,9 +179,10 @@ const FileChangesList = memo(({
           <FileChangeRow
             key={fileChange.filePath}
             fileChange={fileChange}
-            isUndoing={undoingFile === fileChange.filePath}
+            allowReview={allowReview}
+            isUndoing={isDiscardingAll || undoingFiles.has(fileChange.filePath)}
             onOpen={handleOpenFile}
-            onShowDiff={handleShowDiff}
+            onShowDiff={onShowDiff}
             onUndo={onUndoClick}
             t={t}
           />

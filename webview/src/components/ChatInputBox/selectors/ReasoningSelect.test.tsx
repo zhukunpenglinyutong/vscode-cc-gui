@@ -1,5 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { writeClaudeModelMapping } from '../../../utils/claudeModelMapping';
 import { ReasoningSelect } from './ReasoningSelect';
 
 vi.mock('react-i18next', () => ({
@@ -9,7 +10,122 @@ vi.mock('react-i18next', () => ({
 }));
 
 describe('ReasoningSelect', () => {
-  it('shows xhigh and max for Claude Opus 4.7', () => {
+  beforeEach(() => localStorage.clear());
+  it('shows and selects effort for a cc-switch aggregate route', () => {
+    const onChange = vi.fn();
+    render(<ReasoningSelect value="high" onChange={onChange} currentProvider="claude" selectedModel="ccs-claude-provider-a--glm-pro[1M]" />);
+    fireEvent.click(screen.getByRole('button'));
+    expect(screen.getByText('Max')).toBeTruthy();
+    expect(screen.getByText('XHigh')).toBeTruthy();
+    fireEvent.click(screen.getByText('Low'));
+    expect(onChange).toHaveBeenCalledWith('low');
+  });
+
+  it.each(['glm-pro', 'claude-sonnet-5'])('shows and selects xhigh/max for direct/route mapping %s', (model) => {
+    writeClaudeModelMapping({ sonnet: model });
+    const onChange = vi.fn();
+    render(<ReasoningSelect value="high" onChange={onChange} currentProvider="claude" selectedModel="claude-sonnet-5" />);
+    fireEvent.click(screen.getByRole('button'));
+    fireEvent.click(screen.getByText('XHigh'));
+    fireEvent.click(screen.getByRole('button'));
+    fireEvent.click(screen.getByText('Max'));
+    expect(onChange).toHaveBeenCalledWith('xhigh');
+    expect(onChange).toHaveBeenCalledWith('max');
+  });
+  it('shows and selects max for Codex', () => {
+    const onChange = vi.fn();
+
+    render(
+      <ReasoningSelect
+        value={'xhigh'}
+        onChange={onChange}
+        currentProvider={'codex'}
+        selectedModel={'gpt-5.6-sol'}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button'));
+    fireEvent.click(screen.getByText('Max'));
+
+    expect(onChange).toHaveBeenCalledWith('max');
+  });
+
+  it('shows max for namespaced GPT-5.6 Codex models regardless of case', () => {
+    render(
+      <ReasoningSelect
+        value={'xhigh'}
+        onChange={vi.fn()}
+        currentProvider={'codex'}
+        selectedModel={'PPIO/PA/GPT-5.6-SOL'}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button'));
+
+    expect(screen.getByText('Max')).toBeTruthy();
+  });
+
+  it('keeps max hidden for Codex models that do not support it', () => {
+    render(
+      <ReasoningSelect
+        value={'xhigh'}
+        onChange={vi.fn()}
+        currentProvider={'codex'}
+        selectedModel={'gpt-5.5'}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button'));
+
+    expect(screen.queryByText('Max')).toBeNull();
+  });
+
+  it('keeps max hidden when the Codex model is unknown', () => {
+    render(
+      <ReasoningSelect
+        value={'xhigh'}
+        onChange={vi.fn()}
+        currentProvider={'codex'}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button'));
+
+    expect(screen.queryByText('Max')).toBeNull();
+  });
+
+  it('shows max for custom GPT-5.6 model suffixes', () => {
+    render(
+      <ReasoningSelect
+        value={'xhigh'}
+        onChange={vi.fn()}
+        currentProvider={'codex'}
+        selectedModel={'ppio/pa/gpt-5.6-sol-preview'}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button'));
+
+    expect(screen.getByText('Max')).toBeTruthy();
+  });
+
+  it('shows xhigh but not max for Grok CLI', () => {
+    render(
+      <ReasoningSelect
+        value="high"
+        onChange={vi.fn()}
+        currentProvider="grok"
+        selectedModel="grok-4.6"
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button'));
+
+    expect(screen.getByText('XHigh')).toBeTruthy();
+    expect(screen.queryByText('Max')).toBeNull();
+  });
+
+  it('shows xhigh and max for Claude Opus 4.8', () => {
     render(
       <ReasoningSelect
         value="high"
@@ -32,6 +148,22 @@ describe('ReasoningSelect', () => {
         onChange={vi.fn()}
         currentProvider="claude"
         selectedModel="claude-sonnet-4-6"
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button'));
+
+    expect(screen.queryByText('XHigh')).toBeNull();
+    expect(screen.getByText('Max')).toBeTruthy();
+  });
+
+  it('shows max but not xhigh for Claude Sonnet 5', () => {
+    render(
+      <ReasoningSelect
+        value="high"
+        onChange={vi.fn()}
+        currentProvider="claude"
+        selectedModel="claude-sonnet-5"
       />,
     );
 

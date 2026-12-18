@@ -58,7 +58,7 @@
 .back-button {
     background: transparent;
     border: none;
-    color: var(--text-tertiary);
+    color: var(--color-chat-bars-muted-text, var(--text-tertiary));
     cursor: pointer;
     font-size: 13px;
     padding: 4px 8px;
@@ -71,14 +71,14 @@
 }
 
 .back-button:hover {
-    background: var(--bg-hover);
-    color: var(--text-secondary);
+    background: var(--color-chat-bars-hover-bg, var(--bg-hover));
+    color: var(--color-chat-bars-text, var(--text-secondary));
 }
 
 .icon-button {
     background: transparent;
     border: none;
-    color: var(--text-tertiary);
+    color: var(--color-chat-bars-muted-text, var(--text-tertiary));
     width: 32px;
     height: 32px;
     border-radius: 4px;
@@ -91,9 +91,18 @@
     .tooltip-bottom-center(32px);
 }
 
-.icon-button:hover {
-    background: var(--bg-hover);
-    color: var(--text-secondary);
+.icon-button:not(:disabled):hover {
+    background: var(--color-chat-bars-hover-bg, var(--bg-hover));
+    color: var(--color-chat-bars-text, var(--text-secondary));
+}
+
+.icon-button:disabled {
+    cursor: default;
+}
+
+/* Dim only the icon so the hover tooltip stays readable */
+.icon-button:disabled .codicon {
+    opacity: 0.4;
 }
 
 .icon-button svg {
@@ -118,10 +127,6 @@
     font-weight: 600;
     font-size: 14px;
     padding-left: 8px;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    min-width: 0;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -130,7 +135,7 @@
 .session-title-edit-btn {
     background: transparent;
     border: none;
-    color: var(--text-tertiary);
+    color: var(--color-chat-bars-muted-text, var(--text-tertiary));
     cursor: pointer;
     font-size: 13px;
     padding: 4px;
@@ -156,6 +161,48 @@
 
 .session-title-wrapper:hover .session-title-edit-btn {
     opacity: 1;
+}
+
+/* AI regenerate-title button next to the session title */
+.session-title-regenerate-btn {
+    background: transparent;
+    border: none;
+    color: var(--color-chat-bars-muted-text, var(--text-tertiary));
+    cursor: pointer;
+    font-size: 13px;
+    padding: 4px;
+    border-radius: 4px;
+    transition: all 0.2s;
+    opacity: 0;
+    line-height: 1;
+    flex-shrink: 0;
+
+    .codicon {
+        font-size: 13px;
+    }
+
+    &:disabled {
+        cursor: default;
+    }
+
+    &:not(:disabled):hover {
+        background-color: var(--color-button-accent-hover-bg);
+        color: var(--accent-primary);
+    }
+
+    &:not(:disabled):active {
+        transform: scale(0.92);
+    }
+}
+
+.session-title-wrapper:hover .session-title-regenerate-btn {
+    opacity: 1;
+}
+
+/* Keep the spinner visible even without hovering the title */
+.session-title-regenerate-btn.is-loading {
+    opacity: 1;
+    color: #30d158;
 }
 
 /* Edit mode */

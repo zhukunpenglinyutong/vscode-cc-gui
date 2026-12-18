@@ -1,43 +1,76 @@
 /**
- * forceWebviewRepaint
+ * Coalesces legacy generic JCEF ghosting recovery behind the tokenized OSR pulse.
  *
- * Clears JCEF native-rendering ghosting on macOS by forcing a full-viewport
- * re-rasterization.
- *
- * Why this is needed: on macOS JCEF runs in native (windowed) rendering mode
- * (see JBCefBrowserFactory.determineOsrMode). In that mode Chromium's compositor
- * sometimes fails to invalidate the region a compositing-layer element occupied
- * after React unmounts it or its parent reflows — leaving stale pixels (ghosting).
- * Typical culprits: position:fixed/animated overlays (the changelog dialog) and
- * input-box header content that grows/shrinks (open-source banner, attachments).
- *
- * The fix reuses the zoom-nudge technique already proven in main.tsx `forceReapply`
- * ("Toggle inline zoom to ensure Chromium/JCEF re-applies scaling"), but applies it
- * unconditionally. The double requestAnimationFrame waits for React to finish the
- * unmount / reflow first, so the nudge erases the post-unmount viewport.
- *
- * @param _reason optional label for debugging; intentionally unused at runtime.
+ * A request may be scheduled before a Java pulse begins, so pulse ownership is
+ * checked again inside the actual timer/rAF callback. All inline-zoom writes are
+ * delegated to surfaceDamagePulse; this module only owns scheduling and callback
+ * coalescing.
  */
-export function forceWebviewRepaint(_reason?: string): void {
-  const app = document.getElementById('app');
-  if (!app) return;
+import {
+  performGenericSurfaceDamage,
+  runAfterSurfaceDamagePulse,
+} from './surfaceDamagePulse';
 
-  const appStyle = app.style as CSSStyleDeclaration & { zoom?: string };
-  // Restore target: align with the scale main.tsx maintains via --font-scale.
-  const expectedScale = getComputedStyle(document.documentElement)
-    .getPropertyValue('--font-scale')
-    .trim();
+let repaintScheduled = false;
+let pendingCallbacks: Array<() => void> = [];
 
-  // Wait for React to finish unmount/reflow, THEN nudge, so we erase post-unmount pixels.
+/** Damage the client's viewport without changing editor geometry, focus, or IME selection. */
+export function repaintRemoteWebview(): void {
+  if (document.getElementById('ccgui-remote-repaint')) return;
+  const overlay = document.createElement('div');
+  overlay.id = 'ccgui-remote-repaint';
+  overlay.setAttribute('aria-hidden', 'true');
+  overlay.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:2147483646;background:rgba(0,0,0,0.004)';
+  document.body.appendChild(overlay);
+  const remove = () => overlay.remove();
+  // The timer also releases the overlay if a backgrounded renderer suspends animation frames.
+  const fallback = window.setTimeout(remove, 150);
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    window.clearTimeout(fallback);
+    remove();
+  }));
+}
+
+export function forceWebviewRepaint(_reason?: string, onRepaint?: () => void): void {
+  if (onRepaint) {
+    pendingCallbacks.push(onRepaint);
+  }
+  if (repaintScheduled) return;
+  repaintScheduled = true;
+
+  let completed = false;
+  let fallbackId: number | undefined;
+  const repaint = () => {
+    if (completed) return;
+    if (runAfterSurfaceDamagePulse(repaint)) return;
+
+    const app = document.getElementById('app');
+    if (!app) {
+      completed = true;
+      repaintScheduled = false;
+      pendingCallbacks = [];
+      return;
+    }
+    const expectedScale = getComputedStyle(document.documentElement)
+      .getPropertyValue('--font-scale')
+      .trim();
+    if (!performGenericSurfaceDamage(app, expectedScale)) {
+      runAfterSurfaceDamagePulse(repaint);
+      return;
+    }
+
+    completed = true;
+    if (fallbackId !== undefined) window.clearTimeout(fallbackId);
+    repaintScheduled = false;
+    const callbacks = pendingCallbacks;
+    pendingCallbacks = [];
+    callbacks.forEach((callback) => callback());
+  };
+
+  // Keep the double-rAF path for post-React layout. The timer only schedules the
+  // generic mutation; the execution-time ownership check remains authoritative.
+  fallbackId = window.setTimeout(repaint, 50);
   requestAnimationFrame(() => {
-    requestAnimationFrame(() => {
-      const restore = expectedScale || appStyle.zoom || '1';
-      // Toggle inline zoom to force Chromium/JCEF to re-rasterize the whole viewport.
-      appStyle.zoom = '1';
-      void app.offsetHeight; // force synchronous layout
-      appStyle.zoom = restore;
-      // Let layout-dependent components recompute (mirrors main.tsx forceReapply).
-      window.dispatchEvent(new Event('resize'));
-    });
+    requestAnimationFrame(repaint);
   });
 }

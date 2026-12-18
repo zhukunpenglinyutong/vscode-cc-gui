@@ -4,7 +4,6 @@
  */
 import { sendMessage as openCodeSendMessage } from '../services/opencode/message-service.js';
 import { listModels as openCodeListModels } from '../services/opencode/models-service.js';
-import { applyOpenedFilesToCliMessage } from '../services/cli-opened-files.js';
 
 /**
  * Execute an OpenCode command.
@@ -22,17 +21,24 @@ export async function handleOpenCodeCommand(command, args, stdinData) {
           cwd,
           model,
           reasoningEffort,
-          openedFiles,
+          attachments,
+          thinking,
+          permissionMode,
         } = stdinData;
         await openCodeSendMessage(
-          applyOpenedFilesToCliMessage(message, openedFiles || null),
+          message,
           sessionId || '',
           cwd || '',
           model || '',
-          reasoningEffort || ''
+          reasoningEffort || '',
+          attachments || [],
+          // Plugin "always thinking" toggle; absent = true (matches the
+          // Claude daemon's resolveThinkingTokens default).
+          thinking !== false,
+          permissionMode || ''
         );
       } else {
-        await openCodeSendMessage(args[0], args[1], args[2], args[3], args[4]);
+        await openCodeSendMessage(args[0], args[1], args[2], args[3], args[4], []);
       }
       break;
     }

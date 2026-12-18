@@ -4,8 +4,8 @@
  */
 
 import fs from 'fs';
-import { resolve, join, dirname } from 'path';
-import { fileURLToPath } from 'url';
+import { resolve, join, dirname, isAbsolute, normalize, parse, sep } from 'path';
+import { fileURLToPath, pathToFileURL } from 'url';
 import { homedir, tmpdir, platform } from 'os';
 
 // Cache the resolved home directory path to avoid redundant computation
@@ -38,6 +38,34 @@ export function getRealHomeDir() {
 }
 
 /**
+ * Whether the module identified by selfUrl is the process entry script.
+ *
+ * The naive `import.meta.url === pathToFileURL(process.argv[1]).href` breaks
+ * when the entry path crosses a Windows junction/symlink: Node resolves the
+ * entry module's URL through realpath, while process.argv[1] keeps the path
+ * as given by the launcher (e.g. JetBrains configs migrated to another drive
+ * via an AppData\Roaming junction - the launcher passes C:\...\Roaming\...,
+ * import.meta.url reports D:\RoamingData\...). The mismatch made service
+ * scripts exit silently and their Java callers fail with broken pipes.
+ * Realpath both sides (falling back to the raw values) before comparing.
+ * @param {string} selfUrl - The caller's own import.meta.url
+ * @returns {boolean} True when the caller module is the entry script
+ */
+export function isMainEntryModule(selfUrl) {
+  if (!process.argv[1] || !selfUrl) {
+    return false;
+  }
+  try {
+    const entryHref = pathToFileURL(fs.realpathSync(process.argv[1])).href;
+    const selfHref = pathToFileURL(fs.realpathSync(fileURLToPath(selfUrl))).href;
+    return normalizePathForComparison(entryHref) === normalizePathForComparison(selfHref);
+  } catch {
+    // Unresolvable paths cannot be proven equal; stay on the safe (non-entry) side
+    return false;
+  }
+}
+
+/**
  * Get the .codemoss configuration directory path.
  * @returns {string} The ~/.codemoss directory path
  */
@@ -46,19 +74,75 @@ export function getCodemossDir() {
 }
 
 /**
+ * The directory named by CLAUDE_CONFIG_DIR, or null when the variable is unset or blank.
+ * @returns {string|null}
+ */
+function configDirOverride() {
+  const override = process.env.CLAUDE_CONFIG_DIR;
+  return typeof override === 'string' && override.trim() ? resolve(override.trim()) : null;
+}
+
+/**
  * Get the .claude configuration directory path.
  * @returns {string} The ~/.claude directory path
  */
 export function getClaudeDir() {
-  return join(getRealHomeDir(), '.claude');
+  return configDirOverride() ?? join(getRealHomeDir(), '.claude');
+}
+
+/**
+ * Path of the settings.json the plugin itself writes for managed providers: settings.json inside
+ * the Claude config directory (~/.claude by default, CLAUDE_CONFIG_DIR when set). The Java side
+ * (ClaudeSettingsManager) writes the same file, because it resolves the directory the same way and
+ * hands it to this process through CLAUDE_CONFIG_DIR.
+ * @returns {string}
+ */
+export function getPluginClaudeSettingsPath() {
+  return join(getClaudeDir(), 'settings.json');
+}
+
+/**
+ * Path of the Claude CLI's global state file (.claude.json: account, MCP servers, project trust).
+ * It sits in the home directory by default and moves into CLAUDE_CONFIG_DIR when that is set.
+ * @returns {string}
+ */
+export function getClaudeJsonPath() {
+  const override = configDirOverride();
+  return override ? join(override, '.claude.json') : join(getRealHomeDir(), '.claude.json');
+}
+
+/**
+ * Settings path as shown to the user: the familiar ~/.claude/settings.json by default, the real path
+ * when CLAUDE_CONFIG_DIR points elsewhere.
+ * @returns {string}
+ */
+export function getClaudeSettingsDisplayPath() {
+  return configDirOverride() ? getPluginClaudeSettingsPath() : '~/.claude/settings.json';
 }
 
 const CLAUDE_SESSION_ID_PATTERN = /^[A-Za-z0-9._-]+$/;
+
+function encodeClaudeProjectKey(projectPath) {
+  return projectPath.replace(/[^a-zA-Z0-9]/g, '-');
+}
+
+function getLegacyClaudeProjectKey(projectPath) {
+  if (!projectPath || typeof projectPath !== 'string') {
+    return '';
+  }
+  return encodeClaudeProjectKey(projectPath);
+}
 
 /**
  * Convert a project path into the directory key used under ~/.claude/projects.
  * Claude Code replaces every non-alphanumeric character with a hyphen and does
  * not truncate long keys.
+ *
+ * The Claude CLI derives the storage key from realpathSync(process.cwd()), so a
+ * session started via a symlinked project path is stored under the physical
+ * path's key. Realpath the input here to match; fall back to the raw encoding
+ * when the path cannot be resolved (nonexistent/inaccessible), which keeps the
+ * previous behavior for ghost paths.
  * @param {string} projectPath
  * @returns {string}
  */
@@ -66,7 +150,30 @@ export function getClaudeProjectKey(projectPath) {
   if (!projectPath || typeof projectPath !== 'string') {
     return '';
   }
-  return projectPath.replace(/[^a-zA-Z0-9]/g, '-');
+  let resolved = projectPath;
+  try {
+    resolved = fs.realpathSync(projectPath);
+  } catch {
+    // Path does not exist or is inaccessible: encode the raw path as before
+  }
+  return encodeClaudeProjectKey(resolved);
+}
+
+/**
+ * Resolve the canonical and legacy Claude session file paths.
+ * The legacy path keeps sessions written before symlink-aware keying readable.
+ * @param {string} sessionId
+ * @param {string|null} cwd
+ * @returns {string[]}
+ */
+export function getClaudeProjectSessionFileCandidates(sessionId, cwd = null) {
+  if (typeof sessionId !== 'string' || !CLAUDE_SESSION_ID_PATTERN.test(sessionId)) {
+    throw new Error('Invalid session ID');
+  }
+  const projectsDir = join(getClaudeDir(), 'projects');
+  const projectPath = cwd || process.cwd();
+  const keys = [getClaudeProjectKey(projectPath), getLegacyClaudeProjectKey(projectPath)];
+  return [...new Set(keys)].map((projectKey) => join(projectsDir, projectKey, `${sessionId}.jsonl`));
 }
 
 /**
@@ -76,12 +183,18 @@ export function getClaudeProjectKey(projectPath) {
  * @returns {string}
  */
 export function getClaudeProjectSessionFilePath(sessionId, cwd = null) {
-  if (typeof sessionId !== 'string' || !CLAUDE_SESSION_ID_PATTERN.test(sessionId)) {
-    throw new Error('Invalid session ID');
-  }
-  const projectsDir = join(getClaudeDir(), 'projects');
-  const projectKey = getClaudeProjectKey(cwd || process.cwd());
-  return join(projectsDir, projectKey, `${sessionId}.jsonl`);
+  return getClaudeProjectSessionFileCandidates(sessionId, cwd)[0];
+}
+
+/**
+ * Resolve the existing Claude session file, preferring the canonical path.
+ * @param {string} sessionId
+ * @param {string|null} cwd
+ * @returns {string}
+ */
+export function getExistingClaudeProjectSessionFilePath(sessionId, cwd = null) {
+  const candidates = getClaudeProjectSessionFileCandidates(sessionId, cwd);
+  return candidates.find((candidate) => fs.existsSync(candidate)) || candidates[0];
 }
 
 /**
@@ -104,6 +217,22 @@ export function getManagedSettingsPath() {
 }
 
 /**
+ * Normalize absolute paths for temp matching while preserving filename case for rewrites.
+ * Ignore filesystem roots so a temp setting cannot cover a whole drive or share.
+ */
+export function normalizeTempPath(pathValue) {
+  if (typeof pathValue !== 'string' || !isAbsolute(pathValue)) return '';
+  const normalized = normalize(pathValue);
+  if (normalized === parse(normalized).root) return '';
+  return normalized.endsWith(sep) ? normalized.slice(0, -1) : normalized;
+}
+
+function normalizeTempPrefix(pathValue) {
+  const normalized = normalizeTempPath(pathValue);
+  return process.platform === 'win32' ? normalizePathForComparison(normalized) : normalized;
+}
+
+/**
  * Get the list of system temporary directory prefixes
  * Supports Windows, macOS, and Linux
  */
@@ -113,25 +242,24 @@ export function getTempPathPrefixes() {
   // 1. Get the system temp directory via os.tmpdir()
   const systemTempDir = tmpdir();
   if (systemTempDir) {
-    prefixes.push(normalizePathForComparison(systemTempDir));
+    prefixes.push(normalizeTempPrefix(systemTempDir));
   }
 
   // 2. Windows-specific environment variables
   if (process.platform === 'win32') {
-    const winTempVars = ['TEMP', 'TMP', 'LOCALAPPDATA'];
-    for (const varName of winTempVars) {
+    for (const varName of ['TEMP', 'TMP']) {
       const value = process.env[varName];
       if (value) {
-        prefixes.push(normalizePathForComparison(value));
-        // Windows Temp is typically at LOCALAPPDATA\Temp
-        if (varName === 'LOCALAPPDATA') {
-          prefixes.push(normalizePathForComparison(join(value, 'Temp')));
-        }
+        prefixes.push(normalizeTempPrefix(value));
       }
     }
+    // Windows Temp is typically at LOCALAPPDATA\Temp
+    if (process.env.LOCALAPPDATA) {
+      prefixes.push(normalizeTempPrefix(join(process.env.LOCALAPPDATA, 'Temp')));
+    }
     // Default Windows temp paths
-    prefixes.push('c:\\windows\\temp');
-    prefixes.push('c:\\temp');
+    prefixes.push('c:/windows/temp');
+    prefixes.push('c:/temp');
   } else {
     // Unix/macOS temp path prefixes
     prefixes.push('/tmp');
@@ -140,12 +268,12 @@ export function getTempPathPrefixes() {
 
     // Environment variables
     if (process.env.TMPDIR) {
-      prefixes.push(normalizePathForComparison(process.env.TMPDIR));
+      prefixes.push(normalizeTempPrefix(process.env.TMPDIR));
     }
   }
 
   // Deduplicate
-  return [...new Set(prefixes)];
+  return [...new Set(prefixes.filter(Boolean))];
 }
 
 /**
@@ -184,16 +312,11 @@ export function sanitizePath(candidate) {
  * @returns {boolean}
  */
 export function isTempDirectory(pathValue) {
-  if (!pathValue) return false;
-
-  const normalizedPath = normalizePathForComparison(pathValue);
-  const tempPrefixes = getTempPathPrefixes();
-
-  return tempPrefixes.some(tempPath => {
-    if (!tempPath) return false;
-    return normalizedPath.startsWith(tempPath) ||
-           normalizedPath === tempPath;
-  });
+  const normalizedPath = normalizeTempPrefix(pathValue);
+  if (!normalizedPath) return false;
+  return getTempPathPrefixes().some(prefix =>
+    normalizedPath === prefix || normalizedPath.startsWith(prefix + '/')
+  );
 }
 
 // Cache the resolved ai-bridge install directory path.
@@ -259,7 +382,7 @@ export function selectWorkingDirectory(requestedCwd) {
   candidates.push(process.cwd());
   candidates.push(getRealHomeDir());
 
-  console.log('[DEBUG] selectWorkingDirectory candidates:', JSON.stringify(candidates));
+  console.error('[DEBUG] selectWorkingDirectory candidates:', JSON.stringify(candidates));
 
   for (const candidate of candidates) {
     const normalized = sanitizePath(candidate);
@@ -271,33 +394,33 @@ export function selectWorkingDirectory(requestedCwd) {
     // here and make the SDK persist sessions under
     // ~/.claude/projects/<sanitized-bridge-dir>/, hiding every project's history.
     if (isBridgeDirectory(normalized)) {
-      console.log('[DEBUG] Skipping ai-bridge directory candidate:', normalized);
+      console.error('[DEBUG] Skipping ai-bridge directory candidate:', normalized);
       continue;
     }
 
     if (isTempDirectory(normalized) && envProjectPath) {
-      console.log('[DEBUG] Skipping temp directory candidate:', normalized);
+      console.error('[DEBUG] Skipping temp directory candidate:', normalized);
       continue;
     }
 
     try {
       const stats = fs.statSync(normalized);
       if (stats.isDirectory()) {
-        console.log('[DEBUG] selectWorkingDirectory resolved:', normalized);
+        console.error('[DEBUG] selectWorkingDirectory resolved:', normalized);
         return normalized;
       }
     } catch {
       // Ignore invalid candidates
-      console.log('[DEBUG] Candidate is invalid:', normalized);
+      console.error('[DEBUG] Candidate is invalid:', normalized);
     }
   }
 
-  console.log('[DEBUG] selectWorkingDirectory fallback triggered');
+  console.error('[DEBUG] selectWorkingDirectory fallback triggered');
   // Guard: reject the bridge dir even from IDEA_PROJECT_PATH (e.g. when the user
   // is developing the bridge itself). The home dir is always a safe fallback.
   const fallback = envProjectPath || getRealHomeDir();
   if (isBridgeDirectory(fallback)) {
-    console.log('[DEBUG] Fallback env path is bridge dir, using home dir instead');
+    console.error('[DEBUG] Fallback env path is bridge dir, using home dir instead');
     return getRealHomeDir();
   }
   return fallback;

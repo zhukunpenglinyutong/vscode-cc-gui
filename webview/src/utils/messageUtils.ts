@@ -1,5 +1,6 @@
 import type { TFunction } from 'i18next';
-import type { ClaudeContentBlock, ClaudeMessage, ClaudeRawMessage, CompactSummaryMetadata } from '../types';
+import { shouldRevealThinking } from './thinkingVisibility';
+import type { ClaudeContentBlock, ClaudeContentOrResultBlock, ClaudeMessage, ClaudeRawMessage, CompactNotificationItem } from '../types';
 import { isCompactSummaryMetadata } from '../types';
 import {
   containsAnyTag,
@@ -13,14 +14,13 @@ import {
   isSyntheticToolMessageContent,
   HIDDEN_OUTPUT_TAGS,
   INTERNAL_METADATA_TAGS,
-  stripInjectedContextTags,
   MESSAGE_TYPES,
   ORIGIN_KINDS,
   type LocalizeMessageFn,
 } from './contentBlockNormalize';
-import type { CompactNotificationItem } from '../types';
 import { MESSAGE_MERGE_CACHE_LIMIT } from './messageMergeCache';
 import { clearStaleStreamEndedMarker, hasRecentlyEndedTurnId } from './streamMarkers';
+import { stripDesktopAttachmentEnvelope } from './desktopAttachmentEnvelope';
 
 // ---------------------------------------------------------------------------
 // Re-exports — keep messageUtils.ts as the public barrel so existing imports
@@ -40,6 +40,7 @@ export {
   formatCommandForResubmit,
   hasTaskNotificationTag,
   formatTaskNotificationForDisplay,
+  createTaskNotificationBlock,
   extractCommandMessageContent,
   isSyntheticToolMessageContent,
   normalizeBlocks,
@@ -52,9 +53,135 @@ export type { LocalizeMessageFn } from './contentBlockNormalize';
  */
 export function getMessageKey(message: ClaudeMessage, index: number): string {
   const rawObj = typeof message.raw === 'object' ? message.raw as Record<string, unknown> : null;
-  if (rawObj?.uuid) return rawObj.uuid as string;
-  if (message.__turnId !== undefined) return `turn-${message.__turnId}-${index}`;
+  if (typeof rawObj?.uuid === 'string' && rawObj.uuid) return rawObj.uuid;
+  if (message.__turnId !== undefined) return `turn-${message.__turnId}`;
   return message.timestamp ? `${message.type}-${message.timestamp}` : `${message.type}-${index}`;
+}
+
+interface MessageKeyRecord {
+  message: ClaudeMessage;
+  key: string;
+  aliases: string[];
+}
+
+export interface MessageKeySnapshot {
+  scope: string;
+  keys: string[];
+  records: MessageKeyRecord[];
+}
+
+function getMessageKeyAliases(message: ClaudeMessage): string[] {
+  const aliases: string[] = [];
+  const rawObj = typeof message.raw === 'object' && message.raw !== null
+    ? message.raw as Record<string, unknown>
+    : null;
+  if (typeof rawObj?.uuid === 'string' && rawObj.uuid) aliases.push(`uuid:${rawObj.uuid}`);
+  if (typeof message.__turnId === 'number') aliases.push(`turn:${message.__turnId}`);
+  if (typeof message.id === 'string' && message.id) aliases.push(`id:${message.id}`);
+  if (message.timestamp !== undefined && message.timestamp !== null && message.timestamp !== '') {
+    aliases.push(`timestamp:${message.type}:${message.timestamp}`);
+  }
+  return aliases;
+}
+
+// On a streaming edit each unchanged prefix row already owns its exact
+// identity match. Only the final record is still available for alias matching.
+function reconcileTailEdit(
+  messages: ClaudeMessage[],
+  previous: MessageKeySnapshot,
+): MessageKeySnapshot | undefined {
+  if (messages.length !== previous.records.length) return;
+  const last = messages.length - 1;
+  for (let i = 0; i < last; i++) {
+    if (messages[i] !== previous.records[i].message) return;
+  }
+  if (last < 0 || messages[last] === previous.records[last].message) return previous;
+  const old = previous.records[last];
+  const aliases = getMessageKeyAliases(messages[last]);
+  if (!aliases.some(alias => old.aliases.includes(alias))) return;
+  const records = previous.records.slice();
+  records[last] = { message: messages[last], key: old.key, aliases };
+  return { ...previous, records };
+}
+
+/**
+ * Reconcile one unique message key per array item while retaining keys across
+ * streaming identity enrichment and history prepends. The returned snapshot is
+ * shared by MessageList and TurnDirectory so DOM registration and anchor
+ * navigation always use the same identifiers.
+ */
+export function reconcileMessageKeys(
+  messages: ClaudeMessage[],
+  previous: MessageKeySnapshot | undefined,
+  scope: string,
+): MessageKeySnapshot {
+  const reusablePrevious = previous?.scope === scope ? previous : undefined;
+  if (reusablePrevious) {
+    const updated = reconcileTailEdit(messages, reusablePrevious);
+    if (updated) return updated;
+  }
+  const records: MessageKeyRecord[] = messages.map((message) => ({
+    message,
+    key: '',
+    aliases: getMessageKeyAliases(message),
+  }));
+  const usedPreviousRecords = new Set<MessageKeyRecord>();
+  const usedKeys = new Set<string>();
+
+  if (reusablePrevious) {
+    const previousByMessage = new Map<ClaudeMessage, MessageKeyRecord[]>();
+    for (const record of reusablePrevious.records) {
+      const candidates = previousByMessage.get(record.message) ?? [];
+      candidates.push(record);
+      previousByMessage.set(record.message, candidates);
+    }
+    for (const record of records) {
+      const matched = previousByMessage.get(record.message)
+        ?.find((candidate) => !usedPreviousRecords.has(candidate));
+      if (!matched) continue;
+      record.key = matched.key;
+      usedPreviousRecords.add(matched);
+      usedKeys.add(matched.key);
+    }
+
+    const previousByAlias = new Map<string, MessageKeyRecord[]>();
+    for (const record of reusablePrevious.records) {
+      if (usedPreviousRecords.has(record)) continue;
+      for (const alias of record.aliases) {
+        const candidates = previousByAlias.get(alias) ?? [];
+        candidates.push(record);
+        previousByAlias.set(alias, candidates);
+      }
+    }
+    for (const aliasPrefix of ['uuid:', 'turn:', 'id:', 'timestamp:']) {
+      for (const record of records) {
+        if (record.key) continue;
+        const aliases = record.aliases.filter((alias) => alias.startsWith(aliasPrefix));
+        const matched = aliases
+          .flatMap((alias) => previousByAlias.get(alias) ?? [])
+          .find((candidate) => !usedPreviousRecords.has(candidate));
+        if (!matched) continue;
+        record.key = matched.key;
+        usedPreviousRecords.add(matched);
+        usedKeys.add(matched.key);
+      }
+    }
+  }
+
+  records.forEach((record, index) => {
+    if (record.key) return;
+    const base = `${scope}:${getMessageKey(record.message, index)}`;
+    let key = base;
+    let occurrence = 1;
+    while (usedKeys.has(key)) {
+      key = `${base}-${occurrence}`;
+      occurrence += 1;
+    }
+    record.key = key;
+    usedKeys.add(key);
+  });
+
+  return { scope, keys: records.map((record) => record.key), records };
 }
 
 // ---------------------------------------------------------------------------
@@ -87,33 +214,14 @@ export function hasNonHumanOrigin(message: ClaudeMessage): boolean {
   return raw.origin.kind !== ORIGIN_KINDS.HUMAN;
 }
 
-/**
- * Extract all text strings from a raw message's content (handles various structures).
- * Shared helper to avoid duplicating traversal logic.
- */
-function extractTextsFromRaw(raw: ClaudeRawMessage | string | undefined): string[] {
-  if (!raw || typeof raw !== 'object') return [];
-  const texts: string[] = [];
-  const extractFromContent = (content: unknown) => {
-    if (typeof content === 'string') {
-      texts.push(content);
-    } else if (Array.isArray(content)) {
-      for (const block of content) {
-        if (block && typeof block === 'object') {
-          const b = block as Record<string, unknown>;
-          if (b.type === 'text' && typeof b.text === 'string') {
-            texts.push(b.text);
-          }
-        }
-      }
-    }
-  };
-  const rawObj = raw as Record<string, unknown>;
-  extractFromContent(rawObj.content);
-  if (rawObj.message && typeof rawObj.message === 'object') {
-    extractFromContent((rawObj.message as Record<string, unknown>).content);
-  }
-  return texts;
+// Command and task markers can occur in either payload, including when both
+// are present. Check individual blocks so tags cannot span block boundaries.
+function someRawText(raw: ClaudeMessage['raw'], matches: (text: string) => boolean): boolean {
+  if (!raw || typeof raw !== 'object') return false;
+  const contains = (content: ClaudeRawMessage['content']) =>
+    typeof content === 'string' ? matches(content) : Array.isArray(content)
+      && content.some(block => block?.type === 'text' && typeof block.text === 'string' && matches(block.text));
+  return contains(raw.content) || contains(raw.message?.content);
 }
 
 /**
@@ -124,15 +232,14 @@ export function isTaskNotificationOnlyMessage(message: ClaudeMessage): boolean {
   if (message.type !== 'user') return false;
 
   // Check raw content structures for task-notification tag
-  const rawTexts = extractTextsFromRaw(message.raw);
-  if (rawTexts.some(hasTaskNotificationTag)) return true;
+  if (someRawText(message.raw, hasTaskNotificationTag)) return true;
 
   // Fallback: check message.content (may differ from raw when set independently)
   return typeof message.content === 'string' && hasTaskNotificationTag(message.content);
 }
 
 // ---------------------------------------------------------------------------
-// Compact notification detection and grouping
+// Compact commands and summary metadata
 // ---------------------------------------------------------------------------
 
 /**
@@ -143,82 +250,91 @@ export function isTaskNotificationOnlyMessage(message: ClaudeMessage): boolean {
  */
 export function isCompactCommandMessage(message: ClaudeMessage): boolean {
   if (message.type !== MESSAGE_TYPES.USER) return false;
-  const texts = extractTextsFromRaw(message.raw);
-  return texts.some(t => t.includes('<command-name>/compact</command-name>'));
+  return someRawText(message.raw, text => text.includes('<command-name>/compact</command-name>'));
 }
 
 /**
- * Check if a message is a compact stdout message (contains <local-command-stdout>).
+ * Check if a message is a compact-boundary system line. The CLI writes the real
+ * compaction metadata ({ trigger, preTokens, postTokens, durationMs, … }) on a
+ * separate `type: 'system', subtype: 'compact_boundary'` JSONL line, NOT on the
+ * compact-summary user line itself.
  */
-export function isCompactStdoutMessage(message: ClaudeMessage): boolean {
-  if (message.type !== MESSAGE_TYPES.USER) return false;
-  const texts = extractTextsFromRaw(message.raw);
-  return texts.some(t => t.includes('<local-command-stdout>'));
+export function isCompactBoundaryMessage(message: ClaudeMessage): boolean {
+  const raw = message.raw;
+  if (!raw || typeof raw !== 'object') return false;
+  const rawObj = raw as Record<string, unknown>;
+  const type = message.type === 'system' || rawObj.type === 'system';
+  return type && rawObj.subtype === 'compact_boundary';
 }
 
 /**
- * Check if a message is compact-related (command, stdout, or summary).
+ * Pair each compact-boundary system line with the compact-summary user line that
+ * follows it: attach its `compactMetadata` to the summary message's raw (so the
+ * CompactSummaryBlock can render the stats subtitle) and drop the boundary line
+ * itself (it is a metadata carrier, not user-visible content).
+ * Returns the input array unchanged when no boundary lines are present.
  */
-export function isCompactRelatedMessage(message: ClaudeMessage): boolean {
-  if (message.type !== MESSAGE_TYPES.USER) return false;
-  if (isCompactCommandMessage(message) || isCompactStdoutMessage(message)) return true;
-  // Also check isCompactSummary flag on raw
-  if (message.raw && typeof message.raw === 'object' && 'isCompactSummary' in message.raw && message.raw.isCompactSummary) {
-    return true;
-  }
-  return false;
-}
+export function attachCompactBoundaryMetadata(
+  messages: ClaudeMessage[],
+  cache?: WeakMap<ClaudeMessage, ClaudeMessage>,
+): ClaudeMessage[] {
+  if (!messages.some(isCompactBoundaryMessage)) return messages;
 
-const COMPACT_STDOUT_REGEX = /<local-command-stdout>([\s\S]*?)<\/local-command-stdout>/;
+  const result: ClaudeMessage[] = [];
+  let pendingMetadata: unknown = null;
 
-/**
- * Extract compact notification items from a group of messages.
- */
-export function extractCompactItems(group: ClaudeMessage[]): CompactNotificationItem[] {
-  return group.flatMap(msg => {
-    const texts = extractTextsFromRaw(msg.raw);
-    return texts.flatMap(text => {
-      const match = COMPACT_STDOUT_REGEX.exec(text);
-      return match?.[1] ? [{ type: 'stdout' as const, text: match[1].trim() }] : [];
-    });
-  });
-}
-
-/**
- * Build a compact_notification message from a group of compact-related messages.
- * Returns null if no command message is found in the group.
- */
-export function buildCompactNotification(group: ClaudeMessage[]): ClaudeMessage | null {
-  if (group.length === 0) return null;
-
-  // Find the command message as primary
-  const commandMsg = group.find(m => isCompactCommandMessage(m));
-  if (!commandMsg) return null;
-
-  let headerText = '/compact';
-  const commandTexts = extractTextsFromRaw(commandMsg.raw);
-  for (const text of commandTexts) {
-    const display = formatCommandForDisplay(text);
-    if (display) {
-      headerText = display;
-      break;
+  for (const message of messages) {
+    if (isCompactBoundaryMessage(message)) {
+      const rawObj = message.raw as Record<string, unknown>;
+      const meta = rawObj.compactMetadata;
+      // A newer boundary without stats must supersede an older unpaired one.
+      pendingMetadata = isCompactSummaryMetadata(meta) ? meta : null;
+      continue; // boundary line carries no user-visible content
     }
+
+    if (pendingMetadata && message.raw && typeof message.raw === 'object' && message.raw.isCompactSummary) {
+      // Prepending history can pair a different boundary with the same summary.
+      const cached = cache?.get(message);
+      if (message.raw.compactMetadata) {
+        result.push(message);
+      } else if (typeof cached?.raw === 'object' && cached.raw?.compactMetadata === pendingMetadata) {
+        result.push(cached);
+      } else {
+        const paired = { ...message, raw: { ...message.raw, compactMetadata: pendingMetadata } };
+        cache?.set(message, paired);
+        result.push(paired);
+      }
+      pendingMetadata = null;
+      continue;
+    }
+
+    result.push(message);
   }
 
-  // Collect stdout items from the group
-  const items = extractCompactItems(group);
+  return result;
+}
 
-  // Preserve timestamp from first message for ordering
-  const timestamp = commandMsg.timestamp || group[0].timestamp;
+function joinTextBlocks(blocks: ClaudeContentOrResultBlock[], purpose: 'message' | 'summary' = 'message'): string {
+  const parts: string[] = [];
+  for (const block of blocks) {
+    // Legacy summaries treat false and zero from malformed history as missing prose.
+    if (block?.type === 'text') parts.push(purpose === 'summary' ? block.text || '' : block.text ?? '');
+  }
+  return parts.join('\n');
+}
 
-  return {
-    type: MESSAGE_TYPES.COMPACT_NOTIFICATION,
-    content: headerText,
-    timestamp,
-    raw: {
-      compactItems: items,
-    },
-  };
+// Flat content wins even when empty. Nested strings are checked for command
+// tags but are rendered by normalizeBlocks, not used as display text here.
+function readMessageText(message: ClaudeMessage, purpose: 'display' | 'tags'): string | undefined {
+  if (message.content) return message.content;
+  const raw = message.raw;
+  if (!raw) return undefined;
+  if (typeof raw === 'string') return raw;
+  if (typeof raw.content === 'string') return raw.content;
+  if (Array.isArray(raw.content)) return joinTextBlocks(raw.content);
+  const nested = raw.message?.content;
+  if (Array.isArray(nested)) return joinTextBlocks(nested);
+  return purpose === 'tags' && typeof nested === 'string' ? nested : undefined;
 }
 
 /**
@@ -229,38 +345,8 @@ export function getMessageText(
   localizeMessage: LocalizeMessageFn,
   t: TFunction
 ): string {
-  let text = '';
-
-  if (message.content) {
-    text = message.content;
-  } else {
-    const raw = message.raw;
-    if (!raw) {
-      return `(${t('chat.emptyMessage')})`;
-    }
-    if (typeof raw === 'string') {
-      text = raw;
-    } else if (typeof raw.content === 'string') {
-      text = raw.content;
-    } else if (Array.isArray(raw.content)) {
-      text = raw.content
-        .filter((block) => block && block.type === 'text')
-        .map((block) => block.text ?? '')
-        .join('\n');
-    } else if (raw.message?.content && Array.isArray(raw.message.content)) {
-      text = raw.message.content
-        .filter((block) => block && block.type === 'text')
-        .map((block) => block.text ?? '')
-        .join('\n');
-    } else {
-      return `(${t('chat.emptyMessage')})`;
-    }
-  }
-
-  // Apply localization
-  if (message.type === 'user') {
-    text = stripInjectedContextTags(text);
-  }
+  const text = readMessageText(message, 'display');
+  if (text === undefined) return `(${t('chat.emptyMessage')})`;
   let result = localizeMessage(text);
 
   // Format <command-message> content using formatCommandForDisplay
@@ -283,7 +369,7 @@ export function getMessageText(
     }
   }
 
-  return result;
+  return message.type === 'user' ? stripDesktopAttachmentEnvelope(result) : result;
 }
 
 /**
@@ -295,101 +381,37 @@ export function shouldShowMessage(
   normalizeBlocksFn: (raw?: ClaudeRawMessage | string) => ClaudeContentBlock[] | null,
   t: TFunction
 ): boolean {
-  // Filter isMeta messages (like "Caveat: The messages below were generated...")
-  // CLI: isMeta messages are hidden in normal transcript (except channel messages)
-  if (message.raw && typeof message.raw === 'object' && 'isMeta' in message.raw && message.raw.isMeta === true) {
-    return false;
-  }
+  const raw = typeof message.raw === 'object' ? message.raw : undefined;
+  if (raw?.isMeta === true || raw?.toolUseResult || raw?.isCompactSummary) return false;
 
-  // Note: origin.kind filtering is ONLY for title extraction (extractTitleText, sessionTitle),
-  // NOT for hiding messages in the main chat. CLI displays these messages with different formats.
-  // See CLI's wrapCommandText() and isVisibleInTranscript() functions.
-
-  // Filter toolUseResult and isCompactSummary messages (CLI filters these in extractTitleText)
-  if (message.raw && typeof message.raw === 'object') {
-    if ('toolUseResult' in message.raw && message.raw.toolUseResult) {
+  const rawText = readMessageText(message, 'tags');
+  if (rawText) {
+    // A displayable command takes priority over the command metadata it carries.
+    if (hasCommandMessageTag(rawText)) return true;
+    // Assistant prose can include examples of these tags.
+    if (message.type === 'user'
+      && (containsAnyTag(rawText, HIDDEN_OUTPUT_TAGS) || containsAnyTag(rawText, INTERNAL_METADATA_TAGS))) {
       return false;
     }
-    if ('isCompactSummary' in message.raw && message.raw.isCompactSummary) {
-      return false;
-    }
+    if (hasTaskNotificationTag(rawText)) return true;
   }
 
-  // Filter command messages (containing <command-name> or <local-command-stdout> tags)
-  // BUT allow <command-message> tags - they will be processed to show only inner content
-
-  // Get raw text content for tag checking (before extraction)
-  const getRawTextContent = (): string => {
-    if (message.content) return message.content;
-    const raw = message.raw;
-    if (!raw) return '';
-    if (typeof raw === 'string') return raw;
-    if (typeof raw.content === 'string') return raw.content;
-    if (Array.isArray(raw.content)) {
-      return raw.content
-        .filter((block) => block && block.type === 'text')
-        .map((block) => block.text ?? '')
-        .join('\n');
-    }
-    if (raw.message?.content) {
-      if (typeof raw.message.content === 'string') return raw.message.content;
-      if (Array.isArray(raw.message.content)) {
-        return raw.message.content
-          .filter((block) => block && block.type === 'text')
-          .map((block) => block.text ?? '')
-          .join('\n');
-      }
-    }
-    return '';
-  };
-
-  const rawText = getRawTextContent();
-  const sanitizedRawText = message.type === 'user' ? stripInjectedContextTags(rawText) : rawText;
-
-  // CLI renders these messages with specific components:
-  // - <command-message> → UserCommandMessage (skill/slash command)
-  // - <local-command-stdout/stderr> → UserLocalCommandOutputMessage
-  // - <task-notification> → UserAgentNotificationMessage
-  // - Plain text (like "Unknown skill: xxx") → UserPromptMessage (displayed with ❯ prefix)
-  // So we should NOT filter these messages, just handle their rendering.
-
-  // If message has <command-message>, allow it to be shown
-  // (the content will be extracted by formatCommandForDisplay)
-  if (rawText && hasCommandMessageTag(rawText)) {
-    return true;
-  }
-
-  // Messages with <local-command-stdout> or <local-command-stderr> should be shown
-  // CLI renders them with UserLocalCommandOutputMessage component
-  // But for GUI, we filter these as they are internal terminal output
-  // Only filter for user messages - assistant messages may contain these tags in code examples
-  if (message.type === 'user' && sanitizedRawText && containsAnyTag(sanitizedRawText, HIDDEN_OUTPUT_TAGS)) {
-    return false;
-  }
-
-  // Filter messages with command tags (internal metadata, not user input)
-  // BUT keep "Unknown skill: xxx" messages which are plain text user-visible messages
-  // Only filter for user messages - assistant messages may contain these tags in code examples
-  if (message.type === 'user' && sanitizedRawText && containsAnyTag(sanitizedRawText, INTERNAL_METADATA_TAGS)) {
-    return false;
-  }
-
-  // Task-notification messages are always shown — normalizeBlocks converts them
-  // to task_notification blocks, no need to re-parse here (performance optimization).
-  if (rawText && hasTaskNotificationTag(rawText)) {
-    return true;
-  }
-
-  const text = getMessageTextFn(message);
-  if (message.type === 'user' && text === '[tool_result]') {
-    return false;
-  }
   if (message.type === 'assistant') {
+    const rawBlocks = normalizeBlocksFn(message.raw);
+    if (Array.isArray(rawBlocks) && rawBlocks.length > 0 && !rawBlocks.some(shouldRevealThinking)) {
+      // Retain native item state in the transcript without exposing placeholder-only rows.
+      return hasVisibleMessageText(message.content);
+    }
     return true;
   }
   if (message.type === 'user' || message.type === 'error') {
-    // Check if there's valid text content
-    if (text && text.trim() && text !== `(${t('chat.emptyMessage')})` && text !== `(${t('chat.parseError')})`) {
+    const text = getMessageTextFn(message);
+    if (message.type === 'user' && text === '[tool_result]') return false;
+    // Both localized placeholders are parenthesized. Ordinary history rows
+    // need neither translation lookup during the visibility check.
+    const placeholder = text?.startsWith('(') && text.endsWith(')')
+      && (text === `(${t('chat.emptyMessage')})` || text === `(${t('chat.parseError')})`);
+    if (text?.trim() && !placeholder) {
       return true;
     }
     // Check if there are valid content blocks (like images)
@@ -421,52 +443,26 @@ export function getContentBlocks(
   normalizeBlocksFn: (raw?: ClaudeRawMessage | string) => ClaudeContentBlock[] | null,
   localizeMessage: LocalizeMessageFn
 ): ClaudeContentBlock[] {
-  // Compact notification messages carry items in raw.compactItems
+  // Older snapshots may already contain a grouped compact notification.
+  const raw = typeof message.raw === 'object' ? message.raw : undefined;
   if (message.type === MESSAGE_TYPES.COMPACT_NOTIFICATION) {
-    const rawObj = typeof message.raw === 'object' ? (message.raw as Record<string, unknown> | null) : null;
-    const items = rawObj?.compactItems as CompactNotificationItem[] | undefined;
-    const headerText = message.content || '';
-    return [{ type: 'compact_notification', headerText, items: items || [] }];
+    const items = raw?.compactItems as CompactNotificationItem[] | undefined;
+    return [{ type: 'compact_notification', headerText: message.content || '', items: items || [] }];
   }
 
-  // Compact summary notifications — show title + metadata subtitle + full content (expanded)
-  if (message.type === MESSAGE_TYPES.NOTIFICATION) {
-    const rawObj = typeof message.raw === 'object' ? (message.raw as Record<string, unknown> | null) : null;
-    if (rawObj && 'isCompactSummary' in rawObj && rawObj.isCompactSummary) {
-      // Use type guard for safe metadata extraction
-      const meta: CompactSummaryMetadata | undefined = isCompactSummaryMetadata(rawObj.summarizeMetadata)
-        ? rawObj.summarizeMetadata
-        : undefined;
-      // Extract full summary text from raw.message.content
-      const messageObj = rawObj.message as { content?: string | unknown[] } | undefined;
-      let summaryText = '';
-      if (messageObj?.content) {
-        if (typeof messageObj.content === 'string') {
-          summaryText = messageObj.content;
-        } else if (Array.isArray(messageObj.content)) {
-          // Use flatMap to filter and map in single iteration (Vercel best practice)
-          summaryText = messageObj.content
-            .flatMap((b: unknown) => {
-              if (b && typeof b === 'object' && 'type' in (b as Record<string, unknown>) && (b as Record<string, unknown>).type === 'text') {
-                return [((b as Record<string, unknown>).text as string) || ''];
-              }
-              return [];
-            })
-            .join('\n');
-        }
-      }
-      // Fallback to message.content
-      if (!summaryText && message.content) {
-        summaryText = message.content;
-      }
-
-      // Pass i18n key as `title`; the renderer resolves it via t().
-      // Keeps localization concerns out of this pure data helper.
-      const title = meta && typeof meta.messagesSummarized === 'number'
+  if (message.type === MESSAGE_TYPES.NOTIFICATION && raw?.isCompactSummary) {
+    // Boundary metadata takes precedence over the legacy summary metadata.
+    const meta = isCompactSummaryMetadata(raw.compactMetadata)
+      ? raw.compactMetadata
+      : isCompactSummaryMetadata(raw.summarizeMetadata) ? raw.summarizeMetadata : undefined;
+    const nested = raw.message?.content;
+    const summary = Array.isArray(nested) ? joinTextBlocks(nested, 'summary') : typeof nested === 'string' ? nested : '';
+    const title = meta?.native ? `chat.compactSummary.native${meta.status === 'inProgress' ? 'InProgress'
+      : meta.status === 'failed' ? 'Failed' : meta.status === 'interrupted' || meta.status === 'cancelled' ? 'Interrupted' : 'Completed'}`
+      : typeof meta?.messagesSummarized === 'number'
         ? 'chat.compactSummary.summarizedConversation'
         : 'chat.compactSummary.compactSummary';
-      return [{ type: 'compact_summary', title, content: summaryText, metadata: meta }];
-    }
+    return [{ type: 'compact_summary', title, content: summary || message.content || '', metadata: meta }];
   }
 
   const rawBlocks = normalizeBlocksFn(message.raw);
@@ -545,6 +541,18 @@ export function mergeConsecutiveAssistantMessages(
   };
 
   const shouldMergeAssistantMessage = (previous: ClaudeMessage, next: ClaudeMessage): boolean => {
+    const previousRaw = typeof previous.raw === 'object' ? previous.raw : null;
+    const nextRaw = typeof next.raw === 'object' ? next.raw : null;
+    const previousNativeTurn = previousRaw?.codexTurnId;
+    const nextNativeTurn = nextRaw?.codexTurnId;
+    if (typeof previousNativeTurn === 'string' || typeof nextNativeTurn === 'string') {
+      // Native identity survives item snapshots, reloads and stream-end markers.
+      // Runtime-only markers can be stamped on just the latest item in a turn.
+      return typeof previousNativeTurn === 'string' && previousNativeTurn.length > 0
+        && previousNativeTurn === nextNativeTurn
+        && typeof previousRaw?.codexThreadId === 'string' && previousRaw.codexThreadId.length > 0
+        && previousRaw.codexThreadId === nextRaw?.codexThreadId;
+    }
     // Distinct streaming turns must stay visually separated even when the
     // backend emits adjacent assistant fragments during synchronization.
     // Block merge when either side has a __turnId and they differ.
@@ -554,16 +562,8 @@ export function mergeConsecutiveAssistantMessages(
     const prevTurnId = previous.__turnId;
     const nextTurnId = next.__turnId;
 
-    // Two assistant fragments from the SAME turn must always be allowed to merge,
-    // even right after that turn ends. Otherwise the recently-ended-turn guard
-    // below splits a turn's own grouped tool cards (e.g. "批量运行命令 (2)") back
-    // into separate cards the instant streaming stops.
-    const sameTurn = prevTurnId !== undefined && prevTurnId === nextTurnId;
-
-    // If a recently-ended streaming message would merge with a message from a
-    // DIFFERENT turn (history or a new turn), block it. Scoped to cross-turn only
-    // so it never breaks intra-turn grouping.
-    if (!sameTurn && (hasRecentlyEndedTurnId(prevTurnId) || hasRecentlyEndedTurnId(nextTurnId))) {
+    // If either message has the recently-ended turn ID, block merging
+    if (hasRecentlyEndedTurnId(prevTurnId) || hasRecentlyEndedTurnId(nextTurnId)) {
       return false;
     }
 
@@ -578,9 +578,14 @@ export function mergeConsecutiveAssistantMessages(
 
     // For messages without __turnId (loaded from history), allow merging across
     // tool_use boundary so that tool-execution and final answer appear as one block.
-    // For streaming messages (with __turnId), keep tool_use separated from answer.
+    // Inter-turn follow-up steps sharing one __turnId behave identically to history
+    // rows so multi-step background turns stay in a single bubble instead of splitting
+    // every text/tool round with message dividers.
+    // For regular streaming messages (with __turnId), keep tool_use separated from answer.
     const bothLackTurnId = prevTurnId === undefined && nextTurnId === undefined;
-    if (!bothLackTurnId && previousSummary.hasToolUse !== nextSummary.hasToolUse) {
+    const sameInterTurnFollowUp =
+      previous.__interTurn === true && next.__interTurn === true && prevTurnId === nextTurnId;
+    if (!bothLackTurnId && !sameInterTurnFollowUp && previousSummary.hasToolUse !== nextSummary.hasToolUse) {
       return false;
     }
 
@@ -638,12 +643,28 @@ export function mergeConsecutiveAssistantMessages(
     };
 
     const mergedContent = contentParts.join('\n');
+    let turnId = first.__turnId;
+    let durationMs = first.durationMs;
+    // Turn-end footer data (duration, usage, cost) lives on the turn's last row,
+    // both for native Codex items and for restored turns rebuilt by
+    // reconstructTurnMetadata, while the first row's identity keeps the
+    // combined message stable as more rows arrive.
+    for (const message of group) {
+      turnId = message.__turnId ?? turnId;
+      durationMs = message.durationMs ?? durationMs;
+      const raw = typeof message.raw === 'object' ? message.raw : null;
+      for (const field of ['turnUsage', 'turnCostUsd']) {
+        if (raw?.[field] !== undefined) nextRaw[field] = raw[field];
+      }
+    }
 
     return {
       ...first,
       content: mergedContent,
       raw: nextRaw,
-      __turnId: first.__turnId,
+      isStreaming: group.some(message => message.isStreaming),
+      __turnId: turnId,
+      ...(durationMs != null ? { durationMs } : {}),
     };
   };
 

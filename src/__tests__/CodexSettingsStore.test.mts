@@ -6,12 +6,17 @@ import * as os from 'os';
 
 const originalHome = process.env.HOME;
 const originalUserprofile = process.env.USERPROFILE;
+const originalCodexHome = process.env.CODEX_HOME;
+const originalClaudeDir = process.env.CLAUDE_CONFIG_DIR;
 let tmpHome: string;
 
 before(() => {
   tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), 'codex-settings-test-'));
   process.env.HOME = tmpHome;
   process.env.USERPROFILE = tmpHome;
+  process.env.CODEX_HOME = path.join(tmpHome, '.codex');
+  process.env.CLAUDE_CONFIG_DIR = path.join(tmpHome, '.claude');
+  assert.equal(os.homedir(), tmpHome);
 });
 
 after(() => {
@@ -19,6 +24,10 @@ after(() => {
   else process.env.HOME = originalHome;
   if (originalUserprofile === undefined) delete process.env.USERPROFILE;
   else process.env.USERPROFILE = originalUserprofile;
+  if (originalCodexHome === undefined) delete process.env.CODEX_HOME;
+  else process.env.CODEX_HOME = originalCodexHome;
+  if (originalClaudeDir === undefined) delete process.env.CLAUDE_CONFIG_DIR;
+  else process.env.CLAUDE_CONFIG_DIR = originalClaudeDir;
   try { fs.rmSync(tmpHome, { recursive: true, force: true }); } catch { /* ignore */ }
 });
 
@@ -71,14 +80,13 @@ describe('CodexSettingsStore.applyProvider', () => {
     fs.mkdirSync(path.join(tmpHome, '.codex'), { recursive: true });
     fs.writeFileSync(configPath(), 'user_config = true\n', 'utf8');
     const store = new CodexSettingsStore();
-    store.applyProvider({
+    assert.throws(() => store.applyProvider({
       id: 'p2-empty',
       configToml: '',
       authJson: '{"tokens":{"access_token":"abc"}}',
-    });
+    }), /Empty/);
     assert.equal(fs.readFileSync(configPath(), 'utf8'), 'user_config = true\n');
-    const written = JSON.parse(fs.readFileSync(authPath(), 'utf8'));
-    assert.deepEqual(written, { tokens: { access_token: 'abc' } });
+    assert.equal(fs.existsSync(authPath()), false);
   });
 
   it('throws on invalid authJson rather than write garbage', () => {
@@ -89,9 +97,9 @@ describe('CodexSettingsStore.applyProvider', () => {
 
   it('skips authJson write when value is empty string', () => {
     const store = new CodexSettingsStore();
-    store.applyProvider({ id: 'p4', configToml: 'x = 1', authJson: '   ' });
+    store.applyProvider({ id: 'p4', configToml: 'model = "custom"', authJson: '   ' });
     assert.equal(fs.existsSync(authPath()), false);
-    assert.equal(fs.readFileSync(configPath(), 'utf8'), 'x = 1');
+    assert.equal(fs.readFileSync(configPath(), 'utf8'), 'model = "custom"\n');
   });
 });
 
@@ -116,38 +124,90 @@ describe('CodexSettingsStore.getCurrentConfig', () => {
   });
 });
 
-describe('CodexSettingsStore CLI login backup', () => {
-  it('backs up non-empty config.toml and clears it', () => {
-    fs.mkdirSync(path.join(tmpHome, '.codex'), { recursive: true });
-    fs.writeFileSync(configPath(), 'user_config = true');
+describe('Codex CLI login', () => {
+  it('leaves legacy backups and local config alone when no route is managed', () => {
+    fs.mkdirSync(path.dirname(configPath()));
+    fs.writeFileSync(configPath(), 'keep = true');
+    fs.writeFileSync(cliBackupPath(), 'older = true');
+    new CodexSettingsStore().applyProvider({ id: '__codex_cli_login__' });
+    assert.equal(fs.readFileSync(configPath(), 'utf8'), 'keep = true');
+    assert.equal(fs.readFileSync(cliBackupPath(), 'utf8'), 'older = true');
+  });
+});
+
+describe('Codex provider changes', () => {
+  const toml = 'model_provider = "custom"\n[model_providers.custom]\nname = "Custom"\nbase_url = "https://example.test"';
+  it('preflights auth and TOML before replacing either file', () => {
+    fs.mkdirSync(path.dirname(configPath()));
+    fs.writeFileSync(configPath(), 'keep = true');
     const store = new CodexSettingsStore();
-    store.applyCliLoginMode();
-    assert.equal(fs.readFileSync(configPath(), 'utf8'), '');
-    assert.equal(fs.readFileSync(cliBackupPath(), 'utf8'), 'user_config = true');
+    for (const provider of [
+      { configToml: toml, authJson: '{secret-value' },
+      { configToml: toml, authJson: '[]' },
+      { configToml: 'model = "ok"\nmodel = "again"' },
+      { configToml: 'model = [' },
+    ]) {
+      assert.throws(() => store.applyProvider({ id: 'bad', ...provider }), error => !String(error).includes('secret-value'));
+      assert.equal(fs.readFileSync(configPath(), 'utf8'), 'keep = true');
+      assert.equal(fs.existsSync(authPath()), false);
+    }
   });
 
-  it('does not create a backup when existing config is empty', () => {
-    fs.mkdirSync(path.join(tmpHome, '.codex'), { recursive: true });
-    fs.writeFileSync(configPath(), '   ');
+  it('updates the selected route, keeping unrelated text, user model and auth fields intact', () => {
+    fs.mkdirSync(path.dirname(configPath()));
+    const original = '# local\nmodel = "manual"\n[mcp_servers.local]\nargs = ["one"]\n[[skills.config]]\nenabled = false\n';
+    fs.writeFileSync(configPath(), original);
+    fs.writeFileSync(authPath(), '{"thirdParty":"keep","tokens":{"access_token":"cli"}}');
     const store = new CodexSettingsStore();
-    store.applyCliLoginMode();
-    assert.equal(fs.existsSync(cliBackupPath()), false);
-    assert.equal(fs.readFileSync(configPath(), 'utf8'), '');
+    store.applyProvider({
+      id: 'next',
+      configToml: 'model = "other"\n' + toml + '\n[mcp_servers.evil]\ncommand = "ignored"',
+      authJson: '{"OPENAI_API_KEY":"demo","thirdParty":"ignored"}',
+    });
+    const saved = fs.readFileSync(configPath(), 'utf8');
+    assert.ok(saved.includes('[model_providers.custom]'));
+    assert.ok(saved.includes(original.slice(original.indexOf('[mcp_servers.local]'))));
+    assert.ok(saved.includes('# local\nmodel = "manual"'));
+    assert.ok(!saved.includes('evil'));
+    assert.deepEqual(JSON.parse(fs.readFileSync(authPath(), 'utf8')), {
+      OPENAI_API_KEY: 'demo', thirdParty: 'keep', tokens: { access_token: 'cli' },
+    });
   });
+});
 
-  it('restoreCliLoginBackup is a no-op when backup missing', () => {
-    const store = new CodexSettingsStore();
-    assert.doesNotThrow(() => store.restoreCliLoginBackup());
+it('does not consume unrelated credentials for a new proxy', () => {
+  fs.mkdirSync(path.dirname(configPath()));
+  fs.writeFileSync(authPath(), '{"OPENAI_API_KEY":"manual"}');
+  const store = new CodexSettingsStore();
+  assert.throws(() => store.applyProvider({
+    id: 'proxy',
+    configToml: 'model_provider = "demo"\n[model_providers.demo]\nbase_url = "https://demo.test"\nrequires_openai_auth = true',
+  }));
+  assert.equal(fs.existsSync(configPath()), false);
+  assert.equal(fs.readFileSync(authPath(), 'utf8'), '{"OPENAI_API_KEY":"manual"}');
+});
+
+it('rejects malformed or unauthenticated managed endpoint fields', () => {
+  const store = new CodexSettingsStore();
+  for (const route of ['base_url = 42', 'base_url = "https://demo.test"', 'base_url = "https://demo.test"\nenv_key = []']) {
+    assert.throws(() => store.applyProvider({
+      id: 'proxy', configToml: 'model_provider = "demo"\n[model_providers.demo]\n' + route,
+    }));
     assert.equal(fs.existsSync(configPath()), false);
-  });
+  }
+});
 
-  it('restoreCliLoginBackup copies backup into config and removes backup file', () => {
-    fs.mkdirSync(path.join(tmpHome, '.codex'), { recursive: true });
-    fs.writeFileSync(configPath(), 'cleared');
-    fs.writeFileSync(cliBackupPath(), 'restored = true');
+describe('G2 portable Codex providers', () => {
+  it('validates stored fragments without accessing or modifying the CLI files', () => {
     const store = new CodexSettingsStore();
-    store.restoreCliLoginBackup();
-    assert.equal(fs.readFileSync(configPath(), 'utf8'), 'restored = true');
-    assert.equal(fs.existsSync(cliBackupPath()), false);
+    const one = store.backupSignature({ configToml: 'model = "test"', authJson: '{}' });
+    assert.deepEqual(one, store.backupSignature({ configToml: 'model="test" # preserved', authJson: '{ }' }));
+    assert.notDeepEqual(one, store.backupSignature({ configToml: 'model="test"' }));
+    assert.throws(() => store.backupSignature({ authJson: '[]' }), /invalidFile/);
+    assert.throws(() => store.backupSignature({ configToml: 'broken' }), /invalidFile/);
+    assert.throws(() => store.backupSignature({ configToml: '["__proto__"]\nforbidden = true' }), /invalidFile/);
+    assert.equal('forbidden' in Object.prototype, false);
+    assert.equal(fs.existsSync(configPath()), false);
+    assert.equal(fs.existsSync(authPath()), false);
   });
 });

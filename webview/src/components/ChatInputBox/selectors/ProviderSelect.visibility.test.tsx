@@ -1,55 +1,73 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
-import type { TFunction } from 'i18next';
+// @vitest-environment jsdom
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ProviderSelect } from './ProviderSelect';
-import { setCliProviderHidden, CLI_PROVIDER_VISIBILITY_KEY } from '../../../utils/cliProviderVisibility';
+import {
+  CLI_PROVIDER_VISIBILITY_KEY,
+  setCliProviderHidden,
+} from '../../../utils/cliProviderVisibility';
 
-vi.mock('../ProviderModelIcon', () => ({
-  ProviderModelIcon: ({ icon }: { icon: string }) => <span data-testid={`icon-${icon}`} />,
+vi.mock('../../shared/ProviderModelIcon', () => ({
+  ProviderModelIcon: () => <span data-testid="provider-icon" />,
 }));
 
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({
-    t: ((key: string) => key) as TFunction,
+    t: (key: string, options?: string | Record<string, unknown>) => {
+      const map: Record<string, string> = {
+        'providers.claude.label': 'Claude Code',
+        'providers.codex.label': 'Codex',
+        'providers.grok.label': 'Grok CLI',
+        'providers.kimi.label': 'Kimi CLI',
+        'config.switchProvider': 'Switch provider',
+      };
+      const defaultValue = options && typeof options === 'object' && 'defaultValue' in options
+        ? String((options as Record<string, unknown>).defaultValue)
+        : '';
+      return map[key] ?? (defaultValue || key);
+    },
   }),
 }));
 
-describe('ProviderSelect CLI provider visibility', () => {
-  beforeEach(() => {
+describe('ProviderSelect CLI visibility', () => {
+  afterEach(() => {
+    cleanup();
     localStorage.removeItem(CLI_PROVIDER_VISIBILITY_KEY);
   });
 
-  it('hides CLI providers that were hidden from the switcher', () => {
+  const openMenu = () => {
+    fireEvent.click(screen.getByRole('button'));
+    return within(document.querySelector('.provider-dropdown') as HTMLElement);
+  };
+
+  it('omits hidden CLI providers from the switcher menu', () => {
     setCliProviderHidden('grok', true);
 
-    render(
-      <ProviderSelect
-        value="claude"
-        onOpenCliSettings={() => undefined}
-        onChange={() => undefined}
-      />,
-    );
+    render(<ProviderSelect value="claude" />);
+    const menu = openMenu();
 
-    fireEvent.click(screen.getByTitle(/config\.switchProvider/));
-
-    expect(screen.queryByText('providers.grok.label')).toBeNull();
-    expect(screen.getByText('providers.codex.label')).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'providers.manageCli' })).toBeTruthy();
+    expect(menu.queryByText('Grok CLI')).toBeNull();
+    expect(menu.getByText('Kimi CLI')).toBeTruthy();
+    expect(menu.getByText('Claude Code')).toBeTruthy();
   });
 
-  it('keeps the current provider selectable even when it is hidden', () => {
+  it('reacts to visibility changes made while mounted', () => {
+    render(<ProviderSelect value="claude" />);
+    const menu = openMenu();
+    expect(menu.getByText('Grok CLI')).toBeTruthy();
+    act(() => {
+      setCliProviderHidden('grok', true);
+    });
+
+    expect(menu.queryByText('Grok CLI')).toBeNull();
+  });
+
+  it('keeps a hidden provider functional when it is the active selection', () => {
     setCliProviderHidden('grok', true);
 
-    render(
-      <ProviderSelect
-        value="grok"
-        onOpenCliSettings={() => undefined}
-        onChange={() => undefined}
-      />,
-    );
+    render(<ProviderSelect value="grok" />);
 
-    fireEvent.click(screen.getByTitle(/config\.switchProvider/));
-
-    expect(screen.getAllByText('providers.grok.label').length).toBeGreaterThan(0);
+    // Trigger button still displays the active hidden provider.
+    expect(screen.getByRole('button').textContent).toContain('Grok CLI');
   });
 });

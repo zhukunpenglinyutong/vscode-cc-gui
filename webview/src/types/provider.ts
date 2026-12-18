@@ -104,12 +104,7 @@ export function isValidCodexCustomModel(model: unknown): model is CodexCustomMod
   // description is optional, but must be a string if present
   if (obj.description !== undefined && typeof obj.description !== 'string') return false;
 
-  // pricing is optional; when present every provided field must be a non-negative number
-  if (obj.pricing !== undefined) {
-    if (!isValidModelPricing(obj.pricing)) return false;
-  }
-
-  // contextWindowTokens is optional, but must fit the Java/VS Code int-based usage pipeline
+  // contextWindowTokens is optional, but must fit the Java int-based usage pipeline
   if (obj.contextWindowTokens !== undefined) {
     if (
       typeof obj.contextWindowTokens !== 'number'
@@ -117,9 +112,12 @@ export function isValidCodexCustomModel(model: unknown): model is CodexCustomMod
       || obj.contextWindowTokens < 1_000
       || obj.contextWindowTokens % 1_000 !== 0
       || obj.contextWindowTokens > 2_147_483_647
-    ) {
-      return false;
-    }
+    ) return false;
+  }
+
+  // pricing is optional; when present every provided field must be a non-negative number
+  if (obj.pricing !== undefined) {
+    if (!isValidModelPricing(obj.pricing)) return false;
   }
 
   return true;
@@ -230,13 +228,10 @@ export interface CodexCustomModel {
   label: string;
   /** Model description */
   description?: string;
+  /** Optional context window size in tokens for plugin usage display */
+  contextWindowTokens?: number;
   /** Optional per-million-token pricing for cost calculation */
   pricing?: ModelPricing;
-  /**
-   * Optional context window size in tokens (Codex custom models only).
-   * Must be a positive multiple of 1000 (UI edits this in K units).
-   */
-  contextWindowTokens?: number;
 }
 
 /**
@@ -306,6 +301,13 @@ export interface EnvVarValidationIssue {
   field: 'key' | 'value';
   reason: 'invalid' | 'protected' | 'duplicate' | 'value_too_long';
   key?: string;
+}
+
+/** Persist the same variable names that validation checks; values may contain significant spaces. */
+export function normalizeEnvVarEntries(entries: EnvVarEntry[]): EnvVarEntry[] {
+  return entries
+    .map(entry => ({ ...entry, key: entry.key.trim() }))
+    .filter(entry => entry.key !== '');
 }
 
 /**
@@ -388,8 +390,7 @@ export function buildCodexProviderConfigToml(
   wireApi: 'responses' | 'chat' = 'responses',
   providerId = 'custom',
 ): string {
-  return `disable_response_storage = true
-model = ${tomlString(model)}
+  return `model = ${tomlString(model)}
 model_reasoning_effort = "high"
 model_provider = ${tomlString(providerId)}
 
@@ -449,6 +450,13 @@ export const CODEX_PROVIDER_PRESETS: CodexProviderPreset[] = [
     name: 'Kimi Coding',
     nameKey: 'settings.provider.presets.kimiCoding',
     configToml: buildCodexProviderConfigToml('kimi_coding', 'https://api.kimi.com/coding/v1', 'kimi-k3', 'chat'),
+    authJson: DEFAULT_CODEX_AUTH_JSON,
+  },
+  {
+    id: 'deepseek',
+    name: 'DeepSeek',
+    nameKey: 'settings.provider.presets.deepseek',
+    configToml: buildCodexProviderConfigToml('deepseek', 'https://api.deepseek.com', 'deepseek-v4-flash', 'chat'),
     authJson: DEFAULT_CODEX_AUTH_JSON,
   },
   {

@@ -1,0 +1,4 @@
+interface:
+  display_name: "CCGUI 跟版"
+  short_description: "对照 JetBrains 正式版，移植变更并验证 VS Code 候选包"
+  default_prompt: "使用 $ccgui-sync 跟进最新 JetBrains 正式版，完成 VS Code 适配、测试和本地 VSIX 打包。"

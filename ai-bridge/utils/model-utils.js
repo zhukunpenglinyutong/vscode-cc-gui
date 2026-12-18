@@ -32,44 +32,23 @@ export function mapModelIdToSdkName(modelId) {
 }
 
 /**
- * Migrate retired Claude model ids to their live replacement.
+ * Pick the `model` value handed to the Claude SDK for a request.
  *
- * Persisted AI-feature configs (Commit AI / Prompt Enhancer) keep whatever model id
- * was saved forever. When a model is retired from the API (sonnet-4-6, sonnet-4-7,
- * ...), a stored dead id makes every generation fail with an empty response - see
- * #1693. Normalizing on read self-heals stale configs without touching storage.
- * Same mapping as the upstream chat tab restore path (#1678).
+ * Prefer the exact resolved id (e.g. 'claude-opus-4-6[1m]' or a provider
+ * mapping like 'MiniMax-M2.5') over the family alias from mapModelIdToSdkName.
+ * The alias ('opus') resolves through ANTHROPIC_DEFAULT_OPUS_MODEL in whichever
+ * layer the CLI honors (the child env when CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST
+ * is set, the inline settings override otherwise), and falls back to the CLI's
+ * default Opus wherever that tier is blank. Passing the exact id sidesteps env
+ * precedence entirely.
  *
- * @param {string} modelId - Raw model id (may be nullish, blank, carry a [1m] suffix, or be retired)
- * @returns {string} The model id to use - retired ids mapped to their live replacement,
- *                   anything else (including non-Claude ids) passed through unchanged
+ * @param {string|null} modelId - Original model ID from the webview
+ * @param {string|null} resolvedModelId - Output of resolveModelFromSettings
+ * @returns {string} Value for the SDK `model` option
  */
-export function normalizeRetiredModelId(modelId) {
-  if (modelId == null) {
-    return modelId;
-  }
-  const trimmed = String(modelId).trim();
-  if (!trimmed) {
-    return modelId;
-  }
-  let base = trimmed;
-  let oneM = false;
-  if (base.endsWith('[1m]')) {
-    base = base.slice(0, -'[1m]'.length);
-    oneM = true;
-  }
-  switch (base) {
-    case 'claude-sonnet-4-6':
-    case 'claude-sonnet-4-7':
-      base = 'claude-sonnet-5';
-      break;
-    case 'claude-opus-4-6':
-      base = 'claude-opus-4-8';
-      break;
-    default:
-      return trimmed;
-  }
-  return oneM ? `${base}[1m]` : base;
+export function resolveSdkModelName(modelId, resolvedModelId) {
+  const exact = typeof resolvedModelId === 'string' ? resolvedModelId.trim() : '';
+  return exact || mapModelIdToSdkName(modelId);
 }
 
 /**
@@ -94,6 +73,10 @@ export function normalizeRetiredModelId(modelId) {
  */
 export function resolveModelFromSettings(modelId, userEnv) {
   if (!modelId || !userEnv) return modelId;
+
+  // cc-switch ids already select a provider and model. The upstream model (or
+  // provider key) can contain a Claude family name; never remap that route.
+  if (modelId.startsWith('ccs-claude-')) return modelId;
 
   const lowerModel = modelId.toLowerCase();
   const requestHas1M = /\[1m\]$/i.test(modelId);
@@ -139,6 +122,77 @@ export function resolveModelFromSettings(modelId, userEnv) {
 }
 
 /**
+ * Model tier env vars: a subagent can declare its model with a tier alias in its own
+ * definition (e.g. `model: opus`), and Claude Code resolves that alias to a concrete
+ * model name through these keys. This lists every key that takes part in resolution.
+ *
+ * ANTHROPIC_MODEL is deliberately excluded: it means "global default model" and belongs
+ * to the current request rather than settings.json, so it is only ever set from the
+ * request-resolved model (setModelEnvironmentVariables() and the inline settings override),
+ * never from a settings.json copy (keeping stale values from issue #1509 at bay).
+ */
+export const MODEL_TIER_ENV_KEYS = Object.freeze([
+  'ANTHROPIC_DEFAULT_FABLE_MODEL',
+  'ANTHROPIC_DEFAULT_OPUS_MODEL',
+  'ANTHROPIC_DEFAULT_SONNET_MODEL',
+  'ANTHROPIC_DEFAULT_HAIKU_MODEL',
+  'ANTHROPIC_SMALL_FAST_MODEL',
+  'CLAUDE_CODE_SUBAGENT_MODEL',
+]);
+
+/**
+ * Read every tier mapping the user configured from the settings.json env block.
+ * Only non-blank tiers are returned, so callers can assign the result directly
+ * without blanking a tier the user never configured.
+ *
+ * @param {Object} settingsEnv - the env object of ~/.claude/settings.json
+ * @returns {Object.<string, string>} configured tier key/value pairs
+ */
+export function readConfiguredModelTiers(settingsEnv) {
+  if (!settingsEnv || typeof settingsEnv !== 'object') {
+    return {};
+  }
+
+  const tiers = {};
+  for (const key of MODEL_TIER_ENV_KEYS) {
+    const value = settingsEnv[key];
+    if (value !== undefined && value !== null && String(value).trim()) {
+      tiers[key] = String(value).trim();
+    }
+  }
+  return tiers;
+}
+
+/**
+ * Pick the tier env var a request model owns, i.e. the one the CLI consults to resolve
+ * the matching SDK alias. Shared by setModelEnvironmentVariables() and the inline settings
+ * override so both layers always agree on which tier carries the request.
+ *
+ * @param {string} baseModelId - internal model ID from the webview (e.g. 'claude-opus-4-7[1m]')
+ * @returns {string|null} the tier env var name, or null for a missing model ID
+ */
+export function resolveModelTierEnvKey(baseModelId) {
+  if (!baseModelId || typeof baseModelId !== 'string') {
+    return null;
+  }
+
+  const lowerBase = baseModelId.toLowerCase();
+  if (lowerBase.includes('fable')) {
+    return 'ANTHROPIC_DEFAULT_FABLE_MODEL';
+  }
+  if (lowerBase.includes('opus')) {
+    return 'ANTHROPIC_DEFAULT_OPUS_MODEL';
+  }
+  if (lowerBase.includes('haiku')) {
+    return 'ANTHROPIC_DEFAULT_HAIKU_MODEL';
+  }
+  // Covers 'sonnet' and any non-Anthropic model names (e.g. 'qwen3.5-plus', 'deepseek-v3'):
+  // mapModelIdToSdkName() defaults to 'sonnet' for unknown models, so the CLI looks up
+  // ANTHROPIC_DEFAULT_SONNET_MODEL for the actual model name.
+  return 'ANTHROPIC_DEFAULT_SONNET_MODEL';
+}
+
+/**
  * Set SDK environment variables based on the model name.
  * The Claude SDK uses short names (opus/sonnet/haiku) as model selectors,
  * while the specific version is determined by ANTHROPIC_DEFAULT_*_MODEL environment variables.
@@ -151,68 +205,57 @@ export function resolveModelFromSettings(modelId, userEnv) {
  * @param {string} [baseModelId] - The original internal model ID used to determine which env var to set.
  *                                  Required when modelId is a custom name that doesn't contain 'opus'/'haiku'/'sonnet'.
  *                                  Falls back to modelId if not provided.
+ * @param {Object} [settingsEnv] - the env block of ~/.claude/settings.json. When present it is the
+ *                                  single source of truth for tiers (configured ones are written,
+ *                                  unconfigured ones are cleared); when absent only the current tier
+ *                                  is written and other tiers are left untouched.
  */
-export function setModelEnvironmentVariables(modelId, baseModelId) {
+export function setModelEnvironmentVariables(modelId, baseModelId, settingsEnv, targetEnv = process.env) {
   if (!modelId || typeof modelId !== 'string') {
     return;
   }
 
-  // Use baseModelId to determine model category (which env var to set).
-  // This is necessary when modelId is a custom name like 'MiniMax-M2.5'
-  // that doesn't contain 'opus'/'haiku'/'sonnet'.
-  const lowerBase = (baseModelId || modelId).toLowerCase();
-
-  process.env.ANTHROPIC_MODEL = modelId;
-
-  // Set the corresponding environment variable based on model type
-  // so the SDK knows which specific version to use
-  if (lowerBase.includes('fable')) {
-    process.env.ANTHROPIC_DEFAULT_FABLE_MODEL = modelId;
-    console.log('[MODEL_ENV] Set ANTHROPIC_DEFAULT_FABLE_MODEL =', modelId);
-  } else if (lowerBase.includes('opus')) {
-    process.env.ANTHROPIC_DEFAULT_OPUS_MODEL = modelId;
-    console.log('[MODEL_ENV] Set ANTHROPIC_DEFAULT_OPUS_MODEL =', modelId);
-  } else if (lowerBase.includes('haiku')) {
-    process.env.ANTHROPIC_DEFAULT_HAIKU_MODEL = modelId;
-    console.log('[MODEL_ENV] Set ANTHROPIC_DEFAULT_HAIKU_MODEL =', modelId);
-  } else {
-    // Covers 'sonnet' and any non-Anthropic model names (e.g. 'qwen3.5-plus', 'deepseek-v3')
-    // Since mapModelIdToSdkName() defaults to 'sonnet' for unknown models,
-    // the SDK will look up ANTHROPIC_DEFAULT_SONNET_MODEL for the actual model name
-    process.env.ANTHROPIC_DEFAULT_SONNET_MODEL = modelId;
-    console.log('[MODEL_ENV] Set ANTHROPIC_DEFAULT_SONNET_MODEL =', modelId);
+  // Sync every tier against settings.json: configured tiers go into process.env,
+  // unconfigured ones are cleared.
+  //
+  // Why writing them all matters: setting only the tier the current request belongs to
+  // means a subagent declaring `model: opus` cannot find ANTHROPIC_DEFAULT_OPUS_MODEL and
+  // falls back to the CLI's built-in Anthropic model name. Third-party endpoints do not
+  // recognize that name and tend to silently route to some default model without erroring.
+  // process.env becomes the CLI child env (buildCliEnv), which is the layer the CLI honors
+  // when CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST is set; without that flag the inline settings
+  // override (buildWebviewControlledSettingsOverride) is honored instead. It carries the same
+  // request model and settings.json tiers, but blanks anything else left in process.env.
+  //
+  // Why clearing matters just as much: the daemon is long-lived, and daemon.js's savedEnv
+  // restore skips these webview-controlled vars (isWebviewControlledEnvVar), so stale values
+  // never disappear on their own. Switching between Claude providers does not restart the
+  // daemon either (only Claude -> non-Claude does), so when the new provider configures fewer
+  // tiers, values left behind by the previous one make subagents resolve to a retired model.
+  //
+  // Without settingsEnv (non-daemon paths) other tiers are left alone; only the current
+  // tier is written by the logic below.
+  if (settingsEnv && typeof settingsEnv === 'object') {
+    const configuredTiers = readConfiguredModelTiers(settingsEnv);
+    for (const key of MODEL_TIER_ENV_KEYS) {
+      const value = configuredTiers[key];
+      if (value === undefined) {
+        delete targetEnv[key];
+      } else {
+        targetEnv[key] = value;
+      }
+    }
   }
-}
 
-/**
- * Determine whether the model natively supports Anthropic vision content blocks.
- *
- * Different models have different vision input capabilities:
- * - Claude models (claude-*): Support Anthropic's standard vision format
- *   via {type: "image", source: {type: "base64", media_type, data}}.
- * - Third-party models (mimo, deepseek, qwen, glm, etc.): Many do not properly
- *   handle Anthropic vision content blocks, especially when routed through
- *   third-party Anthropic-compatible proxies. The image blocks may be silently
- *   dropped during proxy translation, causing the model to report "no image attached".
- *
- * For non-Claude models, the caller should fall back to saving images as temp
- * files and referencing them in the message text, mimicking Claude Code CLI
- * behavior which uses the Read tool to load images from disk.
- *
- * @param {string} modelId - The resolved model name actually sent to the API.
- *                            Examples: "claude-sonnet-4-5", "mimo-v2.5-pro", "MiniMax-M2.5"
- * @returns {boolean} True if the model natively supports Anthropic vision blocks.
- */
-export function modelSupportsVision(modelId) {
-  if (!modelId || typeof modelId !== 'string') {
-    return true;
-  }
-  const lower = modelId.toLowerCase();
-  // Anchor to the canonical "claude-" prefix to avoid matching third-party
-  // model names that merely contain the substring "claude" (e.g.
-  // "claude-compatible-proxy"), which historically yielded false positives
-  // and dropped images for proxies that don't speak Anthropic vision blocks.
-  return lower.startsWith('claude-');
+  targetEnv.ANTHROPIC_MODEL = modelId;
+
+  // Use baseModelId to determine which tier the request owns. This is necessary when
+  // modelId is a custom name like 'MiniMax-M2.5' that doesn't contain 'opus'/'haiku'/'sonnet'.
+  const tierKey = resolveModelTierEnvKey(
+    typeof baseModelId === 'string' && baseModelId ? baseModelId : modelId
+  );
+  targetEnv[tierKey] = modelId;
+  console.log(`[MODEL_ENV] Set ${tierKey} =`, modelId);
 }
 
 // Note: getClaudeCliPath() has been removed.

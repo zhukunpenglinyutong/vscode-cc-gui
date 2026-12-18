@@ -1,9 +1,9 @@
 /**
  * Headless CLI tools shown under Settings → Provider Management → CLI.
- * Detection only — the plugin never auto-installs these binaries.
+ * Missing tools require manual installation. Updates require an explicit user action.
  */
 
-export type CliToolId = 'grok' | 'kimi' | 'opencode' | 'pi' | 'dsh' | 'omp' | 'minimax' | 'zcode';
+export type CliToolId = 'codex' | 'grok' | 'kimi' | 'opencode' | 'pi' | 'dsh' | 'omp' | 'minimax' | 'gemini' | 'zcode';
 
 export interface CliToolStatus {
   id: CliToolId;
@@ -40,6 +40,16 @@ export interface CliToolDefinition {
  * and are shown in a dialog — never executed by the plugin.
  */
 export const CLI_TOOL_DEFINITIONS: CliToolDefinition[] = [
+  {
+    id: 'codex',
+    nameKey: 'settings.cli.tools.codex.name',
+    descriptionKey: 'settings.cli.tools.codex.description',
+    binaryName: 'codex',
+    docsUrl: 'https://learn.chatgpt.com/docs/codex/cli#getting-started',
+    installCommand: 'curl -fsSL https://chatgpt.com/codex/install.sh | sh',
+    installCommandWindows: 'powershell -ExecutionPolicy ByPass -c "irm https://chatgpt.com/codex/install.ps1 | iex"',
+    altInstallCommand: 'npm install -g @openai/codex',
+  },
   {
     id: 'grok',
     nameKey: 'settings.cli.tools.grok.name',
@@ -94,12 +104,22 @@ export const CLI_TOOL_DEFINITIONS: CliToolDefinition[] = [
     altInstallCommand: 'npm install -g @oh-my-pi/pi-coding-agent',
   },
   {
+    id: 'gemini',
+    nameKey: 'settings.cli.tools.gemini.name',
+    descriptionKey: 'settings.cli.tools.gemini.description',
+    binaryName: 'agy',
+    docsUrl: 'https://antigravity.google/docs/cli/install/',
+    installCommand: 'curl -fsSL https://antigravity.google/cli/install.sh | bash',
+    installCommandWindows: 'irm https://antigravity.google/cli/install.ps1 | iex',
+  },
+  {
     id: 'minimax',
     nameKey: 'settings.cli.tools.minimax.name',
     descriptionKey: 'settings.cli.tools.minimax.description',
     binaryName: 'minimax / mcode',
-    // npmjs.com is a Cloudflare-guarded SPA; the npmmirror package page serves
-    // the same official README server-side and is reachable in CN.
+    // npmjs.com is a Cloudflare-guarded SPA that renders blank inside the
+    // IDE's JCEF browser; the npmmirror package page serves the same official
+    // README server-side and is reachable in CN.
     docsUrl: 'https://www.npmmirror.com/package/@minimax-ai/code',
     installCommand: 'npm install -g @minimax-ai/code',
     installCommandWindows: 'npm install -g @minimax-ai/code',

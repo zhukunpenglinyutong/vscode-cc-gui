@@ -1,10 +1,6 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import PermissionDialog, {
-  formatPermissionWorkingDirectoryDisplay,
-  resolvePermissionWorkingDirectory,
-  type PermissionRequest,
-} from './PermissionDialog';
+import PermissionDialog, { type PermissionRequest } from './PermissionDialog';
 import { resetLinkifyCapabilities, setLinkifyCapabilities } from '../utils/linkifyCapabilities';
 
 vi.mock('../hooks/useDialogResize', () => ({
@@ -28,50 +24,6 @@ vi.mock('react-i18next', () => ({
   }),
 }));
 
-describe('resolvePermissionWorkingDirectory', () => {
-  it('prefers top-level cwd from the bridge over inputs', () => {
-    expect(
-      resolvePermissionWorkingDirectory({
-        cwd: '/Users/zhukunpenglinyutong/project',
-        inputs: { cwd: '/tmp/other' },
-      }),
-    ).toBe('/Users/zhukunpenglinyutong/project');
-  });
-
-  it('falls back to inputs.cwd then file_path/path', () => {
-    expect(
-      resolvePermissionWorkingDirectory({
-        inputs: { cwd: 'src/components' },
-      }),
-    ).toBe('src/components');
-    expect(
-      resolvePermissionWorkingDirectory({
-        inputs: { file_path: 'README.md' },
-      }),
-    ).toBe('README.md');
-  });
-
-  it('returns ~ when cwd is missing or blank (no double tilde source)', () => {
-    expect(resolvePermissionWorkingDirectory({ inputs: {} })).toBe('~');
-    expect(resolvePermissionWorkingDirectory({ cwd: '  ', inputs: { cwd: '' } })).toBe('~');
-  });
-});
-
-describe('formatPermissionWorkingDirectoryDisplay', () => {
-  it('never produces a double tilde label', () => {
-    expect(formatPermissionWorkingDirectoryDisplay('~')).toBe('~');
-    expect(formatPermissionWorkingDirectoryDisplay('')).toBe('~');
-    expect(formatPermissionWorkingDirectoryDisplay('  ')).toBe('~');
-  });
-
-  it('keeps absolute and home-relative paths intact', () => {
-    expect(formatPermissionWorkingDirectoryDisplay('/Users/zhukunpenglinyutong/project')).toBe(
-      '/Users/zhukunpenglinyutong/project',
-    );
-    expect(formatPermissionWorkingDirectoryDisplay('~/Desktop')).toBe('~/Desktop');
-  });
-});
-
 describe('PermissionDialog', () => {
   const buildRequest = (overrides: Partial<PermissionRequest> = {}): PermissionRequest => ({
     channelId: 'perm-1',
@@ -91,43 +43,6 @@ describe('PermissionDialog', () => {
   afterEach(() => {
     vi.clearAllTimers();
     vi.useRealTimers();
-  });
-
-  it('renders a single working-directory label (not "→ ~ ~") when cwd is missing', () => {
-    render(
-      <PermissionDialog
-        isOpen
-        request={buildRequest({ cwd: undefined, inputs: { command: 'echo CCG_CLEAR_TEST_2134' } })}
-        onApprove={() => {}}
-        onSkip={() => {}}
-        onApproveAlways={() => {}}
-      />,
-    );
-
-    const path = document.querySelector('.command-path');
-    // Arrow and cwd are separate nodes spaced by CSS gap (textContent may be "→~")
-    expect(path?.querySelector('.command-arrow')?.textContent).toBe('→');
-    expect(path?.querySelector('.command-cwd')?.textContent).toBe('~');
-    expect(path?.textContent).not.toMatch(/~\s*~/);
-  });
-
-  it('renders top-level bridge cwd in the path header', () => {
-    render(
-      <PermissionDialog
-        isOpen
-        request={buildRequest({
-          cwd: '/Users/zhukunpenglinyutong/Desktop/github/vscode-cc-gui',
-          inputs: { command: 'echo hello' },
-        })}
-        onApprove={() => {}}
-        onSkip={() => {}}
-        onApproveAlways={() => {}}
-      />,
-    );
-
-    expect(document.querySelector('.command-cwd')?.textContent).toBe(
-      '/Users/zhukunpenglinyutong/Desktop/github/vscode-cc-gui',
-    );
   });
 
   it('reuses MarkdownBlock linkify inside the command content area', () => {
@@ -163,6 +78,222 @@ describe('PermissionDialog', () => {
       }),
     ).toBeTruthy();
     expect(screen.getByRole('link', { name: 'https://example.com/docs' })).toBeTruthy();
+  });
+
+  it('reopens the submission guard after a refused bridge send and accepts a retry', () => {
+    const onApprove = vi.fn(() => false as boolean | void);
+    render(<PermissionDialog isOpen request={buildRequest({ provider: 'codex' })}
+      onApprove={onApprove} onSkip={() => {}} onApproveAlways={() => {}} />);
+    fireEvent.click(screen.getByRole('button', { name: 'permission.allow 1' }));
+    onApprove.mockReturnValue(undefined);
+    fireEvent.click(screen.getByRole('button', { name: 'permission.allow 1' }));
+    fireEvent.click(screen.getByRole('button', { name: 'permission.allow 1' }));
+    expect(onApprove).toHaveBeenCalledTimes(2);
+  });
+
+  it('formats non-string command payloads before rendering markdown', () => {
+    const request: PermissionRequest = {
+      channelId: 'perm-2',
+      toolName: 'bash',
+      inputs: {
+        cwd: 'src/components',
+        command: [
+          { text: 'Read src/components/App.tsx' },
+          { content: 'Reference https://example.com/docs' },
+          7,
+        ],
+      },
+    };
+
+    render(
+      <PermissionDialog
+        isOpen
+        request={request}
+        onApprove={() => {}}
+        onSkip={() => {}}
+        onApproveAlways={() => {}}
+      />,
+    );
+
+    expect(screen.getByRole('link', { name: 'src/components/App.tsx' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'https://example.com/docs' })).toBeTruthy();
+    expect(document.querySelector('.permission-dialog-v3-command-content')?.textContent).toContain('7');
+  });
+
+  it('only renders native decisions advertised by the server', () => {
+    render(
+      <PermissionDialog
+        isOpen
+        request={buildRequest({
+          provider: 'codex',
+          codexMethod: 'item/commandExecution/requestApproval',
+          suggestions: ['decline', 'cancel'],
+        })}
+        onApprove={() => {}}
+        onSkip={() => {}}
+        onApproveAlways={() => {}}
+        onCancel={() => {}}
+      />,
+    );
+
+    expect(screen.queryByRole('button', { name: 'permission.allow 1' })).toBeNull();
+    expect(screen.getByRole('button', { name: /permission.deny/ })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Cancel/ })).toBeTruthy();
+  });
+
+  it('blocks approval when a native file change has no preview', () => {
+    render(
+      <PermissionDialog
+        isOpen
+        request={buildRequest({
+          provider: 'codex',
+          codexMethod: 'item/fileChange/requestApproval',
+          suggestions: ['accept', 'decline', 'cancel'],
+          inputs: { cwd: 'src', reason: 'edit' },
+        })}
+        onApprove={() => {}}
+        onSkip={() => {}}
+        onApproveAlways={() => {}}
+        onCancel={() => {}}
+      />,
+    );
+
+    expect(screen.getByTestId('codex-file-preview').textContent).toContain('preview');
+    expect(screen.queryByRole('button', { name: /permission.allow/ })).toBeNull();
+  });
+
+  it('renders all native proposed file diffs before approval', () => {
+    render(
+      <PermissionDialog
+        isOpen
+        request={buildRequest({
+          provider: 'codex',
+          codexMethod: 'item/fileChange/requestApproval',
+          inputs: {
+            proposedChanges: {
+              'src/new.ts': { kind: 'add', diff: 'export const added = true;\n- literal text\n' },
+              'src/old.ts': {
+                kind: { type: 'update', movePath: 'src/renamed.ts' },
+                diff: '@@ -1 +1 @@\n-export const oldName = true;\n+export const newName = true;',
+              },
+            },
+          },
+        })}
+        onApprove={() => {}}
+        onSkip={() => {}}
+        onApproveAlways={() => {}}
+      />,
+    );
+
+    expect(screen.getByTestId('codex-file-preview').textContent).toContain('src/new.ts');
+    expect(screen.getByTestId('codex-file-preview').textContent).toContain('src/old.ts');
+    expect(screen.getByTestId('codex-file-preview').textContent).toContain('src/renamed.ts');
+    expect(screen.getByText('- literal text', { selector: 'pre' })).toBeTruthy();
+    expect(screen.getByTestId('codex-file-preview').textContent).toContain('export const oldName = true;');
+    expect(screen.getByTestId('codex-file-preview').textContent).toContain('export const newName = true;');
+    expect(screen.getByTestId('codex-file-preview').querySelectorAll('.task-details')).toHaveLength(2);
+    expect(screen.getByTestId('codex-file-preview').textContent).not.toContain('[object Object]');
+  });
+
+  it('blocks approval when native file metadata has no diff content', () => {
+    render(
+      <PermissionDialog
+        isOpen
+        request={buildRequest({
+          provider: 'codex',
+          codexMethod: 'item/fileChange/requestApproval',
+          suggestions: ['accept', 'decline'],
+          inputs: {
+            proposedChanges: [{ path: 'src/changed.ts', kind: 'update' }],
+          },
+        })}
+        onApprove={() => {}}
+        onSkip={() => {}}
+        onApproveAlways={() => {}}
+      />,
+    );
+
+    expect(screen.getByTestId('codex-file-preview').textContent).toContain('preview');
+    expect(screen.queryByRole('button', { name: /permission.allow/ })).toBeNull();
+  });
+
+  it('shows the native additional permission subset before granting it', () => {
+    render(
+      <PermissionDialog
+        isOpen
+        request={buildRequest({
+          provider: 'codex',
+          codexMethod: 'item/permissions/requestApproval',
+          inputs: {
+            permissions: {
+              filesystem: { roots: ['C:/repo'], access: ['read'] },
+              network: { hosts: ['example.com'] },
+            },
+          },
+        })}
+        onApprove={() => {}}
+        onSkip={() => {}}
+        onApproveAlways={() => {}}
+      />,
+    );
+
+    expect(screen.getByTestId('codex-permission-scope').textContent).toContain('example.com');
+    expect(screen.getByTestId('codex-permission-scope').textContent).toContain('C:/repo');
+  });
+
+  it.each([
+    { label: /Allow with this command rule/, rule: {
+      acceptWithExecpolicyAmendment: { execpolicy_amendment: ['git', 'status'] },
+    } },
+    { label: /Allow with this network rule/, rule: {
+      applyNetworkPolicyAmendment: { network_policy_amendment: { host: 'example.com', action: 'allow' } },
+    } },
+  ])('wraps native rule approvals in the required decision result for $label', ({ label, rule }) => {
+    const onDecision = vi.fn();
+    render(
+      <PermissionDialog
+        isOpen
+        request={buildRequest({
+          provider: 'codex',
+          codexMethod: 'item/commandExecution/requestApproval',
+          suggestions: [rule],
+        })}
+        onApprove={() => {}}
+        onSkip={() => {}}
+        onApproveAlways={() => {}}
+        onDecision={onDecision}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: label }));
+    expect(onDecision).toHaveBeenCalledWith('perm-1', { decision: rule });
+  });
+
+  it('shows which command prefix or host a native rule would allow', () => {
+    render(
+      <PermissionDialog
+        isOpen
+        request={buildRequest({
+          provider: 'codex',
+          codexMethod: 'item/commandExecution/requestApproval',
+          suggestions: [
+            'accept',
+            { acceptWithExecpolicyAmendment: { execpolicy_amendment: ['git', 'status'] } },
+            { applyNetworkPolicyAmendment: { network_policy_amendment: { host: 'example.com', action: 'allow' } } },
+            'cancel',
+          ],
+        })}
+        onApprove={() => {}}
+        onSkip={() => {}}
+        onApproveAlways={() => {}}
+        onDecision={() => {}}
+      />,
+    );
+
+    const commandRule = screen.getByRole('button', { name: /Allow with this command rule/ });
+    expect(within(commandRule).getByText('git status').getAttribute('title')).toBe('git status');
+    const networkRule = screen.getByRole('button', { name: /Allow with this network rule/ });
+    expect(within(networkRule).getByText('example.com')).toBeTruthy();
   });
 
   it('auto-denies with the original channelId after timeoutSeconds elapses', () => {
@@ -347,5 +478,26 @@ describe('PermissionDialog', () => {
 
     expect(onApprove).toHaveBeenCalledTimes(1);
     expect(onApprove).toHaveBeenCalledWith('perm-1');
+  });
+
+  it('ignores keys meant for the chat input until the user reaches into the sheet', () => {
+    const onApprove = vi.fn();
+    const chatInput = document.createElement('textarea');
+    document.body.appendChild(chatInput);
+    chatInput.focus();
+    const { container } = render(
+      <PermissionDialog isOpen request={buildRequest()} onApprove={onApprove} onSkip={vi.fn()} onApproveAlways={vi.fn()} />,
+    );
+    // The sheet hides the input, so the browser moves focus to the body.
+    chatInput.blur();
+    for (const key of ['1', 'Enter']) {
+      document.body.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
+    }
+    expect(onApprove).not.toHaveBeenCalled();
+
+    fireEvent.pointerDown(container.querySelector('.permission-dialog-v3')!);
+    document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    expect(onApprove).toHaveBeenCalledWith('perm-1');
+    chatInput.remove();
   });
 });

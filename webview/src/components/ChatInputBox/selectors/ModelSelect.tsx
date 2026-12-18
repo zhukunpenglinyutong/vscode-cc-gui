@@ -1,37 +1,20 @@
-import { useCallback, useDeferredValue, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { useTranslation } from 'react-i18next';
-import { AVAILABLE_MODELS, normalizeClaudeModelId, modelSupports1MContext, strip1MContextSuffix } from '../types';
+import { useMemo, useRef } from 'react';
+import { AVAILABLE_MODELS } from '../types';
 import type { ModelInfo } from '../types';
-import { readClaudeModelMapping } from '../../../utils/claudeModelMapping';
+import { geminiDropdownGroupOfFor } from '../geminiCatalog';
 import { ProviderModelIcon } from '../../shared/ProviderModelIcon';
-import { useDropdownPosition } from '../../../hooks/useDropdownPosition';
-import Switch from 'antd/es/switch';
+import { MODEL_ID_TO_MAPPING_KEY, resolveModelIdForIcon } from '../modelLabelUtils';
+import { ModelDropdownContent } from './ModelDropdownContent';
+import { useModelSelectState } from './useModelSelectState';
 import {
-  MODEL_ID_TO_MAPPING_KEY,
-  resolveModelDescription,
-  resolveModelDisplayLabel,
-  resolveModelIdForIcon,
-} from '../modelLabelUtils';
-import {
-  buildModelDropdownSections,
-  MAX_VISIBLE_MODEL_OPTIONS,
-  shouldShowModelSearch,
-} from '../modelSelectUtils';
+  useModelDropdownLayout,
+  useModelSelectHandlers,
+  useModelSelectOutsideClick,
+} from './useModelSelectDropdown';
 
 const RELATIVE_INLINE_BLOCK_STYLE: React.CSSProperties = { position: 'relative', display: 'inline-block' };
 const CHEVRON_ICON_STYLE: React.CSSProperties = { fontSize: '10px', marginLeft: '2px' };
-const DROPDOWN_STYLE: React.CSSProperties = {
-  position: 'absolute',
-  bottom: '100%',
-  marginBottom: '4px',
-  zIndex: 10000,
-  maxWidth: 'calc(100vw - 16px)',
-  overflowX: 'hidden',
-};
-const MODEL_OPTION_INFO_STYLE: React.CSSProperties = { display: 'flex', flexDirection: 'column', flex: 1, minWidth: 0, overflow: 'hidden' };
-const MODEL_TEXT_STYLE: React.CSSProperties = { whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' };
-const LONG_CONTEXT_OPTION_STYLE: React.CSSProperties = { justifyContent: 'space-between', cursor: 'default' };
-const LONG_CONTEXT_LABEL_STYLE: React.CSSProperties = { fontSize: '12px' };
+
 interface ModelSelectProps {
   value: string;
   onChange: (modelId: string) => void;
@@ -56,16 +39,6 @@ interface ModelSelectProps {
   hideLongContextToggle?: boolean;
 }
 
-const LOADING_OPTION_STYLE: React.CSSProperties = {
-  display: 'flex',
-  alignItems: 'center',
-  gap: 6,
-  cursor: 'default',
-};
-
-/** Cap dropdown height so long model catalogs (e.g. OpenCode) stay usable. */
-const MODEL_DROPDOWN_MAX_HEIGHT = 300;
-
 /**
  * ModelSelect - Model selector component
  * Supports switching between Sonnet 4.5, Opus 4.5, and other models, including Codex models
@@ -87,278 +60,139 @@ export const ModelSelect = ({
   onClose,
   hideLongContextToggle = false,
 }: ModelSelectProps) => {
-  const { t } = useTranslation();
-  const [isOpen, setIsOpen] = useState(false);
-  const [searchQuery, setSearchQuery] = useState('');
-  const deferredSearchQuery = useDeferredValue(searchQuery);
+  // Gemini groups by catalog family (label-driven), not id prefixes. The
+  // factory is bound to the catalog so two different families that share a
+  // label stay in separate sections.
+  const geminiGroupOf = useMemo(
+    () => (currentProvider === 'gemini' ? geminiDropdownGroupOfFor(models) : undefined),
+    [currentProvider, models],
+  );
+
+  const {
+    t,
+    isOpen,
+    setIsOpen,
+    searchQuery,
+    setSearchQuery,
+    clearSearch,
+    pinnedIds,
+    setPinnedIds,
+    pinnedSet,
+    currentModel,
+    modelMapping,
+    isSelectedModel,
+    getModelLabel,
+    getModelDescription,
+    filteredModels,
+    sections,
+    hiddenModelCount,
+    visibleModelCount,
+    showSearch,
+    highlightedModelId,
+    moveHighlight,
+  } = useModelSelectState({
+    value,
+    models,
+    currentProvider,
+    longContextEnabled,
+    groupOf: geminiGroupOf,
+  });
   const buttonRef = useRef<HTMLButtonElement>(null);
   const dropdownRef = useRef<HTMLDivElement>(null);
-  const { positionedStyle, maxHeight, maxWidth, recalculate } = useDropdownPosition({
-    buttonRef: (embedded ? triggerRef : buttonRef) as React.RefObject<HTMLElement | null>,
+  const { dropdownStyle, recalculate } = useModelDropdownLayout({
+    embedded,
+    inline,
+    isOpen,
+    loading,
+    triggerRef,
+    buttonRef,
     dropdownRef,
-    preferredAlignment: 'right',
-    submenu: embedded,
-    minWidth: embedded ? 220 : 200,
-    maxWidth: 360,
-    submenuMaxHeight: MODEL_DROPDOWN_MAX_HEIGHT,
+    filteredModelCount: filteredModels.length,
+    pinnedCount: pinnedIds.length,
   });
-  const dropdownMaxHeight = maxHeight != null
-    ? Math.min(maxHeight, MODEL_DROPDOWN_MAX_HEIGHT)
-    : MODEL_DROPDOWN_MAX_HEIGHT;
-
-  // Strip [1m] suffix for finding the model in the list
-  const strippedValue = strip1MContextSuffix(value);
-  const normalizedValue = currentProvider === 'claude' ? normalizeClaudeModelId(strippedValue) : strippedValue;
-  // Prefer the user's selection even when it is absent from the dropdown list
-  // (e.g. an OMP role id set via the mode selector, or a catalog still loading).
-  // Falling back to models[0] would visually snap the trigger to the first entry.
-  const currentModel = models.find(m => m.id === normalizedValue)
-    || models.find(m => m.id === strippedValue)
-    || (strippedValue
-      ? { id: strippedValue, label: strippedValue } as ModelInfo
-      : models[0]);
-  const modelMapping = readClaudeModelMapping();
-
-  const isSelectedModel = (modelId: string): boolean => {
-    if (currentProvider !== 'claude') {
-      return modelId === strippedValue;
-    }
-    return normalizeClaudeModelId(modelId) === normalizedValue;
-  };
-
-  const getModelLabel = (model: ModelInfo, show1MContext = false): string => {
-    return resolveModelDisplayLabel(model, {
-      t,
-      currentProvider,
-      modelMapping: currentProvider === 'claude' ? modelMapping : {},
-      show1MContext,
-      longContextEnabled,
-    });
-  };
-
-  const getModelDescription = (model: ModelInfo): string | undefined => {
-    return resolveModelDescription(model, t);
-  };
-
-  const normalizedSearchQuery = deferredSearchQuery.trim().toLowerCase();
-  const filteredModels = normalizedSearchQuery
-    ? models.filter((model) => {
-        const label = getModelLabel(model, false);
-        const description = getModelDescription(model) ?? '';
-        return [model.id, label, description].some((value) => value.toLowerCase().includes(normalizedSearchQuery));
-      })
-    : models;
-  const { sections, hiddenCount: hiddenModelCount } = buildModelDropdownSections(filteredModels, {
-    visibleLimit: MAX_VISIBLE_MODEL_OPTIONS,
+  const {
+    handleToggle,
+    handleSelect,
+    handleTogglePin,
+    handleAddModel,
+    resetSearchAndClose,
+  } = useModelSelectHandlers({
+    isOpen,
+    inline,
+    value,
+    currentProvider,
+    recalculate,
+    onChange,
+    onClose,
+    onAddModel,
+    setIsOpen,
+    setSearchQuery,
+    setPinnedIds,
   });
-  const visibleModelCount = sections.reduce((n, s) => n + s.models.length, 0);
-  const showSearch = shouldShowModelSearch(models.length, searchQuery);
+  useModelSelectOutsideClick({ embedded, isOpen, buttonRef, dropdownRef, resetSearchAndClose });
 
   /**
-   * Toggle dropdown
+   * Search-input keyboard navigation: ↑↓ move through the rendered rows,
+   * Enter picks the highlighted one, Esc clears the query first and closes
+   * the dropdown when the query is already empty. Inline dropdowns keep
+   * Escape-with-empty-query bubbling so the parent popover can close.
    */
-  const handleToggle = useCallback((e: React.MouseEvent) => {
+  const handleSearchKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'Escape' && !searchQuery && inline) return;
     e.stopPropagation();
-    const nextOpen = !isOpen;
-    setIsOpen(nextOpen);
-    if (!nextOpen) {
-      setSearchQuery('');
-    }
-    if (nextOpen) {
-      recalculate();
-    }
-  }, [isOpen, recalculate]);
-
-  /**
-   * Select model
-   */
-  const handleSelect = useCallback((modelId: string) => {
-    onChange(modelId);
-    if (inline) return;
-    setIsOpen(false);
-    setSearchQuery('');
-    onClose?.();
-  }, [inline, onChange, onClose]);
-
-  /**
-   * Close on outside click
-   */
-  useEffect(() => {
-    if (embedded || !isOpen) return;
-
-    const handleClickOutside = (e: MouseEvent) => {
-      if (
-        dropdownRef.current &&
-        !dropdownRef.current.contains(e.target as Node) &&
-        buttonRef.current &&
-        !buttonRef.current.contains(e.target as Node)
-      ) {
-        setIsOpen(false);
-        setSearchQuery('');
+    // Don't hijack keys while an IME is composing (e.g. confirming pinyin
+    // candidates with Enter — keydown arrives as 'Process'/isComposing).
+    if (e.nativeEvent.isComposing || e.key === 'Process') return;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      moveHighlight(e.key === 'ArrowDown' ? 1 : -1);
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      if (highlightedModelId) {
+        handleSelect(highlightedModelId);
       }
-    };
-
-    // Delay adding event listener to prevent immediate trigger
-    const timer = setTimeout(() => {
-      document.addEventListener('mousedown', handleClickOutside);
-    }, 0);
-
-    return () => {
-      clearTimeout(timer);
-      document.removeEventListener('mousedown', handleClickOutside);
-    };
-  }, [embedded, isOpen]);
-
-  useLayoutEffect(() => {
-    if (!inline && (embedded || isOpen)) {
-      recalculate();
-    }
-  }, [embedded, inline, isOpen, filteredModels.length, loading, recalculate]);
-
-  const dropdownStyle: React.CSSProperties = embedded
-    ? {
-        minWidth: 0,
-        maxWidth: maxWidth ?? 360,
-        maxHeight: dropdownMaxHeight,
-        overflowX: 'hidden',
-        overflowY: 'auto',
-        ...positionedStyle,
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      if (searchQuery) {
+        clearSearch();
+      } else {
+        resetSearchAndClose();
+        onClose?.();
       }
-    : {
-        ...DROPDOWN_STYLE,
-        ...positionedStyle,
-        maxHeight: dropdownMaxHeight,
-        overflowY: 'auto',
-      };
+    }
+  };
 
   const renderDropdown = () => (
-        <div
-          ref={dropdownRef}
-          className={inline ? 'model-selector-inline' : 'selector-dropdown model-selector-dropdown'}
-          data-testid="model-selector-dropdown"
-          style={inline ? undefined : dropdownStyle}
-          onMouseEnter={(e) => e.stopPropagation()}
-        >
-          {showSearch && (
-            <div className="selector-search-row">
-              <input
-                className="selector-search-input"
-                data-testid="model-search-input"
-                value={searchQuery}
-                onChange={(event) => setSearchQuery(event.target.value)}
-                placeholder={t('models.searchPlaceholder', { defaultValue: 'Search models' })}
-                autoFocus
-              />
-            </div>
-          )}
-          {loading && (
-            <div
-              className="selector-option selector-option-status"
-              data-testid="model-loading"
-              style={LOADING_OPTION_STYLE}
-            >
-              <span className="codicon codicon-loading codicon-modifier-spin" />
-              <span>{t('chat.loadingDropdown', { defaultValue: 'Loading…' })}</span>
-            </div>
-          )}
-          {!loading && error && (
-            <div
-              className="selector-option selector-option-status"
-              data-testid="model-load-error"
-              style={{ ...LOADING_OPTION_STYLE, cursor: onRetry ? 'pointer' : 'default' }}
-              title={error}
-              onClick={() => onRetry?.()}
-            >
-              <span className="codicon codicon-warning" />
-              <span>
-                {t('models.cliLoadFailed', {
-                  defaultValue: 'Failed to load models. Click to retry.',
-                })}
-              </span>
-            </div>
-          )}
-          {sections.map((section) => (
-            <div key={section.id} className="model-selector-section" data-testid={`model-section-${section.id}`}>
-              {section.label !== '' && (
-                <div className="model-selector-group-header" data-testid={`model-group-${section.id}`}>
-                  <span>{section.label}</span>
-                </div>
-              )}
-              {section.models.map((model) => (
-                <div
-                  key={model.id}
-                  className={`selector-option ${isSelectedModel(model.id) ? 'selected' : ''}`}
-                  onClick={() => handleSelect(model.id)}
-                  data-testid={`model-option-${model.id}`}
-                >
-                  <ProviderModelIcon
-                    providerId={currentProvider}
-                    modelId={resolveModelIdForIcon(model.id, currentProvider === 'claude' ? modelMapping : {}, MODEL_ID_TO_MAPPING_KEY)}
-                    size={16}
-                    colored
-                  />
-                  <div style={MODEL_OPTION_INFO_STYLE}>
-                    <span style={MODEL_TEXT_STYLE}>{getModelLabel(model, false)}</span>
-                    {getModelDescription(model) && (
-                      <span className="model-description" style={MODEL_TEXT_STYLE}>{getModelDescription(model)}</span>
-                    )}
-                  </div>
-                  {isSelectedModel(model.id) && (
-                    <span className="codicon codicon-check check-mark" />
-                  )}
-                </div>
-              ))}
-            </div>
-          ))}
-          {visibleModelCount === 0 && (
-            <div className="selector-option selector-option-status">
-              {t('models.noModelsFound', { defaultValue: 'No models found' })}
-            </div>
-          )}
-          {hiddenModelCount > 0 && (
-            <div className="selector-option selector-option-status" data-testid="model-hidden-count">
-              {t('models.hiddenModelCount', {
-                count: hiddenModelCount,
-                defaultValue: `+ ${hiddenModelCount} more models. Type to search.`,
-              })}
-            </div>
-          )}
-          {!hideLongContextToggle && currentProvider === 'claude' && onLongContextChange && (
-            <>
-              <div className="selector-divider" />
-              <div
-                className="selector-option"
-                style={LONG_CONTEXT_OPTION_STYLE}
-                onClick={(e) => e.stopPropagation()}
-              >
-                <span style={LONG_CONTEXT_LABEL_STYLE}>{t('models.longContext.shortLabel')}</span>
-                <Switch
-                  size="small"
-                  checked={modelSupports1MContext(value) ? longContextEnabled : false}
-                  disabled={!modelSupports1MContext(value)}
-                  onChange={onLongContextChange}
-                />
-              </div>
-            </>
-          )}
-          {onAddModel && (
-            <>
-              <div className="selector-divider" />
-              <div
-                className="selector-option selector-option-add"
-                onClick={() => {
-                  onAddModel();
-                  setIsOpen(false);
-                  setSearchQuery('');
-                  onClose?.();
-                }}
-              >
-                <span className="codicon codicon-add selector-add-icon" />
-                <span>{t('models.addModel')}</span>
-              </div>
-            </>
-          )}
-        </div>
+    <ModelDropdownContent
+      inline={inline}
+      dropdownRef={dropdownRef}
+      dropdownStyle={dropdownStyle}
+      showSearch={showSearch}
+      searchQuery={searchQuery}
+      onSearchQueryChange={setSearchQuery}
+      onSearchKeyDown={handleSearchKeyDown}
+      onClearSearch={clearSearch}
+      highlightedModelId={highlightedModelId}
+      loading={loading}
+      error={error}
+      onRetry={onRetry}
+      sections={sections}
+      pinnedIds={pinnedSet}
+      currentProvider={currentProvider}
+      modelMapping={modelMapping}
+      isSelectedModel={isSelectedModel}
+      getModelLabel={getModelLabel}
+      getModelDescription={getModelDescription}
+      onSelect={handleSelect}
+      onTogglePin={handleTogglePin}
+      visibleModelCount={visibleModelCount}
+      hiddenModelCount={hiddenModelCount}
+      hideLongContextToggle={hideLongContextToggle}
+      value={value}
+      longContextEnabled={longContextEnabled}
+      onLongContextChange={onLongContextChange}
+      onAddModelClick={onAddModel ? handleAddModel : undefined}
+    />
   );
 
   if (embedded || inline) {
@@ -375,11 +209,7 @@ export const ModelSelect = ({
       >
         <ProviderModelIcon
           providerId={currentProvider}
-          modelId={
-            currentModel
-              ? resolveModelIdForIcon(currentModel.id, currentProvider === 'claude' ? modelMapping : {}, MODEL_ID_TO_MAPPING_KEY)
-              : undefined
-          }
+          modelId={resolveModelIdForIcon(currentModel.id, currentProvider === 'claude' ? modelMapping : {}, MODEL_ID_TO_MAPPING_KEY)}
           size={12}
           colored
         />

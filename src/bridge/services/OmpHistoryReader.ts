@@ -1,8 +1,11 @@
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
+import { cwdMatchesProject } from './historyEntrypoint.ts';
 
 export interface OmpSessionInfo {
+  /** Host-only source, omitted when mapping list entries for the webview. */
+  filePath: string;
   sessionId: string;
   title: string;
   messageCount: number;
@@ -34,13 +37,13 @@ interface SessionHeader {
  * header with `id` + `cwd` follows (not necessarily on line 1).
  * Message lines use `type=message` with roles `user`/`assistant`/`toolResult`.
  *
- * Ported from jetbrains-cc-gui's OmpHistoryReader.java. Path matching is
+ * Ported from jetbrains-cc-gui's OmpHistoryReader.java. Windows path matching is
  * case-insensitive and normalizes `\` → `/` so Windows project paths match
  * sessions written by the OMP CLI. Message rows use the same GUI envelope
  * shape as GrokHistoryReader so the webview renders them unchanged.
  */
 export class OmpHistoryReader {
-  private readonly sessionsRoot: string;
+  readonly sessionsRoot: string;
 
   constructor(sessionsRoot?: string) {
     this.sessionsRoot = sessionsRoot ?? OmpHistoryReader.defaultSessionsRoot();
@@ -84,7 +87,7 @@ export class OmpHistoryReader {
   listSessionsForProject(projectPath: string): OmpSessionInfo[] {
     const all = this.listAllSessions();
     if (!projectPath || !projectPath.trim()) return all;
-    const filtered = all.filter((session) => session.cwd && pathsMatch(session.cwd, projectPath));
+    const filtered = all.filter((session) => session.cwd && cwdMatchesProject(session.cwd, projectPath));
     filtered.sort((a, b) => b.lastTimestamp - a.lastTimestamp);
     return filtered;
   }
@@ -152,6 +155,7 @@ export class OmpHistoryReader {
       const firstTimestamp = header.timestamp > 0 ? header.timestamp : mtime;
       const lastTimestamp = lastTs > 0 ? lastTs : mtime;
       return {
+        filePath: file,
         sessionId: header.sessionId,
         title: firstUserPrompt && firstUserPrompt.trim()
           ? truncate(firstUserPrompt, MAX_TITLE_CHARS)
@@ -194,30 +198,10 @@ export class OmpHistoryReader {
     }
   }
 
-  deleteSession(sessionId: string, projectPath?: string): boolean {
-    if (!isSafeSessionId(sessionId)) return false;
-    const file = this.resolveSessionFile(sessionId, projectPath);
-    if (!file || !this.isFile(file)) return false;
-    try {
-      fs.rmSync(file, { force: true });
-      const parent = path.dirname(file);
-      if (this.isDirectory(parent)) {
-        try {
-          if (fs.readdirSync(parent).length === 0) fs.rmdirSync(parent);
-        } catch { /* ignore */ }
-      }
-      return true;
-    } catch {
-      return false;
-    }
-  }
-
   private resolveSessionFile(sessionId: string, cwd?: string): string | null {
     if (!isSafeSessionId(sessionId)) return null;
     const id = sessionId.trim();
     if (!this.isDirectory(this.sessionsRoot)) return null;
-    // Prefer exact match under any cwd dir; filter by cwd when multiple.
-    let fallback: string | null = null;
     for (const cwdEntry of fs.readdirSync(this.sessionsRoot, { withFileTypes: true })) {
       if (!cwdEntry.isDirectory()) continue;
       const cwdDir = path.join(this.sessionsRoot, cwdEntry.name);
@@ -226,13 +210,10 @@ export class OmpHistoryReader {
         const file = path.join(cwdDir, fileEntry.name);
         const header = this.readSessionHeader(file) ?? headerFromFileName(file);
         if (!header || header.sessionId !== id) continue;
-        if (cwd && cwd.trim() && header.cwd && pathsMatch(header.cwd, cwd)) {
-          return file;
-        }
-        if (!fallback) fallback = file;
+        if (!cwd || cwdMatchesProject(header.cwd, cwd)) return file;
       }
     }
-    return fallback;
+    return null;
   }
 
   /**
@@ -531,33 +512,4 @@ function isSafeSessionId(sessionId: string): boolean {
   if (!id) return false;
   if (id.includes('/') || id.includes('\\') || id.includes('..')) return false;
   return SESSION_ID_PATTERN.test(id);
-}
-
-/** Ported from jetbrains-cc-gui's HistoryPathMatcher (case-insensitive, bidirectional). */
-function normalizePath(value: string): string {
-  let p = String(value ?? '').trim().replace(/\\/g, '/');
-  if (p.length >= 2 && p[1] === ':') {
-    p = p[0].toLowerCase() + p.slice(1);
-  }
-  while (p.endsWith('/') && p.length > 1) {
-    p = p.slice(0, -1);
-  }
-  return p;
-}
-
-function stripPrivatePrefix(value: string): string {
-  return value.startsWith('/private/') ? value.slice('/private'.length) : value;
-}
-
-function pathsMatch(sessionCwd: string, projectPath: string): boolean {
-  const a = normalizePath(sessionCwd).toLowerCase();
-  const b = normalizePath(projectPath).toLowerCase();
-  if (!a || !b) return false;
-  if (a === b) return true;
-  // macOS /tmp vs /private/tmp
-  const a2 = stripPrivatePrefix(a);
-  const b2 = stripPrivatePrefix(b);
-  if (a2 === b2) return true;
-  return a.startsWith(`${b}/`) || b.startsWith(`${a}/`)
-    || a2.startsWith(`${b2}/`) || b2.startsWith(`${a2}/`);
 }

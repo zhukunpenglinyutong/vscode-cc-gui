@@ -26,10 +26,10 @@
 
 import { spawnSync } from 'child_process';
 import { homedir } from 'os';
-import { existsSync, readFileSync, readdirSync, statSync } from 'fs';
+import { existsSync, readFileSync, readdirSync } from 'fs';
 import { join, dirname } from 'path';
 import { pathToFileURL } from 'url';
-import { enrichPathWithBinDirs, commonCliBinDirs } from '../../utils/cli-path.js';
+import { enrichPathWithBinDirs, commonCliBinDirs, resolveCliSpawn } from '../../utils/cli-path.js';
 
 /**
  * The shipped DSH agent presets plus user-installed ones curated by the CC
@@ -136,23 +136,8 @@ const MINIMAL_DISABLED_BASE_IDS = [
   'tool-web',
 ];
 
-/** Cached headless base row ids (Set), keyed by the dump binary's fingerprint. */
+/** Cached headless base row ids (Set). */
 let cachedBaseIds = null;
-let cachedBaseIdsKey = null;
-
-/**
- * Cache key for the base-id dump: the dsh binary's size+mtime, so a dsh
- * upgrade invalidates the cached id set instead of composing against stale
- * base rows. Bare command names (no statable path) fall back to the name.
- */
-function binFingerprint(bin) {
-  try {
-    const stat = statSync(bin);
-    return `${bin}:${stat.size}:${stat.mtimeMs}`;
-  } catch {
-    return bin;
-  }
-}
 
 function logDebug(...args) {
   console.error('[DEBUG][Dsh][Preset]', ...args);
@@ -343,25 +328,12 @@ export function buildPresetOverlay({ presetId, presetText, baseIds, presetDir = 
         }
         // `- !!js "... fileURLToPath(new URL('skills/', baseUrl))"` — emit the
         // resolved path directly instead of a JS expression (a URL string
-        // inside the quoted expression would break the YAML scalar). The path
-        // is JSON-quoted so spaces / YAML metacharacters in it cannot inject
-        // or corrupt the overlay line.
+        // inside the quoted expression would break the YAML scalar).
         if (line.includes('skills/') && line.includes('baseUrl')) {
           const indent = /^\s*/.exec(line)[0];
-          return `${indent}- ${JSON.stringify(presetDir.replace(/\\/g, '/') + '/skills')}`;
+          return `${indent}- ${presetDir.replace(/\\/g, '/')}/skills`;
         }
-        // Rewrite `baseUrl` only where it is used as a value: a standalone
-        // YAML scalar (`key: baseUrl` / `- baseUrl`) or inside a JS
-        // expression line. A blanket replace would also rewrite prose /
-        // comment mentions of baseUrl.
-        if (
-          /!!js|new URL\(/.test(line)
-          || /:\s*baseUrl\s*$/.test(line)
-          || /^\s*-\s*baseUrl\s*$/.test(line)
-        ) {
-          return line.replace(/\bbaseUrl\b/g, JSON.stringify(presetDirUrl));
-        }
-        return line;
+        return line.replace(/\bbaseUrl\b/g, JSON.stringify(presetDirUrl));
       });
     }
     if (entry.id === 'persona') {
@@ -408,8 +380,8 @@ export function buildPresetOverlay({ presetId, presetText, baseIds, presetDir = 
  * `<dshHome>/.agent-presets/<id>/` where dshHome is `${DSH_HOME:-$HOME/.dsh}`
  * — the same root the `dsh-agent-presets` plugin scans, so anything the DSH
  * web app can select is found here too. From the resolved spawn command:
- * - Windows `.cmd` shim: `resolveDshSpawnCommand` yields `node <pkgRoot>/lib/bin.js`
- *   → pkgRoot = dirname(dirname(script)).
+ * - Windows `.cmd` shim: `resolveCliSpawn` launches it via `cmd.exe`, so the
+ *   preset directory is located from the bin path candidates below instead.
  * - POSIX: try `dirname(dirname(bin))` (bin under `<pkgRoot>/bin/`) and the
  *   npm prefix layout `<prefix>/lib/node_modules/@deepseek-ai/dsh`.
  *
@@ -455,20 +427,25 @@ export function resolveDshPresetDir(presetId, spawnCmd) {
  * @returns {Set<string>|null} base row ids, or null when the dump failed
  */
 export function getHeadlessBaseIds(spawnCmd, options = {}) {
+  if (cachedBaseIds && !options.refresh) return cachedBaseIds;
   const bin = spawnCmd ? spawnCmd.bin : '';
   if (!bin) return null;
-  const cacheKey = binFingerprint(bin);
-  if (cachedBaseIds && cachedBaseIdsKey === cacheKey && !options.refresh) return cachedBaseIds;
   const env = { ...process.env };
   const home = process.env.HOME || process.env.USERPROFILE || homedir();
   enrichPathWithBinDirs(env, commonCliBinDirs(home));
   try {
-    const result = spawnSync(bin, [...(spawnCmd.args || []), '--profile', 'headless', '--dump-config'], {
-      encoding: 'utf8',
+    // Route through resolveCliSpawn so Windows `.cmd`/`.bat` shims launch via
+    // cmd.exe (CVE-2024-27980) — a raw spawn of a shim fails with EINVAL and
+    // would silently drop the preset overlay.
+    const invocation = resolveCliSpawn(bin, [...(spawnCmd.args || []), '--profile', 'headless', '--dump-config'], {
       env,
+      windowsHide: true,
+    });
+    const result = spawnSync(invocation.file, invocation.args, {
+      ...invocation.options,
+      encoding: 'utf8',
       timeout: 60_000,
       maxBuffer: 32 * 1024 * 1024,
-      shell: spawnCmd.shell === true,
     });
     if (result.error || result.status !== 0) {
       logDebug('dump-config failed:', result.error?.message || `status ${result.status}`);
@@ -481,7 +458,6 @@ export function getHeadlessBaseIds(spawnCmd, options = {}) {
       if (m) ids.add(m[1]);
     }
     cachedBaseIds = ids;
-    cachedBaseIdsKey = cacheKey;
     return ids;
   } catch (error) {
     logDebug('dump-config threw:', error?.message || error);

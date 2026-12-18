@@ -7,176 +7,159 @@
  * (called after a pending structural snapshot is applied to resume delta rendering).
  */
 
+import { startTransition } from 'react';
 import type { UseWindowCallbacksOptions } from '../../useWindowCallbacks';
 import type { ClaudeMessage, ClaudeRawMessage } from '../../../types';
 import { sendBridgeEvent } from '../../../utils/bridge';
-import { THROTTLE_INTERVAL } from '../../useStreamingMessages';
-import { parseSequence } from '../parseSequence';
-import { getStreamEndHandlingMode } from '../messageSync';
-import { applyCodexLiveMessage } from '../../../utils/codexLiveInsert';
-import { createLocalizeMessage } from '../../../utils/localizationUtils';
-import { isEmptyAssistantPlaceholder, parseSendErrorPayload } from '../../../utils/sendErrorPayload';
+import { isCompactBoundaryMessage } from '../../../utils/messageUtils';
 import {
-  DEFAULT_STREAM_STALL_TIMEOUT_SECONDS,
-  clampStreamStallTimeoutSeconds,
-  streamStallTimeoutSecondsToMs,
-} from '../../../utils/streamStallTimeout';
+  clearPendingStreamStart,
+  isPendingStreamStartActive,
+  scheduleLoadingResyncAfterImmunity,
+} from '../../../utils/streamLifecycle';
+import { isSessionTransitionPreparing } from '../../../utils/sessionTransitionState';
+import { findStreamingAssistantIndex, getStreamingTurnRole } from '../../../utils/turnScope';
+import { createStreamingAssistantMessage, THROTTLE_INTERVAL } from '../../useStreamingMessages';
+import { findUnresolvedToolUseIds } from '../unresolvedToolUses';
+import { parseSequence } from '../parseSequence';
+import { chooseEndedStreamingContent, ensureRawTextCovers, getStreamEndHandlingMode, getRawUuid, isCodexMessageSnapshot, mergeRawBlocksForFinalization } from '../messageSync';
 
-function extractRawContent(msg: ClaudeMessage): unknown[] | null {
-  if (!msg.raw) return null;
-  try {
-    const rawObj = typeof msg.raw === 'string' ? JSON.parse(msg.raw) : msg.raw;
-    const content = (rawObj as { content?: unknown; message?: { content?: unknown } })?.content
-      ?? (rawObj as { message?: { content?: unknown } })?.message?.content;
-    return Array.isArray(content) ? content : null;
-  } catch {
-    return null;
-  }
-}
-
-function collectToolResultIdsFromMessages(
-  messages: ClaudeMessage[],
-  fromIndex = 0,
-): Set<string> {
-  const resolvedIds = new Set<string>();
-  for (let i = fromIndex; i < messages.length; i++) {
-    const content = extractRawContent(messages[i]);
-    if (!content) continue;
-    for (const block of content as Array<{ type?: string; tool_use_id?: string }>) {
-      if (block?.type === 'tool_result' && typeof block.tool_use_id === 'string') {
-        resolvedIds.add(block.tool_use_id);
-      }
-    }
-  }
-  return resolvedIds;
-}
-
-/**
- * Scans assistant messages containing tool_use blocks and returns IDs that have
- * no matching tool_result anywhere in the conversation.
- *
- * scope: 'lastTurn'  — inspect the most recent assistant tool_use group and
- *                       match tool_results in ANY subsequent message (not just
- *                       the immediate next user message). Multi-step agent
- *                       turns often interleave assistant text after tool_use
- *                       before tool_result arrives; only checking nextMsg left
- *                       spinners pending forever after timeout/stream end.
- * scope: 'all'       — collect every tool_use ID across the whole message list
- *                       and check against every tool_result block anywhere.
- *                       Required by historyLoadComplete because a replayed
- *                       Codex session may contain multiple aborted turns whose
- *                       missing results would otherwise be invisible to the
- *                       lastTurn heuristic.
- *
- * Without this, tool blocks like BashToolGroupBlock keep rendering pending
- * spinners forever because parseBashItem treats `result == null` as "still
- * running".
- */
 export function collectUnresolvedToolUseIds(
   messages: ClaudeMessage[],
   scope: 'lastTurn' | 'all' = 'lastTurn',
 ): string[] {
-  const idsToAdd: string[] = [];
-  try {
-    if (scope === 'all') {
-      const resolvedIds = collectToolResultIdsFromMessages(messages, 0);
-      for (const msg of messages) {
-        if (msg.type !== 'assistant') continue;
-        const content = extractRawContent(msg);
-        if (!content) continue;
-        for (const block of content as Array<{ type?: string; id?: string }>) {
-          if (block?.type === 'tool_use' && block.id
-              && !resolvedIds.has(block.id)
-              && !window.__deniedToolIds?.has(block.id)) {
-            idsToAdd.push(block.id);
-          }
-        }
-      }
-      return idsToAdd;
-    }
-
-    // scope === 'lastTurn': latest assistant that has tool_use blocks.
-    // Match tool_results in ANY subsequent message (not only the immediate
-    // next user message) so interleaved assistant text after tool_use still
-    // resolves correctly when the result arrives later.
-    for (let i = messages.length - 1; i >= 0; i--) {
-      const msg = messages[i];
-      if (msg.type !== 'assistant') continue;
-      const content = extractRawContent(msg);
-      if (!content) continue;
-
-      const toolUses: Array<{ id: string }> = [];
-      for (const block of content) {
-        if (!block || typeof block !== 'object') continue;
-        const b = block as { type?: string; id?: string };
-        if (b.type === 'tool_use' && typeof b.id === 'string' && b.id) {
-          toolUses.push({ id: b.id });
-        }
-      }
-      if (toolUses.length === 0) continue;
-
-      const existingResultIds = collectToolResultIdsFromMessages(messages, i + 1);
-
-      for (const tu of toolUses) {
-        if (!existingResultIds.has(tu.id) && !window.__deniedToolIds?.has(tu.id)) {
-          idsToAdd.push(tu.id);
-        }
-      }
-      break;
-    }
-  } catch (e) {
-    console.error('[Frontend] Error in collectUnresolvedToolUseIds:', e);
-  }
-  return idsToAdd;
-}
-
-/** Synthetic user/tool_result carrier so findToolResult resolves after stream end. */
-export function buildInterruptedToolResultMessage(toolIds: string[]): ClaudeMessage {
-  return {
-    type: 'user',
-    content: '[tool_result]',
-    raw: {
-      role: 'user',
-      content: toolIds.map((id) => ({
-        type: 'tool_result',
-        tool_use_id: id,
-        is_error: true,
-        content: 'Interrupted: tool did not complete (timeout or stream ended before result).',
-      })),
-    },
-    timestamp: new Date().toISOString(),
-  };
+  return findUnresolvedToolUseIds(messages, scope, window.__deniedToolIds);
 }
 
 /**
- * Timeout for detecting a stalled stream.  If no content/thinking delta
+ * Timeout (ms) for detecting a stalled stream.  If no content/thinking delta
  * arrives for this duration while isStreamingRef is still true, the frontend
  * auto-recovers by forcing the stream-end cleanup.  This guards against the
  * backend onStreamEnd signal being silently dropped by JCEF.
  *
- * Default is 3 minutes (configurable in Settings → Behavior). Codex app-server
- * emits [STREAM_HEARTBEAT] to bump __lastStreamActivityAt during long tool phases.
+ * Set to 60s to avoid false positives during long tool execution phases
+ * (e.g., command execution, file operations) where no content deltas arrive
+ * but the backend is still actively processing. The backend heartbeat keeps
+ * __lastStreamActivityAt bumped without requiring another message snapshot.
  */
-/** Check every 1s so short timeouts (e.g. 1s for testing) can fire promptly. */
-const STREAM_STALL_CHECK_INTERVAL_MS = 1_000;
+const STREAM_STALL_TIMEOUT_MS = 60_000;
+const STREAM_STALL_CHECK_INTERVAL_MS = 5_000;
+/**
+ * Allow a temporary assistant row if the full replay snapshot is delayed.
+ * The first full snapshot still establishes the transcript and replaces that row.
+ */
+const REPLAY_SNAPSHOT_PENDING_TIMEOUT_MS = 5_000;
 
-function resolveStreamStallTimeoutMs(): number {
-  const seconds = clampStreamStallTimeoutSeconds(
-    typeof window !== 'undefined' ? window.__streamStallTimeoutSeconds : undefined,
-  );
-  return streamStallTimeoutSecondsToMs(seconds);
+/**
+ * Whether a streaming assistant bubble has any renderable content yet.
+ * An empty bubble (no text, no raw blocks) is an unfilled placeholder that can
+ * be safely reused for a new turn instead of being left behind as a ghost.
+ */
+function streamingBubbleHasContent(message: ClaudeMessage): boolean {
+  if (typeof message.content === 'string' && message.content.trim().length > 0) {
+    return true;
+  }
+  const raw = message.raw;
+  if (raw && typeof raw === 'object') {
+    const content = (raw as { message?: { content?: unknown }; content?: unknown }).message?.content
+      ?? (raw as { content?: unknown }).content;
+    if (Array.isArray(content) && content.length > 0) return true;
+  }
+  return false;
 }
 
-function resolveStreamStallTimeoutSeconds(): number {
-  return clampStreamStallTimeoutSeconds(
-    typeof window !== 'undefined' ? window.__streamStallTimeoutSeconds : DEFAULT_STREAM_STALL_TIMEOUT_SECONDS,
-  );
+/** UUIDs distinguish existing backend rows from local placeholders. */
+type MessageIdentity = 'same' | 'conflict' | 'unknown';
+
+function compareMessageIdentity(
+  candidate: ClaudeMessage | undefined,
+  incoming: ClaudeMessage,
+): MessageIdentity {
+  const candidateUuid = candidate ? getRawUuid(candidate) : undefined;
+  const incomingUuid = getRawUuid(incoming);
+  if (!candidateUuid || !incomingUuid) return 'unknown';
+  return candidateUuid === incomingUuid ? 'same' : 'conflict';
 }
 
-export function registerStreamingCallbacks(options: UseWindowCallbacksOptions): void {
+function belongsToEndedTurn(
+  message: ClaudeMessage | undefined,
+  turnId: number,
+  snapshot: ClaudeMessage | undefined,
+): boolean {
+  if (message?.type !== 'assistant') return false;
+  // A tool loop can rotate the backend UUID before the final flush reaches
+  // the live bubble. A turn stamp takes precedence over that UUID.
+  if (message.__turnId != null) return message.__turnId === turnId;
+  return !snapshot || compareMessageIdentity(message, snapshot) !== 'conflict';
+}
+
+/** A UUID match prevents a duplicate append even if its turn stamp forbids writing. */
+function findEndedAssistantIndex(
+  messages: ClaudeMessage[],
+  preferredIndex: number,
+  turnId: number,
+  snapshot: ClaudeMessage | undefined,
+  findLastAssistantIndex: UseWindowCallbacksOptions['findLastAssistantIndex'],
+): number {
+  // A replay can leave an unstamped historical answer at the old index.
+  if (turnId > 0 && messages[preferredIndex]?.__turnId !== turnId) {
+    for (let i = messages.length - 1; i >= 0; i--) {
+      const message = messages[i];
+      if (message?.type === 'assistant' && message.__turnId === turnId) return i;
+    }
+  }
+  if (belongsToEndedTurn(messages[preferredIndex], turnId, snapshot)) return preferredIndex;
+  if (!snapshot) return -1;
+
+  const lastIndex = findLastAssistantIndex(messages);
+  for (let i = messages.length - 1; i >= 0; i--) {
+    if (messages[i].type === 'assistant' && compareMessageIdentity(messages[i], snapshot) === 'same') return i;
+  }
+  // A local streaming placeholder may not yet have a comparable UUID.
+  const last = messages[lastIndex];
+  if (last?.isStreaming && compareMessageIdentity(last, snapshot) === 'unknown'
+      && belongsToEndedTurn(last, turnId, snapshot)) return lastIndex;
+  return -1;
+}
+
+function readPendingSnapshot(messages: readonly ClaudeMessage[], isClaude: boolean) {
+  let assistant: ClaudeMessage | undefined;
+  const toolResults: Array<{ content: string; raw: ClaudeRawMessage }> = [];
+  let hasCompaction = false;
+  for (let i = 0; i < messages.length; i++) {
+    const message = messages[i];
+    if (!message) continue;
+    const role = getStreamingTurnRole(message);
+    if (role === 'assistant') assistant = message;
+    if (role === 'user') assistant = undefined;
+
+    // A tool result belongs to the current turn even though its role is user.
+    if (message.type === 'user' && typeof message.content === 'string' && message.content.trim() === '[tool_result]') {
+      if (message.raw != null && typeof message.raw === 'object') {
+        toolResults.push({ content: '[tool_result]', raw: message.raw });
+      }
+    } else if (isClaude) {
+      if (isCompactBoundaryMessage(message) || (typeof message.raw === 'object' && message.raw?.isCompactSummary)) {
+        hasCompaction = true;
+      } else if (role === 'user') {
+        hasCompaction = false;
+      }
+    }
+  }
+
+  // A tool-only assistant may carry its entire payload in raw.
+  const raw = assistant?.raw;
+  return {
+    assistant,
+    content: typeof assistant?.content === 'string' ? assistant.content : '',
+    raw: raw != null && (typeof raw === 'object' || typeof raw === 'string') ? raw : undefined,
+    toolResults,
+    hasCompaction,
+  };
+}
+
+export function registerStreamingCallbacks(options: UseWindowCallbacksOptions, flushDeferredInterTurnOutput?: () => void): () => void {
   const {
-    t,
-    addToast,
     setMessages,
     setStreamingActive,
     setLoading,
@@ -185,21 +168,42 @@ export function registerStreamingCallbacks(options: UseWindowCallbacksOptions): 
     setExpandedThinking,
     streamingContentRef,
     streamingThinkingRef,
-    recordStreamingBlockReset,
-    clearStreamingBlockResets,
     isStreamingRef,
-    useBackendStreamingRenderRef,
     autoExpandedThinkingKeysRef,
     streamingMessageIndexRef,
     streamingTurnIdRef,
     turnIdCounterRef,
+    recordStreamingBlockReset,
+    clearStreamingBlockResets,
     lastContentUpdateRef,
     contentUpdateTimeoutRef,
     lastThinkingUpdateRef,
     thinkingUpdateTimeoutRef,
     getOrCreateStreamingAssistantIndex,
+    findLastAssistantIndex,
     patchAssistantForStreaming,
   } = options;
+
+  // Steers share the turn's assistant row and delta buffers across replay.
+  // Declared before the schedulers so the timeout can release buffered deltas.
+  let replaySnapshotTimeout: ReturnType<typeof setTimeout> | null = null;
+  let activeReplaySequence: number | null = null;
+  let activeStreamId: string | undefined;
+  const clearReplaySnapshotTimeout = (): void => {
+    if (replaySnapshotTimeout != null) {
+      clearTimeout(replaySnapshotTimeout);
+      replaySnapshotTimeout = null;
+    }
+  };
+  const armReplaySnapshotTimeout = (): void => {
+    clearReplaySnapshotTimeout();
+    replaySnapshotTimeout = setTimeout(() => {
+      replaySnapshotTimeout = null;
+      if (options.replaySnapshotStateRef?.current !== 'waiting' || !isStreamingRef.current) return;
+      options.replaySnapshotStateRef.current = 'timedOut';
+      if (streamingContentRef.current || streamingThinkingRef.current) scheduleContentRender();
+    }, REPLAY_SNAPSHOT_PENDING_TIMEOUT_MS);
+  };
 
   // ── Stream stall watchdog ──
   // Tracks the last time we received any streaming activity (delta or
@@ -231,76 +235,232 @@ export function registerStreamingCallbacks(options: UseWindowCallbacksOptions): 
         clearStallWatchdog();
         return;
       }
-      const timeoutMs = resolveStreamStallTimeoutMs();
       const elapsed = Date.now() - (window.__lastStreamActivityAt ?? 0);
-      if (elapsed >= timeoutMs) {
-        const seconds = resolveStreamStallTimeoutSeconds();
+      if (elapsed >= STREAM_STALL_TIMEOUT_MS) {
         console.warn(
-          `[StreamWatchdog] Stream stalled for ${elapsed}ms (limit=${timeoutMs}ms) — aborting turn`,
+          `[StreamWatchdog] Stream stalled for ${elapsed}ms — forcing stream-end recovery`,
         );
         clearStallWatchdog();
-        addToast(
-          t('chat.streamStallTimeout', {
-            seconds,
-            defaultValue: `No model response for ${seconds} second(s). This turn was ended automatically.`,
-          }),
-          'warning',
-          10_000, // keep stall notice visible longer; user can also click × to close
-        );
-        // Must abort the daemon/CLI — UI-only onStreamEnd left the process running
-        // and late CONTENT_DELTA revived the turn via ensureStreamingStarted.
-        hardStopStreamingTurn(`stall-watchdog ${seconds}s`);
+        // Trigger the same cleanup as onStreamEnd
+        if (typeof window.onStreamEnd === 'function') {
+          window.onStreamEnd();
+        }
       }
     }, STREAM_STALL_CHECK_INTERVAL_MS);
   };
 
-  window.onStreamStart = (mode?: string | boolean) => {
+  // A final snapshot and its end callback share a sequence. Only sequences
+  // known to precede this turn (or already closed) are safe to reject.
+  let closedThroughSequence = 0;
+  window.__previousTurnSequence = 0;
+  const acceptFinalSequence = (sequence?: number | null) => {
+    // Manual stop has no sequence and the watchdog fallback sends -1.
+    if (sequence == null || sequence < 0) return;
+    window.__minAcceptedUpdateSequence = Math.max(window.__minAcceptedUpdateSequence ?? 0, sequence);
+  };
+
+  const resetStreamingRenderTimers = () => {
+    if (contentUpdateTimeoutRef.current != null) clearTimeout(contentUpdateTimeoutRef.current);
+    if (thinkingUpdateTimeoutRef.current != null) clearTimeout(thinkingUpdateTimeoutRef.current);
+    contentUpdateTimeoutRef.current = null;
+    thinkingUpdateTimeoutRef.current = null;
+    lastContentUpdateRef.current = 0;
+    lastThinkingUpdateRef.current = 0;
+  };
+
+  // New hosts identify the exact point where suffix deltas begin. Older hosts
+  // can replay the entire answer, so keep overlapping prefixes only once.
+  let replay: { turnId: number; prefixLength?: number } | undefined;
+  const withReplayPrefix = (prefix: string, delta: string, length?: number): string => {
+    if (length !== undefined) return prefix.slice(0, length) + delta;
+    if (!delta) return prefix;
+    return delta.startsWith(prefix) || prefix.startsWith(delta) ? delta : prefix + delta;
+  };
+  const readReplayPrefix = (row: ClaudeMessage) => {
+    const blocks = options.extractRawBlocks?.(row.raw) ?? [];
+    const text = blocks.filter(block => block?.type === 'text').map(block => block.text).join('');
+    const thinking = blocks.filter(block => block?.type === 'thinking').map(block => block.thinking ?? block.text).join('');
+    return { content: text || row.content || '', thinking };
+  };
+  const resumeReplay = (row: ClaudeMessage, turnId: number) => {
+    if (replay?.turnId !== turnId) return;
+    const { content: prefix, thinking } = readReplayPrefix(row);
+    if (prefix.length < (replay.prefixLength ?? 0) || (!prefix && !thinking)) return;
+    streamingContentRef.current = withReplayPrefix(prefix, streamingContentRef.current, replay.prefixLength);
+    streamingThinkingRef.current = withReplayPrefix(thinking, streamingThinkingRef.current);
+    replay = undefined;
+    window.__seedStreamingReplay = undefined;
+  };
+
+  window.onStreamStart = (mode, replayBaseline, replaySequence, streamId) => {
     if (window.__sessionTransitioning) return;
+    // The dispatched turn now owns the loading state — late cleanup echoes
+    // from a previously interrupted turn must no longer be suppressed.
+    clearPendingStreamStart();
     const isReplayStart = mode === 'replay' || mode === true;
-    // New turn from the backend — allow ensureStreamingStarted again.
-    window.__streamHardStopped = false;
+    const sameStream = streamId && activeStreamId ? streamId === activeStreamId : undefined;
+    // The local watchdog can finish a bubble while its Java stream is still running.
+    const previousTurnId = isStreamingRef.current ? streamingTurnIdRef.current
+      : sameStream ? window.__streamEndProcessedTurnId : undefined;
+    const previousContent = streamingContentRef.current;
+    const previousThinking = streamingThinkingRef.current;
+    activeStreamId = streamId;
+    if (!isReplayStart) {
+      closedThroughSequence = Math.max(closedThroughSequence, window.__minAcceptedUpdateSequence ?? 0);
+      window.__previousTurnSequence = closedThroughSequence;
+    }
     // Clear any stale pending updateMessages from previous turn.
     // This prevents onStreamEnd from using outdated snapshot data.
     if (typeof window.__cancelPendingUpdateMessages === 'function') {
       window.__cancelPendingUpdateMessages();
     }
-    // Explicit null in case the rAF already executed (clearing pendingUpdateRaf)
-    // but __pendingUpdateJson was not yet cleared by the rAF callback.
+    // Explicit null in case the timer already executed (clearing
+    // __pendingUpdateTimer) but __pendingUpdateJson was not yet cleared by its
+    // callback.
     window.__pendingUpdateJson = null;
     // Clear the previous stream-ended marker when a new turn starts
     window.__lastStreamEndedTurnId = undefined;
     window.__lastStreamEndedAt = undefined;
     // Clear idempotency guard for the new turn
     window.__streamEndProcessedTurnId = undefined;
-    // Record turn start time for duration calculation in onStreamEnd
-    window.__turnStartedAt = Date.now();
+    // A replay or a missing end can leave a timer bound to the previous buffers.
+    resetStreamingRenderTimers();
     window.__streamingDeltaRenderDeferred = false;
     streamingContentRef.current = '';
     streamingThinkingRef.current = '';
     clearStreamingBlockResets?.();
+    const firstReplaySequence = isReplayStart ? parseSequence(replaySequence) : null;
+    const replaySnapshotPending = firstReplaySequence != null;
+    activeReplaySequence = firstReplaySequence;
+    clearReplaySnapshotTimeout();
+    if (options.replaySnapshotStateRef) {
+      options.replaySnapshotStateRef.current = replaySnapshotPending ? 'waiting' : null;
+    }
+    if (replaySnapshotPending) armReplaySnapshotTimeout();
+    if (firstReplaySequence != null) {
+      if (typeof replayBaseline === 'string' && replayBaseline) {
+        options.seedReplayStreamingBaseline?.(replayBaseline);
+      }
+      window.__minAcceptedUpdateSequence = Math.max(window.__minAcceptedUpdateSequence ?? 0, firstReplaySequence);
+    }
+    const baselineContent = streamingContentRef.current;
+    const baselineThinking = streamingThinkingRef.current;
+    // Older hosts have no stream ID. A matching, nonempty prefix can still
+    // identify an active reply, including one rendered entirely from a snapshot.
+    const matchesPrefix = (content: string, thinking: string) => Boolean(content || thinking)
+      && baselineContent.startsWith(content) && baselineThinking.startsWith(thinking);
+    const continuesTurn = sameStream ?? (previousContent || previousThinking
+      ? matchesPrefix(previousContent, previousThinking) : undefined);
+    if (!isReplayStart || !isStreamingRef.current || (replaySnapshotPending && continuesTurn === false) || !window.__turnStartedAt) {
+      window.__turnStartedAt = Date.now();
+    }
     isStreamingRef.current = true;
     startStallWatchdog();
-    useBackendStreamingRenderRef.current = false;
     autoExpandedThinkingKeysRef.current.clear();
     setStreamingActive(true);
 
     // FIX: Always reset streamingMessageIndexRef regardless of backend streaming mode
     streamingMessageIndexRef.current = -1;
+    window.__resetActiveInterTurnId?.();
     turnIdCounterRef.current += 1;
-    streamingTurnIdRef.current = turnIdCounterRef.current;
+    const currentTurnId = turnIdCounterRef.current;
+    streamingTurnIdRef.current = currentTurnId;
+    const length = Number(replayBaseline);
+    replay = isReplayStart && !replaySnapshotPending && options.currentProviderRef.current !== 'codex'
+      ? { turnId: currentTurnId, prefixLength: Number.isSafeInteger(length) && length >= 0 ? length : undefined }
+      : undefined;
+    window.__seedStreamingReplay = replay ? (snapshot) => {
+      const last = snapshot.at(-1);
+      if (streamingTurnIdRef.current !== currentTurnId || last?.type !== 'assistant') return;
+      // Stamp the freshly parsed row before React can defer this update past
+      // onStreamEnd. The finalizer can then find it even after the refs reset.
+      snapshot[snapshot.length - 1] = { ...last, __turnId: currentTurnId };
+      resumeReplay(last, currentTurnId);
+    } : undefined;
+    // React can defer the start updater until after stop. The finalizer
+    // still needs the original turn stamp, but the live index has moved on.
+    const recordIndex = (index: number) => {
+      if (streamingTurnIdRef.current === currentTurnId) streamingMessageIndexRef.current = index;
+    };
+    if (replaySnapshotPending) {
+      const matchesReplay = (message: ClaudeMessage) => {
+        if (message.__turnId !== previousTurnId) return false;
+        if (continuesTurn != null) return continuesTurn;
+        // A legacy start can leave a placeholder before the first delta.
+        if (!streamingBubbleHasContent(message)) return true;
+        const { content, thinking } = readReplayPrefix(message);
+        return matchesPrefix(content, thinking);
+      };
+      setMessages((prev) => {
+        const assistantIndex = previousTurnId != null && previousTurnId > 0 ? findStreamingAssistantIndex(prev) : -1;
+        return prev.map((message, index) => {
+          if (message.type !== 'assistant') return message;
+          if (index === assistantIndex && matchesReplay(message)) {
+            recordIndex(index);
+            return { ...message, __turnId: currentTurnId, isStreaming: true };
+          }
+          return message.isStreaming ? { ...message, isStreaming: false } : message;
+        });
+      });
+      return;
+    }
     setMessages((prev) => {
       const last = prev[prev.length - 1];
       if (isReplayStart && last?.type === 'assistant') {
-        streamingMessageIndexRef.current = prev.length - 1;
+        if (replay?.prefixLength !== undefined) resumeReplay(last, currentTurnId);
+        recordIndex(prev.length - 1);
         const updated = [...prev];
         updated[prev.length - 1] = {
           ...updated[prev.length - 1],
           isStreaming: true,
-          __turnId: streamingTurnIdRef.current,
+          __turnId: currentTurnId,
         };
         return updated;
       }
-      streamingMessageIndexRef.current = prev.length;
+      // If the last streaming assistant belongs to an OLDER turn, its onStreamEnd
+      // was likely dropped (e.g., JCEF async chain breakage). Handle it so new
+      // deltas land on a fresh bubble rather than appending to the previous
+      // turn's message. This must stay BELOW the replay branch: a replay start
+      // reuses the last assistant bubble, and finalizing it here instead would
+      // strand the replayed turn's earlier content in a duplicate bubble.
+      if (last?.type === 'assistant' && last?.isStreaming) {
+        const lastTurnId = (last as { __turnId?: number }).__turnId;
+        if (typeof lastTurnId === 'number' && lastTurnId > 0 && lastTurnId < currentTurnId) {
+          // An EMPTY older streaming bubble is an unfilled placeholder — a
+          // duplicate/redundant STREAM_START, or a start that produced no deltas
+          // before the next one. Reuse it for this turn instead of finalizing it
+          // and appending a second bubble, which would leave a blank ghost behind
+          // (and, once the real content lands, read as a duplicated response).
+          if (!streamingBubbleHasContent(last)) {
+            const reused = [...prev];
+            reused[prev.length - 1] = {
+              ...last,
+              content: '',
+              isStreaming: true,
+              timestamp: new Date().toISOString(),
+              __turnId: currentTurnId,
+            };
+            recordIndex(prev.length - 1);
+            return reused;
+          }
+          // A non-empty older bubble carries real content from a turn whose
+          // stream-end was lost — finalize it and open a fresh bubble.
+          const finalized = [...prev];
+          finalized[prev.length - 1] = { ...last, isStreaming: false };
+          recordIndex(finalized.length);
+          return [
+            ...finalized,
+            {
+              type: 'assistant',
+              content: '',
+              isStreaming: true,
+              timestamp: new Date().toISOString(),
+              __turnId: currentTurnId,
+            },
+          ];
+        }
+      }
+      recordIndex(prev.length);
       return [
         ...prev,
         {
@@ -308,183 +468,152 @@ export function registerStreamingCallbacks(options: UseWindowCallbacksOptions): 
           content: '',
           isStreaming: true,
           timestamp: new Date().toISOString(),
-          __turnId: streamingTurnIdRef.current,
+          __turnId: currentTurnId,
         },
       ];
     });
   };
 
-  // rAF-scheduled streaming update: frame-aligned, avoids setTimeout jank.
+  // Batch for at least 16 ms and target the next allowed render directly.
+  // Polling every 16 ms can turn a 33 ms interval into a 48 ms wait.
+  // setTimeout is used instead of requestAnimationFrame because
+  // rAF is paint-cycle gated: in a deprioritized JCEF paint state Chromium
+  // defers rAF callbacks indefinitely, so deltas would pile up unrendered
+  // until a structural snapshot forces a paint (same root cause the
+  // updateMessages batching fixed).
   // Factory that creates a throttled scheduler bound to a specific timeoutRef +
   // lastUpdateRef pair.  patchAssistantForStreaming reads streamingContentRef /
   // streamingThinkingRef from the hook closure, so the factory only needs to
   // know which ref pair to guard against double-scheduling.
-  const createStreamingRafScheduler = (
+  const createStreamingRenderScheduler = (
     timeoutRef: React.MutableRefObject<number | null>,
     lastUpdateRef: React.MutableRefObject<number>,
   ) => {
-    const scheduleRaf = (): void => {
+    const scheduleRender = (): void => {
       if (timeoutRef.current != null) return;
-      timeoutRef.current = requestAnimationFrame(() => {
+      const elapsed = Math.max(0, Date.now() - lastUpdateRef.current);
+      const delay = Math.max(16, THROTTLE_INTERVAL - elapsed);
+      const turnId = streamingTurnIdRef.current;
+      timeoutRef.current = setTimeout(() => {
         timeoutRef.current = null;
+        if (!isStreamingRef.current || turnId !== streamingTurnIdRef.current
+            || options.replaySnapshotStateRef?.current === 'waiting') return;
         const now = Date.now();
-        const elapsed = now - lastUpdateRef.current;
-        if (elapsed < THROTTLE_INTERVAL) {
-          scheduleRaf(); // too soon — wait for next frame
+        // Recheck early timers, but let a backwards clock jump reset the baseline.
+        if (now >= lastUpdateRef.current && now - lastUpdateRef.current < THROTTLE_INTERVAL) {
+          scheduleRender();
           return;
         }
         lastUpdateRef.current = now;
-        // NOTE: intentionally NOT wrapped in startTransition. Streamed assistant
-        // text arrives only via content_delta and is the sole update on this rAF
-        // path, whereas tool cards / tool_result use a direct (urgent) setMessages.
-        // Marking the text flush as a low-priority transition let React starve it
-        // during busy tool-heavy turns — the deltas accumulated in streamingContentRef
-        // but never committed, so text appeared only after the turn went idle or the
-        // user switched sessions. The rAF + THROTTLE_INTERVAL throttle already bounds
-        // update frequency, so a normal-priority commit keeps text live without jank.
-        setMessages((prev) => {
-          const newMessages = [...prev];
-          let idx: number;
-          if (useBackendStreamingRenderRef.current) {
-            idx = streamingMessageIndexRef.current;
-            if (idx < 0) return prev;
-          } else {
-            idx = getOrCreateStreamingAssistantIndex(newMessages);
-          }
-          if (idx >= 0 && newMessages[idx]?.type === 'assistant') {
-            newMessages[idx] = patchAssistantForStreaming({
-              ...newMessages[idx],
-              isStreaming: true,
-            });
-          }
-          return newMessages;
+        startTransition(() => {
+          setMessages((prev) => {
+            const replayState = options.replaySnapshotStateRef?.current;
+            if (!isStreamingRef.current || turnId !== streamingTurnIdRef.current || replayState === 'waiting') return prev;
+            const newMessages = [...prev];
+            let idx: number;
+            if (replayState === 'timedOut') {
+              // The visible transcript may still end in a previous turn.
+              idx = findStreamingAssistantIndex(newMessages);
+              if (newMessages[idx]?.__turnId !== turnId) {
+                idx = newMessages.length;
+                streamingMessageIndexRef.current = idx;
+                newMessages.push({ ...createStreamingAssistantMessage(), __turnId: turnId });
+              }
+            } else {
+              idx = getOrCreateStreamingAssistantIndex(newMessages);
+            }
+            if (idx >= 0 && newMessages[idx]?.type === 'assistant') {
+              // A deferred snapshot can arrive after onStreamStart.
+              if (replay && replay.prefixLength === undefined) resumeReplay(newMessages[idx], turnId);
+              newMessages[idx] = patchAssistantForStreaming({
+                ...newMessages[idx],
+                __turnId: turnId,
+                isStreaming: true,
+              });
+            }
+            return newMessages;
+          });
         });
-      });
+      }, delay) as unknown as number;
     };
-    return scheduleRaf;
+    return scheduleRender;
   };
 
-  const scheduleContentRaf = createStreamingRafScheduler(contentUpdateTimeoutRef, lastContentUpdateRef);
-  const scheduleThinkingRaf = createStreamingRafScheduler(thinkingUpdateTimeoutRef, lastThinkingUpdateRef);
+  const scheduleContentRender = createStreamingRenderScheduler(contentUpdateTimeoutRef, lastContentUpdateRef);
+  const scheduleThinkingRender = createStreamingRenderScheduler(thinkingUpdateTimeoutRef, lastThinkingUpdateRef);
 
   window.__flushDeferredStreamingRenders = () => {
     if (!window.__streamingDeltaRenderDeferred || !isStreamingRef.current) return;
     window.__streamingDeltaRenderDeferred = false;
-    scheduleContentRaf();
-    scheduleThinkingRaf();
-  };
-
-  /**
-   * Ensure streaming refs are live. STREAM_START can lag behind the first
-   * content_delta / tool MESSAGE; without this, onContentDelta / onMessage
-   * silently drop payloads while loading stays true (blank "generating" UI).
-   *
-   * Must NOT revive a turn after user Stop or the stall watchdog hard-stop —
-   * otherwise late CONTENT_DELTA restarts the UI while the CLI is still dying.
-   */
-  const ensureStreamingStarted = (): void => {
-    if (window.__sessionTransitioning) return;
-    if (window.__streamHardStopped) return;
-    if (isStreamingRef.current) return;
-    window.onStreamStart?.();
-  };
-
-  /** Abort backend + freeze UI so late deltas cannot reopen the turn. */
-  const hardStopStreamingTurn = (reason: string) => {
-    window.__streamHardStopped = true;
-    console.warn(`[Stream] hard-stop (${reason}) → interrupt_session + stream-end`);
-    // Kill the in-flight daemon/CLI turn (same path as the Stop button).
-    sendBridgeEvent('interrupt_session');
-    isStreamingRef.current = false;
-    setStreamingActive(false);
-    setLoading(false);
-    setLoadingStartTime(null);
-    setIsThinking(false);
-    if (typeof window.onStreamEnd === 'function') {
-      window.onStreamEnd();
-    }
-  };
-
-  /**
-   * Guarantee a live assistant slot exists inside a setMessages updater.
-   * onStreamStart sets streamingMessageIndexRef only inside its own updater,
-   * so a second setMessages in the same tick can still see index === -1.
-   */
-  const ensureStreamingSlot = (
-    list: ClaudeMessage[],
-  ): { list: ClaudeMessage[]; index: number } => {
-    let index = streamingMessageIndexRef.current;
-    if (
-      index >= 0
-      && index < list.length
-      && list[index]?.type === 'assistant'
-      && list[index]?.isStreaming
-    ) {
-      return { list, index };
-    }
-    // Prefer the last streaming assistant of the current turn.
-    for (let i = list.length - 1; i >= 0; i -= 1) {
-      const msg = list[i];
-      if (msg?.type !== 'assistant' || !msg.isStreaming) continue;
-      if (streamingTurnIdRef.current > 0 && msg.__turnId != null && msg.__turnId !== streamingTurnIdRef.current) {
-        continue;
-      }
-      streamingMessageIndexRef.current = i;
-      return { list, index: i };
-    }
-    // Append a fresh empty streaming slot.
-    if (streamingTurnIdRef.current <= 0) {
-      turnIdCounterRef.current += 1;
-      streamingTurnIdRef.current = turnIdCounterRef.current;
-    }
-    index = list.length;
-    const next: ClaudeMessage[] = [
-      ...list,
-      {
-        type: 'assistant',
-        content: '',
-        isStreaming: true,
-        timestamp: new Date().toISOString(),
-        __turnId: streamingTurnIdRef.current,
-      },
-    ];
-    streamingMessageIndexRef.current = index;
-    return { list: next, index };
+    scheduleContentRender();
+    scheduleThinkingRender();
   };
 
   window.onContentDelta = (delta: string) => {
     if (window.__sessionTransitioning) return;
-    if (window.__streamHardStopped) return;
-    ensureStreamingStarted();
     if (!isStreamingRef.current) return;
     window.__lastStreamActivityAt = Date.now();
     streamingContentRef.current += delta;
-    if (window.__pendingUpdateRaf != null || window.__pendingUpdateJson != null) {
+    if (options.replaySnapshotStateRef?.current === 'waiting') return;
+    if (window.__pendingUpdateTimer != null || window.__pendingUpdateJson != null) {
       // Let the pending structural snapshot establish the message identity first.
       // The snapshot merge already consumes this buffer, so a second React update
       // here would only race the authoritative structural update.
       window.__streamingDeltaRenderDeferred = true;
       return;
     }
-    scheduleContentRaf();
+    scheduleContentRender();
   };
 
   window.onThinkingDelta = (delta: string) => {
     if (window.__sessionTransitioning) return;
-    if (window.__streamHardStopped) return;
-    ensureStreamingStarted();
     if (!isStreamingRef.current) return;
     window.__lastStreamActivityAt = Date.now();
     streamingThinkingRef.current += delta;
-    if (window.__pendingUpdateRaf != null || window.__pendingUpdateJson != null) {
+    if (options.replaySnapshotStateRef?.current === 'waiting') return;
+    if (window.__pendingUpdateTimer != null || window.__pendingUpdateJson != null) {
       window.__streamingDeltaRenderDeferred = true;
       return;
     }
-    scheduleThinkingRaf();
+    scheduleThinkingRender();
+  };
+
+  // Mark any tool_use block that never received a tool_result as denied, so its
+  // card stops spinning. Runs against the current message list; a no-op on a
+  // fully-resolved turn. Used both on normal stream end and on the turn-ended-
+  // without-a-stream paths (errors, non-streaming turns) so a failed turn never
+  // leaves the agent's last tool hanging forever.
+  const finalizeUnresolvedToolUses = () => {
+    if (!window.__deniedToolIds) {
+      window.__deniedToolIds = new Set<string>();
+    }
+    setMessages((currentMessages) => {
+      try {
+        const interruptedIds = collectUnresolvedToolUseIds(currentMessages);
+        if (interruptedIds.length === 0) return currentMessages;
+        const denied = window.__deniedToolIds!;
+        for (const id of interruptedIds) denied.add(id);
+        // New array ref so the now-denied tool cards re-render out of "pending".
+        return [...currentMessages];
+      } catch (error) {
+        console.error('[Frontend] Failed to finalize unresolved tool ids:', error);
+        return currentMessages;
+      }
+    });
   };
 
   window.onStreamEnd = (sequence?: string | number) => {
-    if (window.__sessionTransitioning) return;
+    // Before cleanup is accepted the old conversation still owns its stream.
+    // Its observed terminal must remain valid if the attempted swap fails.
+    if (window.__sessionTransitioning && !isSessionTransitionPreparing()) return;
+    const parsedSequence = parseSequence(sequence);
+    // An older, in-flight terminal event cannot end the replay that superseded it.
+    if (activeReplaySequence != null && parsedSequence != null && parsedSequence >= 0
+        && parsedSequence < activeReplaySequence) return;
+    if (parsedSequence != null && parsedSequence > 0) {
+      if (parsedSequence <= closedThroughSequence) return;
+      closedThroughSequence = parsedSequence;
+    }
 
     // Idempotency guard: dual-path delivery (primary via flush callback +
     // fallback via Alarm) may send onStreamEnd twice for the same turn.
@@ -505,18 +634,56 @@ export function registerStreamingCallbacks(options: UseWindowCallbacksOptions): 
       return;
     }
     if (handlingMode === 'skip') {
-      // Streaming refs already cleared by a previous onStreamEnd — nothing to do
+      // No active stream to finalize (refs already cleared by a prior
+      // onStreamEnd, OR the turn never streamed — a non-streaming turn or one
+      // that failed before [STREAM_START]). Either way, still mark any dangling
+      // tool_use as denied: on an errored/aborted turn the tool_result never
+      // arrives, and without this the last tool card spins forever. Idempotent
+      // (a no-op when everything is already resolved or already denied).
+      finalizeUnresolvedToolUses();
+      // A turn that never streamed still ended: steers it never confirmed must
+      // stop waiting for a receipt (R1-1). Settlement is delivered, not requeue.
+      // While a freshly dispatched turn is still booting this end belongs to an
+      // older turn, so its attempts stay pending.
+      if (!(isPendingStreamStartActive() && !isSessionTransitionPreparing())) {
+        options.steerCallbacksRef?.current?.settleUnsettledAtStreamEnd();
+      }
+      flushDeferredInterTurnOutput?.();
       return;
     }
 
+    // A dispatched turn that has not streamed yet owns the loading state; an
+    // onStreamEnd arriving within that window belongs to an older (e.g.
+    // interrupted) turn — its loading reset would tear the new turn's state
+    // down and re-arm the message-queue drain mid-boot (repeat sends).
+    // Finalize the old turn's bubble below, but keep the marker and the
+    // loading state; the dispatched turn's own stream end will reset both.
+    const suppressLoadingReset = isPendingStreamStartActive() && !isSessionTransitionPreparing();
+    if (suppressLoadingReset) scheduleLoadingResyncAfterImmunity();
+
     clearStallWatchdog();
-    const parsedSequence = parseSequence(sequence);
-    // Only update minAcceptedUpdateSequence for valid positive sequences.
-    // The fallback path sends sequence=-1 which means "no sequence info" —
-    // it should not participate in sequence tracking.
-    if (parsedSequence != null && parsedSequence >= 0) {
-      window.__minAcceptedUpdateSequence = Math.max(window.__minAcceptedUpdateSequence ?? 0, parsedSequence);
+    const nativeProvider = options.currentProviderRef.current === 'codex';
+    const replaySnapshotPending = options.replaySnapshotStateRef?.current != null;
+    // The first replay may be the only transcript in the page. Commit it and native
+    // final snapshots in full before the normal stream-end path cancels the timer.
+    if (nativeProvider || replaySnapshotPending || replay?.turnId === currentTurnId) {
+      window.__flushPendingUpdateMessages?.();
     }
+    const replaySnapshotMissing = options.replaySnapshotStateRef?.current != null;
+    const replaySequence = activeReplaySequence;
+    const isDeltaReplay = replaySequence != null && !nativeProvider;
+    const hasReplayDeltas = isDeltaReplay && Boolean(streamingContentRef.current || streamingThinkingRef.current);
+    // A replay can settle before any snapshot or render creates its assistant.
+    // Capture the fallback now and use it only if the final updater needs a row.
+    const recoveredReplayAssistant = hasReplayDeltas && (replaySnapshotMissing || streamingMessageIndexRef.current < 0)
+      ? patchAssistantForStreaming({ ...createStreamingAssistantMessage(), __turnId: currentTurnId })
+      : null;
+    // Stop can beat a scheduled render on both live and replayed streams.
+    // Capture the block offsets before clearing the refs used by React.
+    const patchEndedAssistant = !nativeProvider && (streamingContentRef.current || streamingThinkingRef.current)
+      ? options.captureStreamingAssistantPatch?.()
+      : undefined;
+    acceptFinalSequence(parsedSequence);
     // Notify backend about stream completion for tab status indicator
     sendBridgeEvent('tab_status_changed', JSON.stringify({ status: 'completed' }));
 
@@ -524,6 +691,14 @@ export function registerStreamingCallbacks(options: UseWindowCallbacksOptions): 
       if (typeof window.__cancelPendingUpdateMessages === 'function') {
         window.__cancelPendingUpdateMessages();
       }
+      flushDeferredInterTurnOutput?.();
+      if (suppressLoadingReset) {
+        window.__streamEndProcessedTurnId = currentTurnId > 0 ? currentTurnId : undefined;
+        return;
+      }
+      // This branch resets the loading state, so the pending-stream-start
+      // marker has served its purpose.
+      clearPendingStreamStart();
       setStreamingActive(false);
       setLoading(false);
       setLoadingStartTime(null);
@@ -532,46 +707,14 @@ export function registerStreamingCallbacks(options: UseWindowCallbacksOptions): 
       return;
     }
 
-    // FIX: Extract backend final snapshot from pending updateMessages BEFORE cancelling rAF.
-    // The backend's final flush contains the authoritative message state (complete raw blocks).
-    // If onStreamEnd cancels the rAF without processing this snapshot, the final message may
-    // show incomplete content (e.g., last delta missing) or duplicated content in raw blocks.
-    //
-    // FIX: Also preserve tool_result user messages from the pending snapshot.
-    // Previously only the assistant message was extracted; tool_result user messages were
-    // silently dropped when the pending rAF was cancelled.  This caused tool cards to
-    // remain stuck in "pending" state (spinner) even though the tool had completed.
-    let backendSnapshotContent: string | undefined;
-    let backendSnapshotRaw: ClaudeRawMessage | string | undefined = undefined;
-    const pendingToolResultMsgs: Array<{ content: string; raw: Record<string, unknown> }> = [];
+    // Recover the final assistant and completed tools before cancelling the queued batch.
+    let pending: ReturnType<typeof readPendingSnapshot> | undefined;
     if (typeof window.__pendingUpdateJson === 'string' && window.__pendingUpdateJson.length > 0) {
       try {
-        const parsed = JSON.parse(window.__pendingUpdateJson) as Array<Record<string, unknown>>;
-        for (let i = parsed.length - 1; i >= 0; i--) {
-          if (parsed[i]?.type === 'assistant') {
-            const rawContent = parsed[i].content;
-            const content = typeof rawContent === 'string' ? rawContent : '';
-            if (content) {
-              backendSnapshotContent = content;
-              const rawVal = parsed[i].raw;
-              if (rawVal != null && (typeof rawVal === 'object' || typeof rawVal === 'string')) {
-                backendSnapshotRaw = rawVal as ClaudeRawMessage | string;
-              }
-            }
-            break;
-          }
-        }
-        // Collect tool_result user messages from the pending snapshot so that
-        // completed tool calls are not lost when the rAF is cancelled below.
-        for (let i = 0; i < parsed.length; i++) {
-          const msg = parsed[i];
-          if (msg?.type === 'user' && typeof msg.content === 'string' && msg.content.trim() === '[tool_result]') {
-            const raw = msg.raw as Record<string, unknown> | undefined;
-            if (raw != null && typeof raw === 'object') {
-              pendingToolResultMsgs.push({ content: '[tool_result]', raw });
-            }
-          }
-        }
+        const parsed = JSON.parse(window.__pendingUpdateJson) as ClaudeMessage[];
+        // Stop can consume this snapshot before its timer commits the sequence.
+        if (Array.isArray(parsed)) acceptFinalSequence(window.__pendingUpdateSequence);
+        pending = readPendingSnapshot(parsed, options.currentProviderRef.current === 'claude');
       } catch (error) {
         // __pendingUpdateJson is produced internally by the bridge; a parse failure
         // indicates an upstream contract violation worth surfacing for diagnosis.
@@ -579,19 +722,19 @@ export function registerStreamingCallbacks(options: UseWindowCallbacksOptions): 
       }
     }
 
+    const backendSnapshotAssistant = pending?.assistant;
+    const pendingToolResultMsgs = pending?.toolResults ?? [];
+    if (pending?.hasCompaction) {
+      // Keep the compact rows in transcript order before cancelling the batch.
+      // The assistant and tool-result extraction above cannot recover them.
+      window.__flushPendingUpdateMessages?.();
+    }
     if (typeof window.__cancelPendingUpdateMessages === 'function') {
       window.__cancelPendingUpdateMessages();
     }
 
-    // Clear pending rAF callbacks — their content is already in streamingContentRef
-    if (contentUpdateTimeoutRef.current != null) {
-      cancelAnimationFrame(contentUpdateTimeoutRef.current);
-      contentUpdateTimeoutRef.current = null;
-    }
-    if (thinkingUpdateTimeoutRef.current != null) {
-      cancelAnimationFrame(thinkingUpdateTimeoutRef.current);
-      thinkingUpdateTimeoutRef.current = null;
-    }
+    // Clear pending timer callbacks — their content is already in streamingContentRef
+    resetStreamingRenderTimers();
 
     // Snapshot keys that need collapsing BEFORE they are cleared inside the updater.
     const keysToCollapse = new Set(autoExpandedThinkingKeysRef.current);
@@ -599,48 +742,41 @@ export function registerStreamingCallbacks(options: UseWindowCallbacksOptions): 
     // Snapshot turn start time BEFORE entering the updater
     const turnStartedAt = window.__turnStartedAt;
     window.__turnStartedAt = undefined;
+    // Snapshot stream-end time and derived values BEFORE the updater to keep it pure.
+    // Date.now() / new Date() inside an updater are impure: React StrictMode double-invokes
+    // updaters and would produce two different timestamps for the same stream end.
+    const streamEndedAt = Date.now();
+    const durationMs = (typeof turnStartedAt === 'number' && turnStartedAt > 0)
+      ? streamEndedAt - turnStartedAt
+      : undefined;
+    const toolResultTimestamp = new Date(streamEndedAt).toISOString();
 
     // Snapshot streaming state BEFORE clearing refs - used for post-stream merge guard
     const endedStreamingTurnId = streamingTurnIdRef.current;
+    const replayBeforeRender = replay?.turnId === endedStreamingTurnId ? replay : undefined;
+    replay = undefined;
+    window.__seedStreamingReplay = undefined;
     const endedStreamingMessageIndex = streamingMessageIndexRef.current;
-    // FIX: Prioritize streaming content over backend snapshot to prevent digit loss
-    // Streaming content has all the latest deltas (including the final one just flushed).
-    // Backend snapshot might be from an earlier coalescer push and may be incomplete.
-    const endedStreamingContent = streamingContentRef.current || backendSnapshotContent || '';
-    const endedBackendRaw = backendSnapshotRaw;
 
-    // Helper to measure total text length from raw blocks (for comparing completeness).
-    // Handles both object and JSON string formats of raw.
-    type TextBlock = { type: 'text'; text: string };
-    const hasTextBlocks = (value: unknown): value is { message: { content: TextBlock[] } } => {
-      if (!value || typeof value !== 'object') return false;
-      const msg = (value as { message?: unknown }).message;
-      if (!msg || typeof msg !== 'object') return false;
-      const content = (msg as { content?: unknown }).content;
-      return Array.isArray(content);
-    };
-    const getTextLenFromRaw = (raw: unknown): number => {
-      let parsedRaw: unknown = raw;
-      if (typeof raw === 'string') {
-        try {
-          parsedRaw = JSON.parse(raw);
-        } catch (error) {
-          console.warn('[Frontend] Failed to parse raw JSON for length comparison:', error);
-          return 0;
-        }
-      }
-      if (!hasTextBlocks(parsedRaw)) return 0;
-      return parsedRaw.message.content
-        .filter((b): b is TextBlock => b?.type === 'text' && typeof b.text === 'string')
-        .reduce((sum, b) => sum + b.text.length, 0);
-    };
+    // Initialize denied tool ids set if not exists
+    if (!window.__deniedToolIds) {
+      window.__deniedToolIds = new Set<string>();
+    }
+    // The delta buffer wins when it is ahead of, or unrelated to, the snapshot:
+    // a stale coalescer push must not chop a newer suffix. When the snapshot
+    // is that same buffer plus a tail the webview never applied, keep the tail.
+    const endedStreamingContent = chooseEndedStreamingContent(
+      streamingContentRef.current,
+      pending?.content,
+    );
+    const endedBackendRaw = pending?.raw;
 
     // FIX: Clear streaming refs BEFORE setMessages updater to prevent race conditions.
     //
     // Trade-off analysis:
     // - Original approach: refs cleared inside updater, leverages React batching to ensure
     //   clearing and state update happen together. But this caused timing issues when
-    //   deferred operations (rAF, timeout) executed after the updater but before refs were
+    //   deferred timer callbacks executed after the updater but before refs were
     //   actually cleared, allowing them to modify the streaming message incorrectly.
     // - New approach: refs cleared outside updater, uses snapshot values inside updater.
     //   This prevents race conditions where deferred updateMessages sees isStreamingRef=false
@@ -652,7 +788,6 @@ export function registerStreamingCallbacks(options: UseWindowCallbacksOptions): 
     //
     // Streaming state refs (isStreaming flag)
     isStreamingRef.current = false;
-    useBackendStreamingRenderRef.current = false;
 
     // Index refs (message position tracking)
     streamingMessageIndexRef.current = -1;
@@ -662,6 +797,19 @@ export function registerStreamingCallbacks(options: UseWindowCallbacksOptions): 
     streamingContentRef.current = '';
     streamingThinkingRef.current = '';
     clearStreamingBlockResets?.();
+    if (options.replaySnapshotStateRef) {
+      // The replay snapshot may still contain only the baseline. Reapply the
+      // captured suffix when it eventually supplies the transcript structure.
+      options.replaySnapshotStateRef.current = replaySnapshotMissing && patchEndedAssistant && hasReplayDeltas
+        ? {
+          turnId: endedStreamingTurnId,
+          sequence: parsedSequence != null && parsedSequence >= 0 ? parsedSequence : replaySequence,
+          durationMs,
+          patchAssistant: patchEndedAssistant,
+        }
+        : null;
+    }
+    clearReplaySnapshotTimeout();
     autoExpandedThinkingKeysRef.current.clear();
 
     // Mark that streaming just ended - used by mergeConsecutiveAssistantMessages to
@@ -670,27 +818,63 @@ export function registerStreamingCallbacks(options: UseWindowCallbacksOptions): 
     window.__lastStreamEndedAt = Date.now();
 
     // Flush final content and finalize the streaming message.
+    // FIX (Issue #1315): Merge interrupted tool detection AND the denied-tool side
+    // effect into this single setMessages call.
+    //
+    // Context: React 18 batches multiple setState calls within the same event handler.
+    // Each updater receives the SAME previous state, and React uses only the LAST
+    // return value for the final state. Previously a second setMessages() that
+    // scanned for interrupted tool_use IDs received stale state and overwrote the
+    // updates made here.
+    //
+    // CRITICAL: the __deniedToolIds mutation MUST also happen inside the updater,
+    // not after setMessages() returns. React 18 does NOT run updaters synchronously
+    // during the setState call — they run later during the render phase. Any value
+    // captured in a closure variable after setMessages() would be empty.
     setMessages((prev) => {
       let newMessages = prev;
-      const idx = endedStreamingMessageIndex;
-      if (prev.length > 0 && idx >= 0 && idx < prev.length && prev[idx]?.type === 'assistant') {
-        newMessages = [...prev];
-        // FIX: Keep __turnId on the message for a short period to prevent
-        // incorrect merging with history messages. The __turnId will be
-        // removed later when history is loaded or a new turn starts.
-        const finalContent = endedStreamingContent || newMessages[idx].content || '';
-        // Calculate durationMs and stamp it on the assistant message
-        const durationMs = (typeof turnStartedAt === 'number' && turnStartedAt > 0)
-          ? Date.now() - turnStartedAt
-          : undefined;
-        // Use backend raw blocks only if they are more complete than the existing raw.
-        // The backend snapshot may be from an earlier coalescer flush, so the existing
-        // raw (updated by subsequent deltas) could actually be more up-to-date.
+      const nativeAssistantIndex = nativeProvider ? findLastAssistantIndex(prev) : -1;
+      const nativeTarget = nativeAssistantIndex >= 0 && isCodexMessageSnapshot(prev[nativeAssistantIndex])
+        && prev[nativeAssistantIndex].__turnId === endedStreamingTurnId;
+      let idx = findEndedAssistantIndex(
+        prev, nativeTarget ? nativeAssistantIndex : endedStreamingMessageIndex,
+        endedStreamingTurnId, backendSnapshotAssistant, findLastAssistantIndex,
+      );
+      if (idx < 0 && backendSnapshotAssistant) {
+        newMessages = [...prev, { ...backendSnapshotAssistant, isStreaming: false }];
+        idx = newMessages.length - 1;
+      } else if (idx < 0 && recoveredReplayAssistant) {
+        idx = prev.length;
+        newMessages = [...prev, recoveredReplayAssistant];
+      }
+      if (idx >= 0 && idx < newMessages.length && newMessages[idx]?.type === 'assistant'
+          && (newMessages !== prev || belongsToEndedTurn(newMessages[idx], endedStreamingTurnId, backendSnapshotAssistant))) {
+        if (newMessages === prev) {
+          newMessages = [...prev];
+        }
+        // A replay can stop before its deltas or pending snapshot catch up
+        // with the visible row. Native Codex corrections may shorten the answer.
+        const visibleContent = newMessages[idx].content ?? '';
+        const finalContent = nativeTarget ? visibleContent : chooseEndedStreamingContent(
+          replayBeforeRender
+            ? withReplayPrefix(visibleContent, endedStreamingContent, replayBeforeRender.prefixLength)
+            : endedStreamingContent,
+          visibleContent,
+        );
+        // Merge backend structure into the latest frontend raw instead of choosing by
+        // text length. A tool-only assistant can contain more structural information
+        // while having fewer text characters than the locally accumulated snapshot.
         let finalRaw = newMessages[idx].raw;
-        if (endedBackendRaw != null) {
-          if (getTextLenFromRaw(endedBackendRaw) >= getTextLenFromRaw(finalRaw)) {
-            finalRaw = endedBackendRaw;
-          }
+        if (!nativeTarget && endedBackendRaw != null) {
+          finalRaw = mergeRawBlocksForFinalization(finalRaw, endedBackendRaw) as ClaudeMessage['raw'];
+        }
+        if (patchEndedAssistant) {
+          finalRaw = patchEndedAssistant({ ...newMessages[idx], content: finalContent, raw: finalRaw }).raw;
+        }
+        // The bubble renders from raw text blocks. A recovered tail that lives
+        // only on the content string would stay invisible.
+        if (!nativeTarget && finalContent) {
+          finalRaw = ensureRawTextCovers(finalRaw, finalContent) as ClaudeMessage['raw'];
         }
         newMessages[idx] = {
           ...newMessages[idx],
@@ -702,17 +886,8 @@ export function registerStreamingCallbacks(options: UseWindowCallbacksOptions): 
         };
       }
 
-      // FIX: Merge tool_result user messages that were in the pending snapshot
-      // but would otherwise be lost when the rAF is cancelled.  Without this,
-      // tool cards remain stuck in "pending" spinner state.
-      //
-      // Runs INDEPENDENTLY of the assistant-patch branch above: a completed
-      // tool_result can land in the pending snapshot even when there is no active
-      // streaming assistant message to finalize (endedStreamingMessageIndex < 0,
-      // e.g. backend-streaming-render paths or a message list mutated between the
-      // last delta and stream end).  Coupling it to the assistant branch would
-      // silently drop those completed results in exactly the stuck-spinner case
-      // this fix targets.
+      // A pending snapshot can contain completed tool results even when
+      // the streaming assistant was removed before the final delta arrived.
       if (pendingToolResultMsgs.length > 0) {
         // Preserve immutability: lazily clone prev once before the first push so
         // the updater never mutates the previous state array in place (the
@@ -745,7 +920,7 @@ export function registerStreamingCallbacks(options: UseWindowCallbacksOptions): 
             (block) => block?.type === 'tool_result' && typeof block.tool_use_id === 'string' && !existingToolResultIds.has(block.tool_use_id),
           );
           if (hasNewToolResult) {
-            newMessages.push({ ...trMsg, type: 'user' as const, timestamp: new Date().toISOString() });
+            newMessages.push({ ...trMsg, type: 'user' as const, timestamp: toolResultTimestamp });
             // Register the freshly-pushed ids so a duplicate tool_result carrying the same
             // tool_use_id later in this snapshot isn't appended a second time.
             for (const block of content) {
@@ -755,6 +930,34 @@ export function registerStreamingCallbacks(options: UseWindowCallbacksOptions): 
             }
           }
         }
+      }
+
+      // FIX (Issue #1315): Collect interrupted tool_use IDs and mark them as denied
+      // INSIDE this updater. This runs against the fully-merged newMessages (finalized
+      // assistant + recovered tool_results), which is the authoritative state — a
+      // second setMessages call would only see stale state under React 18 batching.
+      //
+      // The scan cost matches the pre-fix behavior (collectUnresolvedToolUseIds was
+      // always called on stream end); we did NOT add a second pass. On the common
+      // fully-resolved turn it returns [] and the for-loop below is a no-op.
+      try {
+        const interruptedIds = collectUnresolvedToolUseIds(newMessages);
+        // __deniedToolIds is initialized at the top of onStreamEnd (alongside the
+        // streaming-ref snapshots), so the non-null assertion is safe. Cache the
+        // reference to avoid re-reading the window property on each iteration.
+        //
+        // NOTE: mutating a window global inside an updater is intentionally impure.
+        // React StrictMode double-invokes updaters in development, but Set.add() is
+        // idempotent — adding the same id twice leaves the Set in the correct state.
+        // Moving this mutation outside setMessages() is not feasible: React 18 does
+        // not run updaters synchronously, so any closure variable captured after
+        // setMessages() returns would still be empty when the for-loop executes.
+        const deniedToolIds = window.__deniedToolIds!;
+        for (const id of interruptedIds) {
+          deniedToolIds.add(id);
+        }
+      } catch (error) {
+        console.error('[Frontend] Failed to collect interrupted tool ids:', error);
       }
 
       return newMessages;
@@ -773,36 +976,30 @@ export function registerStreamingCallbacks(options: UseWindowCallbacksOptions): 
 
     // React state (not ref) — React batches this with setMessages automatically
     setStreamingActive(false);
+    flushDeferredInterTurnOutput?.();
 
     // FIX: onStreamEnd is the authoritative signal that streaming has ended.
     // Reset loading state here to prevent race conditions where showLoading("false")
     // arrives before onStreamEnd and gets ignored by the isStreamingRef guard,
     // while the flush callback's showLoading("false") may be delayed or lost
     // (e.g., due to slow message serialization or multi-hop async chains).
-    setLoading(false);
-    setLoadingStartTime(null);
-    setIsThinking(false);
-
-    // FIX: When stream ends (normal completion, user interrupt, timeout, or
-    // backend abort), any tool_use without a matching tool_result would render
-    // a perpetual pending spinner. Mark them denied AND append a synthetic
-    // tool_result carrier so findToolResult / GenericToolBlock flip to error.
-    //
-    // For a normal turn the SDK delivers all tool_results before onStreamEnd,
-    // so collectUnresolvedToolUseIds returns [] and we skip the extra message.
-    if (!window.__deniedToolIds) {
-      window.__deniedToolIds = new Set<string>();
+    // Suppressed while a freshly dispatched turn awaits its stream start: the
+    // onStreamEnd then belongs to an older turn, whose bubble was finalized
+    // above but whose loading reset must not claim the new turn's state.
+    if (!suppressLoadingReset) {
+      clearPendingStreamStart();
+      setLoading(false);
+      setLoadingStartTime(null);
+      setIsThinking(false);
     }
-    setMessages((currentMessages) => {
-      const interruptedIds = collectUnresolvedToolUseIds(currentMessages, 'lastTurn');
-      if (interruptedIds.length === 0) {
-        return currentMessages;
-      }
-      for (const id of interruptedIds) {
-        window.__deniedToolIds!.add(id);
-      }
-      return [...currentMessages, buildInterruptedToolResultMessage(interruptedIds)];
-    });
+
+    // A steer this turn never confirmed will never get a receipt now: settle it
+    // as delivered (never requeue — the CLI may already have read it). The
+    // attempt map is session-scoped, so this settles only the turn that ended.
+    // A suppressed end belongs to an older turn, whose steers stay pending.
+    if (!suppressLoadingReset) {
+      options.steerCallbacksRef?.current?.settleUnsettledAtStreamEnd();
+    }
 
     // Mark this turn as processed — idempotency guard for dual-path delivery
     window.__streamEndProcessedTurnId = endedStreamingTurnId;
@@ -816,382 +1013,43 @@ export function registerStreamingCallbacks(options: UseWindowCallbacksOptions): 
     }
   };
 
-  // Permission denied callback — marks incomplete tool calls as "interrupted"
-  window.onPermissionDenied = () => {
-    if (!window.__deniedToolIds) {
-      window.__deniedToolIds = new Set<string>();
-    }
-
-    let idsToAdd: string[] = [];
-    setMessages((currentMessages) => {
-      idsToAdd = collectUnresolvedToolUseIds(currentMessages);
-      return [...currentMessages];
-    });
-
-    for (const id of idsToAdd) {
-      window.__deniedToolIds!.add(id);
-    }
-  };
-
-  /**
-   * Surface backend send failures as a chat error bubble (type: 'error').
-   * Without this handler, panel maps send_error → onSendError but nothing
-   * renders, so config/auth failures only "flash" and disappear.
-   */
-  window.onSendError = (payload?: string) => {
-    if (window.__sessionTransitioning) return;
-
-    const localize = createLocalizeMessage(t);
-    const errorText = localize(parseSendErrorPayload(payload));
-
-    // User clicked Stop — Codex/Grok may still surface "Aborted". Do not show ERROR bubble.
-    const abortLike =
-      /^(Aborted|User interrupted)$/i.test(errorText.trim())
-      || /\bAborted\b/i.test(errorText)
-      || /User interrupted/i.test(errorText)
-      || /Request interrupted by user/i.test(errorText);
-    if (abortLike) {
-      clearStallWatchdog();
-      isStreamingRef.current = false;
-      setStreamingActive(false);
-      setLoading(false);
-      setLoadingStartTime(null);
-      setIsThinking(false);
-      return;
-    }
-
-    // Dual-path delivery (stderr + stdout [SEND_ERROR] + bare JSON) can fire
-    // the same failure multiple times within one turn — keep a short debounce.
-    const now = Date.now();
-    if (
-      window.__lastSendErrorText === errorText
-      && typeof window.__lastSendErrorAt === 'number'
-      && now - window.__lastSendErrorAt < 3000
-    ) {
-      setStreamingActive(false);
-      setLoading(false);
-      setLoadingStartTime(null);
-      setIsThinking(false);
-      return;
-    }
-    window.__lastSendErrorText = errorText;
-    window.__lastSendErrorAt = now;
-
-    clearStallWatchdog();
-    if (contentUpdateTimeoutRef.current != null) {
-      cancelAnimationFrame(contentUpdateTimeoutRef.current);
-      contentUpdateTimeoutRef.current = null;
-    }
-    if (thinkingUpdateTimeoutRef.current != null) {
-      cancelAnimationFrame(thinkingUpdateTimeoutRef.current);
-      thinkingUpdateTimeoutRef.current = null;
-    }
-    if (typeof window.__cancelPendingUpdateMessages === 'function') {
-      window.__cancelPendingUpdateMessages();
-    }
-
-    isStreamingRef.current = false;
-    useBackendStreamingRenderRef.current = false;
-    streamingMessageIndexRef.current = -1;
-    streamingTurnIdRef.current = -1;
-    streamingContentRef.current = '';
-    streamingThinkingRef.current = '';
-    clearStreamingBlockResets?.();
-    autoExpandedThinkingKeysRef.current.clear();
-
-    setMessages((prev) => {
-      let next = [...prev];
-      // Drop trailing empty assistant placeholders from the failed turn.
-      while (next.length > 0 && isEmptyAssistantPlaceholder(next[next.length - 1])) {
-        next = next.slice(0, -1);
-      }
-      // Avoid stacking identical error bubbles if dual-path delivery fires twice.
-      const last = next[next.length - 1];
-      if (last?.type === 'error' && last.content === errorText) {
-        return next;
-      }
-      return [
-        ...next,
-        {
-          type: 'error',
-          content: errorText,
-          timestamp: new Date().toISOString(),
-        },
-      ];
-    });
-
-    setStreamingActive(false);
-    setLoading(false);
-    setLoadingStartTime(null);
-    setIsThinking(false);
-    sendBridgeEvent('tab_status_changed', JSON.stringify({ status: 'completed' }));
-
-    const toastLine = errorText.split('\n').find((line) => line.trim().length > 0) || errorText;
-    addToast(toastLine.slice(0, 160), 'error');
-
-    // Mirror into host Output channel (works even when chat styling is missed).
-    try {
-      sendBridgeEvent('debug_log', `[UI_SEND_ERROR] ${errorText.slice(0, 1000)}`);
-    } catch {
-      // ignore
-    }
-  };
-
-  // Live message insert — fires for every `[MESSAGE]` event as it arrives during
-  // a turn. Both providers stream answer text into a single assistant slot via
-  // content deltas, but deliver their tool_use / tool_result blocks as structured
-  // messages. Without this, the tool cards only materialise at end-of-turn
-  // (onTurnMessages), so a narrated turn renders as one long paragraph — and a
-  // tool-only turn (Claude calling tools with no narration) shows a blank panel —
-  // that then "snaps" into cards. applyCodexLiveMessage freezes the current text
-  // segment on a tool boundary and opens a fresh streaming slot, so cards appear
-  // progressively. It safely no-ops when there is no valid streaming slot, so
-  // enabling it for every provider only ever helps or falls back to prior
-  // behaviour.
+  // Permission denied callback — kept as a no-op for backward compatibility.
   //
-  // Dedup is derived from the message list itself, so the pure updater is safe
-  // under React StrictMode's double-invocation. Index / content-buffer resets are
-  // computed from snapshots captured before the updater to keep it deterministic.
-  window.onMessage = (json: string) => {
-    if (window.__sessionTransitioning) return;
-    // After Stop / stall hard-stop, ignore late tool/message frames from the dying CLI.
-    if (window.__streamHardStopped) return;
+  // The backend (ClaudeChatWindow.interruptDueToPermissionDenial) always calls
+  // onStreamEnd() immediately after this in the same EDT invokeLater block.
+  // The merged onStreamEnd updater performs the interrupted-tool scan against
+  // the authoritative finalized state, which supersedes anything this handler
+  // could do against pre-finalize state. Running a second setMessages here
+  // would only produce a wasted re-render (React 18 batches the two calls, and
+  // onStreamEnd is the last writer). See Issue #1315 investigation for details.
+  window.onPermissionDenied = () => {};
 
-    let incoming: ClaudeRawMessage;
-    try {
-      incoming = JSON.parse(json) as ClaudeRawMessage;
-    } catch {
-      return;
-    }
-    if (!incoming || typeof incoming !== 'object') return;
-
-    // Tool cards / structural messages must not be dropped when they arrive
-    // before stream_start (loading stays true while the list stays empty).
-    ensureStreamingStarted();
-
-    // Snapshot text buffer and turn id BEFORE the updater. Slot index is
-    // resolved inside the updater via ensureStreamingSlot so a same-tick
-    // onStreamStart setState race cannot leave startIndex at -1.
-    const slotText = streamingContentRef.current;
-    const turnId = streamingTurnIdRef.current > 0 ? streamingTurnIdRef.current : undefined;
-
-    window.__lastStreamActivityAt = Date.now();
-
-    setMessages((prev) => {
-      const { list, index } = ensureStreamingSlot(prev);
-      const res = applyCodexLiveMessage(list, index, incoming, slotText, turnId);
-      if (!res.changed) {
-        // Still keep the ensured slot even if this particular message was a no-op
-        // (e.g. text-only duplicate already shown via content_delta).
-        if (list !== prev) {
-          streamingMessageIndexRef.current = index;
-          return list;
-        }
-        return prev;
-      }
-      streamingMessageIndexRef.current = res.streamingIndex;
-      if (res.openedFreshSlot) {
-        streamingContentRef.current = '';
-      }
-      return res.messages;
-    });
-  };
-
-  // Turn messages flush — fires once per turn, just before stream_end, with all
-  // buffered assistant/user messages from this turn (Codex mode only).
-  // Patches raw blocks onto the streaming assistant message and inserts any
-  // intermediate tool-loop messages (assistant + tool_result user) so that
-  // StatusPanel tabs (Tasks / SubAgent / FileChanges) can scan raw blocks.
-  window.onTurnMessages = (json: string) => {
-    if (window.__sessionTransitioning) return;
-    ensureStreamingStarted();
-    if (!isStreamingRef.current) return;
-    try {
-      const turnMsgs = JSON.parse(json) as Array<Record<string, unknown>>;
-      if (!Array.isArray(turnMsgs) || turnMsgs.length === 0) return;
-
-      // Find the index of the last assistant entry in turnMsgs.
-      // This corresponds to the currently streaming assistant in the state.
-      let lastTurnAsstIdx = turnMsgs.length - 1;
-      while (lastTurnAsstIdx >= 0 && turnMsgs[lastTurnAsstIdx].type !== 'assistant') {
-        lastTurnAsstIdx--;
-      }
-      if (lastTurnAsstIdx < 0) return;
-
-      // Messages before the last assistant are intermediate tool-loop entries
-      // (assistant tool_use / user tool_result / interstitial text). onMessage may
-      // already have inserted them live during the turn, so onTurnMessages is now a
-      // dedupe backstop: it only appends entries still missing from the list.
-      const insertCount = lastTurnAsstIdx;
-      const currentStreamingIdx = streamingMessageIndexRef.current;
-
-      // Extract visible text from a Codex content-block array
-      const extractText = (content: unknown): string => {
-        if (!Array.isArray(content)) return '';
-        return (content as Array<Record<string, unknown>>)
-          .filter((b) => b?.type === 'text' && typeof b.text === 'string')
-          .map((b) => b.text as string)
-          .join('\n')
-          .trim();
-      };
-      const contentOf = (raw: import('../../../types').ClaudeRawMessage): unknown => {
-        const msg = (raw as Record<string, unknown>).message as Record<string, unknown> | undefined;
-        return msg?.content ?? (raw as Record<string, unknown>).content;
-      };
-      const toolUseIdsOf = (content: unknown): string[] =>
-        Array.isArray(content)
-          ? (content as Array<Record<string, unknown>>)
-              .filter((b) => b?.type === 'tool_use' && typeof b.id === 'string')
-              .map((b) => b.id as string)
-          : [];
-      const stableStringify = (value: unknown): string => {
-        if (Array.isArray(value)) {
-          return `[${value.map((item) => stableStringify(item)).join(',')}]`;
-        }
-        if (value && typeof value === 'object') {
-          return `{${Object.entries(value as Record<string, unknown>)
-            .filter(([, entryValue]) => entryValue !== undefined)
-            .sort(([left], [right]) => left.localeCompare(right))
-            .map(([key, entryValue]) => `${JSON.stringify(key)}:${stableStringify(entryValue)}`)
-            .join(',')}}`;
-        }
-        return JSON.stringify(value);
-      };
-      const toolUseSignaturesOf = (content: unknown): string[] =>
-        Array.isArray(content)
-          ? (content as Array<Record<string, unknown>>)
-              .filter((b) => b?.type === 'tool_use' && typeof b.name === 'string')
-              .map((b) => `${b.name as string}::${stableStringify(b.input && typeof b.input === 'object' ? b.input : {})}`)
-          : [];
-      const toolResultIdsOf = (content: unknown): string[] =>
-        Array.isArray(content)
-          ? (content as Array<Record<string, unknown>>)
-              .filter((b) => b?.type === 'tool_result' && typeof b.tool_use_id === 'string')
-              .map((b) => b.tool_use_id as string)
-          : [];
-
-      setMessages((prev) => {
-        const streamingIdx = currentStreamingIdx;
-        if (streamingIdx < 0 || streamingIdx >= prev.length) return prev;
-
-        // Build dedupe sets from what is already in the list (live inserts).
-        const presentToolUse = new Set<string>();
-        const presentToolUseSignatures = new Set<string>();
-        const presentToolResult = new Set<string>();
-        const presentTexts = new Set<string>();
-        for (const m of prev) {
-          const blocks = options.extractRawBlocks(m.raw);
-          for (const id of toolUseIdsOf(blocks)) presentToolUse.add(id);
-          for (const signature of toolUseSignaturesOf(blocks)) presentToolUseSignatures.add(signature);
-          for (const id of toolResultIdsOf(blocks)) presentToolResult.add(id);
-          if (m.type === 'assistant' && typeof m.content === 'string' && m.content.trim()) {
-            presentTexts.add(m.content.trim());
-          }
-        }
-
-        // Only append intermediate entries that are genuinely missing.
-        const toInsert: import('../../../types').ClaudeMessage[] = [];
-        for (let i = 0; i < insertCount; i++) {
-          const rawMsg = turnMsgs[i] as import('../../../types').ClaudeRawMessage;
-          const contentArr = contentOf(rawMsg);
-          const tuIds = toolUseIdsOf(contentArr);
-          const tuSignatures = toolUseSignaturesOf(contentArr);
-          const trIds = toolResultIdsOf(contentArr);
-
-          if (tuIds.length > 0) {
-            const idsAlreadyPresent = tuIds.every((id) => presentToolUse.has(id));
-            const signaturesAlreadyPresent = tuSignatures.length > 0 && tuSignatures.every((signature) => presentToolUseSignatures.has(signature));
-            if (idsAlreadyPresent || signaturesAlreadyPresent) continue;
-            tuIds.forEach((id) => presentToolUse.add(id));
-            tuSignatures.forEach((signature) => presentToolUseSignatures.add(signature));
-            toInsert.push({
-              type: 'assistant',
-              content: extractText(contentArr),
-              raw: rawMsg,
-              timestamp: new Date().toISOString(),
-            });
-          } else if (trIds.length > 0) {
-            if (trIds.every((id) => presentToolResult.has(id))) continue;
-            trIds.forEach((id) => presentToolResult.add(id));
-            toInsert.push({
-              type: 'user',
-              content: '[tool_result]',
-              raw: rawMsg,
-              timestamp: new Date().toISOString(),
-            });
-          } else {
-            const text = extractText(contentArr);
-            if (!text || presentTexts.has(text)) continue;
-            presentTexts.add(text);
-            toInsert.push({
-              type: 'assistant',
-              content: text,
-              raw: rawMsg,
-              timestamp: new Date().toISOString(),
-            });
-          }
-        }
-
-        // Patch the streaming slot with the last assistant's raw blocks so
-        // StatusPanel hooks can scan them — but not when that assistant is a
-        // tool_use already inserted live (the trailing slot is an empty follow-on
-        // slot in that case, and patching would duplicate the card).
-        const lastTurnAsst = turnMsgs[lastTurnAsstIdx] as import('../../../types').ClaudeRawMessage;
-        const lastTuIds = toolUseIdsOf(contentOf(lastTurnAsst));
-        const lastTuSignatures = toolUseSignaturesOf(contentOf(lastTurnAsst));
-        const lastAlreadyInserted =
-          (lastTuIds.length > 0 && lastTuIds.every((id) => presentToolUse.has(id))) ||
-          (lastTuSignatures.length > 0 && lastTuSignatures.every((signature) => presentToolUseSignatures.has(signature)));
-        const patchedStreaming: import('../../../types').ClaudeMessage = lastAlreadyInserted
-          ? prev[streamingIdx]
-          : { ...prev[streamingIdx], raw: lastTurnAsst };
-
-        if (toInsert.length === 0 && lastAlreadyInserted) return prev;
-
-        // The streaming slot moves right by the number of freshly inserted entries;
-        // keep the ref in sync so onStreamEnd finalizes the correct slot. This runs
-        // in a separate task from onStreamEnd, so writing here is visible in time,
-        // and it is deterministic given `prev` (safe under StrictMode).
-        streamingMessageIndexRef.current = streamingIdx + toInsert.length;
-
-        if (toInsert.length === 0) {
-          const next = [...prev];
-          next[streamingIdx] = patchedStreaming;
-          return next;
-        }
-
-        return [
-          ...prev.slice(0, streamingIdx),
-          ...toInsert,
-          patchedStreaming,
-          ...prev.slice(streamingIdx + 1),
-        ];
-      });
-    } catch { /* ignore parse errors */ }
-  };
-
-  // Block reset callback — the backend emits [BLOCK_RESET] when a new content
-  // block starts within an ongoing stream (content_block_start boundaries and
-  // per-block normalized assistant snapshots, e.g. consecutive thinking blocks
-  // sharing one response id).
-  //
-  // The content/thinking buffers stay CUMULATIVE: syncThinkingBlocksWithContent /
-  // syncTextBlocksWithContent reconcile them against raw blocks by
-  // prefix-stripping, so clearing them here would either drop the finished block
-  // from the live render or freeze later deltas (multi-block prefix mismatch).
-  // Instead, record the current buffer offsets as a block boundary;
-  // patchAssistantForStreaming then materializes one raw block per recorded
-  // segment, so the new block never merges into the previous one — even while
-  // the backend snapshot lags behind the deltas.
-  //
-  // No explicit flush is needed before recording the boundary: deltas land in
-  // the refs synchronously (the rAF throttle only re-renders from the refs),
-  // so nothing sits in a throttle window that a reset could discard.
+  // Block reset callback — marks the start offset of a new assistant block while
+  // keeping cumulative delta buffers intact. The streaming renderer uses these
+  // offsets to split consecutive thinking/text blocks before the backend snapshot
+  // reaches the webview.
   window.onBlockReset = () => {
     if (!isStreamingRef.current) {
       // Stream not active, ignore (could be stale signal after stream ended)
       return;
     }
     recordStreamingBlockReset?.();
+    // NOTE: content/thinking buffers are intentionally NOT cleared here.
+    // The Java layer keeps ONE assistant message for the whole turn (including
+    // every tool_use loop iteration), appending each turn's text/thinking as
+    // additional raw blocks. The boundary offsets let the streaming renderer
+    // materialize a missing block before the backend snapshot arrives while the
+    // cumulative buffer remains available for prefix reconciliation.
+    // Intentionally NOT resetting streamingMessageIndexRef either: the assistant
+    // message is shared across turns, so the index already points at it.
+    // Keep queued renders alive: the next segment may not emit a delta while a
+    // tool starts, and the current render still owns the text before the reset.
+    // Reset last update timestamps to prevent throttle delays
+    lastContentUpdateRef.current = 0;
+    lastThinkingUpdateRef.current = 0;
+    // Clear auto-expanded thinking keys for the new turn
+    autoExpandedThinkingKeysRef.current.clear();
   };
+
+  return clearReplaySnapshotTimeout;
 }

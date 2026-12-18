@@ -29,9 +29,6 @@ export const startInitialSettingsRequest = (): void => {
       window.sendToJava('get_send_shortcut:');
       window.sendToJava('get_auto_open_file_enabled:');
       window.sendToJava('get_permission_dialog_timeout:');
-      window.sendToJava('get_stream_stall_timeout:');
-      // Sync UI language with VS Code locale / user override (also injected at HTML load)
-      window.sendToJava('get_user_language:');
     } else {
       settingsRetryCount++;
       if (settingsRetryCount < MAX_RETRIES) {
@@ -154,12 +151,6 @@ export const drainPendingSettings = (): void => {
     window.updatePermissionDialogTimeout?.(pending);
   }
 
-  if (w.__pendingStreamStallTimeout) {
-    const pending = w.__pendingStreamStallTimeout as string;
-    delete w.__pendingStreamStallTimeout;
-    window.updateStreamStallTimeout?.(pending);
-  }
-
   if (w.__pendingModeReceived) {
     const pending = w.__pendingModeReceived as string;
     delete w.__pendingModeReceived;
@@ -169,9 +160,10 @@ export const drainPendingSettings = (): void => {
 
 /**
  * Drain any dependency-status payload that arrived before the callback was
- * registered, then trigger a fresh fetch.
+ * registered. The startup poller in main.tsx owns the initial request so this
+ * callback registration cannot create a duplicate in-flight query.
  */
-export const drainAndRequestDependencyStatus = (): void => {
+export const drainPendingDependencyStatus = (): void => {
   if (typeof window === 'undefined') {
     return;
   }
@@ -182,9 +174,5 @@ export const drainAndRequestDependencyStatus = (): void => {
     const pending = w.__pendingDependencyStatus as string;
     delete w.__pendingDependencyStatus;
     window.updateDependencyStatus?.(pending);
-  }
-
-  if (window.sendToJava) {
-    window.sendToJava('get_dependency_status:');
   }
 };

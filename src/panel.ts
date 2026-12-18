@@ -1,35 +1,18 @@
 import * as vscode from 'vscode';
 import * as path from 'path';
 import * as fs from 'fs';
-import * as os from 'os';
+import { webviewHtml } from './bridge/webviewHtml';
+import { offerChatRecovery, registerChatSurface } from './bridge/services/ChatNotifications';
+import { chatDisplay } from './bridge/services/ChatPreferences';
 import { BridgeServer } from './bridge';
-import { clampTitle, extractTitleUpdate, resolveTabTitle } from './panelHelpers';
+import type { SessionTemplate } from './sessionTemplate';
+import { clampTitle, resolveTabTitle } from './panelHelpers';
 
-/**
- * User-installed DSH agent preset ids under <dshHome>/.agent-presets/<id>/.
- * dshHome is `${DSH_HOME:-$HOME/.dsh}` — the same root the `dsh-agent-presets`
- * plugin scans. A directory counts as a preset when it ships an
- * `agent.cordis.yml` composition. Mirrors ai-bridge preset-overlay.js.
- */
-function discoverUserDshPresetIds(): string[] {
-  const dshHome = process.env.DSH_HOME || path.join(os.homedir(), '.dsh');
-  const root = path.join(dshHome, '.agent-presets');
-  const ids: string[] = [];
-  try {
-    for (const dirent of fs.readdirSync(root, { withFileTypes: true })) {
-      if (!dirent.isDirectory()) continue;
-      try {
-        if (fs.existsSync(path.join(root, dirent.name, 'agent.cordis.yml'))) {
-          ids.push(dirent.name);
-        }
-      } catch {
-        // Unreadable subdir — skip.
-      }
-    }
-  } catch {
-    // Root missing or unreadable — no user presets.
-  }
-  return ids.sort();
+interface TabOptions {
+  template?: SessionTemplate;
+  source?: vscode.Webview;
+  state?: unknown;
+  reopen?: boolean;
 }
 
 export class CcGuiPanel implements vscode.WebviewViewProvider {
@@ -44,66 +27,83 @@ export class CcGuiPanel implements vscode.WebviewViewProvider {
     private readonly context: vscode.ExtensionContext,
     private readonly bridge: BridgeServer
   ) {
-    bridge.onMessage((event, content) => {
-      this._postToActiveWebview(event, content);
-    });
-    bridge.onCreateTab(() => {
-      this.openChatTab();
-    });
+    if (vscode.window?.registerWebviewPanelSerializer) {
+      context.subscriptions.push(vscode.window.registerWebviewPanelSerializer('ccGui.chatTab', {
+        deserializeWebviewPanel: async (panel, state: unknown) => {
+          this._configureWebview(panel.webview);
+          this._bindTab(panel, { state });
+        },
+      }));
+    }
+    bridge.onCreateTab(source => this.openChatTab(undefined, undefined, source));
   }
 
-  resolveWebviewView(webviewView: vscode.WebviewView) {
+  resolveWebviewView(webviewView: vscode.WebviewView, context?: vscode.WebviewViewResolveContext<unknown>) {
     // Support both left and right entries without tearing down the other.
     const previous = this._sidebarDisposables.get(webviewView);
     previous?.forEach((disposable) => disposable.dispose());
 
-    this._configureWebview(webviewView.webview);
-    webviewView.webview.html = this._getHtml(webviewView.webview);
-
-    const disposables = this._bindWebview(webviewView.webview);
+    const { webview } = webviewView;
+    this._configureWebview(webview);
+    const disposables = this._bindWebview(webview);
+    webview.html = this._getHtml(webview, undefined, context?.state);
     disposables.push(
+      registerChatSurface(webview, this.context.globalState, {
+        current: () => this.bridge.capturePage(webview),
+        show: () => webviewView.show(false),
+        label: () => webviewView.viewType === 'ccGui.secondaryView' ? 'CC GUI · Secondary Side Bar' : 'CC GUI · Primary Side Bar',
+      }),
       webviewView.onDidChangeVisibility(() => {
         if (webviewView.visible) {
-          this._activateWebview(webviewView.webview);
-        }
+          this._activateWebview(webview);
+        } else this.bridge.hideWebview(webview);
       }),
       webviewView.onDidDispose(() => {
-        this._disposeSidebarView(webviewView);
+        this._disposeSidebarView(webviewView, webview);
       })
     );
 
     this._sidebarViews.add(webviewView);
     this._sidebarDisposables.set(webviewView, disposables);
-    this._activateWebview(webviewView.webview);
+    this._activateWebview(webview);
   }
 
-  private _disposeSidebarView(webviewView: vscode.WebviewView): void {
+  private _disposeSidebarView(webviewView: vscode.WebviewView, webview: vscode.Webview): void {
     const disposables = this._sidebarDisposables.get(webviewView);
     disposables?.forEach((disposable) => disposable.dispose());
     this._sidebarDisposables.delete(webviewView);
     this._sidebarViews.delete(webviewView);
-    this.bridge.unregisterWebview(webviewView.webview);
+    this._unregister(webview);
+  }
 
-    if (this._activeWebview === webviewView.webview) {
-      this._activeWebview = this._firstSidebarWebview();
+  private _unregister(webview: vscode.Webview) {
+    const interrupted = this.bridge.unregisterWebview(webview);
+    if (this._activeWebview === webview) {
+      this._activeWebview = this._visibleSidebarWebview();
       this._activePanel = undefined;
       if (this._activeWebview) {
         this.bridge.setWebview(this._activeWebview);
       }
     }
+    return interrupted;
   }
 
-  private _firstSidebarWebview(): vscode.Webview | undefined {
+  private _visibleSidebarWebview(): vscode.Webview | undefined {
     for (const view of this._sidebarViews) {
-      return view.webview;
+      if (view.visible) return view.webview;
     }
     return undefined;
   }
 
-  openChatTab(title?: string): void {
-    // Prefer the same editor group as the current chat panel so "+" opens a
-    // native stacked tab (like Claude Code / editor tabs), not a side-by-side
-    // split. Fall back to Active when the first tab is opened from the sidebar.
+  openChatTab(title?: string, template?: SessionTemplate, source = this._activeWebview): void {
+    if (template && template.provider !== 'claude') {
+      void vscode.window.showWarningMessage('Choose a Claude template for this preview.');
+      return;
+    }
+    this._createTab({ template, source }, title);
+  }
+
+  private _createTab(options: TabOptions, title?: string) {
     const viewColumn = this._activePanel?.viewColumn ?? vscode.ViewColumn.Active;
     const panel = vscode.window.createWebviewPanel(
       'ccGui.chatTab',
@@ -111,30 +111,42 @@ export class CcGuiPanel implements vscode.WebviewViewProvider {
       { viewColumn, preserveFocus: false },
       { ...this._webviewOptions(), retainContextWhenHidden: true }
     );
-    panel.iconPath = vscode.Uri.joinPath(this.context.extensionUri, 'media', 'icon-small.svg');
-    panel.webview.html = this._getHtml(panel.webview);
+    this._bindTab(panel, options);
+  }
 
-    const messageDisposables = this._bindWebview(panel.webview, panel);
+  private _bindTab(panel: vscode.WebviewPanel, { template, state, source, reopen }: TabOptions) {
+    panel.iconPath = vscode.Uri.joinPath(this.context.extensionUri, 'media', 'icon-small.svg');
+    // VS Code invalidates panel getters before firing onDidDispose.
+    const { webview } = panel;
+    const initialTitle = panel.title;
+    this.bridge.registerWebview(webview, template, title => { panel.title = clampTitle(title || initialTitle); }, source);
+    const messageDisposables = this._bindWebview(webview, panel);
+    messageDisposables.push(registerChatSurface(webview, this.context.globalState, {
+      current: () => this.bridge.capturePage(webview),
+      show: () => panel.reveal(panel.viewColumn, false),
+      label: () => panel.title,
+    }));
+    webview.html = this._getHtml(webview, template, state, reopen);
     const viewStateDisposable = panel.onDidChangeViewState((event) => {
+      if (!event.webviewPanel.visible) this.bridge.hideWebview(webview);
       if (event.webviewPanel.active) {
-        this._activateWebview(panel.webview, panel);
+        this._activateWebview(webview, panel);
       }
     });
     const disposeDisposable = panel.onDidDispose(() => {
       messageDisposables.forEach((disposable) => disposable.dispose());
       viewStateDisposable.dispose();
       disposeDisposable.dispose();
-      this.bridge.unregisterWebview(panel.webview);
-      if (this._activeWebview === panel.webview) {
-        this._activeWebview = this._firstSidebarWebview();
-        this._activePanel = undefined;
-        if (this._activeWebview) {
-          this.bridge.setWebview(this._activeWebview);
-        }
-      }
+      const interrupted = this._unregister(webview);
+      if (interrupted) void offerChatRecovery(interrupted, this.bridge.getLanguageConfig().language, () => {
+        const state = this.bridge.reopenChat(interrupted);
+        if (!state) return false;
+        if (state !== 'revealed') this._createTab({ state, reopen: true });
+        return true;
+      });
     });
 
-    this._activateWebview(panel.webview, panel);
+    this._activateWebview(webview, panel);
   }
 
   async renameActiveChatTab(): Promise<void> {
@@ -144,6 +156,8 @@ export class CcGuiPanel implements vscode.WebviewViewProvider {
       return;
     }
 
+    const target = this.bridge.capturePage(panel.webview);
+    if (!target) return;
     const title = await vscode.window.showInputBox({
       title: 'Rename Chat Tab',
       prompt: 'Tab title',
@@ -153,18 +167,18 @@ export class CcGuiPanel implements vscode.WebviewViewProvider {
     });
     const trimmed = title?.trim();
     if (trimmed) {
-      panel.title = clampTitle(trimmed);
+      this.bridge.renameTab(target, clampTitle(trimmed));
     }
   }
 
   private _bindWebview(webview: vscode.Webview, panel?: vscode.WebviewPanel): vscode.Disposable[] {
     return [
       webview.onDidReceiveMessage((message) => {
-        this._activateWebview(webview, panel);
-        if (panel) {
-          this._syncPanelTitleFromMessage(panel, message);
+        if (this.bridge.isFocusEvent(webview, message)) {
+          this._activateWebview(webview, panel);
+          return;
         }
-        this.bridge.handleWebviewMessage(message, webview);
+        void this.bridge.handleWebviewMessage(message, webview);
       }),
     ];
   }
@@ -184,8 +198,7 @@ export class CcGuiPanel implements vscode.WebviewViewProvider {
   }
 
   private _activateWebview(webview: vscode.Webview, panel?: vscode.WebviewPanel): void {
-    // Always register so multi-tab permission routing knows how many surfaces exist,
-    // even when this webview is already "active".
+    // Focusing a registered panel must not replace its live binding.
     this.bridge.registerWebview(webview);
     if (this._activeWebview === webview) {
       if (panel) {
@@ -198,14 +211,6 @@ export class CcGuiPanel implements vscode.WebviewViewProvider {
     this.bridge.setWebview(webview);
   }
 
-  private _postToActiveWebview(event: string, content: string): void {
-    const target = this._activeWebview ?? this._firstSidebarWebview();
-    if (!target) {
-      return;
-    }
-    void target.postMessage({ type: event, content });
-  }
-
   private _tabTitle(title?: string): string {
     if (!title?.trim()) {
       this._tabCounter += 1;
@@ -213,197 +218,22 @@ export class CcGuiPanel implements vscode.WebviewViewProvider {
     return resolveTabTitle(title, this._tabCounter);
   }
 
-  private _syncPanelTitleFromMessage(panel: vscode.WebviewPanel, message: any): void {
-    const title = extractTitleUpdate(message);
-    if (title) {
-      panel.title = title;
-    }
-  }
-
-  private _getHtml(webview: vscode.Webview): string {
+  private _getHtml(webview: vscode.Webview, template?: SessionTemplate, state?: unknown, reopen = false): string {
+    const panelId = this.bridge.registerWebview(webview, template);
+    if (state && !template) this.bridge.restorePage(webview, state, reopen);
     const indexPath = path.join(this.context.extensionPath, 'webview', 'dist', 'index.html');
     if (!fs.existsSync(indexPath)) {
       return this._getLoadingHtml();
     }
 
-    let html = fs.readFileSync(indexPath, 'utf8');
-
-    // Replace relative asset paths with VSCode webview URIs
-    const distUri = webview.asWebviewUri(
-      vscode.Uri.joinPath(this.context.extensionUri, 'webview', 'dist')
-    ).toString();
-    html = html.replace(/(?:src|href)="\.\/assets\//g, (m) => {
-      const attr = m.startsWith('src') ? 'src' : 'href';
-      return `${attr}="${distUri}/assets/`;
+    const uri = webview.asWebviewUri(vscode.Uri.joinPath(this.context.extensionUri, 'webview', 'dist'));
+    const kind = vscode.window?.activeColorTheme?.kind;
+    return webviewHtml(fs.readFileSync(indexPath, 'utf8'), uri.toString(), webview.cspSource, {
+      display: this.context.globalState && chatDisplay(this.context.globalState),
+      panelId, template, provider: this.bridge.getActiveProvider(webview),
+      ultracode: this.bridge.supportsUltracode?.(), language: this.bridge.getLanguageConfig(),
+      dark: kind !== vscode.ColorThemeKind?.Light && kind !== vscode.ColorThemeKind?.HighContrastLight,
     });
-
-    // Remove type="module" and crossorigin; add defer to external scripts so DOM is ready
-    html = html.replace(/<(script|link)\b([^>]*)>/g, (match, tag, attrs) => {
-      let cleaned = attrs
-        .replace(/\s*type="module"/g, '')
-        .replace(/\s*crossorigin(?:="[^"]*")?/g, '')
-        .trim();
-      if (tag === 'script' && /src=/.test(cleaned) && !/defer/.test(cleaned)) {
-        cleaned += ' defer';
-      }
-      return cleaned ? `<${tag} ${cleaned}>` : `<${tag}>`;
-    });
-
-    // Replace the restrictive CSP (designed for JCEF) with one that works in VSCode webview
-    html = html.replace(
-      /<meta http-equiv="Content-Security-Policy"[^>]*>/,
-      `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' ${webview.cspSource}; style-src 'unsafe-inline' ${webview.cspSource}; img-src ${webview.cspSource} data: https: blob:; font-src ${webview.cspSource} data:; connect-src https: wss: http://localhost:* ws://localhost:*;">`
-    );
-
-    // Seed language before app JS so i18n can follow VS Code locale on first paint
-    const languageConfig = this.bridge.getLanguageConfig();
-    const languageSeed = JSON.stringify(languageConfig);
-
-    // User-installed DSH agent presets (scanned from the same root the
-    // dsh-agent-presets plugin uses), seeded before the frontend bundle starts.
-    const dshPresetSeed = JSON.stringify(discoverUserDshPresetIds());
-
-    // Inject VSCode bridge before </head>
-    const bridgeScript = `
-    <script>
-      (function() {
-        // Host language (manual override or vscode.env.language) — read by i18n before React mounts
-        window.__pendingLanguageConfig = ${languageSeed};
-        // User-installed DSH agent preset ids discovered from the DSH home
-        window.__INITIAL_DSH_PRESETS__ = ${dshPresetSeed};
-
-        const vscode = acquireVsCodeApi();
-        window.sendToJava = function(payload) {
-          vscode.postMessage({ type: 'bridge', payload });
-        };
-        // Map postMessage type → window function name (matches Java plugin convention)
-        const TYPE_TO_FN = {
-          'providers_updated':             'updateProviders',
-          'active_provider_updated':       'updateActiveProvider',
-          'update_dependency_status':      'updateDependencyStatus',
-          'dependency_update_available':   'dependencyUpdateAvailable',
-          'update_streaming_enabled':      'updateStreamingEnabled',
-          'update_send_shortcut':          'updateSendShortcut',
-          'update_auto_open_file_enabled': 'updateAutoOpenFileEnabled',
-          'update_thinking_enabled':       'updateThinkingEnabled',
-          'mode_received':                 'onModeReceived',
-          'workspace_path':                'onWorkspacePath',
-          'node_environment_status':       'nodeEnvironmentStatus',
-          'dependency_install_progress':   'dependencyInstallProgress',
-          'dependency_install_result':     'dependencyInstallResult',
-          'dependency_uninstall_result':   'dependencyUninstallResult',
-          'dependency_versions_loaded':    'dependencyVersionsLoaded',
-          'import_preview_result':         'import_preview_result',
-          'backend_notification':          'backend_notification',
-          // Streaming
-          'stream_start':    'onStreamStart',
-          'stream_end':      'onStreamEnd',
-          'content_delta':   'onContentDelta',
-          'thinking_delta':  'onThinkingDelta',
-          'block_reset':     'onBlockReset',
-          'session_id':      'setSessionId',
-          'message_data':    'onMessage',
-          'turn_messages':   'onTurnMessages',
-          'send_error':      'onSendError',
-          'usage_data':      'onUsage',
-          'usage_update':    'onUsageUpdate',
-          // Active file context
-          'add_selection_info':   'addSelectionInfo',
-          'clear_selection_info': 'clearSelectionInfo',
-          // File reference
-          'file_list_result':     'onFileListResult',
-          // MCP
-          'update_mcp_servers':         'updateMcpServers',
-          'update_mcp_server_status':   'updateMcpServerStatus',
-          'update_mcp_server_tools':    'updateMcpServerTools',
-          'update_codex_mcp_servers':   'updateCodexMcpServers',
-          'update_codex_mcp_server_status': 'updateCodexMcpServerStatus',
-          'update_codex_mcp_server_tools': 'updateCodexMcpServerTools',
-          // Usage statistics
-          'update_usage_statistics':    'updateUsageStatistics',
-          // Claude plan usage (rate_limit_event / z.ai quota snapshot)
-          'update_claude_plan_usage':   'updateClaudePlanUsage',
-          // Prompts
-          'update_prompts':             'updatePrompts',
-          'update_agents':              'updateAgents',
-          'update_codex_providers':     'updateCodexProviders',
-          // Skills
-          'update_skills':              'updateSkills',
-          'skill_import_result':        'skillImportResult',
-          'skill_delete_result':        'skillDeleteResult',
-          'skill_toggle_result':        'skillToggleResult',
-          // Slash commands
-          'update_slash_commands':       'updateSlashCommands',
-          'update_dollar_commands':      'updateDollarCommands',
-          // History
-          'history_data':               'setHistoryData',
-          'session_messages':           'onSessionMessages',
-          // Sound
-          'update_ask_user_question_notification_enabled': 'updateAskUserQuestionNotificationEnabled',
-          'update_task_completion_notification_enabled': 'updateTaskCompletionNotificationEnabled',
-          'update_sound_notification_config': 'updateSoundNotificationConfig',
-        };
-        window.addEventListener('message', function(event) {
-          const msg = event.data;
-          if (!msg || !msg.type) return;
-          if (msg.type === 'js_eval' && msg.content) {
-            try { eval(msg.content); } catch(e) { console.error('[BRIDGE] js_eval error:', e); }
-            return;
-          }
-          // Try direct window function first
-          const fnName = TYPE_TO_FN[msg.type];
-          // session_messages: buffer if handler not ready yet
-          if (msg.type === 'session_messages') {
-            var smFnExists = typeof window[fnName] === 'function';
-            if (smFnExists) {
-              window[fnName](msg.content);
-            } else {
-              console.log('[PANEL] session_messages: handler not ready, buffering');
-              window.__pendingSessionMessages = msg.content;
-            }
-            return;
-          }
-          if (fnName) {
-            // import_preview_result and backend_notification use CustomEvent dispatch
-            if (msg.type === 'import_preview_result' || msg.type === 'backend_notification') {
-              let detail = msg.content;
-              try { detail = JSON.parse(msg.content); } catch(e) {}
-              window.dispatchEvent(new CustomEvent(msg.type, { detail }));
-              return;
-            }
-            // history_data needs parsed object
-            if (msg.type === 'history_data') {
-              let data = msg.content;
-              try { data = JSON.parse(msg.content); } catch(e) {}
-              if (typeof window[fnName] === 'function') { window[fnName](data); }
-              return;
-            }
-            if (typeof window[fnName] === 'function') {
-              window[fnName](msg.content);
-              return;
-            }
-            // Handler not registered yet — buffer streaming lifecycle events so they
-            // are not lost during the React app mount race on first query.
-            var PRE_MOUNT_BUFFERABLE = {stream_start:1,content_delta:1,thinking_delta:1,block_reset:1,stream_end:1,send_error:1,session_id:1,message_data:1,usage_update:1,usage_data:1,turn_messages:1};
-            if (PRE_MOUNT_BUFFERABLE[msg.type]) {
-              if (!window.__preMountStreamBuffer) window.__preMountStreamBuffer = [];
-              window.__preMountStreamBuffer.push({fn: fnName, data: msg.content});
-              console.log('[CCG:bridge] pre-mount buffered', msg.type, '(total:', window.__preMountStreamBuffer.length, ')');
-              return;
-            }
-          }
-          // Fallback: __ccg_cb_ mechanism
-          const cb = window['__ccg_cb_' + msg.type];
-          if (cb) cb(msg.content);
-        });
-        window.__registerCallback = function(event, cb) {
-          window['__ccg_cb_' + event] = cb;
-        };
-      })();
-    </script>`;
-
-    html = html.replace('</head>', bridgeScript + '</head>');
-    return html;
   }
 
   private _getLoadingHtml(): string {

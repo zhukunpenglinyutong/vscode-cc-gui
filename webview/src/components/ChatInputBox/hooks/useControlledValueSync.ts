@@ -5,11 +5,19 @@ export interface UseControlledValueSyncOptions {
   value: string | undefined;
   editableRef: React.RefObject<HTMLDivElement | null>;
   isComposingRef: MutableRefObject<boolean>;
-  isExternalUpdateRef: MutableRefObject<boolean>;
   getTextContent: () => string;
   setHasContent: (hasContent: boolean) => void;
   adjustHeight: () => void;
   invalidateCache: () => void;
+  cancelPendingInput: () => void;
+  /** External draft replacement retires the old clipboard work. */
+  invalidateImagePastes?: () => void;
+  /**
+   * Renders the rich references (@file chips, quote chips) inside the input.
+   * The external value is written as plain text, so this has to run afterwards
+   * or the draft would show raw `@path` text instead of the rendered chips.
+   */
+  renderTags?: () => void;
 }
 
 /**
@@ -29,11 +37,13 @@ export function useControlledValueSync({
   value,
   editableRef,
   isComposingRef,
-  isExternalUpdateRef,
   getTextContent,
   setHasContent,
   adjustHeight,
   invalidateCache,
+  cancelPendingInput,
+  invalidateImagePastes,
+  renderTags,
 }: UseControlledValueSyncOptions): void {
   useEffect(() => {
     if (value === undefined) return;
@@ -49,11 +59,15 @@ export function useControlledValueSync({
     const currentText = getTextContent();
 
     if (currentText !== value) {
-      isExternalUpdateRef.current = true;
-
+      // A queued draft must not overwrite the external replacement.
+      invalidateImagePastes?.();
+      cancelPendingInput();
       editableRef.current.innerText = value;
       setHasContent(!!value.trim());
       adjustHeight();
+      // The value was written as plain text: re-render the rich references it
+      // carries so the draft keeps the look the user saw before.
+      renderTags?.();
 
       if (value) {
         const range = document.createRange();
@@ -72,10 +86,12 @@ export function useControlledValueSync({
     value,
     editableRef,
     isComposingRef,
-    isExternalUpdateRef,
     getTextContent,
     setHasContent,
     adjustHeight,
     invalidateCache,
+    cancelPendingInput,
+    invalidateImagePastes,
+    renderTags,
   ]);
 }

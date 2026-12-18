@@ -32,39 +32,19 @@ export async function sendMessage(
   apiKey = '',
   attachments = []
 ) {
-  // The pre-ACP positional order was (message, sessionId, cwd, model,
-  // reasoningEffort, attachments); permissionMode/baseUrl/apiKey were inserted
-  // ahead of attachments. Detect old-style positional calls so they don't
-  // silently mis-map (model → permissionMode, effort → model, …).
-  const REASONING_EFFORTS = new Set(['low', 'medium', 'high']);
-  const looksLegacyPositional =
-    typeof messageOrOptions === 'string'
-    && (Array.isArray(baseUrl)
-      || REASONING_EFFORTS.has(String(model).trim().toLowerCase())
-      || String(permissionMode).includes('/'));
-
   const opts =
     messageOrOptions && typeof messageOrOptions === 'object' && !Array.isArray(messageOrOptions)
       ? messageOrOptions
-      : looksLegacyPositional
-        ? {
-            message: messageOrOptions,
-            sessionId,
-            cwd,
-            model: permissionMode,
-            reasoningEffort: model,
-            attachments: Array.isArray(baseUrl) ? baseUrl : attachments,
-          }
-        : {
-            message: messageOrOptions,
-            sessionId,
-            cwd,
-            permissionMode,
-            model,
-            baseUrl,
-            apiKey,
-            attachments,
-          };
+      : {
+          message: messageOrOptions,
+          sessionId,
+          cwd,
+          permissionMode,
+          model,
+          baseUrl,
+          apiKey,
+          attachments,
+        };
 
   const {
     message = '',
@@ -126,9 +106,6 @@ export async function sendMessage(
       resolvedAuth.authMethod,
       false
     );
-    if (reasoningEffort) {
-      env.GROK_REASONING_EFFORT = String(reasoningEffort);
-    }
 
     const result = await runAcpTurn({
       message,
@@ -139,6 +116,7 @@ export async function sendMessage(
       baseUrl: resolvedAuth.baseUrl,
       authMethod: resolvedAuth.authMethod,
       permissionMode: perm,
+      reasoningEffort,
       agentPrompt,
       openedFiles,
       attachments: atts,

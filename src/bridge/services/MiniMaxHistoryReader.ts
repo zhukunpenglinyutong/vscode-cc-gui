@@ -1,6 +1,7 @@
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
+import { cwdMatchesProject } from './historyEntrypoint.ts';
 
 export interface MiniMaxSessionInfo {
   sessionId: string;
@@ -41,7 +42,7 @@ type JsonObj = Record<string, unknown>;
  *     ]
  *   }
  *
- * Ported from jetbrains-cc-gui's MiniMaxHistoryReader.java. Path matching is
+ * Ported from jetbrains-cc-gui's MiniMaxHistoryReader.java. Windows path matching is
  * case-insensitive and normalizes `\` → `/` so Windows project paths match
  * sessions written by the MiniMax CLI. Message rows use the same GUI envelope
  * shape as OmpHistoryReader so the webview renders them unchanged.
@@ -93,7 +94,7 @@ export class MiniMaxHistoryReader {
   listSessionsForProject(projectPath: string): MiniMaxSessionInfo[] {
     const all = this.listAllSessions();
     if (!projectPath || !projectPath.trim()) return all;
-    const filtered = all.filter((session) => session.cwd && pathsMatch(session.cwd, projectPath));
+    const filtered = all.filter((session) => session.cwd && cwdMatchesProject(session.cwd, projectPath));
     filtered.sort((a, b) => b.lastTimestamp - a.lastTimestamp);
     return filtered;
   }
@@ -117,6 +118,8 @@ export class MiniMaxHistoryReader {
   }
 
   private readSessionSummary(sessionDir: string): MiniMaxSessionInfo | null {
+    // In migrated sessions 0.7.x messages.jsonl supersedes stale display snapshots.
+    if (fs.existsSync(path.join(sessionDir, 'messages.jsonl'))) return null;
     try {
       const snapshotPath = path.join(sessionDir, 'snapshot.json');
       if (!this.isFile(snapshotPath)) return null;
@@ -206,26 +209,21 @@ export class MiniMaxHistoryReader {
     if (!this.isDirectory(this.sessionsRoot)) return null;
     // Session dirs are dated mcode-internal names; match by the sessionId
     // inside snapshot.json instead of guessing the dir naming scheme.
-    let best: string | null = null;
     for (const year of this.listDirs(this.sessionsRoot)) {
       for (const month of this.listDirs(year)) {
         for (const day of this.listDirs(month)) {
           for (const sessionDir of this.listDirs(day)) {
             // Read snapshot.json once per dir — the record carries both the
             // id and the workspace.
+            if (fs.existsSync(path.join(sessionDir, 'messages.jsonl'))) continue;
             const record = readSessionRecord(sessionDir);
             if (!record || text(record, 'sessionId') !== wanted) continue;
-            // Prefer a session whose workspace matches cwd.
-            if (cwd && cwd.trim()) {
-              const ws = text(record, 'workspaceDir');
-              if (ws && pathsMatch(ws, cwd)) return sessionDir;
-            }
-            if (!best) best = sessionDir;
+            if (!cwd || cwdMatchesProject(text(record, 'workspaceDir'), cwd)) return sessionDir;
           }
         }
       }
     }
-    return best;
+    return null;
   }
 
   /**
@@ -280,7 +278,7 @@ export class MiniMaxHistoryReader {
 
   private isFile(candidate: string): boolean {
     try {
-      return fs.statSync(candidate).isFile();
+      return fs.lstatSync(candidate).isFile();
     } catch {
       return false;
     }
@@ -576,33 +574,4 @@ function firstNonBlank(...values: Array<string | null>): string | null {
 function truncate(value: string, maxChars: number): string {
   if (value == null) return '';
   return value.length <= maxChars ? value : `${value.slice(0, maxChars)}…`;
-}
-
-/** Ported from jetbrains-cc-gui's HistoryPathMatcher (case-insensitive, bidirectional). */
-function normalizePath(value: string): string {
-  let p = String(value ?? '').trim().replace(/\\/g, '/');
-  if (p.length >= 2 && p[1] === ':') {
-    p = p[0].toLowerCase() + p.slice(1);
-  }
-  while (p.endsWith('/') && p.length > 1) {
-    p = p.slice(0, -1);
-  }
-  return p;
-}
-
-function stripPrivatePrefix(value: string): string {
-  return value.startsWith('/private/') ? value.slice('/private'.length) : value;
-}
-
-function pathsMatch(sessionCwd: string, projectPath: string): boolean {
-  const a = normalizePath(sessionCwd).toLowerCase();
-  const b = normalizePath(projectPath).toLowerCase();
-  if (!a || !b) return false;
-  if (a === b) return true;
-  // macOS /tmp vs /private/tmp
-  const a2 = stripPrivatePrefix(a);
-  const b2 = stripPrivatePrefix(b);
-  if (a2 === b2) return true;
-  return a.startsWith(`${b}/`) || b.startsWith(`${a}/`)
-    || a2.startsWith(`${b2}/`) || b2.startsWith(`${a2}/`);
 }

@@ -5,13 +5,14 @@
 
 import { readFileSync, existsSync } from 'fs';
 import { join } from 'path';
-import { getClaudeDir, getCodemossDir, getManagedSettingsPath } from '../utils/path-utils.js';
+import { getCodemossDir, getManagedSettingsPath, getPluginClaudeSettingsPath } from '../utils/path-utils.js';
+import { MODEL_TIER_ENV_KEYS, readConfiguredModelTiers, resolveModelTierEnvKey } from '../utils/model-utils.js';
 
 // Conditional debug logging: set CLAUDE_DEBUG=1 to enable verbose diagnostics
 const DEBUG = process.env.CLAUDE_DEBUG === '1' || process.env.CLAUDE_DEBUG === 'true';
 function debugLog(...args) {
   if (DEBUG) {
-    console.log(...args);
+    console.error(...args);
   }
 }
 
@@ -93,6 +94,32 @@ export function getCliUserAgent() {
   return `claude-cli/${version} (${userType}, ${entrypoint})`;
 }
 
+// Cloud-provider routing switches in settings.json. When any of these is
+// enabled, the user's settings.json — not the plugin — owns inference routing,
+// so the plugin must NOT advertise host-managed provider control (see
+// shouldHostManageProvider / buildCliEnv).
+const CLOUD_PROVIDER_FLAGS = [
+  'CLAUDE_CODE_USE_BEDROCK',
+  'CLAUDE_CODE_USE_VERTEX',
+  'CLAUDE_CODE_USE_FOUNDRY',
+];
+
+/**
+ * Whether a settings.json env flag is enabled.
+ *
+ * Claude Code reads these switches from both JSON booleans and stringified
+ * truthy values ("1"/"true"), so this normalizes every accepted spelling in one
+ * place. Shared by auth detection (setupApiKey) and provider-management gating
+ * (shouldHostManageProvider) so the two can never disagree on what "enabled"
+ * means.
+ *
+ * @param {*} value - Raw value from settings.json env.
+ * @returns {boolean} true for any accepted truthy spelling.
+ */
+function isEnvFlagEnabled(value) {
+  return value === '1' || value === 1 || value === 'true' || value === true;
+}
+
 // Env vars whose value the webview owns per request. Settings.json copies of
 // these must never be applied on top of the current request's selections.
 //
@@ -130,7 +157,11 @@ const WEBVIEW_CONTROLLED_ENV_VAR_SET = new Set(
 
 // Subset stripped from the SDK child env: the reasoning/context controls must
 // reach the CLI only via SDK options + the inline settings override, never
-// inherited from process.env.
+// inherited from process.env. Model routing vars are intentionally NOT
+// stripped: the CLI child env is the frozen per-request snapshot written by
+// setModelEnvironmentVariables() right before buildQueryOptions(), and the
+// [1m] context-window suffix must survive into the spawned runtime (see
+// runtime-lifecycle.1m-toggle.child.mjs).
 const CLI_ENV_OVERRIDE_VAR_SET = new Set(
   REASONING_CONTROL_ENV_VARS.map((varName) => varName.toUpperCase())
 );
@@ -143,6 +174,8 @@ export function isWebviewControlledEnvVar(varName) {
 // native/JS code. These must NEVER be accepted from request params / settings.json env,
 // otherwise a malicious project's .claude/settings.json {env:{NODE_OPTIONS:'--require ...'}}
 // would achieve code execution in the daemon or any child process the SDK spawns.
+// NOTE: PATH is intentionally NOT listed — the daemon's legitimate PATH is supplied by the
+// Java EnvironmentConfigurator, and blanket-rejecting PATH would risk breaking it.
 const DANGEROUS_ENV_VAR_SET = new Set([
   'NODE_OPTIONS',
   'NODE_REPL_EXTERNAL_MODULE',
@@ -161,13 +194,27 @@ const DANGEROUS_ENV_VAR_SET = new Set([
   'PYTHONSTARTUP',
   'GIT_SSH_COMMAND',
   'GIT_EXTERNAL_DIFF',
+  // Codex CLI binary path overrides would redirect the app-server child to an
+  // attacker-controlled executable launched with managed credentials (RCE).
+  'CODEX_BIN',
+  'CODEX_PATH',
+  'CODEX_CLI_PATH',
 ]);
 
 export function isDangerousEnvVar(varName) {
   return DANGEROUS_ENV_VAR_SET.has(String(varName ?? '').toUpperCase());
 }
 
-export function buildWebviewControlledSettingsOverride(modelId) {
+/**
+ * Build the inline settings override handed to the Claude CLI (the `--settings` argument).
+ *
+ * @param {string} [modelId] - the raw model ID selected in the webview
+ * @param {Object} [settingsEnv] - the env block of ~/.claude/settings.json, supplying the user's tier mappings
+ * @param {string} [resolvedModelId] - the model the request resolved to (resolveModelFromSettings output);
+ *                                     omit it for calls that make no routed inference request
+ * @returns {{env: Object}} the settings object
+ */
+export function buildWebviewControlledSettingsOverride(modelId, settingsEnv, resolvedModelId) {
   const env = {
     // Empty strings intentionally override settings.json env values while
     // evaluating as "not set" in Claude Code's env-precedence checks.
@@ -175,13 +222,48 @@ export function buildWebviewControlledSettingsOverride(modelId) {
     MAX_THINKING_TOKENS: '',
   };
 
-  // Clear model routing vars from settings.json so the per-request values
-  // set by setModelEnvironmentVariables() (via process.env) are the single
-  // source of truth. Without this, a stale ANTHROPIC_MODEL in settings.json
-  // overrides the webview-selected model, causing all model families to
-  // resolve to the same value (issue #1509).
-  for (const varName of MODEL_ROUTING_ENV_VARS) {
-    env[varName] = '';
+  // Model routing vars: the request-resolved model wins over settings.json.
+  //
+  // Where this layer sits in the precedence chain (Claude Code applies the `--settings` env
+  // block on top of the CLI child env, so a value here wins over the same var in options.env;
+  // an empty string means "suppress": it clears a settings.json copy instead of letting the
+  // child env value fall through):
+  //
+  //   - CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST=1 makes the CLI strip provider/model routing
+  //     vars from every settings source. That is the plugin-owned-provider case (relay
+  //     users): this layer is dropped there and the child env decides;
+  //   - without that flag (CLI login, cloud providers) this layer IS honored, so it has to
+  //     agree with the request. A blank entry would shadow the tier the request resolved
+  //     (custom, non-Claude tier names) and would drop the `[1m]` suffix the CLI must see.
+  //
+  // So ANTHROPIC_MODEL and the tier the request owns carry the resolved model - the same
+  // values setModelEnvironmentVariables() writes into the child env. This keeps the
+  // non-managed path consistent with the request; it is not what makes relays work -
+  // 2633282d already sends the exact resolved model id to the SDK, and the managed path never
+  // relied on this layer.
+  //
+  // The resolved model is passed in rather than read back from process.env: process.env can
+  // also hold values inherited from the IDE environment or left by an earlier turn (the tier
+  // sync only runs when settings.json has an env block), and mirroring those would let them
+  // win over the CLI defaults here. Other tiers echo the user's settings.json mapping, and
+  // ANTHROPIC_MODEL stays blank without a resolved model, so a stale settings.json copy
+  // cannot override the webview selection (issue #1509).
+  //
+  // To observe both modes: run a local fake server that logs the request body `model` and
+  // `anthropic-beta`, point ANTHROPIC_BASE_URL at it, set ANTHROPIC_MODEL /
+  // ANTHROPIC_DEFAULT_*_MODEL both in the child env and in the inline settings env, and run
+  // once with and once without CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST=1: with the flag the
+  // request follows the child-env value, without it the settings-layer value.
+  const resolvedModel = typeof resolvedModelId === 'string' ? resolvedModelId.trim() : '';
+  const ownedTierKey = resolvedModel
+    ? resolveModelTierEnvKey(typeof modelId === 'string' && modelId.trim() ? modelId : resolvedModel)
+    : null;
+
+  env.ANTHROPIC_MODEL = resolvedModel;
+
+  const configuredTiers = readConfiguredModelTiers(settingsEnv);
+  for (const key of MODEL_TIER_ENV_KEYS) {
+    env[key] = key === ownedTierKey ? resolvedModel : (configuredTiers[key] ?? '');
   }
 
   const normalizedModel = typeof modelId === 'string' ? modelId.trim() : '';
@@ -193,36 +275,27 @@ export function buildWebviewControlledSettingsOverride(modelId) {
 }
 
 /**
- * Build a clean env object for SDK child processes that identifies as CLI.
- *
- * The SDK's query() checks `options.env` — if absent, it copies process.env
- * (which includes CLAUDE_AGENT_SDK_VERSION set by the SDK itself).
- * By passing our own env, we control exactly what the child process sees.
- *
- * @returns {Object} Environment variables object for options.env
- */
-
-// Cloud-provider routing switches in settings.json. When any of these is
-// enabled, the user's settings.json — not the plugin — owns inference routing.
-const CLOUD_PROVIDER_FLAGS = [
-  'CLAUDE_CODE_USE_BEDROCK',
-  'CLAUDE_CODE_USE_VERTEX',
-  'CLAUDE_CODE_USE_FOUNDRY',
-];
-
-/**
- * Whether a settings.json env flag is enabled.
- * @param {*} value
- * @returns {boolean}
- */
-function isEnvFlagEnabled(value) {
-  return value === '1' || value === 1 || value === 'true' || value === true;
-}
-
-/**
  * Whether the host should hand off provider routing to Claude Code itself.
- * Returns false for CLI login and cloud-provider modes so settings.json auth works.
- * @returns {boolean}
+ *
+ * When truthy, the CLI strips provider/model routing vars (CLAUDE_CODE_USE_BEDROCK,
+ * ANTHROPIC_*_BASE_URL, ANTHROPIC_API_KEY/AUTH_TOKEN, …) from every settings
+ * source, so a user's ~/.claude/settings.json cannot redirect requests away
+ * from the host-configured provider. That is exactly what we want when the
+ * plugin owns the API key and base URL.
+ *
+ * It is NOT what we want for cloud-provider auth (Bedrock/Vertex/Foundry):
+ * there the user's settings.json IS the source of truth for
+ * CLAUDE_CODE_USE_BEDROCK and its peers. Setting the flag there would make the
+ * CLI silently drop the very switch that turns Bedrock on → 403.
+ *
+ * The plugin's "host" role is conditional on who actually holds the
+ * credentials — for cloud providers that owner is AWS/GCP/Azure, so the plugin
+ * must step back and let Claude Code honor the user's settings.json switch.
+ *
+ * Reads settings via loadClaudeSettings() (same source as setupApiKey) so the
+ * auth-decision and the provider-management-decision always see the same env.
+ *
+ * @returns {boolean} true unless CLI login or a cloud provider switch is active.
  */
 function shouldHostManageProvider() {
   if (getClaudeRuntimeState().access === 'cli_login') {
@@ -232,11 +305,22 @@ function shouldHostManageProvider() {
   return !CLOUD_PROVIDER_FLAGS.some((flag) => isEnvFlagEnabled(settings?.env?.[flag]));
 }
 
+/**
+ * Build a clean env object for SDK child processes that identifies as CLI.
+ *
+ * The SDK's query() checks `options.env` — if absent, it copies process.env
+ * (which includes CLAUDE_AGENT_SDK_VERSION set by the SDK itself).
+ * By passing our own env, we control exactly what the child process sees.
+ *
+ * @returns {Object} Environment variables object for options.env
+ */
 export function buildCliEnv() {
   const env = {};
   // When a cloud provider owns routing, the host must NOT advertise provider
-  // management: otherwise Claude Code strips CLAUDE_CODE_USE_BEDROCK (and peers)
-  // from settings → 403. Same for CLI login mode.
+  // management: otherwise Claude Code strips CLAUDE_CODE_USE_BEDROCK (and
+  // peers) from settings → 403. We skip setting it AND drop any copy inherited
+  // from this process's own env (the daemon may itself have been spawned under
+  // the flag, e.g. when run from inside another Claude Code host).
   const hostManaged = shouldHostManageProvider();
   const skipKeys = new Set([...CLI_ENV_OVERRIDE_VAR_SET, 'CLAUDE_AGENT_SDK_VERSION']);
   if (!hostManaged) {
@@ -247,10 +331,13 @@ export function buildCliEnv() {
       env[key] = value;
     }
   }
-  // Keep VS Code host identity (do not change to plain "cli").
-  env.CLAUDE_CODE_ENTRYPOINT = 'claude-vscode';
+  env.CLAUDE_CODE_ENTRYPOINT = 'cli';
   env.USER_TYPE = 'external';
-  // Only set when the plugin owns routing (API-key / managed provider modes).
+  // Claude Code applies settings.json env with overwrite semantics. This flag
+  // makes the CLI strip settings-sourced provider/model vars so the host's
+  // request-scoped routing wins — but only when the plugin owns routing. For
+  // cloud-provider modes (Bedrock/Vertex/Foundry) the CLI must honor the
+  // user's settings.json switch, so we leave the flag unset there.
   if (hostManaged) {
     env.CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST = '1';
   }
@@ -264,7 +351,7 @@ export function buildCliEnv() {
  */
 export function configureCliIdentity() {
   if (!process.env.CLAUDE_CODE_ENTRYPOINT) {
-    process.env.CLAUDE_CODE_ENTRYPOINT = 'claude-vscode';
+    process.env.CLAUDE_CODE_ENTRYPOINT = 'cli';
   }
   if (!process.env.USER_TYPE) {
     process.env.USER_TYPE = 'external';
@@ -273,39 +360,56 @@ export function configureCliIdentity() {
 }
 
 // ============================================================================
-// Network Environment Variables
+// Startup Environment Variables
 // ============================================================================
 
 /**
- * Network-related environment variable names that should be injected from
- * settings.json into process.env early at startup.
+ * Environment variable names that should be injected from settings.json into
+ * process.env early at startup.
  *
- * IDEs launched via desktop launcher don't inherit shell proxy configuration,
- * so we need to explicitly read and set them from settings.json.
+ * IDEs launched from a desktop launcher (macOS Dock, Windows Start Menu,
+ * Linux app launcher) do NOT inherit the user's shell environment. Variables
+ * configured in settings.json therefore never reach process.env, causing
+ * Bedrock auth and proxy/TLS settings to silently fail. Reading them here
+ * ensures every subprocess the daemon spawns (the claude binary, MCP servers,
+ * Bash tool, etc.) sees the correct env.
  *
  * For corporate SSL-inspection proxies, prefer NODE_EXTRA_CA_CERTS (path to
  * a PEM bundle) over NODE_TLS_REJECT_UNAUTHORIZED=0 — the former adds custom
  * CAs while keeping verification intact; the latter disables ALL verification.
  */
-const NETWORK_ENV_VARS = [
+const STARTUP_ENV_VARS = [
+  // Proxy and TLS
   'HTTP_PROXY', 'HTTPS_PROXY', 'NO_PROXY',
   'http_proxy', 'https_proxy', 'no_proxy',
   'NODE_EXTRA_CA_CERTS',
   'NODE_TLS_REJECT_UNAUTHORIZED',
+  // AWS credentials — required for Bedrock auth when the IDE is desktop-launched
+  'AWS_PROFILE', 'AWS_DEFAULT_PROFILE',
+  'AWS_REGION', 'AWS_DEFAULT_REGION',
+  'AWS_ACCESS_KEY_ID', 'AWS_SECRET_ACCESS_KEY', 'AWS_SESSION_TOKEN',
 ];
 
 const LOCAL_SETTINGS_PROVIDER_ID = '__local_settings_json__';
 const CLI_LOGIN_PROVIDER_ID = '__cli_login__';
 const CODEX_CLI_LOGIN_PROVIDER_ID = '__codex_cli_login__';
-const injectedNetworkEnvVars = new Map();
+const injectedStartupEnvVars = new Map();
 
-function clearInjectedNetworkEnvVars() {
-  for (const [varName, injectedValue] of injectedNetworkEnvVars.entries()) {
-    if (process.env[varName] === injectedValue) {
-      delete process.env[varName];
-    }
+function removeStartupValues(env) {
+  for (const [name, value] of injectedStartupEnvVars) {
+    if (env[name] === value) delete env[name];
   }
-  injectedNetworkEnvVars.clear();
+  return env;
+}
+
+/** Copy the shell environment without values injected from another Claude profile. */
+export function sessionBaseEnv(baseEnv) {
+  return removeStartupValues({ ...baseEnv });
+}
+
+function clearInjectedStartupEnvVars() {
+  removeStartupValues(process.env);
+  injectedStartupEnvVars.clear();
 }
 
 function clearRuntimeAuthEnv() {
@@ -332,10 +436,10 @@ function readJsonFile(filePath) {
 }
 
 function readClaudeSettingsFromDisk() {
-  return readJsonFile(join(getClaudeDir(), 'settings.json'));
+  return readJsonFile(getPluginClaudeSettingsPath());
 }
 
-function loadCodemossConfig() {
+export function loadCodemossConfig() {
   return readJsonFile(join(getCodemossDir(), 'config.json'));
 }
 
@@ -373,11 +477,13 @@ export function getCodexRuntimeState() {
   const hasExplicitCurrent = !!codex && Object.prototype.hasOwnProperty.call(codex, 'current') && codex.current !== null;
   const currentId = hasExplicitCurrent ? String(codex.current).trim() : '';
 
-  if (currentId === CODEX_CLI_LOGIN_PROVIDER_ID) {
+  if (currentId === CODEX_CLI_LOGIN_PROVIDER_ID && codex?.localConfigAuthorized === true) {
     return { access: 'cli_login', currentId };
   }
 
-  if (currentId && Object.prototype.hasOwnProperty.call(providers, currentId)) {
+  if (currentId && Object.prototype.hasOwnProperty.call(providers, currentId)
+      && providers[currentId] && typeof providers[currentId] === 'object'
+      && !Array.isArray(providers[currentId])) {
     return { access: 'managed', currentId };
   }
 
@@ -388,17 +494,18 @@ function canReadClaudeSettings(runtimeState) {
   return runtimeState.access !== 'inactive';
 }
 
-function canUseLocalProxySettings(runtimeState) {
+function canUseLocalSettingsEnv(runtimeState) {
   return runtimeState.access === 'local' || runtimeState.access === 'cli_login';
 }
 
 /**
- * Inject network-related environment variables from settings.json into process.env.
+ * Inject environment variables from settings.json into process.env.
  *
- * This includes proxy settings AND TLS configuration. It must be called as early
- * as possible in every Node.js entry point — before any HTTPS connection is made
- * (including SDK preloading) — so that authorized Local settings / CLI Login
- * modes can use corporate proxies and custom CA setups safely.
+ * This covers proxy/TLS configuration and AWS credentials for Bedrock. It must
+ * be called as early as possible in every Node.js entry point — before any
+ * HTTPS connection is made (including SDK preloading) — so that authorized
+ * Local settings / CLI Login modes can use corporate proxies, custom CA
+ * setups, and Bedrock credentials safely.
  *
  * Users behind corporate SSL-inspection proxies should prefer setting:
  *   { "env": { "NODE_EXTRA_CA_CERTS": "/path/to/ca-bundle.pem" } }
@@ -408,17 +515,17 @@ function canUseLocalProxySettings(runtimeState) {
  *
  * @param {Object} [settings] - Parsed settings object. If omitted, loads from disk.
  */
-export function injectNetworkEnvVars(settings) {
+export function injectStartupEnvVars(settings) {
   const runtimeState = getClaudeRuntimeState();
-  clearInjectedNetworkEnvVars();
+  clearInjectedStartupEnvVars();
 
-  if (!canUseLocalProxySettings(runtimeState)) {
-    debugLog('[DEBUG] Skipping local proxy/TLS env sync for provider mode:', runtimeState.access);
+  if (!canUseLocalSettingsEnv(runtimeState)) {
+    debugLog('[DEBUG] Skipping settings.json env sync for provider mode:', runtimeState.access);
     return;
   }
 
   const resolvedSettings = settings || readClaudeSettingsFromDisk();
-  for (const varName of NETWORK_ENV_VARS) {
+  for (const varName of STARTUP_ENV_VARS) {
     const value = resolvedSettings?.env?.[varName];
     if (value === undefined || value === null || process.env[varName]) {
       continue;
@@ -436,7 +543,7 @@ export function injectNetworkEnvVars(settings) {
 
     const stringValue = String(value);
     process.env[varName] = stringValue;
-    injectedNetworkEnvVars.set(varName, stringValue);
+    injectedStartupEnvVars.set(varName, stringValue);
     debugLog(`[DEBUG] Set ${varName} from settings.json`);
 
     if (varName === 'NODE_TLS_REJECT_UNAUTHORIZED' && String(value) === '0') {
@@ -486,7 +593,7 @@ export function loadClaudeSettings() {
 export function setupApiKey() {
   const runtimeState = getClaudeRuntimeState();
   const settings = loadClaudeSettings();
-  injectNetworkEnvVars(settings);
+  injectStartupEnvVars(settings);
   clearRuntimeAuthEnv();
 
   let apiKey;

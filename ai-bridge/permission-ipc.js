@@ -6,33 +6,13 @@ import { writeFileSync, readFileSync, existsSync, unlinkSync, readdirSync, mkdir
 import { join } from 'path';
 import { tmpdir } from 'os';
 import { randomUUID } from 'crypto';
-import { getRequestId } from './utils/request-context.js';
-import { getActiveTurnRuntime } from './services/claude/runtime-registry.js';
-
-/**
- * Resolve which bridge/webview request owns this permission dialog.
- * Prefer AsyncLocalStorage (concurrent-safe). Fall back to the runtime that is
- * currently executing a turn — SDK PreToolUse/canUseTool sometimes lose ALS.
- * Without either id, multi-tab UIs cannot route the dialog and will defer.
- */
-export function resolveBridgeRequestId(explicitId) {
-  if (typeof explicitId === 'string' && explicitId.trim()) {
-    return explicitId.trim();
-  }
-  const fromAls = getRequestId();
-  if (fromAls) return fromAls;
-  const fromRuntime = getActiveTurnRuntime()?.activeBridgeRequestId;
-  if (typeof fromRuntime === 'string' && fromRuntime.trim()) {
-    return fromRuntime.trim();
-  }
-  return undefined;
-}
+import { currentExecutionScope } from './utils/execution-scope.js';
 
 // ========== Debug logging ==========
 export function debugLog(tag, message, data = null) {
   const timestamp = new Date().toISOString();
   const dataStr = data ? ` | Data: ${JSON.stringify(data)}` : '';
-  console.log(`[${timestamp}][PERM_DEBUG][${tag}] ${message}${dataStr}`);
+  console.error(`[${timestamp}][PERM_DEBUG][${tag}] ${message}${dataStr}`);
 }
 
 export function errorClass(error) {
@@ -150,12 +130,17 @@ export async function requestAskUserQuestionAnswers(input) {
 
     const requestData = {
       requestId,
+      executionScope: currentExecutionScope(),
       toolName: 'AskUserQuestion',
       questions: input.questions || [],
       timestamp: new Date().toISOString(),
-      cwd: process.cwd(),
-      bridgeRequestId: resolveBridgeRequestId(),
+      cwd: process.cwd()
     };
+    // The dialog titles itself by provider (Claude when unset). DSH asks through
+    // the same dialog, so it names itself instead of being labelled "Claude".
+    if (typeof input.provider === 'string' && input.provider.trim()) {
+      requestData.provider = input.provider.trim();
+    }
 
     debugLog('ASK_USER_QUESTION_FILE_WRITE', `Writing question request file`, { requestFile, responseFile });
 
@@ -250,12 +235,12 @@ export async function requestPlanApproval(input) {
 
     const requestData = {
       requestId,
+      executionScope: currentExecutionScope(),
       toolName: 'ExitPlanMode',
       plan,
       allowedPrompts,
       timestamp: new Date().toISOString(),
-      cwd: process.cwd(),
-      bridgeRequestId: resolveBridgeRequestId(),
+      cwd: process.cwd()
     };
 
     debugLog('PLAN_APPROVAL_FILE_WRITE', `Writing plan approval request file`, { requestFile, responseFile });
@@ -335,13 +320,17 @@ export async function requestPlanApproval(input) {
  * Request permission via file system communication with Java process.
  * @param {string} toolName - Tool name
  * @param {Object} input - Tool parameters
+ * @param {{ signal?: AbortSignal, cwd?: string }} [options]
  * @returns {Promise<boolean>} - Whether allowed
  */
-export async function requestPermissionFromJava(toolName, input) {
+export async function requestPermissionFromJava(toolName, input, { signal, cwd = process.cwd() } = {}) {
   const requestStartTime = Date.now();
   debugLog('REQUEST_START', `Tool: ${toolName}`, describeInputForLog(input));
 
+  let requestFile;
+  let responseFile;
   try {
+    if (signal?.aborted) return false;
     try {
       const existingFiles = readdirSync(PERMISSION_DIR);
       debugLog('DIR_CONTENTS', `Files in permission dir (before request)`, { files: existingFiles });
@@ -352,26 +341,16 @@ export async function requestPermissionFromJava(toolName, input) {
     const requestId = randomUUID();
     debugLog('REQUEST_ID', `Generated request ID: ${requestId}`);
 
-    const requestFile = join(PERMISSION_DIR, `request-${SESSION_ID}-${requestId}.json`);
-    const responseFile = join(PERMISSION_DIR, `response-${SESSION_ID}-${requestId}.json`);
-
-    // Route the UI dialog to the webview that owns this daemon turn (multi-window).
-    const bridgeRequestId = resolveBridgeRequestId(input?.__bridgeRequestId);
-
-    // Never persist the internal routing marker into the request payload shown in UI.
-    let inputsForUi = input;
-    if (input && typeof input === 'object' && !Array.isArray(input) && '__bridgeRequestId' in input) {
-      const { __bridgeRequestId: _ignored, ...rest } = input;
-      inputsForUi = rest;
-    }
+    requestFile = join(PERMISSION_DIR, `request-${SESSION_ID}-${requestId}.json`);
+    responseFile = join(PERMISSION_DIR, `response-${SESSION_ID}-${requestId}.json`);
 
     const requestData = {
       requestId,
       toolName,
-      inputs: inputsForUi,
+      executionScope: currentExecutionScope(),
+      inputs: input,
       timestamp: new Date().toISOString(),
-      cwd: process.cwd(),
-      bridgeRequestId,
+      cwd,
     };
 
     debugLog('FILE_WRITE', `Writing request file`, { requestFile, responseFile });
@@ -398,6 +377,7 @@ export async function requestPermissionFromJava(toolName, input) {
 
     while (Date.now() - requestStartTime < timeout) {
       await new Promise(resolve => setTimeout(resolve, pollInterval));
+      if (signal?.aborted) return false;
       pollCount++;
 
       if (pollCount % 50 === 0) {
@@ -451,5 +431,16 @@ export async function requestPermissionFromJava(toolName, input) {
   } catch (error) {
     debugLog('FATAL_ERROR', `Unexpected error in requestPermissionFromJava: ${errorClass(error)}`);
     return false;
+  } finally {
+    if (signal?.aborted) {
+      for (const file of [requestFile, responseFile]) {
+        if (!file) continue;
+        try {
+          unlinkSync(file);
+        } catch (error) {
+          if (error.code !== 'ENOENT') debugLog('CANCEL_CLEANUP_ERROR', errorClass(error));
+        }
+      }
+    }
   }
 }

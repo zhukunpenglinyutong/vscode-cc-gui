@@ -1,6 +1,8 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import * as vscode from 'vscode';
+import { inWorkspace } from './ClaudeRuntime';
+import { isRecord } from './fileUndoPlan';
 
 export interface RuntimeFileItem {
   name: string;
@@ -43,8 +45,7 @@ interface OpenedFilesContext {
   workspaceRoot?: string;
   isWorkspace?: boolean;
   subprojects?: Array<{ name: string; path: string; type: string; loaded: boolean }>;
-  referencedFiles?: ReferencedFileContext[];
-  runtimeContexts?: RuntimeContextBlock[];
+  vscodeContext?: string;
 }
 
 interface EnrichSendParamsOptions {
@@ -85,18 +86,9 @@ export class RuntimeContextService implements vscode.Disposable {
         this.keyForTerminal(terminal);
       }),
       vscode.window.onDidCloseTerminal((terminal) => {
+        const key = this.terminalKeys.get(terminal);
+        if (key) this.terminalSnapshots.delete(key);
         this.terminalKeys.delete(terminal);
-      }),
-      vscode.window.onDidStartTerminalShellExecution((event) => {
-        void this.captureTerminalExecution(event);
-      }),
-      vscode.window.onDidEndTerminalShellExecution((event) => {
-        const key = this.keyForTerminal(event.terminal);
-        const snapshot = this.terminalSnapshots.get(key);
-        if (snapshot) {
-          snapshot.exitCode = event.exitCode;
-          snapshot.endedAt = Date.now();
-        }
       }),
       vscode.tasks.onDidStartTask((event) => {
         this.activeTasks.set(this.serviceKey(event.execution.task.name), event.execution);
@@ -111,6 +103,25 @@ export class RuntimeContextService implements vscode.Disposable {
         this.debugSessions.delete(this.serviceKey(`Debug: ${session.name}`));
       }),
     );
+
+    // VS Code 1.85 has no Shell Integration execution events. Terminals
+    // remain selectable and explicitly report that output is unavailable.
+    if (typeof vscode.window.onDidStartTerminalShellExecution === 'function'
+      && typeof vscode.window.onDidEndTerminalShellExecution === 'function') {
+      this.disposables.push(
+        vscode.window.onDidStartTerminalShellExecution((event) => {
+          void this.captureTerminalExecution(event);
+        }),
+        vscode.window.onDidEndTerminalShellExecution((event) => {
+          const key = this.keyForTerminal(event.terminal);
+          const snapshot = this.terminalSnapshots.get(key);
+          if (snapshot) {
+            snapshot.exitCode = event.exitCode;
+            snapshot.endedAt = Date.now();
+          }
+        }),
+      );
+    }
 
     for (const terminal of vscode.window.terminals) {
       this.keyForTerminal(terminal);
@@ -184,8 +195,15 @@ export class RuntimeContextService implements vscode.Disposable {
     });
   }
 
-  enrichSendParams(params: Record<string, any>, options: EnrichSendParamsOptions = {}): void {
-    const fileTags = Array.isArray(params.fileTags) ? params.fileTags as FileTagInfo[] : [];
+  enrichSendParams(params: Record<string, unknown>, options: EnrichSendParamsOptions = {}): void {
+    const fileTags: FileTagInfo[] = [];
+    if (Array.isArray(params.fileTags)) {
+      for (const tag of params.fileTags) {
+        if (isRecord(tag) && typeof tag.absolutePath === 'string' && typeof tag.displayPath === 'string') {
+          fileTags.push({ absolutePath: tag.absolutePath, displayPath: tag.displayPath });
+        }
+      }
+    }
     const includeEditorContext = options.includeEditorContext ?? true;
     const contextBarFile = typeof params.contextBarFile === 'string'
       ? params.contextBarFile.trim()
@@ -195,11 +213,14 @@ export class RuntimeContextService implements vscode.Disposable {
         includeEditorContext,
         contextBarFile: contextBarFile || undefined,
       });
-      params.openedFiles = this.mergeOpenedFiles(params.openedFiles, generated);
+      if (generated.selection && typeof params.text === 'string' && params.text.includes(generated.selection.selectedText)) {
+        delete generated.selection;
+      }
+      params.openedFiles = generated;
     }
 
-    if (!params.agentPrompt && params.agent?.prompt) {
-      params.agentPrompt = String(params.agent.prompt);
+    if (!params.agentPrompt && isRecord(params.agent) && typeof params.agent.prompt === 'string') {
+      params.agentPrompt = params.agent.prompt;
     }
 
     if (params.codexFastMode === 'fast' && !params.serviceTier) {
@@ -222,8 +243,9 @@ export class RuntimeContextService implements vscode.Disposable {
 
     if (options.includeEditorContext) {
       const activeEditor = vscode.window.activeTextEditor;
-      if (activeEditor?.document.uri.scheme === 'file') {
-        const filePath = activeEditor.document.uri.fsPath;
+      const filePath = activeEditor?.document.uri.scheme === 'file'
+        ? this.resolveWorkspaceFilePath(activeEditor.document.uri.fsPath, workspaceRoot) : null;
+      if (activeEditor && filePath) {
         const selection = activeEditor.selection;
         if (!selection.isEmpty) {
           const startLine = selection.start.line + 1;
@@ -242,84 +264,48 @@ export class RuntimeContextService implements vscode.Disposable {
       } else if (options.contextBarFile) {
         // Webview focus can clear activeTextEditor; ContextBar chip is the user's
         // visible "selected for AI" file and must still reach the model.
-        context.active = options.contextBarFile.replace(/^@/, '');
+        context.active = this.resolveWorkspaceFilePath(options.contextBarFile.replace(/^@/, ''), workspaceRoot) ?? undefined;
       }
 
       const otherFiles = new Set<string>();
       for (const document of vscode.workspace.textDocuments) {
         if (document.uri.scheme !== 'file') continue;
         const filePath = document.uri.fsPath;
-        if (filePath && filePath !== context.active?.replace(/#L\d+(-\d+)?$/, '')) {
+        if (filePath && workspaceRoot && inWorkspace(workspaceRoot, filePath) && filePath !== context.active?.replace(/#L\d+(-\d+)?$/, '')) {
           otherFiles.add(filePath);
         }
       }
       context.others = Array.from(otherFiles).slice(0, 80);
     }
 
-    const referencedFiles: ReferencedFileContext[] = [];
-    const runtimeContexts: RuntimeContextBlock[] = [];
-    let totalReferenceBytes = 0;
-
-    for (const tag of fileTags) {
-      const tagPath = this.normalizeTagPath(tag);
-      if (!tagPath) continue;
-
-      if (this.isRuntimePath(tagPath)) {
-        const runtimeContext = this.runtimeContextForTag(tagPath, tag.displayPath);
-        if (runtimeContext) {
-          runtimeContexts.push(runtimeContext);
-        }
-        continue;
-      }
-
-      const resolvedPath = this.resolveWorkspaceFilePath(tagPath, workspaceRoot);
-      if (!resolvedPath) continue;
-
-      if (totalReferenceBytes >= MAX_TOTAL_REFERENCE_BYTES) continue;
-      const fileContext = this.readReferencedFile(resolvedPath, tag.displayPath || tagPath, MAX_TOTAL_REFERENCE_BYTES - totalReferenceBytes);
-      if (fileContext) {
-        referencedFiles.push(fileContext);
-        totalReferenceBytes += Buffer.byteLength(fileContext.content, 'utf8');
-      }
-    }
-
-    if (referencedFiles.length > 0) {
-      context.referencedFiles = referencedFiles;
-    }
-    if (runtimeContexts.length > 0) {
-      context.runtimeContexts = runtimeContexts;
-    }
-
+    const blocks = this.referenceBlocks(fileTags, workspaceRoot, context);
+    if (blocks.length) context.vscodeContext = blocks.join('\n');
     return context;
   }
 
-  private mergeOpenedFiles(existing: any, generated: OpenedFilesContext): OpenedFilesContext {
-    const base = existing && typeof existing === 'object' ? { ...existing } : {};
-    const merged: OpenedFilesContext = {
-      ...generated,
-      ...base,
-    };
-
-    if (!merged.active && generated.active) {
-      merged.active = generated.active;
+  private referenceBlocks(tags: FileTagInfo[], root: string, context: OpenedFilesContext): string[] {
+    const seen = new Set<string>();
+    if (context.selection && context.active) seen.add(context.active.replace(/#L\d+(-\d+)?$/, ''));
+    const blocks: string[] = [];
+    let budget = MAX_TOTAL_REFERENCE_BYTES;
+    for (const tag of tags) {
+      const raw = this.normalizeTagPath(tag);
+      const runtime = this.isRuntimePath(raw);
+      const target = runtime ? raw : this.resolveWorkspaceFilePath(raw, root);
+      if (!target || seen.has(target) || budget <= 0) continue;
+      seen.add(target);
+      const item = runtime ? this.runtimeContextForTag(target, tag.displayPath)
+        : this.readReferencedFile(target, tag.displayPath || raw, budget);
+      if (!item) continue;
+      const longest = (item.content.match(/`+/g) ?? []).reduce((n, value) => Math.max(n, value.length), 2);
+      const fence = '`'.repeat(longest + 1);
+      const header = 'displayPath' in item
+        ? 'Referenced file: ' + JSON.stringify(item.displayPath) + (item.truncated ? ' (truncated)' : '')
+        : 'Referenced runtime: ' + JSON.stringify(target);
+      blocks.push([header, fence, item.content, fence].join('\n'));
+      budget -= Buffer.byteLength(item.content, 'utf8');
     }
-    if (!merged.selection && generated.selection) {
-      merged.selection = generated.selection;
-    }
-    if (!merged.workspaceRoot && generated.workspaceRoot) {
-      merged.workspaceRoot = generated.workspaceRoot;
-    }
-    if (merged.isWorkspace === undefined) {
-      merged.isWorkspace = generated.isWorkspace;
-    }
-    if (!Array.isArray(merged.subprojects) || merged.subprojects.length === 0) {
-      merged.subprojects = generated.subprojects;
-    }
-
-    merged.others = this.mergeStringArrays(base.others, generated.others);
-    merged.referencedFiles = this.mergeObjectArrays(base.referencedFiles, generated.referencedFiles, 'path');
-    merged.runtimeContexts = this.mergeObjectArrays(base.runtimeContexts, generated.runtimeContexts, 'path');
-    return merged;
+    return blocks;
   }
 
   private workspaceSubprojects(): Array<{ name: string; path: string; type: string; loaded: boolean }> {
@@ -342,14 +328,12 @@ export class RuntimeContextService implements vscode.Disposable {
   }
 
   private resolveWorkspaceFilePath(value: string, workspaceRoot: string): string | null {
-    if (!value || this.isRuntimePath(value)) return null;
+    if (!value || !workspaceRoot || this.isRuntimePath(value)) return null;
     const clean = value.replace(/#L\d+(-\d+)?$/, '');
-    const candidate = path.isAbsolute(clean) ? clean : path.resolve(workspaceRoot || process.cwd(), clean);
     try {
-      if (!fs.existsSync(candidate) || !fs.statSync(candidate).isFile()) {
-        return null;
-      }
-      return candidate;
+      const candidate = fs.realpathSync(path.resolve(workspaceRoot, clean));
+      return inWorkspace(fs.realpathSync(workspaceRoot), candidate) && fs.statSync(candidate).isFile()
+        ? candidate : null;
     } catch {
       return null;
     }
@@ -457,8 +441,8 @@ export class RuntimeContextService implements vscode.Disposable {
       for await (const chunk of event.execution.read()) {
         snapshot.output = this.tail(snapshot.output + chunk, MAX_TERMINAL_CAPTURE_CHARS);
       }
-    } catch (error) {
-      this.log.appendLine(`[BRIDGE] Terminal capture failed: ${error instanceof Error ? error.message : String(error)}`);
+    } catch {
+      this.log.appendLine('[BRIDGE] terminal_capture_failed');
     }
   }
 
@@ -489,33 +473,5 @@ export class RuntimeContextService implements vscode.Disposable {
 
   private tail(value: string, maxChars: number): string {
     return value.length <= maxChars ? value : value.slice(value.length - maxChars);
-  }
-
-  private mergeStringArrays(first: unknown, second: unknown): string[] {
-    const merged = new Set<string>();
-    for (const source of [first, second]) {
-      if (!Array.isArray(source)) continue;
-      for (const item of source) {
-        if (typeof item === 'string' && item.trim()) {
-          merged.add(item);
-        }
-      }
-    }
-    return Array.from(merged);
-  }
-
-  private mergeObjectArrays<T extends Record<string, any>>(first: unknown, second: unknown, key: keyof T): T[] {
-    const merged = new Map<string, T>();
-    for (const source of [first, second]) {
-      if (!Array.isArray(source)) continue;
-      for (const item of source) {
-        if (!item || typeof item !== 'object') continue;
-        const id = String((item as T)[key] ?? '');
-        if (id && !merged.has(id)) {
-          merged.set(id, item as T);
-        }
-      }
-    }
-    return Array.from(merged.values());
   }
 }

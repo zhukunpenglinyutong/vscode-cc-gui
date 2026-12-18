@@ -7,6 +7,8 @@
 
 .header {
   display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
   justify-content: space-between;
   align-items: center;
   margin-bottom: 16px;
@@ -19,6 +21,7 @@
 
   .actions {
     display: flex;
+    flex-wrap: wrap;
     gap: 8px;
   }
 }
@@ -76,6 +79,10 @@
 }
 
 .importMenuItem {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  text-align: left;
   padding: 8px 12px;
   cursor: pointer;
   font-size: 13px;
@@ -501,8 +508,19 @@
   transition: all 0.2s ease;
 
   &.active {
-    border-color: var(--button-primary-background, #0078d4);
-    box-shadow: 0 0 0 1px rgba(0, 120, 212, 0.12);
+    border-color: #0078d4;
+    box-shadow: 0 0 0 1px rgba(0, 120, 212, 0.1);
+  }
+
+  button[disabled] {
+    cursor: not-allowed;
+    opacity: .55;
+    transform: none;
+  }
+
+  &:has(button[disabled]) .website {
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
 
   .drag-sort-card();
@@ -520,12 +538,20 @@
   min-width: 0;
 
   .name {
+    display: flex;
+    align-items: center;
+    min-width: 0;
     font-size: 14px;
     font-weight: 600;
     color: var(--text-secondary);
+    white-space: nowrap;
+  }
+
+  .nameText {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+    min-width: 0;
   }
 
   .website {
@@ -546,31 +572,28 @@
   flex-shrink: 0;
 }
 
-/*
- * Align with Claude dialog actions (btnPrimary / btnCancel):
- * - Primary: solid blue fill + white text
- * - Secondary / revoke: neutral outline, muted text
- */
 .useButton {
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 6px 14px;
-  border-radius: 6px;
+  padding: 4px 12px;
+  border-radius: 20px;
   border: none;
   background: var(--button-primary-background, #0078d4);
   color: #ffffff;
   cursor: pointer;
   font-size: 12px;
   font-weight: 500;
-  transition: background 0.15s ease;
+  transition: all 0.2s;
 
   &:hover {
     background: var(--button-primary-hover-background, #0063b1);
+    transform: translateY(-1px);
+    box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
   }
 
   &:active {
-    opacity: 0.92;
+    transform: translateY(0);
   }
 }
 
@@ -578,24 +601,23 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 6px 14px;
-  border-radius: 6px;
-  border: 1px solid var(--border-primary);
-  background: transparent;
-  color: var(--text-secondary);
+  padding: 4px 12px;
+  border-radius: 20px;
+  border: 1px solid color-mix(in srgb, #c2410c 45%, transparent);
+  background: color-mix(in srgb, #c2410c 14%, transparent);
+  color: #f97316;
   cursor: pointer;
   font-size: 12px;
   font-weight: 500;
-  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+  transition: all 0.2s;
 
   &:hover {
-    background: var(--bg-hover);
-    color: var(--text-primary);
-    border-color: var(--border-secondary, var(--border-primary));
+    background: color-mix(in srgb, #c2410c 22%, transparent);
+    transform: translateY(-1px);
   }
 
   &:active {
-    opacity: 0.92;
+    transform: translateY(0);
   }
 }
 
@@ -603,11 +625,10 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 6px 14px;
-  border-radius: 6px;
-  border: 1px solid var(--button-primary-background, #0078d4);
-  background: color-mix(in srgb, var(--button-primary-background, #0078d4) 16%, transparent);
-  color: var(--button-primary-background, #0078d4);
+  padding: 4px 12px;
+  border-radius: 8px;
+  background: var(--bg-tertiary);
+  color: var(--text-tertiary);
   font-size: 12px;
   font-weight: 500;
   cursor: default;
@@ -668,16 +689,34 @@
 }
 
 .localProviderCard {
-  border-left: 3px solid #f39c12;
+  border-left: 2px solid #f39c12;
   background: linear-gradient(90deg, rgba(243, 156, 18, 0.05) 0%, transparent 50%);
-  
+
   .cardInfo .name {
     display: flex;
     align-items: center;
-    
+
     .codicon {
       color: #f39c12;
     }
+  }
+}
+
+.nameInfoIcon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-left: 6px;
+  padding: 2px;
+  border: none;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  border-radius: 4px;
+  transition: background 0.15s ease;
+
+  &:hover {
+    background: var(--bg-hover);
   }
 }
 
@@ -710,4 +749,42 @@
     font-size: 32px;
     color: var(--button-primary-background, #0078d4);
   }
+}
+
+@container provider-cards (max-width: 314px) {
+  .card {
+    padding: 9px;
+  }
+
+  .cardActions {
+    gap: 8px;
+  }
+
+  .dragHandle {
+    padding-inline: 3px;
+    margin-right: 4px;
+  }
+
+  .useButton, .revokeButton {
+    padding-inline: 8px;
+  }
+}
+
+.stack-actions() {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  row-gap: 8px;
+
+  .cardActions {
+    grid-column: 1 / -1;
+    justify-self: end;
+  }
+}
+
+@container provider-cards (max-width: 420px) {
+  .card:has(button[disabled]) { .stack-actions(); }
+}
+
+@container provider-cards (max-width: 260px) {
+  .card { .stack-actions(); }
 }

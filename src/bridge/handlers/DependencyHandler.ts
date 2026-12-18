@@ -3,7 +3,7 @@ import * as path from 'path';
 import * as cp from 'child_process';
 import { homedir } from 'os';
 import * as vscode from 'vscode';
-import { getCodexCliIntegrity } from '../../codexCliIntegrity';
+import { probeCodex, cliErrors } from '../../codexCliIntegrity';
 import { NodeDetector } from '../../nodeDetector';
 import {
   MIN_NODE_MAJOR_VERSION,
@@ -13,6 +13,7 @@ import {
 } from '../../nodeRequirements';
 import { BridgeContext, BridgeHandler, BridgeMessage } from '../types';
 import { callWindowFunction, parseJson, postJson } from './helpers';
+import { minimumSdkVersion, sdkPackage } from '../services/ManagedSdkVersions';
 
 interface NpmCommandResult {
   stdout: string;
@@ -41,9 +42,15 @@ export class DependencyHandler implements BridgeHandler {
   constructor(private readonly context: BridgeContext) {}
 
   handle({ event, content, webview }: BridgeMessage): boolean {
+    if (event !== 'get_dependency_status' && event !== 'check_node_environment') {
+      const data = parseJson<unknown>(content, null);
+      if (!data || typeof data !== 'object' || ('id' in data && data.id !== 'claude-sdk')) return false;
+    }
     switch (event) {
       case 'get_dependency_status':
-        this.sendDependencyStatus(webview);
+        if (content === 'codex' && vscode.workspace.isTrusted) {
+          void this.codexStatus().then(status => this.sendDependencyStatus(webview, status));
+        } else this.sendDependencyStatus(webview);
         return true;
       case 'check_dependency_updates':
         this.checkDependencyUpdates(content, webview);
@@ -77,11 +84,15 @@ export class DependencyHandler implements BridgeHandler {
     }
   }
 
-  private sendDependencyStatus(webview: vscode.Webview): void {
-    // Fable tier requires Claude Agent SDK >= 0.3.182 (v0.4.9).
-    const CLAUDE_MIN_REQUIRED = '0.3.182';
-    // Codex native auto review config requires @openai/codex-sdk >= 0.146.0 (upstream ae562df8).
-    const CODEX_MIN_REQUIRED = '0.146.0';
+  async codexStatus() {
+    const ctx = this.context.extensionContext;
+    const result = await probeCodex(ctx.extensionPath, NodeDetector.find(ctx));
+    return { id: 'codex-cli', name: 'Codex CLI', installedVersion: result.version ?? '',
+      status: result.status === 'ready' ? 'installed' : 'not_installed',
+      errorMessage: result.status === 'ready' ? undefined : cliErrors[result.status] };
+  }
+
+  private sendDependencyStatus(webview: vscode.Webview, cli?: object): void {
     const check = (sdkId: string, pkg: string): {
       installed: boolean;
       version: string;
@@ -91,10 +102,7 @@ export class DependencyHandler implements BridgeHandler {
     } => {
       const sdkRootDir = path.join(homedir(), '.codemoss', 'dependencies', sdkId);
       const pkgDir = path.join(sdkRootDir, 'node_modules', ...pkg.split('/'));
-      const minRequiredVersion =
-        sdkId === 'claude-sdk' ? CLAUDE_MIN_REQUIRED
-          : sdkId === 'codex-sdk' ? CODEX_MIN_REQUIRED
-            : undefined;
+      const minRequiredVersion = minimumSdkVersion;
       if (!fs.existsSync(pkgDir)) {
         return {
           installed: false,
@@ -111,17 +119,6 @@ export class DependencyHandler implements BridgeHandler {
         version = '';
       }
 
-      if (sdkId === 'codex-sdk') {
-        const integrity = getCodexCliIntegrity(sdkRootDir);
-        if (!integrity.complete) {
-          return {
-            installed: false,
-            version,
-            errorMessage: integrity.reason,
-          };
-        }
-      }
-
       const meetsMinimum = minRequiredVersion ? this.compareSemver(version, minRequiredVersion) >= 0 : true;
 
       return {
@@ -131,9 +128,9 @@ export class DependencyHandler implements BridgeHandler {
         minRequiredVersion,
       };
     };
-    const claudeSdk = check('claude-sdk', '@anthropic-ai/claude-agent-sdk');
-    const codexSdk = check('codex-sdk', '@openai/codex-sdk');
+    const claudeSdk = check('claude-sdk', sdkPackage);
     postJson(webview, 'update_dependency_status', {
+      ...(cli && { 'codex-cli': cli }),
       'claude-sdk': {
         id: 'claude-sdk',
         name: 'Claude Agent SDK',
@@ -144,16 +141,6 @@ export class DependencyHandler implements BridgeHandler {
         minRequiredVersion: claudeSdk.minRequiredVersion,
         meetsMinimumVersion: claudeSdk.meetsMinimum,
         minimumVersion: claudeSdk.minRequiredVersion,
-      },
-      'codex-sdk': {
-        id: 'codex-sdk',
-        name: 'Codex SDK',
-        status: codexSdk.installed ? 'installed' : 'not_installed',
-        installedVersion: codexSdk.version,
-        errorMessage: codexSdk.errorMessage,
-        installPath: path.join(homedir(), '.codemoss', 'dependencies', 'codex-sdk'),
-        meetsMinimumVersion: codexSdk.meetsMinimum,
-        minimumVersion: codexSdk.minRequiredVersion,
       },
     });
   }
@@ -221,7 +208,7 @@ export class DependencyHandler implements BridgeHandler {
   private installDependency(content: string, webview: vscode.Webview): void {
     const payload = parseJson<any>(content, {});
     const sdkId = payload.id ?? 'claude-sdk';
-    const pkg = this.packageForSdk(sdkId);
+    const pkg = sdkPackage;
     const sdkDir = path.join(homedir(), '.codemoss', 'dependencies', sdkId);
     fs.mkdirSync(sdkDir, { recursive: true });
     const pkgJsonPath = path.join(sdkDir, 'package.json');
@@ -231,7 +218,6 @@ export class DependencyHandler implements BridgeHandler {
     const requested = payload.version && payload.version !== 'latest' ? `${pkg}@${payload.version}` : pkg;
     const send = (log: string) => postJson(webview, 'dependency_install_progress', { sdkId, log });
     send(`Installing ${requested}...\n`);
-    this.cleanupBrokenCodexInstall(sdkId, sdkDir, send);
     const invocation = this.resolveNpmInvocation(['install', '--ignore-scripts', requested]);
     const proc = cp.spawn(invocation.command, invocation.args, {
       cwd: sdkDir,
@@ -271,22 +257,18 @@ export class DependencyHandler implements BridgeHandler {
 
   private getDependencyVersions(content: string, webview: vscode.Webview): void {
     const { id } = parseJson<any>(content, { id: '' });
-    const ids = id ? [id] : ['claude-sdk', 'codex-sdk'];
+    const ids = id ? [id] : ['claude-sdk'];
     Promise.all(ids.map((sdkId) => this.fetchDependencyVersions(sdkId)))
       .then((entries) => {
         postJson(webview, 'dependency_versions_loaded', Object.fromEntries(entries));
       });
   }
 
-  private packageForSdk(sdkId: string): string {
-    return sdkId === 'codex-sdk' ? '@openai/codex-sdk' : '@anthropic-ai/claude-agent-sdk';
-  }
-
   private checkDependencyUpdates(content: string, webview: vscode.Webview): void {
     this.sendDependencyStatus(webview);
 
     const { id } = parseJson<any>(content, { id: '' });
-    const ids = id ? [id] : ['claude-sdk', 'codex-sdk'];
+    const ids = id ? [id] : ['claude-sdk'];
 
     Promise.all(ids.map(async (sdkId) => {
       const local = this.getInstalledVersion(sdkId);
@@ -296,7 +278,7 @@ export class DependencyHandler implements BridgeHandler {
 
       return [sdkId, {
         sdkId,
-        sdkName: sdkId === 'codex-sdk' ? 'Codex SDK' : 'Claude Agent SDK',
+        sdkName: 'Claude Agent SDK',
         currentVersion: local,
         latestVersion: remote ?? local ?? '',
         hasUpdate,
@@ -312,7 +294,7 @@ export class DependencyHandler implements BridgeHandler {
     try {
       const { stdout } = await this.runNpm([
         'view',
-        this.packageForSdk(sdkId),
+        sdkPackage,
         'versions',
         '--json',
       ]);
@@ -349,7 +331,7 @@ export class DependencyHandler implements BridgeHandler {
     try {
       const { stdout } = await this.runNpm([
         'view',
-        this.packageForSdk(sdkId),
+        sdkPackage,
         'version',
         '--json',
       ]);
@@ -408,7 +390,7 @@ export class DependencyHandler implements BridgeHandler {
 
   private getInstalledVersion(sdkId: string): string | undefined {
     const sdkDir = path.join(homedir(), '.codemoss', 'dependencies', sdkId);
-    const pkgDir = path.join(sdkDir, 'node_modules', ...this.packageForSdk(sdkId).split('/'));
+    const pkgDir = path.join(sdkDir, 'node_modules', ...sdkPackage.split('/'));
     try {
       const pkgJson = JSON.parse(fs.readFileSync(path.join(pkgDir, 'package.json'), 'utf8'));
       return typeof pkgJson?.version === 'string' ? pkgJson.version : undefined;
@@ -437,45 +419,4 @@ export class DependencyHandler implements BridgeHandler {
     return 0;
   }
 
-  private cleanupBrokenCodexInstall(sdkId: string, sdkDir: string, send: (log: string) => void): void {
-    if (sdkId !== 'codex-sdk') {
-      return;
-    }
-
-    const openaiDir = path.join(sdkDir, 'node_modules', '@openai');
-    const packageDirs = [
-      'codex-sdk',
-      'codex',
-      'codex-linux-x64',
-      'codex-linux-arm64',
-      'codex-darwin-x64',
-      'codex-darwin-arm64',
-      'codex-win32-x64',
-      'codex-win32-arm64',
-    ];
-    const hasExistingCodexPackages = packageDirs.some((dirName) => fs.existsSync(path.join(openaiDir, dirName)));
-    if (!hasExistingCodexPackages) {
-      return;
-    }
-
-    const integrity = getCodexCliIntegrity(sdkDir);
-    if (integrity.complete) {
-      return;
-    }
-
-    send(`Existing Codex SDK install is incomplete: ${integrity.reason ?? 'unknown reason'}\n`);
-    send('Cleaning incomplete Codex packages before reinstall...\n');
-
-    const packageLock = path.join(sdkDir, 'package-lock.json');
-    for (const dirName of packageDirs) {
-      const packageDir = path.join(openaiDir, dirName);
-      if (fs.existsSync(packageDir)) {
-        fs.rmSync(packageDir, { recursive: true, force: true });
-      }
-    }
-
-    if (fs.existsSync(packageLock)) {
-      fs.rmSync(packageLock, { force: true });
-    }
-  }
 }

@@ -1,7 +1,8 @@
-import { useEffect, useState, type ComponentProps } from 'react';
+import { useState, type ComponentProps } from 'react';
 import { useTranslation } from 'react-i18next';
 import ConfirmDialog from './ConfirmDialog';
 import PermissionDialog from './PermissionDialog';
+import { normalizeQuestions } from './AskUserQuestionDialog/answerState';
 import AskUserQuestionDialog from './AskUserQuestionDialog';
 import PlanApprovalDialog from './PlanApprovalDialog';
 import RewindDialog from './RewindDialog';
@@ -14,7 +15,10 @@ import { CHANGELOG_DATA } from '../version/changelog';
 import { useDialogs } from '../contexts/DialogContext';
 import { useUIState } from '../contexts/UIStateContext';
 import ContextUsageDialog from './ContextUsageDialog';
+import WorkspaceDiffDialog from './WorkspaceDiffDialog';
 import { DEFAULT_PERMISSION_DIALOG_TIMEOUT_SECONDS } from '../utils/permissionDialogTimeout';
+import { useRequestJournal } from './RequestJournal';
+import './RequestSheet.less';
 import { setSkipNewSessionConfirm } from '../utils/skipNewSessionConfirm';
 
 /**
@@ -40,6 +44,7 @@ const AddModelDialogWrapper = ({
       models={models}
       onModelsChange={updateModels}
       onClose={onClose}
+      contextWindowEnabled={currentProvider === 'codex'}
       initialAddMode
     />
   );
@@ -92,7 +97,8 @@ export const AppDialogs = ({
   const { t } = useTranslation();
   const {
     permissionDialogOpen, currentPermissionRequest,
-    handlePermissionApprove, handlePermissionApproveAlways, handlePermissionSkip,
+    handlePermissionApprove, handlePermissionApproveAlways, handlePermissionSkip, handlePermissionCancel,
+    handlePermissionDecision,
     askUserQuestionDialogOpen, currentAskUserQuestionRequest,
     handleAskUserQuestionSubmit, handleAskUserQuestionCancel,
     planApprovalDialogOpen, currentPlanApprovalRequest,
@@ -109,11 +115,26 @@ export const AppDialogs = ({
   // Resets to unchecked every time the dialog re-opens so the user re-affirms
   // intent each time they want to silence it.
   const [skipNewSessionAgain, setSkipNewSessionAgain] = useState(false);
-  useEffect(() => {
+  // Reset via render-time adjustment whenever the dialog (re-)opens.
+  const [prevShowNewSessionConfirm, setPrevShowNewSessionConfirm] = useState(showNewSessionConfirm);
+  if (prevShowNewSessionConfirm !== showNewSessionConfirm) {
+    setPrevShowNewSessionConfirm(showNewSessionConfirm);
     if (showNewSessionConfirm) {
       setSkipNewSessionAgain(false);
     }
-  }, [showNewSessionConfirm]);
+  }
+
+  const { active, record } = useRequestJournal();
+  const recordExpiry = () => record(t('permission.timedOut'));
+  const permissionReceipt = (sent: void | boolean, label: string) => {
+    if (sent !== false && currentPermissionRequest) {
+      const { toolName, inputs } = currentPermissionRequest;
+      const tool = t('permission.tools.' + toolName, { defaultValue: toolName });
+      const path = typeof inputs.file_path === 'string' ? inputs.file_path : '';
+      record(tool + ' · ' + label, [t('permission.dialogTitle'), path || toolName, label].join(' · '));
+    }
+    return sent;
+  };
 
   const handleConfirmNewSessionWithSkip = () => {
     if (skipNewSessionAgain) {
@@ -125,7 +146,7 @@ export const AppDialogs = ({
   // Note: We deliberately do NOT persist the "don't ask again" checkbox when the
   // user cancels the dialog. A cancelled dialog means they did not intend the
   // destructive action AND did not intend to change the preference. The state is
-  // discarded via the useEffect above on next open.
+  // discarded via the render-time adjustment above on next open.
 
   return (
     <>
@@ -157,31 +178,56 @@ export const AppDialogs = ({
         onCancel={onCancelInterrupt}
       />
       <PermissionDialog
-        key={currentPermissionRequest?.channelId ?? 'permission-idle'}
-        isOpen={permissionDialogOpen}
+        isOpen={permissionDialogOpen && active?.kind === 'permission'}
         request={currentPermissionRequest}
-        onApprove={handlePermissionApprove}
-        onSkip={handlePermissionSkip}
-        onApproveAlways={handlePermissionApproveAlways}
+        onExpired={recordExpiry}
+        onApprove={id => permissionReceipt(handlePermissionApprove(id), t('permission.allow'))}
+        onSkip={id => permissionReceipt(handlePermissionSkip(id), t('permission.deny'))}
+        onApproveAlways={id => permissionReceipt(handlePermissionApproveAlways(id), t(currentPermissionRequest?.provider === 'codex' ? 'permission.allowSession' : 'permission.allowAlways'))}
+        onCancel={id => permissionReceipt(handlePermissionCancel(id), t('common.cancel'))}
+        onDecision={(id, choice) => permissionReceipt(handlePermissionDecision(id, choice),
+          t('applyNetworkPolicyAmendment' in choice ? 'permission.allowWithNetworkRule' : 'permission.allowWithRule'))}
         timeoutSeconds={permissionDialogTimeoutSeconds}
       />
       <AskUserQuestionDialog
-        key={currentAskUserQuestionRequest?.requestId ?? 'ask-idle'}
-        isOpen={askUserQuestionDialogOpen}
+        isOpen={askUserQuestionDialogOpen && active?.kind === 'question'}
         request={currentAskUserQuestionRequest}
-        onSubmit={handleAskUserQuestionSubmit}
-        onCancel={handleAskUserQuestionCancel}
+        onExpired={recordExpiry}
+        onSubmit={(id, answers) => {
+          const sent = handleAskUserQuestionSubmit(id, answers);
+          const question = currentAskUserQuestionRequest;
+          const questions = normalizeQuestions(question?.questions);
+          // Native async questions own their transcript. Never echo secrets or MCP form data.
+          if (sent !== false && question && question.isBlocking !== false && !question.codexElicitation
+              && questions.length && !questions.some(item => item.isSecret)) {
+            const detail = questions.map(item => {
+              const value = answers[item.id ?? item.question];
+              return [item.question, Array.isArray(value) ? value.join(', ') : value].join('\n');
+            }).join('\n\n');
+            record(t('askUserQuestion.recordAnswer') + ' · ' + Object.values(answers).flat().join(', '), detail);
+          }
+          return sent;
+        }}
+        onCancel={id => {
+          const sent = handleAskUserQuestionCancel(id);
+          if (sent !== false && currentAskUserQuestionRequest?.isBlocking !== false) record(t('askUserQuestion.recordSkipped'));
+          return sent;
+        }}
         timeoutSeconds={permissionDialogTimeoutSeconds}
       />
       <PlanApprovalDialog
-        key={currentPlanApprovalRequest?.requestId ?? 'plan-idle'}
-        isOpen={planApprovalDialogOpen}
+        isOpen={planApprovalDialogOpen && active?.kind === 'plan'}
         request={currentPlanApprovalRequest}
+        onExpired={recordExpiry}
         onApprove={(requestId, targetMode) => {
-          handlePlanApprovalApprove(requestId, targetMode);
+          if (handlePlanApprovalApprove(requestId, targetMode) === false) return false;
+          record(t('planApproval.approve') + ' · ' + t('modes.' + targetMode + '.label'), currentPlanApprovalRequest?.plan);
           onPlanApprovalModeChange?.(targetMode);
         }}
-        onReject={handlePlanApprovalReject}
+        onReject={(id, message) => {
+          if (handlePlanApprovalReject(id, message) === false) return false;
+          record(message ? t('planApproval.revise') : t('planApproval.reject'), message ?? currentPlanApprovalRequest?.plan);
+        }}
         timeoutSeconds={permissionDialogTimeoutSeconds}
       />
       <RewindSelectDialog
@@ -215,6 +261,7 @@ export const AppDialogs = ({
           onClose={closeContextUsageDialog}
         />
       ) : null}
+      <WorkspaceDiffDialog />
     </>
   );
 };

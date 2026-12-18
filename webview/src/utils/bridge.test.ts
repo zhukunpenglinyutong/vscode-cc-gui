@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  sendBridgeEvent,
   openBrowser,
   openClass,
   openFile,
@@ -11,6 +12,17 @@ import {
 describe('bridge navigation helpers', () => {
   beforeEach(() => {
     window.sendToJava = vi.fn();
+  });
+
+  it('reports refused, absent, and throwing delivery while accepting legacy void bridges', () => {
+    window.sendToJava = vi.fn(() => false);
+    expect(sendBridgeEvent('get_hooks')).toBe(false);
+    window.sendToJava = undefined;
+    expect(sendBridgeEvent('get_hooks')).toBe(false);
+    window.sendToJava = vi.fn(() => { throw new Error('page replaced'); });
+    expect(sendBridgeEvent('get_hooks')).toBe(false);
+    window.sendToJava = vi.fn();
+    expect(sendBridgeEvent('get_hooks')).toBe(true);
   });
 
   it('decodes percent-encoded navigation paths for openFile', () => {
@@ -27,6 +39,16 @@ describe('bridge navigation helpers', () => {
     openFile('/Users/demo/my%20file.ts:42');
 
     expect(window.sendToJava).toHaveBeenCalledWith('open_file:/Users/demo/my file.ts:42');
+  });
+
+  it('preserves literal and percent-encoded plus signs for openFile', () => {
+    openFile('src/routes/+page.svelte:12');
+    openFile('src/c++/main.cpp');
+    openFile('file:///Users/demo/c%2B%2B/main.cpp');
+
+    expect(window.sendToJava).toHaveBeenNthCalledWith(1, 'open_file:src/routes/+page.svelte:12');
+    expect(window.sendToJava).toHaveBeenNthCalledWith(2, 'open_file:src/c++/main.cpp');
+    expect(window.sendToJava).toHaveBeenNthCalledWith(3, 'open_file:/Users/demo/c++/main.cpp');
   });
 
   it('allows relative navigation paths for openFile', () => {

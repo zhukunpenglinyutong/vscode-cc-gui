@@ -1,14 +1,10 @@
 /**
  * DSH channel command handler — DeepSeek Harness speaks Host RPC +
  * WebSocket mux against a persistent local `dsh web`; no per-turn CLI spawn.
- *
- * Connection settings arrive as explicit stdinData fields (dshBin / dshHost /
- * dshPort / dshAutoStart / dshPreset) passed by the extension, layered over
- * the DSH_* env defaults. Explicit params keep the long-lived daemon free of
- * per-request process.env mutations (which would serialize concurrent turns).
  */
 
 import { sendMessage as dshSendMessage } from '../services/dsh/message-service.js';
+import { cancelSessionCommand } from '../services/dsh/cancel-service.js';
 import { listModels as dshListModels } from '../services/dsh/models-service.js';
 import {
   deleteSessionCommand,
@@ -21,32 +17,6 @@ import {
   runtimeSettingsFromEnv,
   stopSpawnedHost,
 } from '../services/dsh/supervisor.js';
-
-/**
- * Merge explicit request params over the env-derived defaults. Unset fields
- * fall back to DSH_* env vars and then to the built-in defaults.
- */
-export function dshSettingsFromParams(stdinData) {
-  const base = runtimeSettingsFromEnv();
-  if (!stdinData || typeof stdinData !== 'object') {
-    return base;
-  }
-  const bin = typeof stdinData.dshBin === 'string' ? stdinData.dshBin.trim() : '';
-  const host = typeof stdinData.dshHost === 'string' ? stdinData.dshHost.trim() : '';
-  const port = Number(stdinData.dshPort);
-  return {
-    binPath: bin || base.binPath,
-    host: host || base.host,
-    port: Number.isInteger(port) && port > 0 ? port : base.port,
-    autoStart:
-      typeof stdinData.dshAutoStart === 'boolean' ? stdinData.dshAutoStart : base.autoStart,
-    dshPreset: base.dshPreset,
-    // Wire dialect pin (DSH_WIRE) and the DSH home holding the host's
-    // browser-session secret (DSH_HOME) are env-level choices; keep them.
-    wire: base.wire,
-    dshHome: base.dshHome,
-  };
-}
 
 /**
  * Execute a DSH command.
@@ -65,8 +35,7 @@ export async function handleDshCommand(command, args, stdinData) {
           model: stdinData.model || '',
           reasoningEffort: stdinData.reasoningEffort || '',
           attachments: stdinData.attachments || [],
-          preset: stdinData.preset || stdinData.dshPreset || '',
-          settings: dshSettingsFromParams(stdinData),
+          preset: stdinData.preset || '',
         });
       } else {
         await dshSendMessage({
@@ -82,40 +51,35 @@ export async function handleDshCommand(command, args, stdinData) {
       break;
     }
 
+    case 'cancel':
+      await cancelSessionCommand({ sessionId: (stdinData && stdinData.sessionId) || args[0] || '' });
+      break;
+
     case 'listModels':
-      await dshListModels(dshSettingsFromParams(stdinData));
+      await dshListModels();
       break;
 
     case 'listSessions':
-      await listSessionsCommand({
-        cwd: (stdinData && stdinData.cwd) || process.cwd(),
-        settings: dshSettingsFromParams(stdinData),
-      });
+      await listSessionsCommand({ cwd: (stdinData && stdinData.cwd) || process.cwd() });
       break;
 
     case 'loadSession':
-      await loadSessionCommand({
-        sessionId: (stdinData && stdinData.sessionId) || args[0] || '',
-        settings: dshSettingsFromParams(stdinData),
-      });
+      await loadSessionCommand({ sessionId: (stdinData && stdinData.sessionId) || args[0] || '' });
       break;
 
     case 'deleteSession':
-      await deleteSessionCommand({
-        sessionId: (stdinData && stdinData.sessionId) || args[0] || '',
-        settings: dshSettingsFromParams(stdinData),
-      });
+      await deleteSessionCommand({ sessionId: (stdinData && stdinData.sessionId) || args[0] || '' });
       break;
 
     case 'status': {
-      const status = await collectDshStatus(dshSettingsFromParams(stdinData));
+      const status = await collectDshStatus(runtimeSettingsFromEnv());
       console.log(JSON.stringify(status));
       break;
     }
 
     case 'ensureHost': {
       try {
-        const handle = await ensureHost(dshSettingsFromParams(stdinData));
+        const handle = await ensureHost(runtimeSettingsFromEnv());
         console.log(JSON.stringify({
           success: true,
           provider: 'dsh',
@@ -130,7 +94,7 @@ export async function handleDshCommand(command, args, stdinData) {
     }
 
     case 'stopHost': {
-      const result = await stopSpawnedHost(dshSettingsFromParams(stdinData));
+      const result = await stopSpawnedHost(runtimeSettingsFromEnv());
       console.log(JSON.stringify({ provider: 'dsh', ...result }));
       break;
     }
@@ -143,6 +107,7 @@ export async function handleDshCommand(command, args, stdinData) {
 export function getDshCommandList() {
   return [
     'send',
+    'cancel',
     'listModels',
     'listSessions',
     'loadSession',

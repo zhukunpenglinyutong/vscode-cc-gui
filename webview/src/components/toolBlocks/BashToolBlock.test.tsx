@@ -13,6 +13,18 @@ vi.mock('../../hooks/useIsToolDenied', () => ({
 }));
 
 describe('BashToolBlock', () => {
+  it('hides empty placeholders until command details arrive', () => {
+    const { container, rerender } = render(<BashToolBlock input={{}} />);
+
+    expect(container.firstChild).toBeNull();
+
+    rerender(<BashToolBlock input={{ command: 'npm test' }} />);
+    expect(container.querySelector('.bash-tool-header')).not.toBeNull();
+
+    rerender(<BashToolBlock input={{ command: '  ', description: '\n' }} />);
+    expect(container.firstChild).toBeNull();
+  });
+
   it('renders command and stdout text in code-font-targeted nodes', () => {
     const { container } = render(
       <BashToolBlock
@@ -30,23 +42,5 @@ describe('BashToolBlock', () => {
 
     expect(container.querySelector('.bash-command-block')?.textContent).toBe('node --version');
     expect(container.querySelector('.bash-output-text')?.textContent).toBe('v22.0.0');
-  });
-
-  it('normalizes shell_command inputs that use cmd and justification fields', () => {
-    const { container } = render(
-      <BashToolBlock
-        name="shell_command"
-        input={{
-          cmd: 'git status --short',
-          justification: 'Check git status',
-        }}
-      />,
-    );
-
-    expect(container.textContent).toContain('Check git status');
-
-    fireEvent.click(container.querySelector('.bash-tool-header') as HTMLElement);
-
-    expect(container.querySelector('.bash-command-block')?.textContent).toBe('git status --short');
   });
 });

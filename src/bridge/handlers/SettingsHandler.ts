@@ -1,10 +1,15 @@
 import * as vscode from 'vscode';
+import { chatPreferenceEvents } from '../chatPreferences';
+import { ChatPreferences } from '../services/ChatPreferences';
+import { getCliToolDefinition, isRuntimeProvider } from '../../cli/cliTools';
 import { BridgeContext, BridgeHandler, BridgeMessage } from '../types';
 import { SettingsStore } from '../services/SettingsStore';
-import { callWindowFunction, parseJson, postJson, postRaw } from './helpers';
+import { callWindowArgs, callWindowFunction, parseJson, postJson, postRaw } from './helpers';
 
 export class SettingsHandler implements BridgeHandler {
+  private readonly chatPreferences = new ChatPreferences();
   readonly supportedEvents = [
+    ...chatPreferenceEvents,
     'set_provider',
     'set_model',
     'set_reasoning_effort',
@@ -48,8 +53,6 @@ export class SettingsHandler implements BridgeHandler {
     'clear_input_history',
     'get_sound_notification_config',
     'set_sound_notification_config',
-    'set_sound_notification_enabled',
-    'set_sound_only_when_unfocused',
     'set_selected_sound',
     'set_custom_sound_path',
     'test_sound',
@@ -70,10 +73,6 @@ export class SettingsHandler implements BridgeHandler {
     'set_enable_debug_log',
     'get_ai_title_generation_enabled',
     'set_ai_title_generation_enabled',
-    'get_ask_user_question_notification_enabled',
-    'set_ask_user_question_notification_enabled',
-    'get_task_completion_notification_enabled',
-    'set_task_completion_notification_enabled',
   ] as const;
 
   private readonly store: SettingsStore;
@@ -86,45 +85,40 @@ export class SettingsHandler implements BridgeHandler {
    * Normalize a permission mode against the current provider (upstream
    * PermissionModeHandler.normalizeModeForCurrentProvider): the legacy autoEdit
    * alias migrates to acceptEdits (or default on omp), and native auto review is
-   * limited to claude/codex — every other provider falls back to default.
+   * limited to supported runtimes — every other provider falls back to default.
    */
-  private normalizeModeForCurrentProvider(mode: string | null | undefined): string {
+  private normalizeModeForCurrentProvider(webview: vscode.Webview, mode: string | null | undefined): string {
     let normalized = (mode ?? '').trim() || 'default';
-    const provider = this.context.callbacks.getActiveProvider() || 'claude';
+    const provider = this.context.callbacks.getActiveProvider(webview) || 'claude';
     if (normalized === 'autoEdit') {
       normalized = provider === 'omp' ? 'default' : 'acceptEdits';
     }
-    if (normalized === 'auto' && provider !== 'claude' && provider !== 'codex') {
-      return 'default';
-    }
+    const cli = getCliToolDefinition(provider);
+    if (cli && !cli.modes.includes(normalized)) return 'default';
     return normalized;
   }
 
-  async handle({ event, content, webview }: BridgeMessage): Promise<boolean> {
+  async handle(message: BridgeMessage): Promise<boolean> {
+    const { event, content, webview } = message;
+    if (message.confirmed && chatPreferenceEvents.includes(event)) {
+      const accepted = await this.chatPreferences.handle(message, this.context.extensionContext.globalState);
+      if (!accepted) message.reply?.(false, 'invalid_chat_preference');
+      return true;
+    }
     switch (event) {
       case 'set_provider': {
         const provider = content.trim();
-        if (
-          provider === 'claude' ||
-          provider === 'codex' ||
-          provider === 'grok' ||
-          provider === 'kimi' ||
-          provider === 'opencode' ||
-          provider === 'pi' ||
-          provider === 'omp' ||
-          provider === 'dsh' ||
-          provider === 'zcode' ||
-          provider === 'minimax'
-        ) {
-          this.context.callbacks.setActiveProvider(provider);
+        if (isRuntimeProvider(provider) && provider !== this.context.callbacks.getActiveProvider(webview)) {
+          this.context.callbacks.setActiveProvider(provider, webview);
         }
         return true;
       }
       case 'set_model':
-        this.context.callbacks.setSelectedModel(content || '');
+        this.context.callbacks.setSelectedModel(content || '', webview);
         return true;
       case 'set_reasoning_effort':
         await this.store.setReasoningEffort(content);
+        this.context.callbacks.setEffort(content, webview);
         return true;
       case 'set_codex_fast_mode':
         await this.store.setCodexFastMode(content);
@@ -160,6 +154,7 @@ export class SettingsHandler implements BridgeHandler {
         await this.store.setWorkingDirectory(content);
         callWindowFunction(webview, 'updateWorkingDirectory', this.store.getWorkingDirectoryPayload(this.context.getWorkspacePath()));
         callWindowFunction(webview, 'showSuccess', 'Working directory saved');
+        this.context.callbacks.directoryChanged(webview);
         return true;
 
       case 'get_editor_font_config':
@@ -261,20 +256,20 @@ export class SettingsHandler implements BridgeHandler {
         return true;
 
       case 'get_mode':
-        postRaw(webview, 'mode_received', this.normalizeModeForCurrentProvider(this.store.getPermissionMode()));
+        postRaw(webview, 'mode_received', this.normalizeModeForCurrentProvider(webview, this.context.callbacks.getMode(webview) ?? this.store.getPermissionMode()));
         return true;
       case 'set_mode':
         // Normalize per provider so read and write paths map the same stored
         // value to the same effective mode (upstream ae562df8/1bd55ef1):
         // legacy autoEdit → acceptEdits (omp → default), native auto only for
-        // claude/codex — headless CLI providers degrade to default.
+        // Claude, Codex and Antigravity.
         const parsed = parseJson<{ mode?: string } | null>(content, null);
-        const effectiveMode = this.normalizeModeForCurrentProvider(parsed?.mode ?? content);
+        const effectiveMode = this.normalizeModeForCurrentProvider(webview, parsed?.mode ?? content);
         await this.store.setPermissionMode(effectiveMode);
         postRaw(webview, 'mode_received', effectiveMode);
         // Hot-swap on the live Claude runtime so the next tool call in the
         // current turn honors the new mode (v0.4.6 parity).
-        this.context.callbacks.pushPermissionModeLive(effectiveMode);
+        this.context.callbacks.pushPermissionModeLive(effectiveMode, webview);
         return true;
 
       case 'get_commit_prompt':
@@ -457,10 +452,7 @@ export class SettingsHandler implements BridgeHandler {
       title: 'Select Sound File',
     });
     if (uris?.[0]) {
-      webview.postMessage({
-        type: 'js_eval',
-        content: `window.__onBrowseSoundResult && window.__onBrowseSoundResult(${JSON.stringify(uris[0].fsPath)})`,
-      });
+      callWindowArgs(webview, '__onBrowseSoundResult', [uris[0].fsPath]);
     }
   }
 

@@ -16,6 +16,7 @@ import {
   emitSendError,
   emitSessionId,
   emitToolResultMessage,
+  createToolIds,
   emitToolUseMessage,
   emitUsage,
   endStream,
@@ -31,47 +32,15 @@ import {
   projectFollowFrame,
   projectMuxFrame,
   projectRemoteEventFrame,
+  waterfallBelongsToSession,
 } from './events.js';
 import { DshRemoteMux } from './stream-client.js';
 import { ensureHost, runtimeSettingsFromEnv } from './supervisor.js';
 import * as dshSession from './session.js';
 import { MODERN_DIALECT } from './wire.js';
-import { getRequestId } from '../../utils/request-context.js';
 
 function logDebug(...args) {
   console.error('[DEBUG][DSH]', ...args);
-}
-
-/**
- * In-flight turns keyed by daemon request id, so the daemon's `abort` method
- * can cancel a specific window's DSH turn (the host keeps running; only the
- * session turn is cancelled via `session.cancel`).
- * @type {Map<string, { client: object, sessionId: string, mux: object, turn: object }>}
- */
-const activeTurns = new Map();
-
-/**
- * Abort DSH turns. `targetRequestIds` scopes the abort to specific daemon
- * request ids (multi-window); undefined aborts every active DSH turn.
- * Returns the request ids that had an active turn.
- */
-export function abortDshTurns(targetRequestIds) {
-  const ids = Array.isArray(targetRequestIds)
-    ? targetRequestIds.map(String).filter(Boolean)
-    : [...activeTurns.keys()];
-  const aborted = [];
-  for (const id of ids) {
-    const active = activeTurns.get(id);
-    if (!active) {
-      continue;
-    }
-    aborted.push(id);
-    // Settle without an error: a user stop is not a failed turn.
-    active.turn.settled = true;
-    dshSession.cancel(active.client, active.sessionId).catch(() => {});
-    active.mux.close();
-  }
-  return aborted;
 }
 
 const MUX_OPEN_TIMEOUT_MS = 15_000;
@@ -101,8 +70,57 @@ export function splitModelTuple(model) {
 }
 
 /**
- * ensure host (adopt or spawn) → workspace.create → session id (create or
- * reuse). Returns null after emitting the send error when any step fails.
+ * Bind one project directory as a Workspace, then resolve the session inside it.
+ *
+ * @param {object} client - negotiated host client.
+ * @param {string} workCwd - project directory the turn runs in.
+ * @param {string} [incomingSessionId] - thread this send resumes, if any.
+ * @returns {Promise<string>} the session id to prompt.
+ * @throws when the Workspace, or a brand-new session in it, cannot be bound.
+ */
+export async function bindWorkspaceSession(client, workCwd, incomingSessionId) {
+  // Workspace binding — never let the session fall into the host cwd. The host
+  // groups by explicit Workspace ownership only, so a cwd-only creation would be
+  // filed under "Ungrouped" for good. Creating is idempotent per directory.
+  let workspaceId;
+  try {
+    const workspace = await dshSession.createWorkspace(client, workCwd);
+    workspaceId = dshSession.workspaceIdFromCreate(workspace);
+  } catch (error) {
+    throw new Error(`dsh workspace.create failed: ${error.message}`);
+  }
+
+  // Session identity: DSH returns the real id immediately; never mint a local UUID.
+  const sessionId = dshSession.sessionIdFromThread(incomingSessionId);
+  if (!sessionId) {
+    try {
+      return await dshSession.createSession(client, workspaceId);
+    } catch (error) {
+      throw new Error(`dsh session.create failed: ${error.message}`);
+    }
+  }
+
+  // A resumed thread is re-bound as well: threads created before this binding (or
+  // by another client) are ungrouped, and the host never adopts a session by
+  // directory after startup. The host answers with the live session and attaches
+  // it, so the call is idempotent; a host that refuses it — `session/conflict`,
+  // when the session's recorded cwd differs from the Workspace path — must not
+  // fail the turn, so this leg stays best-effort.
+  try {
+    const rebound = await dshSession.createSession(client, workspaceId, sessionId);
+    if (process.env.CCGUI_VSCODE_CLI === '1' && rebound !== sessionId) {
+      throw new Error('DSH returned a different session.');
+    }
+  } catch (error) {
+    if (process.env.CCGUI_VSCODE_CLI === '1') throw error;
+    logDebug(`[dsh] rebind of ${sessionId} skipped: ${error.message}`);
+  }
+  return sessionId;
+}
+
+/**
+ * ensure host (adopt or spawn) → bind Workspace → session id (create or
+ * re-bind). Returns null after emitting the send error when any step fails.
  */
 async function ensureSession(settings, workCwd, incomingSessionId) {
   let hostHandle;
@@ -115,31 +133,12 @@ async function ensureSession(settings, workCwd, incomingSessionId) {
   const { client } = hostHandle;
   logDebug(`host ${hostHandle.origin} (${hostHandle.ownership})`);
 
-  // Workspace binding — never let the session fall into the host cwd.
-  // Modern hosts bind the directory on the session itself, so no workspace is
-  // created there (and none of the user's workspace entries are touched).
-  let workspaceId = '';
   try {
-    const workspace = await dshSession.createWorkspace(client, workCwd);
-    if (workspace) {
-      workspaceId = dshSession.workspaceIdFromCreate(workspace);
-    }
+    return { client, sessionId: await bindWorkspaceSession(client, workCwd, incomingSessionId) };
   } catch (error) {
-    emitSendError(`dsh workspace.create failed: ${error.message}`, 'DSH');
+    emitSendError(error.message, 'DSH');
     return null;
   }
-
-  // Session identity: DSH returns the real id immediately; never mint a local UUID.
-  let sessionId = dshSession.sessionIdFromThread(incomingSessionId);
-  if (!sessionId) {
-    try {
-      sessionId = await dshSession.createSession(client, workspaceId, undefined, workCwd);
-    } catch (error) {
-      emitSendError(`dsh session.create failed: ${error.message}`, 'DSH');
-      return null;
-    }
-  }
-  return { client, sessionId };
 }
 
 /** Model selection — only when the composer picked an explicit tuple. */
@@ -157,6 +156,7 @@ async function applyModelSelection(client, sessionId, model, reasoningEffort) {
       reasoningEffort || undefined
     );
   } catch (error) {
+    if (process.env.CCGUI_VSCODE_CLI === '1') throw error;
     logDebug(`selectModel failed (continuing with session model): ${error.message}`);
   }
 }
@@ -192,6 +192,7 @@ function buildTurnContent(message, attachments) {
 function createTurnState() {
   return {
     settlement: new DshGoalSettlement(),
+    toolIds: createToolIds(),
     settled: false,
     settleError: null,
     sawTurnStart: false,
@@ -207,7 +208,7 @@ function createTurnState() {
 }
 
 /** Marker emissions for stream events; returns false for non-stream kinds. */
-function emitStreamEvent(event) {
+function emitStreamEvent(event, ids) {
   switch (event.kind) {
     case 'text-delta':
       emitJsonStringMarker('[CONTENT_DELTA]', event.text);
@@ -216,11 +217,11 @@ function emitStreamEvent(event) {
       emitJsonStringMarker('[THINKING_DELTA]', event.text);
       return true;
     case 'tool-call':
-      emitToolUseMessage({ id: event.toolId, name: event.toolName, input: event.input });
+      emitToolUseMessage({ id: ids.start(event.toolId, event.toolName), name: event.toolName, input: event.input });
       return true;
     case 'tool-result':
       emitToolResultMessage({
-        toolUseId: event.toolId,
+        toolUseId: ids.finish(event.toolId, event.toolName),
         content: typeof event.output === 'string' ? event.output : JSON.stringify(event.output ?? ''),
         isError: event.isError,
       });
@@ -246,7 +247,7 @@ function trackBridge(turn, bridge, label) {
 }
 
 function handleTurnEvent(client, sessionId, turn, event) {
-  if (emitStreamEvent(event)) {
+  if (emitStreamEvent(event, turn.toolIds)) {
     return;
   }
   switch (event.kind) {
@@ -295,27 +296,52 @@ function createMuxHandler(client, sessionId, turn) {
   };
 }
 
-/** Resolve true once the mux socket is open, false on timeout or close. */
+/** Resolve true once the mux socket is open, false on timeout. */
 function awaitMuxOpen(mux) {
   let timer = null;
   return Promise.race([
-    mux.whenOpen().then((opened) => opened === true),
+    mux.whenOpen().then(() => true),
     new Promise((resolve) => {
       timer = setTimeout(() => resolve(false), MUX_OPEN_TIMEOUT_MS);
     }),
   ]).finally(() => clearTimeout(timer));
 }
 
-/** Best-effort cancel on interrupt (SIGTERM from the host IDE process manager).
- * Only registered for one-shot bridge processes — inside the long-lived
- * daemon (which marks process.stdout) per-turn SIGTERM listeners would pile
- * up, and aborts arrive as `abort` requests handled via abortDshTurns(). */
-function registerShutdownCancel(client, sessionId, mux) {
-  if (process.stdout._originalStdoutWrite) {
-    return;
+/** Max wait for the host to acknowledge session.cancel; the Java side SIGKILLs 3s after SIGTERM. */
+export const SHUTDOWN_CANCEL_TIMEOUT_MS = 1500;
+
+/**
+ * Send session.cancel and wait (bounded) for the host's reply before the
+ * process exits, otherwise the RPC dies with the process and the turn runs on.
+ */
+export async function cancelBeforeExit(client, sessionId, timeoutMs = SHUTDOWN_CANCEL_TIMEOUT_MS) {
+  let timer;
+  const timeout = new Promise((resolve) => {
+    timer = setTimeout(resolve, timeoutMs);
+  });
+  try {
+    await Promise.race([
+      Promise.resolve().then(() => dshSession.cancel(client, sessionId)).catch(() => {}),
+      timeout,
+    ]);
+  } finally {
+    clearTimeout(timer);
   }
-  const onShutdownSignal = () => {
-    dshSession.cancel(client, sessionId).catch(() => {});
+}
+
+/** Cancel on interrupt (SIGTERM from Java process manager), then exit. */
+function registerShutdownCancel(client, sessionId, mux, turn) {
+  let shuttingDown = false;
+  const onShutdownSignal = async () => {
+    if (shuttingDown) {
+      return;
+    }
+    shuttingDown = true;
+    // The plugin usually cancelled already; a second cancel after the turn ended
+    // could hit a turn the host starts next from its pending inbox.
+    if (!turn.settled) {
+      await cancelBeforeExit(client, sessionId);
+    }
     mux.close();
     process.exit(143);
   };
@@ -331,6 +357,7 @@ async function promptTurn(client, sessionId, mux, text, images) {
     if (ack && ack.accepted === false) {
       throw new Error(`prompt rejected by host (${ack.reason || 'unknown reason'})`);
     }
+    if (process.env.CCGUI_VSCODE_CLI === '1') console.log('[CLI_ACCEPTED]');
     return true;
   } catch (error) {
     endStream();
@@ -401,19 +428,65 @@ function subscribeModernStreams(client, sessionId, turn) {
       if (!instruction) {
         return;
       }
+      if (instruction.kind === 'ready') {
+        turn.clientId = instruction.clientId;
+        turn.lastActivityAt = Date.now();
+        return;
+      }
+      if (instruction.kind === 'cancel') {
+        // The host withdrew the waterfall: mark it so a late user answer is
+        // not posted, and release the drain — the bridge promise keeps
+        // running in the background until the Java-side prompt resolves
+        // (there is no IPC to dismiss that dialog from here). Cancel frames
+        // carry no agentId, so ownership cannot be checked directly; gating
+        // on this turn's own offer instead keeps a foreign session's cancel
+        // from poisoning this turn's withdrawn set (and from relying on
+        // host-global eventId uniqueness for correctness).
+        if (!turn.waterfallBridges.has(instruction.eventId)) {
+          return;
+        }
+        turn.withdrawnWaterfalls.add(instruction.eventId);
+        turn.pendingBridges.delete(turn.waterfallBridges.get(instruction.eventId));
+        turn.waterfallBridges.delete(instruction.eventId);
+        logDebug(`[dsh] waterfall ${instruction.eventId} withdrawn by the host`);
+        return;
+      }
+      // Approval and question waterfalls arrive on a host-wide stream: every
+      // `$events` client is offered every session's requests. Answering one that
+      // belongs to another session would pop this window's dialog for a question
+      // nobody here asked (and steal the reply), so only this turn's own session
+      // is prompted. The foreign request stays pending for the client that owns
+      // it — dropping it here is not a rejection.
+      if (!waterfallBelongsToSession(instruction.agentId, sessionId)) {
+        logDebug(
+          `[dsh] ignoring a ${instruction.kind} for session ${instruction.agentId} `
+          + `(this turn serves ${sessionId})`
+        );
+        return;
+      }
       turn.lastActivityAt = Date.now();
       switch (instruction.kind) {
-        case 'ready':
-          turn.clientId = instruction.clientId;
-          break;
         case 'approval-request':
+          // A reconnect can replay a still-pending waterfall into a fresh
+          // generation; without this guard the replay spawns a SECOND dialog
+          // for a request this turn is already prompting for. A replayed frame
+          // for an already-withdrawn waterfall is likewise ignored.
+          if (
+            turn.waterfallBridges.has(instruction.eventId)
+            || turn.withdrawnWaterfalls.has(instruction.eventId)
+          ) {
+            break;
+          }
           turn.waterfallBridges.set(
             instruction.eventId,
             trackBridge(
               turn,
               bridgeModernApproval(
                 client,
-                turn.clientId,
+                // Live getter: a waterfall may arrive before (or across) the
+                // `ready` frame, and the bridge waits briefly for the id rather
+                // than prompting a dialog whose answer cannot be posted.
+                () => turn.clientId,
                 instruction,
                 logDebug,
                 () => turn.withdrawnWaterfalls.has(instruction.eventId)
@@ -423,13 +496,19 @@ function subscribeModernStreams(client, sessionId, turn) {
           );
           break;
         case 'question-request':
+          if (
+            turn.waterfallBridges.has(instruction.eventId)
+            || turn.withdrawnWaterfalls.has(instruction.eventId)
+          ) {
+            break;
+          }
           turn.waterfallBridges.set(
             instruction.eventId,
             trackBridge(
               turn,
               bridgeModernQuestion(
                 client,
-                turn.clientId,
+                () => turn.clientId,
                 instruction,
                 logDebug,
                 () => turn.withdrawnWaterfalls.has(instruction.eventId)
@@ -437,18 +516,6 @@ function subscribeModernStreams(client, sessionId, turn) {
               'question'
             )
           );
-          break;
-        case 'cancel':
-          // The host withdrew the waterfall: mark it so a late user answer is
-          // not posted, and release the drain — the bridge promise keeps
-          // running in the background until the Java-side prompt resolves
-          // (there is no IPC to dismiss that dialog from here).
-          turn.withdrawnWaterfalls.add(instruction.eventId);
-          if (turn.waterfallBridges.has(instruction.eventId)) {
-            turn.pendingBridges.delete(turn.waterfallBridges.get(instruction.eventId));
-            turn.waterfallBridges.delete(instruction.eventId);
-          }
-          logDebug(`[dsh] waterfall ${instruction.eventId} withdrawn by the host`);
           break;
         default:
           break;
@@ -494,29 +561,6 @@ async function finishTurn(turn, mux) {
   }
 }
 
-/**
- * Shared turn body once the mux is open: track the turn so a daemon `abort`
- * request can cancel it (no-op id in one-shot mode — the map entry is simply
- * never looked up), register the shutdown cancel, prompt, and settle.
- */
-async function runPromptedTurn(client, sessionId, mux, turn, text, images) {
-  const requestId = getRequestId();
-  if (requestId) {
-    activeTurns.set(requestId, { client, sessionId, mux, turn });
-  }
-  try {
-    registerShutdownCancel(client, sessionId, mux);
-    if (!(await promptTurn(client, sessionId, mux, text, images))) {
-      return;
-    }
-    await finishTurn(turn, mux);
-  } finally {
-    if (requestId) {
-      activeTurns.delete(requestId);
-    }
-  }
-}
-
 /** One turn against a modern host: `$events` + `session/follow` + prompt. */
 async function runModernTurn(client, sessionId, text, images) {
   const turn = createTurnState();
@@ -529,7 +573,12 @@ async function runModernTurn(client, sessionId, text, images) {
     return;
   }
 
-  await runPromptedTurn(client, sessionId, mux, turn, text, images);
+  registerShutdownCancel(client, sessionId, mux, turn);
+  if (!(await promptTurn(client, sessionId, mux, text, images))) {
+    return;
+  }
+
+  await finishTurn(turn, mux);
 }
 
 /**
@@ -541,8 +590,6 @@ async function runModernTurn(client, sessionId, text, images) {
  * @param {string} [options.reasoningEffort]
  * @param {Array} [options.attachments] base64 {fileName, mediaType, data}
  * @param {string} [options.preset] DSH agent preset id ('' = default composition)
- * @param {object} [options.settings] explicit runtime settings (daemon mode:
- * built from request params so concurrent windows never mutate process.env)
  */
 export async function sendMessage(options = {}) {
   const {
@@ -555,10 +602,9 @@ export async function sendMessage(options = {}) {
     preset = '',
   } = options;
 
-  const baseSettings = options.settings || runtimeSettingsFromEnv();
-  // Scope the preset to this turn; do not mutate the caller's settings object
-  // (or process.env) across tabs.
-  const settings = { ...baseSettings, dshPreset: preset };
+  const settings = runtimeSettingsFromEnv();
+  // Scope the preset to this turn; do not mutate process.env across tabs.
+  settings.dshPreset = preset;
   const workCwd = cwd && cwd !== 'undefined' && cwd !== 'null' ? cwd : process.cwd();
 
   const session = await ensureSession(settings, workCwd, incomingSessionId);
@@ -586,5 +632,10 @@ export async function sendMessage(options = {}) {
     return;
   }
 
-  await runPromptedTurn(client, sessionId, mux, turn, text, images);
+  registerShutdownCancel(client, sessionId, mux, turn);
+  if (!(await promptTurn(client, sessionId, mux, text, images))) {
+    return;
+  }
+
+  await finishTurn(turn, mux);
 }

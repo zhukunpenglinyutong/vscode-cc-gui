@@ -78,7 +78,7 @@ export const applyDiffTheme = (
     return;
   }
 
-  root.style.setProperty('--diff-surface', '#191a1a');
+  root.style.setProperty('--diff-surface', '#1e1e1e');
   root.style.setProperty('--diff-gutter-bg', '#252526');
   root.style.setProperty('--diff-gutter-border', '#333333');
   root.style.setProperty('--diff-text', '#cccccc');

@@ -1,7 +1,8 @@
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { imageBlockFromLocalPath } from './claudeImageRestore.ts';
+import { cwdMatchesProject } from './historyEntrypoint.ts';
+import { imageBlockFromLocalPath, type ImageBlockLoader } from './claudeImageRestore.ts';
 
 export interface GrokSessionInfo {
   sessionId: string;
@@ -24,7 +25,10 @@ export class GrokHistoryReader {
   /** Ordered session roots (primary GROK_HOME first, then fallbacks). */
   private readonly sessionsRoots: string[];
 
-  constructor(sessionsRoot?: string | string[]) {
+  private readonly loadImage: ImageBlockLoader;
+
+  constructor(sessionsRoot?: string | string[], loadImage: ImageBlockLoader = imageBlockFromLocalPath) {
+    this.loadImage = loadImage;
     if (Array.isArray(sessionsRoot)) {
       this.sessionsRoots = [...sessionsRoot];
     } else if (typeof sessionsRoot === 'string' && sessionsRoot) {
@@ -71,7 +75,7 @@ export class GrokHistoryReader {
       if (!fs.existsSync(sessionsRoot)) continue;
       for (const dir of dirs) {
         const cwdDir = path.join(sessionsRoot, dir);
-        if (!fs.existsSync(cwdDir) || !fs.statSync(cwdDir).isDirectory()) continue;
+        if (!fs.existsSync(cwdDir) || !fs.lstatSync(cwdDir).isDirectory()) continue;
         for (const entry of fs.readdirSync(cwdDir, { withFileTypes: true })) {
           if (!entry.isDirectory()) continue;
           const info = this.readSessionSummary(path.join(cwdDir, entry.name), projectPath);
@@ -123,23 +127,8 @@ export class GrokHistoryReader {
     const sessionDir = this.resolveSessionDir(sessionId, cwd);
     if (!sessionDir) return [];
     const chatPath = path.join(sessionDir, 'chat_history.jsonl');
-    if (!fs.existsSync(chatPath)) return [];
+    if (!fs.existsSync(chatPath) || !fs.lstatSync(chatPath).isFile()) return [];
     return this.parseChatHistoryToMessages(chatPath);
-  }
-
-  deleteSession(sessionId: string, projectPath?: string): boolean {
-    if (!this.isValidSessionId(sessionId)) return false;
-    let sessionDir = this.resolveSessionDir(sessionId, projectPath);
-    if (!sessionDir) sessionDir = this.findSessionDirById(sessionId) ?? undefined;
-    if (!sessionDir || !fs.existsSync(sessionDir)) return false;
-    this.deleteRecursively(sessionDir);
-    const parent = path.dirname(sessionDir);
-    try {
-      if (fs.existsSync(parent) && fs.readdirSync(parent).length === 0) {
-        fs.rmdirSync(parent);
-      }
-    } catch { /* ignore */ }
-    return true;
   }
 
   private readSessionSummary(sessionDir: string, cwd: string): GrokSessionInfo | null {
@@ -148,6 +137,7 @@ export class GrokHistoryReader {
     const summaryPath = path.join(sessionDir, 'summary.json');
     const chatPath = path.join(sessionDir, 'chat_history.jsonl');
     if (!fs.existsSync(chatPath) && !fs.existsSync(summaryPath)) return null;
+    if ([chatPath, summaryPath].some(file => fs.existsSync(file) && !fs.lstatSync(file).isFile())) return null;
 
     // Prefer the user's real first prompt over Grok's AI-generated_title /
     // session_summary (e.g. "Simple Arithmetic Calculation 1 Plus 2"), which
@@ -429,7 +419,7 @@ export class GrokHistoryReader {
 
     // Fallback / supplement: paths listed inside <image_files>...</image_files>
     for (const filePath of this.extractImageFilePaths(rawText)) {
-      pushBlock(imageBlockFromLocalPath(filePath) ?? undefined);
+      pushBlock(this.loadImage(filePath) ?? undefined);
     }
 
     return blocks;
@@ -456,12 +446,12 @@ export class GrokHistoryReader {
       ? decodeURIComponent(trimmed.slice('file://'.length))
       : trimmed;
     if (filePath.startsWith('/') || /^[A-Za-z]:[\\/]/.test(filePath)) {
-      return imageBlockFromLocalPath(filePath);
+      return this.loadImage(filePath);
     }
 
     // Relative-looking path: still try; imageBlockFromLocalPath returns null if missing
     if (filePath.includes('assets/') || /\.(png|jpe?g|gif|webp|bmp|svg)$/i.test(filePath)) {
-      const fromPath = imageBlockFromLocalPath(filePath);
+      const fromPath = this.loadImage(filePath);
       if (fromPath) return fromPath;
     }
 
@@ -620,14 +610,14 @@ export class GrokHistoryReader {
       for (const sessionsRoot of this.sessionsRoots) {
         for (const dir of [encoded, encodedCanon]) {
           const direct = path.join(sessionsRoot, dir, sessionId);
-          if (fs.existsSync(direct) && fs.statSync(direct).isDirectory()) return direct;
+          if (fs.existsSync(direct) && fs.lstatSync(direct).isDirectory()) return direct;
         }
       }
     }
-    return this.findSessionDirById(sessionId) ?? undefined;
+    return this.findSessionDirById(sessionId, cwd) ?? undefined;
   }
 
-  private findSessionDirById(sessionId: string): string | null {
+  private findSessionDirById(sessionId: string, cwd?: string): string | null {
     for (const sessionsRoot of this.sessionsRoots) {
       if (!fs.existsSync(sessionsRoot)) continue;
       let cwdEntries: fs.Dirent[];
@@ -638,8 +628,9 @@ export class GrokHistoryReader {
       }
       for (const cwdEntry of cwdEntries) {
         if (!cwdEntry.isDirectory()) continue;
+        if (cwd && !cwdMatchesProject(this.decodeCwd(cwdEntry.name), cwd)) continue;
         const candidate = path.join(sessionsRoot, cwdEntry.name, sessionId);
-        if (fs.existsSync(candidate) && fs.statSync(candidate).isDirectory()) return candidate;
+        if (fs.existsSync(candidate) && fs.lstatSync(candidate).isDirectory()) return candidate;
       }
     }
     return null;
@@ -648,7 +639,7 @@ export class GrokHistoryReader {
   private isValidSessionId(sessionId: string): boolean {
     if (!sessionId || typeof sessionId !== 'string') return false;
     const trimmed = sessionId.trim();
-    return !!trimmed && !trimmed.includes('/') && !trimmed.includes('\\') && !trimmed.includes('..');
+    return !!trimmed && trimmed !== '.' && !trimmed.includes('/') && !trimmed.includes('\\') && !trimmed.includes('..');
   }
 
   private encodeCwd(cwd: string): string {
@@ -689,10 +680,6 @@ export class GrokHistoryReader {
     if (typeof value !== 'string' || !value.trim()) return 0;
     const ms = Date.parse(value);
     return Number.isFinite(ms) ? ms : 0;
-  }
-
-  private deleteRecursively(target: string): void {
-    fs.rmSync(target, { recursive: true, force: true });
   }
 
   private defaultSessionsRoots(): string[] {

@@ -21,6 +21,7 @@ import {
   initializeAndAuthenticate,
   ensureSession,
   applyPermissionModeToSession,
+  applyReasoningEffortToSession,
   buildPromptBlocks,
   isAutoApproveMode,
   resolveAcpPermissionDecision,
@@ -37,9 +38,14 @@ import {
   resolveEffectiveGrokAuth,
   normalizeGrokModelId,
 } from './grok-utils.js';
+import { withExecutionScope } from '../../utils/execution-scope.js';
 import { requestPermissionFromJava } from '../../permission-ipc.js';
 import { AcpTerminalHost } from './acp-terminal-host.js';
-import { getRequestId } from '../../utils/request-context.js';
+import {
+  isAskUserQuestionRequestMethod,
+  handleAskUserQuestionServerRequest,
+} from './grok-question-bridge.js';
+import { billingToCapacity } from './grok-billing.js';
 
 export { buildGrokContextUsagePayload, extractUsedTokens };
 
@@ -71,9 +77,6 @@ let activeTurnRuntime = null;
 const GROK_RUNTIME_MAX_IDLE_MS = 60 * 1000;
 const GROK_RUNTIME_CLEANUP_INTERVAL_MS = 15 * 1000;
 let runtimeCleanupInFlight = false;
-// Daemon request id that owns the in-flight turn, so a scoped abort (per
-// webview) only kills its own turn instead of another window's.
-let activeTurnRequestId = null;
 
 function normalizePermissionMode(mode) {
   const m = String(mode || '').trim().toLowerCase();
@@ -109,7 +112,7 @@ function removeRuntime(keyOrRuntime) {
     const rt = runtimes.get(keyOrRuntime);
     if (rt) {
       runtimes.delete(keyOrRuntime);
-      clearActiveIf(rt);
+      if (activeTurnRuntime === rt) activeTurnRuntime = null;
     }
   } else {
     for (const [k, rt] of runtimes.entries()) {
@@ -117,33 +120,34 @@ function removeRuntime(keyOrRuntime) {
         runtimes.delete(k);
       }
     }
-    clearActiveIf(keyOrRuntime);
+    if (activeTurnRuntime === keyOrRuntime) activeTurnRuntime = null;
   }
 }
 
 function getAllRuntimes() {
   return Array.from(runtimes.values());
 }
+
 /** Lightweight lifecycle snapshot used by the outer daemon idle reaper. */
 export function getRuntimeSnapshot() {
   const all = getAllRuntimes();
   return {
     runtimeCount: all.filter((runtime) => runtime && !runtime.closed).length,
     activeTurnCount: all.reduce((total, runtime) => total + (runtime?.activeTurnCount || 0), 0),
+    // A pending poll would make Java cancel the idle exit and restart the 3-minute clock.
+    // The reaper waits for it instead; the poll itself never counts as activity.
+    planUsageInFlight: planUsageInflight !== null,
   };
 }
 
-function setActive(runtime, requestId = null) {
+function setActive(runtime) {
   activeTurnRuntime = runtime || null;
-  activeTurnRequestId = runtime ? requestId : null;
 }
 
 function clearActiveIf(runtime) {
-  if (activeTurnRuntime === runtime) {
-    activeTurnRuntime = null;
-    activeTurnRequestId = null;
-  }
+  if (activeTurnRuntime === runtime) activeTurnRuntime = null;
 }
+
 async function cleanupStaleRuntimes() {
   if (runtimeCleanupInFlight) return;
   runtimeCleanupInFlight = true;
@@ -154,7 +158,7 @@ async function cleanupStaleRuntimes() {
       return now - (runtime.lastUsedAt || runtime.createdAt || now) > GROK_RUNTIME_MAX_IDLE_MS;
     });
     for (const runtime of stale) {
-      console.log(`[GROK-DAEMON] disposing stale runtime (idle ${Math.round((now - runtime.lastUsedAt) / 1000)}s)`);
+      console.log(`[GROK-DAEMON] disposing stale runtime (idle ${Math.round((now - (runtime.lastUsedAt || runtime.createdAt || now)) / 1000)}s)`);
       await disposeRuntime(runtime);
     }
   } catch (error) {
@@ -175,6 +179,16 @@ runtimeCleanupTimer.unref();
 
 async function createRuntime(params, { log } = {}) {
   const key = makeRuntimeKey(params);
+  const requested = { ...params };
+  if (process.env.CCGUI_VSCODE_CLI === '1' && params.sessionId) {
+    // A permission or model change must not leave an earlier in-memory copy
+    // available if the next turn switches back to the old configuration.
+    for (const previous of getAllRuntimes()) {
+      if (previous.key !== key && previous.sessionId === params.sessionId && !previous.activeTurnCount) {
+        await disposeRuntime(previous);
+      }
+    }
+  }
   const existing = getRuntime(key);
   if (existing && !existing.closed) {
     // Drop half-dead clients left after ACP timeout so the next turn recovers.
@@ -206,9 +220,6 @@ async function createRuntime(params, { log } = {}) {
     resolvedAuth.authMethod,
     false
   );
-  if (params.reasoningEffort) {
-    env.GROK_REASONING_EFFORT = String(params.reasoningEffort);
-  }
   env.GROK_NO_AUTO_UPDATE = '1';
   env.CI = env.CI || '1';
 
@@ -254,6 +265,7 @@ async function createRuntime(params, { log } = {}) {
       // notifications are handled per-turn via the turn's normalizer
     },
     onServerRequest: async (method, paramsReq, id, acp) => {
+      if (process.env.CCGUI_VSCODE_CLI === '1') return false;
       if (isPermissionRequestMethod(method)) {
         const mode = live.permissionMode || 'default';
         const decision = await resolveAcpPermissionDecision(paramsReq, mode, {
@@ -261,6 +273,14 @@ async function createRuntime(params, { log } = {}) {
         });
         acp.respond(id, decision.response);
         return true;
+      }
+      if (isAskUserQuestionRequestMethod(method, paramsReq)) {
+        return await handleAskUserQuestionServerRequest({
+          method,
+          params: paramsReq,
+          id,
+          acp,
+        });
       }
       return false;
     },
@@ -281,7 +301,7 @@ async function createRuntime(params, { log } = {}) {
       authMethod: preferredAuth,
     });
 
-    await ensureSession(client, {
+    const sessionInfo = await ensureSession(client, {
       sessionId: params.sessionId || '',
       cwd: workCwd,
       model: params.model || '',
@@ -304,6 +324,8 @@ async function createRuntime(params, { log } = {}) {
       _livePermission: live,
       /** Last ACP [USAGE] total — used by getContextUsage when Java has no snapshot. */
       lastUsedTokens: 0,
+      /** True once ~/.grok/grok-rules.md has been injected (or session was resumed). */
+      globalRulesInjected: Boolean(sessionInfo?.resumed),
       createdAt: Date.now(),
       lastUsedAt: Date.now(),
       activeTurnCount: 0,
@@ -311,7 +333,13 @@ async function createRuntime(params, { log } = {}) {
       initResult: init,
     };
 
-    rememberRuntime(key, runtime);
+    if (process.env.CCGUI_VSCODE_CLI === '1' && !requested.sessionId) {
+      // Resume the just-created ACP client by its actual native session ID.
+      runtime.key = makeRuntimeKey({ ...requested, sessionId: runtime.sessionId });
+      rememberRuntime(runtime.key, runtime);
+    } else {
+      rememberRuntime(key, runtime);
+    }
     console.log('[GROK-DAEMON] runtime created key=' + key.slice(0, 80) + ' sessionId=' + runtime.sessionId
       + ' permissionMode=' + live.permissionMode);
     return runtime;
@@ -348,20 +376,19 @@ async function resetRuntimesByFilter(filterFn) {
 // Turn execution (serialized per runtime via simple lock)
 // =============================================================================
 
-async function executeTurn(runtime, params, normalizer, requestId = null) {
+async function executeTurn(runtime, params, normalizer, signal) {
+  signal?.throwIfAborted();
   if (!runtime || runtime.closed) {
     throw new Error('Grok runtime is closed');
   }
 
   runtime.activeTurnCount = (runtime.activeTurnCount || 0) + 1;
-  setActive(runtime, requestId);
+  setActive(runtime);
   runtime.lastUsedAt = Date.now();
 
   const emit = (type, payload) => normalizer.handleAcpEvent(type, payload);
 
   try {
-    normalizer.begin();
-
     // Ensure we have a live session id (in case previous was recreated)
     let sid = runtime.sessionId || params.sessionId || runtime.client?.activeSessionId || '';
     if (!sid || runtime.client.closed) {
@@ -373,15 +400,23 @@ async function executeTurn(runtime, params, normalizer, requestId = null) {
       });
       sid = sess.sessionId;
       runtime.sessionId = sid;
+      runtime.globalRulesInjected = Boolean(sess?.resumed);
     }
 
+    // Inside the turn queue, before installing stream handlers: config updates
+    // must complete before inference and must not appear as assistant content.
+    await applyReasoningEffortToSession(runtime.client, sid, params.reasoningEffort);
+    signal?.throwIfAborted();
+    normalizer.begin();
     emit('session_id', sid);
 
+    const includeGlobalRules = !runtime.globalRulesInjected;
     const promptBlocks = buildPromptBlocks({
       message: params.message || '',
       agentPrompt: params.agentPrompt || '',
       openedFiles: params.openedFiles || null,
       attachments: params.attachments || [],
+      includeGlobalRules,
     });
 
     // Wire notifications / permission / fs writes into the turn normalizer.
@@ -391,7 +426,17 @@ async function executeTurn(runtime, params, normalizer, requestId = null) {
     const originalOnNotif = runtime.client.onNotification;
     const originalOnFsWrite = runtime.client.onFsWrite;
     const originalOnServerRequest = runtime.client.onServerRequest;
+    let live = true;
+    const observed = new Set();
+    const belongs = data => {
+      if (!live || signal?.aborted || (data?.sessionId && data.sessionId !== sid)) return false;
+      const turn = data?.turnId ?? data?.update?.turnId;
+      if (turn && runtime.retiredTurns?.has(turn)) return false;
+      if (turn) observed.add(turn);
+      return true;
+    };
     runtime.client.onNotification = (method, p) => {
+      if (!belongs(p)) return;
       const usage = usageFromNotification(method, p);
       if (usage) rememberUsageOnRuntime(runtime, usage);
       emit('notification', { method, params: p });
@@ -405,7 +450,8 @@ async function executeTurn(runtime, params, normalizer, requestId = null) {
         try { originalOnFsWrite(payload); } catch {}
       }
     };
-    runtime.client.onServerRequest = async (method, paramsReq, id, acp) => {
+    const handleRequest = async (method, paramsReq, id, acp) => {
+      if (!belongs(paramsReq)) return false;
       emit('server_request', { method, params: paramsReq });
       if (isPermissionRequestMethod(method)) {
         const mode =
@@ -415,6 +461,7 @@ async function executeTurn(runtime, params, normalizer, requestId = null) {
         const decision = await resolveAcpPermissionDecision(paramsReq, mode, {
           autoApprove: isAutoApproveMode(mode),
         });
+        if (!belongs(paramsReq)) return false;
         const info = extractPermissionToolInfo(paramsReq || {});
         emit('permission_decision', {
           method,
@@ -428,14 +475,25 @@ async function executeTurn(runtime, params, normalizer, requestId = null) {
         acp.respond(id, decision.response);
         return true;
       }
+      if (isAskUserQuestionRequestMethod(method, paramsReq)) {
+        return await handleAskUserQuestionServerRequest({
+          method,
+          params: paramsReq,
+          id,
+          acp,
+          emit,
+        });
+      }
       if (typeof originalOnServerRequest === 'function') {
         return originalOnServerRequest(method, paramsReq, id, acp);
       }
       return false;
     };
 
+    runtime.client.onServerRequest = (...args) => withExecutionScope(params.executionScope, () => handleRequest(...args));
     try {
       const result = await runtime.client.prompt(sid, promptBlocks, TURN_PROMPT_TIMEOUT_MS);
+      runtime.globalRulesInjected = true;
 
       // Keep turn notification handler until after prompt_result is normalized —
       // late turn_completed must not be dropped by restoring the previous handler early.
@@ -451,6 +509,9 @@ async function executeTurn(runtime, params, normalizer, requestId = null) {
       runtime.sessionId = sid || runtime.client.activeSessionId;
       return { sessionId: runtime.sessionId, success: true };
     } finally {
+      live = false;
+      runtime.retiredTurns ??= new Set();
+      for (const turn of observed) runtime.retiredTurns.add(turn);
       runtime.client.onNotification = originalOnNotif;
       runtime.client.onFsWrite = originalOnFsWrite;
       runtime.client.onServerRequest = originalOnServerRequest;
@@ -482,7 +543,8 @@ async function executeTurn(runtime, params, normalizer, requestId = null) {
 // Public API (called by daemon and fallback paths)
 // =============================================================================
 
-export async function sendMessagePersistent(params = {}) {
+export async function sendMessagePersistent(params = {}, signal) {
+  signal?.throwIfAborted();
   const key = makeRuntimeKey(params);
   let runtime;
   try {
@@ -500,17 +562,10 @@ export async function sendMessagePersistent(params = {}) {
     error: (...a) => console.error(...a),
   });
 
-  // Capture the daemon request id synchronously (the queued continuation may
-  // run after this request's async context has unwound) so a scoped abort can
-  // match this turn — same multi-window pattern as DSH's activeTurns map.
-  const requestId = getRequestId();
-
-  // Purify the previous link before chaining: without the catch, one failed
-  // turn leaves _turnQueue permanently rejected and every later send on a
-  // healthy client fails instantly. The turn's own error still propagates to
-  // its caller via the new chain link.
+  // A rejected option must fail that turn, but allow a corrected selection on
+  // the next turn to use this otherwise healthy runtime.
   runtime._turnQueue = runtime._turnQueue.catch(() => {}).then(async () => {
-    return executeTurn(runtime, params, normalizer, requestId);
+    return executeTurn(runtime, params, normalizer, signal);
   });
 
   try {
@@ -559,22 +614,9 @@ export async function resetRuntimePersistent(params = {}) {
   return { success: true };
 }
 
-/**
- * Abort the in-flight Grok ACP turn. `targetRequestIds` scopes the abort to
- * specific daemon request ids (multi-window): the turn is only killed when its
- * owning request id is among the targets, so one window's stop cannot kill
- * another window's turn. Undefined aborts whatever turn is active (legacy
- * abort-all). Mirrors abortDshTurns' scoping semantics.
- */
-export async function abortCurrentTurn(targetRequestIds) {
+export async function abortCurrentTurn() {
   const runtime = activeTurnRuntime;
   if (!runtime) return;
-  if (Array.isArray(targetRequestIds)) {
-    const targets = targetRequestIds.map(String).filter(Boolean);
-    if (!activeTurnRequestId || !targets.includes(activeTurnRequestId)) {
-      return;
-    }
-  }
 
   console.log('[GROK-DAEMON] abortCurrentTurn epoch=' + (runtime.epoch || '(none)'));
 
@@ -596,7 +638,6 @@ export async function shutdownPersistentRuntimes() {
   }
   runtimes.clear();
   activeTurnRuntime = null;
-  activeTurnRequestId = null;
   console.log('[GROK-DAEMON] shutdown all Grok runtimes');
 }
 
@@ -725,19 +766,14 @@ export async function getUsagePersistent(params = {}) {
       params.authMethod || process.env.GROK_AUTH_METHOD || '',
     );
 
-    const usageProc = spawnGrok(
-      ['-p', '/usage', '--output-format', 'json', '--always-approve'],
-      env,
-      cwd,
-    );
     const result = await Promise.race([
-      usageProc,
+      spawnGrok(
+        ['-p', '/usage', '--output-format', 'json', '--always-approve'],
+        env,
+        cwd,
+      ),
       new Promise((_, reject) => {
-        setTimeout(() => {
-          // The race loser would keep running otherwise — kill the spawned CLI.
-          try { usageProc.child?.kill('SIGKILL'); } catch { /* ignore */ }
-          reject(new Error('grok /usage timed out'));
-        }, 20_000);
+        setTimeout(() => reject(new Error('grok /usage timed out')), 20_000);
       }),
     ]);
 
@@ -773,17 +809,161 @@ export async function getUsagePersistent(params = {}) {
   return payload;
 }
 
+const BILLING_RPC_TIMEOUT_MS = 20_000;
+
+/** Live ACP client, preferring the active turn. Skips closed or unhealthy agents. */
+function pickBillingClient() {
+  const ordered = [];
+  if (activeTurnRuntime && !activeTurnRuntime.closed) {
+    ordered.push(activeTurnRuntime);
+  }
+  for (const rt of getAllRuntimes()) {
+    if (rt && !rt.closed && !ordered.includes(rt)) {
+      ordered.push(rt);
+    }
+  }
+  for (const rt of ordered) {
+    const client = rt.client;
+    if (!client || typeof client.request !== 'function') continue;
+    if (client.closed || client.unhealthy) continue;
+    if (typeof client.isUnhealthy === 'function' && client.isUnhealthy()) continue;
+    return client;
+  }
+  return null;
+}
+
+export const EPHEMERAL_HANDSHAKE_TIMEOUT_MS = 10_000;
+
+/**
+ * One-shot `grok agent stdio` used only when no chat runtime is warm.
+ * initialize + authenticate + `_x.ai/billing`, then the process exits.
+ * Does not open a chat session.
+ */
+async function fetchBillingEphemeral(params = {}) {
+  const resolvedAuth = resolveEffectiveGrokAuth({
+    preferredAuth: params.authMethod || process.env.GROK_AUTH_METHOD || '',
+    apiKey: params.apiKey || '',
+    baseUrl: params.baseUrl || '',
+  });
+  const env = buildGrokEnv(
+    process.env,
+    resolvedAuth.apiKey,
+    resolvedAuth.baseUrl,
+    resolvedAuth.authMethod,
+    false
+  );
+  env.GROK_NO_AUTO_UPDATE = '1';
+  env.CI = env.CI || '1';
+  const cwd = (typeof params.cwd === 'string' ? params.cwd : process.cwd()).trim() || process.cwd();
+  const ClientClass = typeof params.clientFactory === 'function' ? null : GrokAcpClient;
+  const client = typeof params.clientFactory === 'function'
+    ? params.clientFactory({ env, cwd, onServerRequest: async () => false })
+    : new ClientClass({
+      env,
+      cwd,
+      onServerRequest: async () => false,
+    });
+  try {
+    client.start();
+    const preferredAuth = String(resolvedAuth.authMethod || 'oauth').toLowerCase();
+    const hasApiKeyFromEnv = preferredAuth === 'oauth'
+      ? false
+      : !!(resolvedAuth.apiKey || env.XAI_API_KEY || env.GROK_API_KEY);
+    const rawTimeout = Number(params.handshakeTimeoutMs);
+    const timeoutMs = Number.isFinite(rawTimeout) && rawTimeout > 0
+      ? Math.min(rawTimeout, 2147483647)
+      : EPHEMERAL_HANDSHAKE_TIMEOUT_MS;
+    await initializeAndAuthenticate(client, {
+      apiKey: resolvedAuth.apiKey,
+      baseUrl: resolvedAuth.baseUrl,
+      hasApiKeyFromEnv,
+      authMethod: preferredAuth,
+      timeoutMs,
+      quiet: true,
+    });
+    return await client.request('_x.ai/billing', {}, BILLING_RPC_TIMEOUT_MS, {
+      recycleOnTimeout: false,
+    });
+  } finally {
+    try {
+      await client.close();
+    } catch {
+      // Ignore close errors so they do not mask the billing response or handshake error
+    }
+  }
+}
+
+let planUsageInflight = null;
+let planUsageInflightEphemeral = false;
+
+/**
+ * Account credit usage for the ContextBar.
+ * Prefers the already-running `grok agent stdio` (`_x.ai/billing`).
+ * A slow reply must not recycle that chat process (`recycleOnTimeout: false`).
+ * With `ephemeral: true` and no warm runtime, starts a short-lived stdio agent.
+ */
+export async function getPlanUsagePersistent(params = {}) {
+  const wantsEphemeral = params.ephemeral === true;
+  if (!planUsageInflight || (wantsEphemeral && !planUsageInflightEphemeral)) {
+    planUsageInflightEphemeral = wantsEphemeral;
+    const inflight = resolvePlanUsage(params).finally(() => {
+      if (planUsageInflight === inflight) {
+        planUsageInflight = null;
+        planUsageInflightEphemeral = false;
+      }
+    });
+    planUsageInflight = inflight;
+  }
+  const payload = await planUsageInflight;
+  return payload;
+}
+
+async function resolvePlanUsage(params = {}) {
+  try {
+    const live = pickBillingClient();
+    const raw = live
+      ? await live.request('_x.ai/billing', {}, BILLING_RPC_TIMEOUT_MS, {
+        recycleOnTimeout: false,
+      })
+      : params.ephemeral === true
+        ? await fetchBillingEphemeral(params)
+        : null;
+    if (raw == null) {
+      return {
+        present: false,
+        unavailable: true,
+        provider: 'grok',
+        source: 'x.ai/billing',
+        message: 'Grok agent is not running',
+      };
+    }
+    return billingToCapacity(raw);
+  } catch (e) {
+    process.stderr?._originalStderrWrite?.('[GROK-DAEMON] getPlanUsage failed: ' + (e?.message || e) + '\n', 'utf8');
+    return {
+      present: false,
+      unavailable: true,
+      provider: 'grok',
+      source: 'x.ai/billing',
+      message: e?.message ? String(e.message) : 'Grok usage unavailable',
+    };
+  }
+}
+
 // For daemon introspection / tests
 export const __testing = {
   getRuntimes: () => getAllRuntimes(),
+  getRuntimeSnapshot,
   getActiveTurnRuntime: () => activeTurnRuntime,
   getActiveTurnRuntimeInternal: () => activeTurnRuntime,
   makeRuntimeKey,
   normalizePermissionMode,
+  fetchBillingEphemeral,
   resetRegistry: () => {
     runtimes.clear();
     activeTurnRuntime = null;
-    activeTurnRequestId = null;
+    planUsageInflight = null;
+    planUsageInflightEphemeral = false;
   },
   /**
    * Lightweight fake runtime for unit tests (no real Grok CLI).
@@ -812,10 +992,8 @@ export const __testing = {
     rememberRuntime(key, rt);
     return rt;
   },
-  forceSetActiveTurn: (runtime, requestId = null) => {
+  forceSetActiveTurn: (runtime) => {
     activeTurnRuntime = runtime || null;
-    activeTurnRequestId = runtime ? requestId : null;
   },
   triggerCleanup: () => cleanupStaleRuntimes(),
-  getRuntimeSnapshot,
 };

@@ -1,7 +1,68 @@
 {
+  "startupHistory": {
+    "unloaded": "復元したセッションの履歴はまだ読み込まれていません。",
+    "loading": "セッション履歴を読み込み中…",
+    "loaded_one": "履歴を {{count}} 件読み込みました。",
+    "loaded_other": "履歴を {{count}} 件読み込みました。",
+    "missing": "保存された履歴は見つかりません。新しいセッションを開始できます。",
+    "timeout": "履歴の読み込みがタイムアウトしました。「再試行」を選択してください。",
+    "cancelled": "履歴の読み込みをキャンセルしました。「再試行」で再読み込みできます。",
+    "failed": "履歴の読み込みに失敗しました。「再試行」を選択してください。",
+    "superseded": "新しい操作により履歴の読み込みが中断されました。「再試行」で読み込めます。",
+    "load": "履歴を読み込む",
+    "retry": "再試行",
+    "cancel": "キャンセル"
+  },
+  "markdownReview": {
+    "legacyContextCard": "Markdown レビューのコンテキスト",
+    "contextCard": "Markdown レビュー · {{count}} 件",
+    "contextDetails": "ソースのスナップショットと参照",
+    "settings": {
+      "submitShortcut": {
+        "label": "Markdown コメントの送信ショートカット",
+        "enter": "Enter で送信、Ctrl+Enter で改行",
+        "ctrlEnter": "Ctrl+Enter で送信、Enter で改行",
+        "hint": "コメントの追加と保存に適用されます。Shift+Enter は常に改行です（macOS では Command）。IME の確定では送信されません。"
+      },
+      "title": "Markdown レビュー（現在のプロジェクト）",
+      "on": "有効",
+      "off": "無効",
+      "error": "レビュー設定を更新できません。設定を開き直して再試行してください。",
+      "enabled": {
+        "label": "Markdown プレビューのコメントを有効にする（ベータ）",
+        "hint": "現在のプロジェクトのネイティブ Markdown プレビューにレビュー操作を追加します。無効にするとオーバーレイは即座に隠れ、既存のコメントは保持されます。有効にした後、すでに開いているプレビューは一度開き直すと操作が表示されます。"
+      },
+      "autoAddToChat": {
+        "label": "コメントを現在のチャット下書きに自動追加（ベータ）",
+        "hint": "既定ではオフです。コメントの作成・編集時に最新のスナップショットを選択中の CC GUI チャット入力欄に追加します。送信前に下書きを確認してください。コメントを完了または削除すると、自動追加された下書きも取り下げられます。手動で追加したコメントと引用は保持されます。"
+      },
+      "autoDeleteAffected": {
+        "label": "位置を特定できなくなったコメントを自動削除（ベータ）",
+        "hint": "引用の先頭または末尾の断片がまだ見つかる間は、編集や改行があっても「原文が変化」と表示して保持します。どの断片も見つからなくなった場合のみ削除します。書式付き選択はソースブロック全体を対象にすることがあります。削除は完了を意味しないため、agent は未完了項目を報告する必要があります。自動追加された下書きは削除されたコメントとともに取り下げられます。手動追加と引用は影響を受けません。"
+      },
+      "persist": {
+        "label": "再起動後もコメントと保留中のスナップショットを保持（ベータ）",
+        "hint": "既定ではオフです。このプロジェクトを開いている間だけ保持します。有効にするとプロジェクトワークスペースに保存されます。無効にすると次回の IDE 保存で保存内容が削除され、現在のコメントは保持されます。チャットメッセージは既存の保存方法のままです。オフの間は、プロジェクトを閉じるか IDE を再起動するとコメントと未送信の下書きは失われます。"
+      },
+      "versionRequired": "Markdown コメントには IntelliJ IDEA 2024.3 以降が必要です。"
+    },
+    "count": "レビュー項目 {{count}} 件",
+    "removeBatch": "下書きからレビューを削除",
+    "remove": "削除",
+    "snapshot": "この下書きはスナップショットです。その後のソースのコメントは反映されません。",
+    "tooLarge": "レビューが大きすぎます。送信前に項目を減らしてください。",
+    "block": "ソースブロック",
+    "source": "選択したテキスト",
+    "quote": "引用",
+    "attached": "位置を特定済み",
+    "ambiguous": "候補が複数あります",
+    "orphaned": "原文が変更されました"
+  },
   "common": {
     "ready": "準備完了",
     "loading": "読み込み中",
+    "expand": "展開",
+    "collapse": "折りたたむ",
     "save": "保存",
     "cancel": "キャンセル",
     "confirm": "確認",
@@ -23,10 +84,7 @@
     "info": "情報",
     "seconds": "秒",
     "minutes": "分",
-    "optional": "Optional",
-    "collapse": "折りたたむ",
-    "expand": "展開",
-    "gotIt": "了解"
+    "optional": "Optional"
   },
   "chat": {
     "sendMessage": "{{provider}}にメッセージを送信",
@@ -47,8 +105,50 @@
     "currentMode": "現在のモード: {{mode}}",
     "currentModel": "現在のモデル: {{model}}",
     "removeAttachment": "添付ファイルを削除",
+    "queue": {
+      "sendNow": "今すぐ送信（現在の応答を停止します）",
+      "sendNowLabel": "キューのメッセージ {{position}} を今すぐ送信",
+      "edit": "キューのメッセージを編集",
+      "remove": "キューから削除",
+      "editLabel": "キューのメッセージ {{position}} を編集",
+      "removeLabel": "キューのメッセージ {{position}} を削除",
+      "reorderLabel": "メッセージ {{position}} を並べ替え",
+      "reorderHint": "ドラッグで並べ替え、フォーカス後に矢印キーで調整",
+      "mergedIntoDraft": "キューのメッセージを現在の下書きに統合しました",
+      "attachmentsNotRestored": "キューに入れたメッセージの添付ファイルを復元できませんでした",
+      "editBlockedAttachments": "このメッセージの添付ファイルは復元できないため、キューに残したままにします",
+      "steerNow": "実行中のターンに挿入",
+      "steerLabel": "メッセージ {{position}} をターンに挿入",
+      "steering": "このターンに挿入中…",
+      "steered": "このターンに挿入済み",
+      "requeueNow": "キューに戻す",
+      "requeueConfirm": "このメッセージは既に実行された可能性があります。キューに戻すと二重に実行されるおそれがあります。続行しますか？",
+      "steer": "実行中のターンに挿入",
+      "requeue": "キューに戻す",
+      "requeueLabel": "メッセージ {{position}} をキューに戻す"
+    },
+    "steer": {
+      "badgeDeferred": "別のターンで処理を開始",
+      "badgeUnconfirmed": "送信済み・未確認",
+      "badgeSteered": "このターンに挿入済み",
+      "badgePending": "このターンに挿入中…",
+      "undelivered": "挿入したメッセージは届きませんでした。再送できるようキューに残ります。",
+      "rejected": {
+        "no_active_turn": "このメッセージを挿入できる実行中のターンがありません。",
+        "session_mismatch": "挿入する前にセッションが切り替わりました。",
+        "runtime_closed": "挿入する前に Claude ランタイムが終了しました。",
+        "unsupported_cli_version": "この Claude CLI のバージョンは実行中のターンにメッセージを挿入できません。",
+        "invalid_steer_id": "挿入リクエストの形式が不正なため拒否されました。",
+        "invalid_session": "この挿入にはセッションの準備ができていませんでした。",
+        "attachment_limit": "実行中のターンに挿入できる添付ファイルの上限（10 件）を超えました。",
+        "message_too_large": "このメッセージは大きすぎて実行中のターンに挿入できません。",
+        "unsupported_provider": "このプロバイダーは実行中のターンにメッセージを挿入できません。",
+        "duplicate_steer_id": "このメッセージはすでに実行中のターンに挿入されています、重複しないでください。"
+      }
+    },
     "closePreview": "プレビューを閉じる",
     "loadingDropdown": "読み込み中...",
+    "modelsLoadFailed": "モデルの読み込みに失敗しました。クリックして再試行",
     "addAttachment": "添付ファイルを追加",
     "stopGeneration": "生成を停止",
     "generatingResponse": "応答を生成中",
@@ -64,6 +164,7 @@
     "noAvailableAgents": "利用可能なエージェントがいません",
     "collapse": "折りたたむ",
     "expand": "展開",
+    "bridgeUnavailable": "ブリッジは現在利用できません",
     "backToTop": "上部に戻る",
     "backToBottom": "下部に戻る",
     "refresh": "更新",
@@ -83,18 +184,39 @@
     "localProject": "ローカル",
     "disabled": "無効",
     "sdkNotInstalled": "{{provider}} SDKがインストールされていません。チャットを開始するにはSDKをインストールしてください。",
+    "codexUltraCapabilitiesLoading": "Ultra が利用可能か確認中です。モデルの読み込みが完了したら、もう一度送信してください。",
+    "codexUltraCapabilitiesUnavailable": "Ultra の利用可否を確認できませんでした。モデルを再読み込みするか、別の推論レベルを選択してください。",
+    "sessionTransitionTakingLonger": "セッションの切り替えに時間がかかっています。もう一度開くことができます。待機中のメッセージの送信は一時停止しています。",
+    "sessionTransitionInProgress": "セッションの切り替え中です。しばらくお待ちください。",
     "sdkStatusLoading": "Checking SDK status...",
+    "pasteImagePreparing": "貼り付けた画像を準備中...",
+    "sdkStatusUnavailable": "SDK の状態を確認できませんでした。",
+    "retrySdkStatus": "再試行",
     "openSourceBanner": "このプロジェクトは100%オープンソースかつ無料を保証します（海賊版プロジェクトにご注意ください）",
+    "openSourceBannerStar": "Star",
+    "openSourceBannerStarAria": "GitHub でリポジトリを開いてスター",
     "goInstallSdk": "インストールへ",
     "commandNotImplemented": "`{{command}}` 機能はまだ実装されていません。",
     "clearCommandDescription": "会話履歴をクリアして新しいセッションを開始",
     "attachmentFile": "[添付ファイル: {{fileName}}]",
     "unknownFile": "Unknown file",
     "attachmentsUploaded": "[添付ファイルがアップロードされました]",
+    "streamingConnected": "{{provider}}に接続しました、質問を理解しています",
     "showEarlierMessages": "以前の{{count}}件のメッセージを表示",
+    "directory": {
+      "earlier": "以前の会話を読み込む",
+      "title": "質問一覧",
+      "search": "質問を検索",
+      "return": "{{number}} ターン目 · 最新のメッセージに戻る"
+    },
+    "showEarlierTurns": "前の{{count}}ターンを表示（読み込み済み残り{{remaining}}ターン）",
+    "loadEarlierTurns": "ディスクから前の{{count}}ターンを読み込む（全{{total}}ターン中、残り{{remaining}}ターン）",
+    "loadingEarlierTurns": "以前の会話を読み込み中...",
     "totalDuration": "今回の応答時間",
     "tokenUsage": "入力 {{input}} / 出力 {{output}}",
     "tokenUsageDetail": "ターン合計 — 入力 {{input}} · キャッシュ書き込み {{cacheWrite}} · キャッシュ読み取り {{cacheRead}} · 出力 {{output}}",
+    "tokenUsageThinking": "思考 {{thinking}}",
+    "cacheHitsWithRatio": "（キャッシュヒット {{tokens}}、{{ratio}}）",
     "search": {
       "ariaLabel": "会話内を検索",
       "placeholder": "会話内を検索...",
@@ -108,28 +230,106 @@
       "matchCase": "大文字と小文字を区別 (Alt+C)",
       "wholeWord": "単語単位で検索 (Alt+W)",
       "regex": "正規表現 (Alt+R)",
-      "invalidRegex": "無効な正規表現",
-      "openTooltip": "会話内を検索 (Cmd/Ctrl+F)"
+      "invalidRegex": "無効な正規表現"
     },
     "compactSummary": {
+      "receivedTime": "記録時刻",
       "summarizedConversation": "要約された会話",
       "compactSummary": "会話の要約",
       "messagesUpTo": "この時点までの{{count}}件のメッセージを要約しました",
       "messagesFrom": "この時点以降の{{count}}件のメッセージを要約しました",
       "userContext": "コンテキスト：「{{context}}」",
       "expand": "要約を展開",
-      "collapse": "要約を折りたたむ"
+      "collapse": "要約を折りたたむ",
+      "nativeCompleted": "コンテキストを圧縮しました",
+      "nativeInProgress": "コンテキストを圧縮中",
+      "nativeFailed": "圧縮に失敗しました",
+      "nativeInterrupted": "圧縮を中断しました",
+      "manual": "手動",
+      "auto": "自動",
+      "timeUnknown": "時刻不明",
+      "turnTime": "ターン開始時刻"
     },
-    "openSourceBannerStar": "Star",
-    "openSourceBannerStarAria": "GitHub でリポジトリを開いてスター",
-    "cacheHitsWithRatio": "（キャッシュヒット {{tokens}}、{{ratio}}）",
-    "planModeEnabled": "Plan モードを有効にしました",
-    "commandProviderOnly": "{{command}} は {{provider}} プロバイダーでのみ利用できます",
-    "bridgeUnavailable": "ブリッジは現在利用できません"
+    "codexCompactUsage": "Use /compact without arguments",
+    "codexCompactStarted": "Codex is compacting the conversation",
+    "codexReviewUsage": "Use /review without arguments",
+    "codexReviewStarted": "Codex is reviewing the workspace",
+    "codexDiffUsage": "Use /diff without arguments",
+    "codexApprovalsUsage": "Use /approvals without arguments",
+    "codexCliOutdated": "Codex CLI {{version}} は古いバージョンです。一部のモデルや権限モードが正しく動作しない場合があります。{{minimumVersion}} 以降に更新してください。",
+    "codexSandboxConflict": "Codex automatic review cannot use danger-full-access. Choose workspace-write or request approval.",
+    "continueRefiningPlan": "このプランの改善を続ける：",
+    "backgroundTasksRunning": "{{count}} 件のバックグラウンドタスクを実行中",
+    "backgroundTasksRunning_one": "{{count}} 件のバックグラウンドタスクを実行中",
+    "backgroundTasksRunning_other": "{{count}} 件のバックグラウンドタスクを実行中",
+    "stopBackgroundTasks": "バックグラウンドタスクを停止",
+    "backgroundTasksPill": "{{count}} 件のバックグラウンドタスク",
+    "backgroundTasksPill_one": "{{count}} 件のバックグラウンドタスク",
+    "backgroundTasksPill_other": "{{count}} 件のバックグラウンドタスク",
+    "backgroundTasksTitle": "バックグラウンドタスク",
+    "backgroundTasksActive": "{{count}} 件実行中",
+    "backgroundTasksActive_one": "{{count}} 件実行中",
+    "backgroundTasksActive_other": "{{count}} 件実行中",
+    "backgroundTasksStopAfterAnswer": "回答終了後に停止できます",
+    "backgroundTaskDetails": {
+      "type": "種類",
+      "taskId": "タスク ID",
+      "runId": "実行 ID",
+      "parent": "親タスク",
+      "elapsed": "実行時間"
+    },
+    "backgroundTaskTypes": {
+      "local_bash": "コマンド",
+      "local_agent": "サブエージェント",
+      "remote_agent": "リモートエージェント",
+      "local_workflow": "ワークフロー",
+      "in_process_teammate": "チームメイト",
+      "monitor_mcp": "モニター",
+      "other": "タスク"
+    },
+    "planUsage": {
+      "title": "Claude のプラン使用量",
+      "balanceLabel": "残高：",
+      "balanceRemaining": "残高：{{value}}",
+      "balanceDetail": "合計 {{total}} · 使用済み {{used}}",
+      "grokTitle": "Grok のプラン使用量",
+      "geminiTitle": "Antigravity のプラン使用量",
+      "codexTitle": "Codex のプラン使用量",
+      "seriesGemini": "Gemini",
+      "series3p": "Claude と GPT",
+      "staleIdle": "前回取得した値です。次回 Grok を使用すると更新されます",
+      "loading": "使用量を読み込み中…",
+      "unavailable": "使用量を取得できません",
+      "dash": "使用量 —",
+      "tooltipWindow": "{{period}} · {{percent}} 使用済み",
+      "tooltipReset": "リセット: {{value}}（現地時刻）",
+      "clickToSwitch": "クリックで期間を切り替え",
+      "remaining": "残り",
+      "status": {
+        "fast": "消費が速い",
+        "steady": "標準ペース",
+        "slow": "消費が遅い",
+        "low": "残りわずか",
+        "empty": "上限到達",
+        "unused": "未使用",
+        "unknown": "ペース不明",
+        "stale": "前回の値"
+      },
+      "resetIn": "リセットまで {{time}}",
+      "forecast": "このペースでは約 {{time}}後、リセットの {{early}}前に上限に達します。",
+      "updated": "更新日時 {{time}}",
+      "stale": "データが古い可能性があります（更新失敗）"
+    }
   },
   "settings": {
     "title": "設定",
     "basic": {
+      "bashGroupCollapsed": {
+        "label": "ツール概要を既定で折りたたむ",
+        "hint": "すべての CLI に適用します。オフの場合、次のグループが始まるまで最新のグループを展開します。手動操作が優先されます。",
+        "enabled": "オン",
+        "disabled": "オフ"
+      },
       "title": "基本設定",
       "description": "ページテーマ、言語、Node.js環境を設定",
       "tabs": {
@@ -139,8 +339,8 @@
       },
       "theme": {
         "label": "テーマ",
-        "system": "IDE のテーマに従う",
-        "systemDesc": "IDE のテーマに自動的に従う",
+        "system": "VS Code のテーマに従う",
+        "systemDesc": "VS Code のテーマに自動的に従う",
         "light": "ライト",
         "lightDesc": "爽やかで明るい、昼間の使用に適しています",
         "dark": "ダーク",
@@ -148,7 +348,7 @@
       },
       "language": {
         "label": "言語",
-        "followIde": "IDE に従う",
+        "followIde": "VS Code に従う",
         "simplifiedChinese": "简体中文",
         "traditionalChinese": "繁體中文",
         "english": "English",
@@ -172,6 +372,11 @@
         "label": "Claude CLI パス（オーバーライド）",
         "placeholder": "例: /usr/local/bin/claude — 空欄の場合は内蔵 SDK を使用",
         "hint": "任意。設定すると、内蔵の @anthropic-ai/claude-agent-sdk の代わりにこのバイナリを起動します。保存時にデーモンが再起動されます。"
+      },
+      "claudeConfigDir": {
+        "label": "Claude 設定ディレクトリ（オーバーライド）",
+        "placeholder": "例: ~/.claude-work — 空欄の場合は CLAUDE_CONFIG_DIR または ~/.claude を使用",
+        "hint": "任意。チャット履歴、セッション操作、Claude プロセスは ~/.claude の代わりにこのディレクトリを読み込みます。プラグインの settings.json と MCP サーバーはこのディレクトリに従い、スキルと Hooks のページは引き続き ~/.claude を使います。使用統計はこれを ~/.claude に加えて集計し（プロファイル別ではなく合算）、実行中の統計サーバーは次回の同期で取り込みます。クリアしても集計済みの使用量は残ります。絶対パスまたは ~/… を指定してください。WSL の node では /home/me/.claude-work のような Linux パスも使えます（Windows の CLAUDE_CONFIG_DIR は使われません）。同じプロファイルの Claude CLI パスと組み合わせてください。保存時にデーモンが再起動されます。"
       },
       "workingDirectory": {
         "label": "作業ディレクトリ",
@@ -223,6 +428,17 @@
         "disabled": "無効",
         "hint": "有効にすると、プロジェクトツリーでファイルを選択した際に自動的にファイルパスを AI に送信します（注意：ファイルパスのみ送信され、ファイル内容は送信されません）。無効時は手動操作が必要です。"
       },
+      "loadHistoryOnStartup": {
+        "label": "起動時にセッション履歴を読み込む",
+        "enabled": "有効",
+        "disabled": "無効",
+        "hint": "復元したセッションの履歴を自動で読み込みます。失敗またはタイムアウト後は手動で再試行してください。"
+      },
+      "historyLoadTimeout": {
+        "label": "履歴読み込みのタイムアウト",
+        "unit": "秒",
+        "hint": "自動復元と手動読み込みに共通の制限時間です（5～120 秒）。会話内で再試行できます。"
+      },
       "promptEnhancer": {
         "label": "Prompt Enhancer",
         "modelLabel": "Enhancer Model",
@@ -233,23 +449,79 @@
           "claude": "Claude Code",
           "codex": "Codex",
           "grok": "Grok CLI",
+          "kimi": "Kimi CLI",
+          "opencode": "OpenCode",
+          "pi": "PI CLI",
+          "omp": "OMP CLI",
+          "minimax": "MiniMax Code",
           "zcode": "ZCode"
         },
         "currentProviderAuto": "Currently using automatic selection: {{provider}}",
         "currentProviderManual": "Currently using manually selected provider: {{provider}}",
-        "currentProviderUnavailable": "The selected provider is currently unavailable: {{provider}}"
+        "currentProviderUnavailable": "The selected provider is currently unavailable: {{provider}}",
+        "modeLabel": "選択モード",
+        "modeAuto": "自動",
+        "modeManual": "手動",
+        "autoSummary": "現在のチャット CLI に追従 · 現在は {{provider}}",
+        "autoUnavailable": "利用可能な CLI がありません。手動に切り替えて選択してください。"
       },
       "diffExpanded": {
         "label": "差分をデフォルトで展開",
-        "enabled": "展開",
-        "disabled": "折りたたみ",
+        "enabled": "有効",
+        "disabled": "無効",
         "hint": "有効にすると、チャット内のコード差分がデフォルトで展開表示されます。無効の場合、差分は折りたたまれた状態で表示されます。"
       },
       "taskCompletionNotification": {
-        "label": "タスク完了通知",
+        "label": "タスク完了システム通知",
         "enabled": "有効",
         "disabled": "無効",
-        "hint": "有効にすると、AIタスク完了時にチャットパネル内トーストを表示します。無効の場合は表示しません。"
+        "hint": "有効にすると、AIタスクが完了した時にシステム通知を表示します。無効の場合、通知は表示されません。"
+      },
+      "askUserQuestionNotification": {
+        "label": "質問システム通知",
+        "enabled": "有効",
+        "disabled": "無効",
+        "hint": "有効にすると、Claude が質問した時にシステム通知を表示し、見逃しを防ぎます。無効の場合、通知は表示されません。"
+      },
+      "detailedOutput": {
+        "label": "詳細な出力情報",
+        "enabled": "有効",
+        "disabled": "無効",
+        "hint": "有効にすると、利用可能な場合にメッセージ下部へターンの推定コストを表示し、入力 Token の概要内にキャッシュヒットを含めます。Token 消費量は常に表示されます。"
+      },
+      "askUserQuestionSoundNotification": {
+        "label": "質問アラート音",
+        "enabled": "有効",
+        "disabled": "無効",
+        "hint": "アシスタントが回答や承認を求めたときに通知音を鳴らします。"
+      },
+      "systemNotificationOnlyWhenUnfocused": {
+        "label": "VS Code がフォーカスされていない時だけシステム通知を表示",
+        "enabled": "有効",
+        "disabled": "無効",
+        "hint": "有効にすると、タスク完了と質問のシステム通知は VS Code がフォーカスされていない時だけ表示されます。"
+      },
+      "soundNotification": {
+        "label": "タスク完了アラート音",
+        "enabled": "有効",
+        "disabled": "無効",
+        "hint": "有効にすると、AI タスクが完了した時に通知音を再生します。画面から離れていても完了に気づけます。",
+        "onlyWhenUnfocused": "VS Code がフォーカスされていない時だけアラート音を再生",
+        "onlyWhenUnfocusedHint": "有効にすると、タスク完了と質問のアラート音は VS Code がフォーカスされていない時だけ再生されます。",
+        "selectSound": "通知音",
+        "soundDefault": "デフォルト",
+        "soundChime": "チャイム",
+        "soundBell": "ベル",
+        "soundDing": "ディン",
+        "soundSuccess": "成功",
+        "soundCustom": "カスタム...",
+        "customSound": "カスタム音声ファイル",
+        "customSoundPlaceholder": "音声ファイルのパスを選択または入力",
+        "customSoundHint": "WAV、MP3、AIFF 形式に対応",
+        "testSound": "テスト",
+        "browse": "参照",
+        "useDefault": "デフォルトを使用",
+        "customSoundSaved": "カスタム音声を保存しました"
       },
       "sendShortcut": {
         "label": "送信ショートカット",
@@ -261,13 +533,25 @@
       "permissionDialogTimeout": {
         "label": "権限と質問ダイアログのタイムアウト",
         "unit": "秒",
-        "hint": "AIの質問ダイアログと権限リクエストダイアログのタイムアウト時間を設定します（30~3600秒）。タイムアウト後、ダイアログは自動的に閉じられ、AIは続行します。"
+        "hint": "Claudeの質問ダイアログと権限リクエストダイアログのタイムアウト時間を設定します（30~3600秒）。タイムアウト後、ダイアログは自動的に閉じられ、Claudeは続行します。"
+      },
+      "ideBackground": {
+        "label": "IDEA の背景画像を使用",
+        "enabled": "有効",
+        "disabled": "無効",
+        "hint": "チャットに IDEA の背景画像を表示します。画像が未設定の場合はチャットの背景色を使用します。"
       },
       "chatBgColor": {
         "label": "チャット背景色",
         "custom": "カスタム",
         "reset": "デフォルトに戻す",
         "hint": "チャットエリアの背景色をカスタマイズします。空欄の場合はテーマのデフォルト色に従います。"
+      },
+      "chatBarColor": {
+        "label": "ヘッダーとステータスバーの色",
+        "custom": "カスタム",
+        "reset": "リセット",
+        "hint": "セッションヘッダーとタスクステータスバーに共通のテーマ色を設定します。空欄の場合は現在のUIテーマに従います。"
       },
       "userMsgColor": {
         "label": "ユーザーメッセージの色",
@@ -281,23 +565,11 @@
         "disabled": "無効",
         "hint": "無効にすると、メッセージが存在するセッションで新規作成を選択した際、確認ダイアログを表示せず直接新規セッションを作成します。"
       },
-      "detailedOutput": {
-        "label": "詳細な出力情報",
+      "sessionGitRepositoryMatching": {
+        "label": "Git リモートリポジトリでセッションを照合",
         "enabled": "有効",
         "disabled": "無効",
-        "hint": "有効にすると、利用可能な場合にメッセージ下部へターンの推定コストを表示し、入力 Token の概要内にキャッシュヒットを含めます。Token 消費量は常に表示されます。"
-      },
-      "askUserQuestionNotification": {
-        "label": "ユーザー質問通知",
-        "enabled": "有効",
-        "disabled": "無効",
-        "hint": "有効にすると、AI が質問した時にシステム通知を表示し、見逃しを防ぎます。無効の場合、通知は表示されません。"
-      },
-      "chatBarColor": {
-        "label": "Chat bar color",
-        "custom": "Custom",
-        "reset": "Reset",
-        "hint": "Applies to the chat header and status bar. Leave empty to follow the theme default."
+        "hint": "正規化したリモートホスト、オーナー、リポジトリが同じ他のディレクトリの Codex と Claude Code の履歴も表示します。Git 情報を取得できない場合は作業ディレクトリで照合します。"
       }
     },
     "providers": "プロバイダー管理",
@@ -314,6 +586,7 @@
       "manage": "モデル管理",
       "pricing": {
         "title": "料金（USD/100万トークン）",
+        "optionalLabel": "任意",
         "hint": "任意です。空欄の項目はそのトークン種別の既定レートを使用します。",
         "inputLabel": "入力",
         "outputLabel": "出力",
@@ -324,21 +597,20 @@
         "cacheWriteShort": "キャッシュ書き込み",
         "cacheReadShort": "キャッシュ読み取り",
         "invalidValue": "料金は0以上の数値で入力してください",
-        "defaultPricing": "既定料金を使用中",
-        "optionalLabel": "任意"
+        "defaultPricing": "既定料金を使用中"
+      },
+      "contextWindow": {
+        "label": "最大コンテキスト（Kトークン）",
+        "placeholder": "例: 500",
+        "hint": "任意。トークン数を千単位の整数で入力します（500 = 500,000トークン）。プラグインの使用量表示にのみ使用されます。",
+        "invalidValue": "最大コンテキストはK単位の正の整数で入力してください",
+        "summary": "コンテキスト: {{value}} トークン"
       },
       "configuredSectionTitle": "設定済みの Claude モデル",
       "configuredSectionDesc": "現在の Claude プロバイダーまたは settings.json のモデルは既にモデル選択リストに表示されています。ここでは料金のみ変更できます。",
       "configuredEditHint": "このモデルは現在の Claude プロバイダーまたは settings.json で管理されています。ここでは料金のみ変更できます。",
       "customSectionTitle": "カスタムモデル",
-      "editPricing": "料金を編集",
-      "contextWindow": {
-        "label": "Context window (K tokens)",
-        "placeholder": "e.g. 200 for 200K",
-        "hint": "Optional. Enter thousands of tokens (200 = 200,000). Codex only.",
-        "invalidValue": "Maximum context must be a positive integer in K units",
-        "summary": "Context: {{value}} tokens"
-      }
+      "editPricing": "料金を編集"
     },
     "dependencies": "SDK依存関係",
     "dependenciesDesc": "AI SDK依存関係のインストールと更新を管理",
@@ -348,8 +620,8 @@
       "installPolicyTip": "インストールに問題がある場合、エラーをターミナルCLI AIにコピーして解決できます",
       "claudeSdkName": "Claude Code SDK",
       "claudeSdkDescription": "Claude AI機能に必要です。Claude Code SDKと関連依存関係が含まれます。",
-      "codexSdkName": "Codex SDK",
-      "codexSdkDescription": "Codex AI機能に必要です。OpenAI Codex SDKが含まれます。",
+      "codexMigratedTitle": "Codex は「プロバイダー管理 → CLI」に移動しました",
+      "codexMigratedDesc": "Codex はここで SDK をインストールする必要がなくなり、お使いのマシンにインストール済みの Codex CLI（@openai/codex）を直接使います。チャットは公式の app-server 経由で実行されます。「プロバイダー管理 → CLI」で検出状態を確認してください。未インストールの場合はターミナルで npm install -g @openai/codex を実行し、そのページで Re-check を押してください。",
       "loading": "依存関係の状態を読み込み中...",
       "install": "インストール",
       "installing": "インストール中...",
@@ -365,22 +637,11 @@
       "uninstallSuccess": "{{name}}がアンインストールされました",
       "uninstallFailed": "アンインストール失敗: {{error}}",
       "updating": "更新中...",
-      "updateSuccess": "{{name}}が正常に更新されました"
+      "updateSuccess": "{{name}}が正常に更新されました",
+      "cliTransportBadge": "CLI · {{transport}}"
     },
     "usage": "使用統計",
     "usageDesc": "トークン消費量、コスト統計、使用傾向分析を表示",
-    "socialDocs": "公式ドキュメント",
-    "socialTitle": "フォローする",
-    "socialGithub": "GitHub リポジトリ — Star をお願いします！",
-    "socialX": "X（Twitter）@ZPeng31310",
-    "socialZhihu": "Zhihu @vscodeai",
-    "socialXiaohongshu": "Xiaohongshu（RED）",
-    "socialDouyin": "Douyin — ホバーしてスキャン",
-    "socialYoutube": "YouTube チャンネル",
-    "douyinQrAlt": "Douyin QRコード",
-    "douyinId": "Douyin ID: nengyongai",
-    "douyinCopied": "Douyin ID をクリップボードにコピーしました",
-    "douyinCopyFailed": "コピーに失敗しました。手動でコピーしてください。",
     "mcp": "MCPサーバー",
     "mcpDesc": "Model Context Protocolサーバーを設定および管理",
     "permissions": "権限",
@@ -400,7 +661,12 @@
         "providerUnavailable": "利用不可",
         "currentProviderAuto": "現在自動選択を使用中：{{provider}}",
         "currentProviderManual": "現在手動選択したプロバイダーを使用中：{{provider}}",
-        "currentProviderUnavailable": "選択したプロバイダーは現在利用できません：{{provider}}"
+        "currentProviderUnavailable": "選択したプロバイダーは現在利用できません：{{provider}}",
+        "modeLabel": "選択モード",
+        "modeAuto": "自動",
+        "modeManual": "手動",
+        "autoSummary": "現在のチャット CLI に追従 · 現在は {{provider}}",
+        "autoUnavailable": "利用可能な CLI がありません。手動に切り替えて選択してください。"
       },
       "prompt": {
         "label": "Additional Prompt",
@@ -449,16 +715,6 @@
           "importanceHint": "重要度が高いほど、自動補完で優先されます"
         },
         "timeAgo": {
-          "yearsAgo_one": "{{count}} year ago",
-          "yearsAgo_other": "{{count}} years ago",
-          "monthsAgo_one": "{{count}} month ago",
-          "monthsAgo_other": "{{count}} months ago",
-          "daysAgo_one": "{{count}} day ago",
-          "daysAgo_other": "{{count}} days ago",
-          "hoursAgo_one": "{{count}} hour ago",
-          "hoursAgo_other": "{{count}} hours ago",
-          "minutesAgo_one": "{{count}} minute ago",
-          "minutesAgo_other": "{{count}} minutes ago",
           "justNow": "たった今",
           "yearsAgo": "{{count}}年前",
           "monthsAgo": "{{count}}ヶ月前",
@@ -472,8 +728,7 @@
         "enabled": "有効",
         "disabled": "無効",
         "hint": "有効にすると、新しいセッションの最初の応答後に Haiku モデルで短いタイトルを自動生成します。無効の場合は最初のメッセージがタイトルとして使われます。"
-      },
-      "loadError": "設定の読み込みに失敗しました"
+      }
     },
     "codexFeatureUnavailable": "Codexではこの設定セクションは未対応です。Claude Codeに切り替えてください。",
     "sidebar": {
@@ -484,12 +739,56 @@
     "communityDesc": "下のQRコードをスキャンして、公式WeChatグループに参加し、最新ニュースと技術サポートを入手",
     "communityQrTip": "WeChatでスキャンしてコミュニティに参加",
     "communityQrAlt": "公式WeChatコミュニティQRコード",
+    "socialDocs": "公式ドキュメント",
+    "socialTitle": "フォローする",
+    "socialGithub": "GitHub リポジトリ — Star をお願いします！",
+    "socialX": "X（Twitter）@ZPeng31310",
+    "socialZhihu": "Zhihu @vscodeai",
+    "socialXiaohongshu": "Xiaohongshu（RED）",
+    "socialDouyin": "Douyin — ホバーしてスキャン",
+    "socialYoutube": "YouTube チャンネル",
+    "douyinQrAlt": "Douyin QRコード",
+    "douyinId": "Douyin ID: nengyongai",
+    "douyinCopied": "Douyin ID をクリップボードにコピーしました",
+    "douyinCopyFailed": "コピーに失敗しました。手動でコピーしてください。",
     "sponsor": "Sponsor",
     "sponsorDesc": "If this project helps you, consider sponsoring to support ongoing maintenance!",
     "alipay": "Alipay",
     "wechatPay": "WeChat Pay",
     "paypal": "PayPal",
     "provider": {
+      "backup": {
+        "exportInvalidConfig": "エクスポート失敗：保存済みプロバイダー設定の検証に失敗しました。バックアップファイルは作成されていません。",
+        "errorProvider": "保存済みプロバイダーの {{index}} 件目を確認してください（ローカル設定と CLI ログイン項目を除く）。",
+        "errorField": "フィールド：{{field}}。",
+        "import": "インポート",
+        "export": "エクスポート",
+        "importFile": "CC GUI バックアップからインポート",
+        "importTitle": "{{engine}} プロバイダーをインポート",
+        "exportTitle": "{{engine}} プロバイダーをエクスポート",
+        "scope": "このタブに保存されたプロバイダー設定（キーを含む）のみを転送します。ローカル CLI のログイン状態や有効化状態は含みません。",
+        "mergeHint": "信頼できるファイルのみインポートしてください。同じ設定はスキップし、異なる設定は追加します。上書きや自動有効化はしません。名前、メモ、ID、作成日時は重複判定に使用しません。",
+        "selectFile": "設定ファイルを選択",
+        "passwordOptional": "エクスポート用パスワード（任意）",
+        "passwordRequired": "ファイルのパスワードを入力",
+        "confirmPassword": "パスワードを再入力",
+        "plaintextWarning": "確認：パスワードなしでは API キーが平文で出力されます。ファイルを安全に保管してください。",
+        "passwordHint": "8 文字以上の長く固有のパスワードを推奨します。紛失したパスワードは復元できません。",
+        "passwordShort": "パスワードは 8 文字以上必要です。",
+        "passwordMismatch": "パスワードが一致しません。",
+        "working": "処理中です。お待ちください…",
+        "importSuccess": "インポート完了：{{imported}} 件追加、重複 {{skipped}} 件をスキップしました。",
+        "exportSuccess": "設定をエクスポートしました。",
+        "exportPartial": "{{exported}} 件のプロバイダーをエクスポートしました。検証に失敗した保存済みプロバイダー {{skipped}} 件をスキップしました：{{positions}}（番号はローカル設定と CLI ログイン項目を除く）。",
+        "invalidFile": "ファイル形式、バージョンまたは設定が無効です。インポートしていません。",
+        "wrongEngine": "ファイルとタブの種類が異なります。対応する Claude Code / Codex タブを選択してください。",
+        "tooLarge": "ファイルまたは設定が大きすぎます（最大 8 MiB、2000 プロバイダー）。",
+        "empty": "処理できるプロバイダー設定がありません。",
+        "wrongPassword": "パスワードが違うか、暗号化ファイルが破損しています。インポートしていません。",
+        "failed": "操作に失敗しました。ファイルの権限と設定を確認して再試行してください。",
+        "busy": "別のインポート／エクスポートを実行中です。後で再試行してください。",
+        "timeout": "結果の待機がタイムアウトしました。処理中の可能性があります。再試行前に一覧または出力ファイルを確認してください。"
+      },
       "currentConfig": "現在のClaudeCode設定",
       "loading": "読み込み中...",
       "noConfig": "設定なし",
@@ -571,7 +870,7 @@
             "proxyConfigCodeLabel": "~/.claude/settings.json",
             "proxyConfigCode": "{\n  \"env\": {\n    \"HTTP_PROXY\": \"http://127.0.0.1:7897\",\n    \"HTTPS_PROXY\": \"http://127.0.0.1:7897\"\n  }\n}",
             "issuePrefix": "それでも解決しない場合は、GitHub に問題を報告してください：",
-            "issueUrl": "https://github.com/zhukunpenglinyutong/vscode-cc-gui/issues"
+            "issueUrl": "https://github.com/zhukunpenglinyutong/idea-claude-code-gui/issues"
           },
           "codex": {
             "title": "Codex サブスクリプションアカウントのセットアップ",
@@ -585,7 +884,7 @@
             "proxyConfigCodeLabel": "",
             "proxyConfigCode": "",
             "issuePrefix": "それでも解決しない場合は、GitHub に問題を報告してください：",
-            "issueUrl": "https://github.com/zhukunpenglinyutong/vscode-cc-gui/issues"
+            "issueUrl": "https://github.com/zhukunpenglinyutong/idea-claude-code-gui/issues"
           }
         }
       },
@@ -622,6 +921,8 @@
         "modelMapping": "モデルマッピング (JSON環境に注入されます)",
         "mainModel": "メインモデル",
         "mainModelPlaceholder": "例: claude-sonnet-4-6",
+        "fableModel": "Fableデフォルトモデル",
+        "fableModelPlaceholder": "例: claude-fable-5",
         "haikuModel": "Haikuデフォルトモデル",
         "haikuModelPlaceholder": "例: claude-haiku-4-5",
         "sonnetModel": "Sonnetデフォルトモデル",
@@ -643,27 +944,24 @@
         "visualView": "ビジュアル",
         "formatJson": "フォーマット",
         "invalidJson": "無効なJSON形式です。コードビューに切り替えて修正してください",
-        "presetGroup": "クイックプリセット",
-        "fableModel": "Fable デフォルトモデル",
-        "fableModelPlaceholder": "例: claude-fable-5"
+        "presetGroup": "クイックプリセット"
       },
       "presets": {
         "custom": "カスタム",
         "zhipu": "Zhipu GLM",
-        "kimi": "Kimi K2",
+        "kimi": "Kimi",
+        "kimiCoding": "Kimi Coding",
         "deepseek": "DeepSeek",
         "minimax": "MiniMax",
         "xiaomi": "Xiaomi MiMo",
         "xiaomiPlan": "Xiaomi MiMo Plan",
         "qwen": "Alibaba Qwen",
-        "openrouter": "OpenRouter",
-        "kimiCoding": "Kimi Coding",
         "bailian": "Bailian",
         "bailianCoding": "Bailian Coding",
         "longcat": "LongCat",
-        "opencodeGo": "OpenCode Go"
-      },
-      "disabled": "無効"
+        "opencodeGo": "OpenCode Go",
+        "openrouter": "OpenRouter"
+      }
     },
     "comingSoon": "近日公開予定...",
     "permissionsComingSoon": "権限設定は近日公開予定...",
@@ -680,6 +978,9 @@
         "editTitle": "Edit Provider: {{name}}",
         "addDescription": "Configure new Codex provider, will be written to ~/.codex/ directory",
         "editDescription": "Changes will be applied immediately to ~/.codex/ directory",
+        "officialPreset": "OpenAI Official Direct",
+        "officialSectionHint": "Use your manually entered OPENAI_API_KEY with the official endpoint https://api.openai.com/v1.",
+        "presetHint": "These presets include only third-party or proxy endpoints that match the Claude Code provider set.",
         "providerName": "Provider Name",
         "providerNamePlaceholder": "e.g., Codex Official",
         "configJson": "Config",
@@ -720,40 +1021,36 @@
         "envKeyInvalid": "Invalid key name (must start with letter/underscore, alphanumeric only)",
         "envKeyProtected": "Cannot set built-in variable: {{key}}",
         "envKeyDuplicate": "Duplicate key: {{key}}",
-        "envValueTooLong": "値が長すぎます（最大 {{max}} 文字）",
-        "officialPreset": "OpenAI 公式直結",
-        "officialSectionHint": "手動で入力した認証情報を使い、公式エンドポイント https://api.openai.com に直接接続します。",
-        "presetHint": "これらのプリセットは、OpenAI 公式 API ではなくサードパーティまたはプロキシのエンドポイントにリクエストをルーティングします。",
-        "noEnvVars": "環境変数が設定されていません"
+        "envValueTooLong": "値が長すぎます（最大 {{max}} 文字）"
       }
     },
     "agent": {
-      "title": "エージェント",
+      "title": "プロンプト",
       "create": "作成",
-      "createAgent": "エージェントを作成",
-      "createAgentHint": "クリックしてエージェント設定ページに移動して作成",
-      "customAgents": "カスタムエージェント",
-      "noAgents": "カスタムエージェントなし",
-      "noAgentsDropdown": "エージェントなし",
+      "createAgent": "プロンプトを作成",
+      "createAgentHint": "クリックしてプロンプト設定ページに移動して作成",
+      "customAgents": "カスタムプロンプト",
+      "noAgents": "カスタムプロンプトなし",
+      "noAgentsDropdown": "プロンプトなし",
       "loadFailed": "読み込み失敗",
       "loading": "読み込み中...",
       "menu": "メニュー",
-      "addSuccess": "エージェントが正常に作成されました",
-      "updateSuccess": "エージェントが正常に更新されました",
-      "deleteSuccess": "エージェントが正常に削除されました",
+      "addSuccess": "プロンプトが正常に作成されました",
+      "updateSuccess": "プロンプトが正常に更新されました",
+      "deleteSuccess": "プロンプトが正常に削除されました",
       "operationSuccess": "操作成功",
       "operationFailed": "操作失敗",
       "deleteConfirmTitle": "削除を確認",
-      "deleteConfirmMessage": "エージェント\"{{name}}\"を削除してもよろしいですか? この操作は元に戻せません。",
-      "clearAgent": "選択したエージェントをクリア",
+      "deleteConfirmMessage": "プロンプト\"{{name}}\"を削除してもよろしいですか? この操作は元に戻せません。",
+      "clearAgent": "選択したプロンプトをクリア",
       "dialog": {
-        "addTitle": "エージェントを作成",
-        "editTitle": "エージェントを編集",
+        "addTitle": "プロンプトを作成",
+        "editTitle": "プロンプトを編集",
         "name": "名前",
-        "namePlaceholder": "エージェント名を入力",
-        "nameRequired": "エージェント名を入力してください",
+        "namePlaceholder": "プロンプト名を入力",
+        "nameRequired": "プロンプト名を入力してください",
         "prompt": "プロンプト",
-        "promptPlaceholder": "エージェントの役割、トーン、ワークフロー、ツールの設定、ルールを入力してください。(オプション)",
+        "promptPlaceholder": "プロンプトの役割、トーン、ワークフロー、ツールの設定、ルールを入力してください。(オプション)",
         "promptHint": "プロンプトは会話の開始時にシステム指示としてAIに送信されます",
         "confirmAdd": "作成",
         "saveChanges": "保存"
@@ -793,9 +1090,51 @@
         "saveChanges": "Save"
       }
     },
-    "configure": "設定",
+    "gemini": {
+      "idleReapLabel": "無応答のターンを自動停止",
+      "idleReapHelp": "指定した分数出力のない Gemini ターンを終了します。通常は CLI が対話プロンプトで止まっているか、バックエンドが停止しています。0 で自動停止を無効にします。",
+      "idleReapDisabled": "無効"
+    },
     "cli": {
-      "hint": "These CLIs must be installed and configured in your system terminal. The plugin only detects installation status and version — it will never install them for you. Confirm each CLI works in the terminal before coming back here to use it.",
+      "hint": "CLI の導入と設定はターミナルで行ってください。Homebrew 版 Codex はワンクリックで更新できます。",
+      "update": {
+        "auto": "チャットで更新を通知（6 時間ごとに確認）",
+        "check": "更新を確認",
+        "available": "CLI の更新があります",
+        "how": "方法を見る",
+        "skip": "このバージョンをスキップ",
+        "later": "24 時間後に再通知",
+        "current": "v{{version}} より新しい安定版はありません",
+        "failed": "更新を確認できません。後でもう一度お試しください。",
+        "guide": "バージョン情報は npm から取得します。他の配布元では公開が遅れる場合があります。タスク完了後、元のインストール方法でターミナルから更新してください。",
+        "newRelease": "{{name}} の更新があります",
+        "now": "今すぐ更新",
+        "after": "回答後に更新",
+        "cancelQueue": "予約を解除",
+        "more": "その他の更新オプション",
+        "details": "更新の詳細",
+        "disable": "更新通知をオフにする",
+        "settings": "CLI 設定",
+        "restore": "通知を再開",
+        "queued": "更新を予約しました",
+        "wait": "回答終了後に開始します",
+        "checking": "{{name}} を確認中",
+        "installing": "{{name}} をインストール中",
+        "steps": {
+          "checking": "インストール元とバージョンを確認",
+          "installing": "Codex CLI をダウンロードしてインストール",
+          "verifying": "新しいバージョンを検証"
+        },
+        "updateFailed": "Homebrew の更新が完了しませんでした。再試行するか、詳細をご確認ください。",
+        "verifying": "{{name}} を検証中",
+        "updated": "{{name}} を更新しました",
+        "nextLaunch": "v{{version}} · 次回 CLI 起動時に有効",
+        "installFailed": "{{name}} の更新に失敗",
+        "busy": "Codex の処理後に再試行してください",
+        "changed": "インストール状態が変わりました。再確認してください",
+        "verifyFailed": "新しいバージョンを確認できません。再試行するか詳細をご覧ください。",
+        "brewGuide": "Homebrew で更新します。会話と下書きは保持され、次回 CLI 起動時に新しいバージョンが有効になります。"
+      },
       "refresh": "Re-check",
       "retry": "Retry",
       "loading": "Checking CLI installation status…",
@@ -805,11 +1144,23 @@
         "notInstalled": "Not installed"
       },
       "viewInstallGuide": "Install guide",
-      "howToInstall": "View install guide",
+      "howToInstall": "Install guide",
       "copy": "Copy",
       "copied": "Copied to clipboard",
       "copyFailed": "Failed to copy",
       "tools": {
+        "codex": {
+          "name": "Codex CLI",
+          "description": "インストール済みの Codex CLI を検出します。バージョン確認はアカウント設定を読み取らず、チャットは app-server を使用します。"
+        },
+        "minimax": {
+          "name": "MiniMax Code",
+          "description": "MiniMax ターミナルコーディングエージェント。Node.js 22.19+ / 24+（23 は不可）が必要。コマンド: minimax / mcode"
+        },
+        "zcode": {
+          "name": "ZCode",
+          "description": "GLM モデルを搭載した Zhipu ZCode デスクトップコーディングアプリ"
+        },
         "grok": {
           "name": "Grok CLI",
           "description": "xAI Grok terminal coding agent"
@@ -824,19 +1175,15 @@
         },
         "pi": {
           "name": "PI CLI",
-          "description": "Minimal terminal coding agent with multi-provider model support"
+          "description": "マルチプロバイダーのモデルに対応したミニマルなターミナルコーディングエージェント"
         },
         "omp": {
           "name": "OMP CLI",
           "description": "マルチプロバイダーのモデルに対応した Oh My Pi ターミナルコーディングエージェント"
         },
-        "minimax": {
-          "name": "MiniMax Code",
-          "description": "MiniMax ターミナルコーディングエージェント。Node.js 22.19+ / 24+（23 は不可）が必要。コマンド: minimax / mcode"
-        },
-        "zcode": {
-          "name": "ZCode",
-          "description": "GLM モデルを搭載した Zhipu ZCode デスクトップコーディングアプリ"
+        "gemini": {
+          "name": "Antigravity CLI",
+          "description": "Google Antigravity ターミナルコーディングエージェント (agy)"
         }
       },
       "installDialog": {
@@ -851,17 +1198,174 @@
         "altCommand": "Alternative install method",
         "openDocs": "Open official docs"
       },
-      "listTitle": "Local CLI tools",
-      "summary": "{{installed}} / {{total}} installed",
-      "moreComingSoon": "More coming soon",
-      "copyPath": "Copy path",
+      "listTitle": "ローカル CLI ツール",
+      "summary": "{{installed}} / {{total}} インストール済み",
+      "moreComingSoon": "今後さらに対応予定",
+      "copyPath": "パスをコピー",
       "visibility": {
         "hide": "プロバイダー切り替えメニューに表示しない",
         "show": "プロバイダー切り替えメニューに表示する"
       }
+    },
+    "permissionsPanel": {
+      "codexSandboxTitle": "Codex Sandbox Mode",
+      "codexSandboxDesc": "Codex の既定値は danger-full-access です。現在のユーザーの権限でコマンドを実行し、ワークスペース外のファイルも読み書きできます。書き込みを制限するには workspace-write または読み取り専用を選択してください。",
+      "workspaceWriteTitle": "workspace-write",
+      "workspaceWriteDesc": "Read/write is limited to the workspace. System-level operations are restricted for safety.",
+      "fullAccessTitle": "danger-full-access",
+      "fullAccessDesc": "Allows higher system access, suitable for commands like adb or docker that require extra permissions.",
+      "hint": "This setting only affects Codex process sandboxing and does not change Claude Code permission behavior.",
+      "desired": "Desired: {{mode}}",
+      "effective": "Effective: {{mode}}",
+      "conflict": "Native policy rejected the requested access range.",
+      "source": "Source: {{source}}",
+      "readOnlyTitle": "Read only",
+      "readOnlyDesc": "Inspect files without writing to the workspace.",
+      "suggestModeReadOnlyHint": "提案モードでは読み取り専用の権限を使用し、ファイルの編集前に承認を求めます。モードを切り替えると、保存したサンドボックス設定（{{mode}}）が変わることがあります。"
+    },
+    "hooks": {
+      "title": "Hooks",
+      "description": "Codex と Claude Code のフックを確認し、安全に編集します。",
+      "refresh": "更新",
+      "provider": "プロバイダー",
+      "scope": "範囲",
+      "all": "すべて",
+      "allProviders": "すべてのプロバイダー",
+      "allScopes": "すべての範囲",
+      "global": "ユーザー",
+      "project": "プロジェクト",
+      "projectLocal": "プロジェクト（ローカル上書き）",
+      "search": "Hooks を検索",
+      "searchPlaceholder": "イベント、コマンド、パスを検索",
+      "noMatches": "条件に一致する Hook はありません。",
+      "toggleUnavailable": "実行時の動作が確認されるまで個別の切り替えは使えません。",
+      "enabled": "有効",
+      "disabled": "無効",
+      "enable": "Hook を有効にする",
+      "disable": "Hook を無効にする",
+      "managedToggleHint": "CC GUI が管理する切り替えです。元の設定を保持し復元できます。",
+      "nativeToggleHint": "Codex のユーザー設定を変更します。実行には信頼、機能設定、ポリシーも適用されます。",
+      "toggleFailed": "Hook の切り替えに失敗しました",
+      "loading": "Hook の場所を検索中…",
+      "empty": "Hook が見つかりませんでした。",
+      "valid": "形式を認識しました",
+      "validationWarning": "確認が必要",
+      "matcher": "マッチャー",
+      "noCommand": "コマンドなし",
+      "readOnly": "読み取り専用",
+      "viewSource": "ソースを表示",
+      "editSource": "ソースを編集",
+      "sourcePreview": "Hook ソースのプレビュー",
+      "sourceTab": "ソース",
+      "detailsTab": "詳細",
+      "viewMode": "Hook の表示",
+      "loadingSource": "ソースを読み込み中…",
+      "sourceEditor": "Hook ソースエディター",
+      "affectedFile": "対象ファイル",
+      "backupDirectory": "バックアップ先",
+      "latestBackup": "この編集セッションの直前のバックアップを復元",
+      "lastModified": "最終更新",
+      "event": "イベント",
+      "format": "形式",
+      "revision": "リビジョン",
+      "command": "コマンド",
+      "validationIssues": "検証の問題",
+      "providerFields": "プロバイダー固有の項目",
+      "noProviderFields": "固有の項目はありません",
+      "none": "なし",
+      "reviewChanges": "変更を確認",
+      "hideChanges": "差分を隠す",
+      "noChanges": "保存する変更はありません",
+      "technicalInfo": "技術情報",
+      "moreActions": "その他の操作",
+      "conflictTitle": "ソースが外部で変更されました",
+      "conflictDescription": "外部の内容を再読み込みするか、下書きを保持して最新のリビジョンに同期してください。",
+      "reloadExternal": "外部の内容を再読み込み",
+      "keepDraft": "下書きを保持して同期",
+      "discardDraft": "下書きを破棄",
+      "discardChangesTitle": "未保存の変更を破棄しますか？",
+      "discardChangesMessage": "変更は保存されていません。閉じると復元できません。",
+      "backupOnSave": "保存前にバックアップを作成します",
+      "save": "保存",
+      "saving": "保存中…",
+      "restore": "この編集セッションの直前のバックアップを復元",
+      "saveFailed": "保存に失敗しました",
+      "sourceLoadFailed": "ソースの再読み込みに失敗しました",
+      "noPreview": "プレビューはありません。",
+      "sourceNotice": "{{count}} 件のソースは確認が必要です。該当項目の操作は制限されています。",
+      "sharedProjectWarning": "プロジェクト設定はコミットされ他の利用者に影響する場合があります。共有前に差分を確認してください。",
+      "bridgeUnavailable": "IDE への接続がありません。設定画面を開き直してください。",
+      "sourceTimeout": "読み込みがタイムアウトしました。編集前に再読み込みしてください。",
+      "mutationTimeout": "確認がタイムアウトしました。保存済みの場合があるため再試行前に更新してください。",
+      "mutationConfirmedLate": "遅れた保存確認を受信しました。下書きは保持しました。ソースを再読み込みしてください。",
+      "issues": {
+        "COMMAND_MISSING": "コマンドがありません",
+        "TYPE_MISSING": "種類がありません",
+        "HOOKS_NOT_OBJECT": "hooks はオブジェクトである必要があります",
+        "SETTINGS_NOT_OBJECT": "設定はオブジェクトである必要があります",
+        "INVALID_JSON": "無効な JSON",
+        "HOOK_ENTRY_NOT_OBJECT": "Hook はオブジェクトである必要があります",
+        "INVALID_TOML": "無効な TOML",
+        "CODEX_HOOKS_NOT_TABLE": "Codex hooks はテーブルが必要です",
+        "CODEX_HOOK_EVENT_NOT_ARRAY": "Hook イベントには配列が必要です",
+        "CODEX_HOOK_ENTRY_NOT_TABLE": "Hook エントリにはテーブルが必要です",
+        "CODEX_ENABLED_INVALID": "有効設定が無効です",
+        "CODEX_MATCHER_INVALID": "マッチャーが無効です",
+        "CODEX_COMMANDS_INVALID": "有効なコマンドまたは MCP ツールがありません",
+        "CODEX_HOOKS_FEATURE_DISABLED": "Hooks 機能が無効です",
+        "READ_FAILED": "読み込みに失敗しました",
+        "CODEX_EVENT_UNSUPPORTED": "確認済み形式で非対応のイベントです",
+        "CODEX_HANDLER_UNSUPPORTED": "確認済み形式で非対応の処理種類です",
+        "CODEX_HOOK_FILE_FIELDS_INVALID": "Hook ファイルの項目が無効です",
+        "CODEX_STATE_INLINE_UNSUPPORTED": "インライン状態は安全に編集できません。状態テーブルを使用してください。",
+        "LINKED_SOURCE_READ_ONLY": "リンクファイルは読み取り専用です。元のファイルを直接編集してください。",
+        "HOOK_SOURCE_UNAVAILABLE": "ソースファイルを利用できません。"
+      },
+      "sharedToggleTitle": "共有プロジェクト設定の変更を確認",
+      "sharedToggleMessage": "共有の .claude/settings.json を変更します。他の共同作業者に影響する場合があります。無効化したフックの復元情報はこの端末だけに保存されます。",
+      "confirmSharedToggle": "共有設定を変更",
+      "sensitiveSourceWarning": "認証情報などの機密設定が含まれる場合があります。編集する準備ができてから表示してください。",
+      "revealSource": "設定を表示",
+      "errors": {
+        "HOOK_SHARED_CONFIRMATION_REQUIRED": "共有プロジェクト設定の変更を先に確認してください。",
+        "HOOK_CATALOG_TIMEOUT": "フックの更新がタイムアウトしました。他のフックを変更する前に更新してください。",
+        "HOOK_REVISION_CONFLICT": "このページの外でファイルが変更されました。更新してから再試行してください。",
+        "HOOK_RESTORE_CONFLICT": "復元できません。ファイル内のこのイベントがリストではなくなっています。ファイルを修正してから再試行してください。",
+        "HOOK_TOGGLE_LOCKED": "このファイルには別の変更が進行中です。しばらくしてから再試行してください。",
+        "HOOK_TOGGLE_LOCK_FAILED": "この変更のためにファイルをロックできませんでした。",
+        "HOOK_FILE_LOCKED": "このファイルには別の変更が進行中です。しばらくしてから再試行してください。",
+        "HOOK_NOT_FOUND": "この Hook はファイルにもうありません。一覧を更新してください。",
+        "HOOK_NOT_DISABLED": "この Hook は無効になっていません。一覧を更新してください。",
+        "HOOK_ALREADY_DISABLED": "この Hook はすでに無効です。一覧を更新してください。",
+        "HOOK_STATE_WRITE_FAILED": "無効化の記録を保存できませんでした。ファイルの変更は可能な範囲で元に戻しました。",
+        "HOOK_TOGGLE_FAILED": "この Hook を変更できませんでした。",
+        "INVALID_HOOK_PATH": "このファイルはここでは変更できません。リンクファイルや既知の場所以外のファイルは読み取り専用です。",
+        "INVALID_BACKUP_PATH": "バックアップファイルを利用できません。",
+        "SOURCE_TOO_LARGE": "ファイルが 128 KB を超えているため、ここでは編集できません。",
+        "INVALID_REQUEST": "リクエストが無効です。ページを更新して再試行してください。",
+        "WRITE_FAILED": "ファイルを保存できませんでした。",
+        "RESTORE_FAILED": "バックアップを復元できませんでした。",
+        "UNSUPPORTED_HOOK_PROVIDER": "この種類の Hook はここでは変更できません。",
+        "UNKNOWN_ERROR": "不明なエラーです。"
+      }
     }
   },
   "history": {
+    "today": "今日",
+    "yesterday": "昨日",
+    "lastWeek": "過去7日間",
+    "lastMonth": "過去30日間",
+    "older": "それ以前",
+    "all": "すべて",
+    "favorites": "お気に入り",
+    "recent": "更新順",
+    "messages": "メッセージ数順",
+    "size": "サイズ順",
+    "filterType": "セッションの種類で絞り込む",
+    "sortGroup": "グループ内で並べ替え",
+    "current": "現在",
+    "moreActions": "その他の操作",
+    "copyId": "セッション ID をコピー",
     "title": "履歴",
     "sessionDeleted": "セッションが削除されました",
     "confirmDelete": "削除を確認",
@@ -887,10 +1391,12 @@
     "loading": "履歴を読み込み中...",
     "loadFailed": "読み込み失敗",
     "noSessions": "履歴セッションなし",
-    "noSessionsDesc": "現在のプロジェクトにClaudeセッション記録が見つかりません",
+    "noSessionsDesc": "現在のプロジェクトにセッション記録が見つかりません",
     "totalSessions": "{{count}}セッション · {{total}}メッセージ",
+    "totalSessionsOnly": "{{count}}セッション",
     "messageCount": "{{count}}メッセージ",
-    "searchPlaceholder": "セッションタイトルを検索...",
+    "messageCountUnknown": "メッセージ数未集計",
+    "searchPlaceholder": "タイトルまたは ID で検索",
     "noSearchResults": "一致するセッションが見つかりません",
     "tryOtherKeywords": "他の検索キーワードを試してください",
     "deepSearchTooltip": "Deep Search (clear cache and reload)",
@@ -899,6 +1405,16 @@
     "cancelEditButton": "キャンセル",
     "titleTooLong": "タイトルが長すぎます(最大50文字)",
     "titleUpdated": "タイトルが更新されました",
+    "regenerateTitle": "会話内容からタイトルを再生成",
+    "titleRegenerated": "タイトルを再生成しました",
+    "titleRegenerateFailed": {
+      "generic": "タイトルの再生成に失敗しました",
+      "emptySession": "タイトル生成に使える会話内容がありません",
+      "disabled": "設定でAIタイトル生成が無効になっています",
+      "sessionNotFound": "セッション記録ファイルが見つかりません",
+      "generationFailed": "タイトル生成に失敗しました。後でもう一度お試しください",
+      "customTitle": "このセッションには手動のタイトルが設定されているため、AIタイトルより優先されます"
+    },
     "copySessionId": "CLI resume用にセッションIDをコピー",
     "sessionIdCopied": "セッションIDをコピーしました",
     "copyFailed": "コピーに失敗しました",
@@ -935,9 +1451,23 @@
       "sdk-cli": "このセッションはSDK経由でプラグインによって作成されており、CLIではデフォルトで表示されません。ターミナルCLIの/resumeリストに表示するには「CLIに変換」をクリックしてください",
       "claude-vscode": "このセッションはVS Code拡張機能によって作成されており、CLIではデフォルトで表示されません。ターミナルCLIの/resumeリストに表示するには「CLIに変換」をクリックしてください",
       "remote": "このセッションはリモートのClaude Codeインスタンスによって作成されました"
-    }
+    },
+    "loadMore": "Load more",
+    "sessionInUse": "使用中のセッションは削除できません。",
+    "deleteFailed": "セッションを削除できませんでした。もう一度お試しください。",
+    "confirmDirectoryTitle": "別のディレクトリでセッションを開きますか？",
+    "confirmDirectoryMessage": "コマンドとファイルの変更は下記のディレクトリで実行されます。",
+    "executionDirectory": "実行ディレクトリ"
   },
   "permission": {
+    "waiting": {
+      "question": "回答待ち",
+      "permission": "権限の確認待ち",
+      "plan": "計画の承認待ち",
+      "queued": "待機中: {{count}}"
+    },
+    "timedOut": "タイムアウト",
+    "allowSession": "このセッションで許可",
     "dialogTitle": "権限リクエスト",
     "allow": "1回のみ許可",
     "allowAlways": "常に許可",
@@ -958,10 +1488,29 @@
       "readDirectory": "ディレクトリを読み取る",
       "timeoutWarning": "お早めにご回答ください。ダイアログは {{seconds}} 秒後に自動的に閉じます"
     },
-    "timeoutWarning": "お早めにご回答ください。ダイアログは {{seconds}} 秒後に自動的に閉じます"
+    "userCancelled": "Permission request cancelled",
+    "previewUnavailable": "Native file preview is unavailable. You can deny or cancel this request.",
+    "requestedPermissions": "Requested native permissions",
+    "allowWithRule": "Allow with this command rule",
+    "allowWithNetworkRule": "Allow with this network rule",
+    "codexDeliveryRetry": "Codex があなたの選択を受け取れませんでした（{{error}}）。もう一度選択してください。",
+    "codexDeliveryFailed": "Codex があなたの選択を受け取れませんでした（{{error}}）。会話が進まない場合は、停止してからもう一度送信してください。",
+    "codexDeliveryUnconfirmed": "Codex はまだあなたの選択の受け取りを確認していません（{{error}}）。選択はまだ反映される可能性があるため、もう一度回答しないでください。会話が進まない場合は、停止してからもう一度送信してください。"
+  },
+  "modelConfig": {
+    "approvals": "承認",
+    "ultracode": {
+      "label": "Ultracode",
+      "description": "タスクを自動委任する Claude のネイティブワークフロー。選択した推論強度を保持します。"
+    },
+    "geminiSandbox": {
+      "label": "サンドボックス",
+      "description": "Gemini CLI コマンドをターミナルサンドボックス（--sandbox）内で実行します。次のターンから適用されます。"
+    }
   },
   "askUserQuestion": {
-    "title": "AIからの質問があります",
+    "ompTitle": "OMP からいくつか質問があります",
+    "title": "Claudeからの質問があります",
     "progress": "質問 {{current}} / {{total}}",
     "multiSelectHint": "複数のオプションを選択できます",
     "cancel": "キャンセル",
@@ -974,14 +1523,20 @@
     "timeoutWarning": "お早めにご回答ください。ダイアログは {{seconds}} 秒後に自動的に閉じます",
     "expand": "展開",
     "collapse": "折りたたむ",
-    "clickToAnswer": "クリックして回答"
+    "clickToAnswer": "クリックして回答",
+    "recordTitle": "Codex からの質問",
+    "recordAnswer": "あなたの回答",
+    "recordSkipped": "スキップ（回答せずに閉じました）",
+    "answerNotSent": "別のチャットが開かれているため、Codex の質問への回答は送信されませんでした。元のチャットに戻って、もう一度回答を送信してください。"
   },
   "planApproval": {
+    "sendFeedback": "修正内容を送信",
+    "revise": "修正を依頼",
     "title": "Plan Ready for Approval",
-    "subtitle": "AI has finished planning and is ready to execute.",
+    "subtitle": "Claude has finished planning and is ready to execute.",
     "requestedPermissions": "Requested Permissions",
     "executionMode": "Execution Mode",
-    "executionModeDescription": "Select how AI should execute the plan:",
+    "executionModeDescription": "Select how Claude should execute the plan:",
     "approve": "Approve & Execute",
     "reject": "Reject",
     "toApprove": "to approve",
@@ -1007,7 +1562,11 @@
     "invalidJsonConfig": "無効なJSON設定形式",
     "providerAdded": "プロバイダーを追加しました",
     "providerUpdated": "プロバイダーを更新しました",
-    "providerDeleted": "プロバイダーを削除しました"
+    "providerDeleted": "プロバイダーを削除しました",
+    "codexSettingsDispatchFailed": "Codex の設定を IDE に送信できません。チャットを開き直して、もう一度お試しください。",
+    "codexSettingsRuntimeInactive": "Codex の実行環境が無効です。チャットを開き直して、もう一度お試しください。",
+    "codexSettingsServiceUnavailable": "Codex サービスを利用できません。チャットを開き直して、もう一度お試しください。",
+    "codexSettingsUpdateFailed": "Codex の設定を確認できませんでした。チャットを開き直して、もう一度お試しください。"
   },
   "config": {
     "clickToCopy": "クリックしてコピー",
@@ -1019,6 +1578,39 @@
       "loading": "プロバイダーを読み込み中...",
       "empty": "利用可能なプロバイダーがありません",
       "switched": "{{provider}} に切り替えました"
+    },
+    "antigravityQuota": {
+      "title": "Antigravity の利用枠",
+      "cliMissing": "利用枠を確認するには Antigravity CLI（agy）をインストールしてください。",
+      "cliOutdated": "Antigravity CLI {{version}} 以降が必要です。agy update を実行してください。",
+      "noQuota": "利用枠が取得できませんでした。agy にログイン中のアカウントを確認してください。",
+      "timeout": "利用枠の取得がタイムアウトしました。このパネルを開き直してください。",
+      "queryFailed": "利用枠の取得に失敗しました。このパネルを開き直してください。",
+      "buckets": {
+        "gemini-5h": "Gemini · 5 時間",
+        "gemini-weekly": "Gemini · 週間",
+        "gemini-argon-wtu-weekly": "Gemini Argon · 週間",
+        "3p-5h": "Claude と GPT · 5 時間",
+        "3p-weekly": "Claude と GPT · 週間"
+      }
+    },
+    "providerQuota": {
+      "loading": "クォータを読み込み中...",
+      "unavailable": "クォータを利用できません",
+      "lastUpdated": "{{value}} に更新",
+      "windowRemainingPercent": "残り {{percent}}%",
+      "windowRemainingPercentWithReset": "残り {{percent}}% · {{value}} にリセット",
+      "windowUsedOnly": "使用済み {{used}}",
+      "windowUnavailable": "利用不可"
+    },
+    "codexQuota": {
+      "title": "Codex クォータ",
+      "fiveHour": "5時間の使用量",
+      "weekly": "週間使用量",
+      "monthly": "月間使用量",
+      "periodUsage": "{{period}}の使用量",
+      "reset": "クォータがリセットされました。次の Codex リクエストの後にメニューを開き直すと、最新の使用量を確認できます。",
+      "apiKeyMode": "API キーモードではサブスクリプションのクォータはありません"
     },
     "nodeProcesses": {
       "title": "Node プロセス管理",
@@ -1063,23 +1655,119 @@
   "markdown": {
     "copyCode": "コードをコピー",
     "copyMessage": "メッセージをコピー",
-    "copySuccess": "コピーされました!"
+    "copySuccess": "コピーされました!",
+    "quoteMessage": "メッセージを引用",
+    "quoteSuccess": "引用しました!"
+  },
+  "contextMenu": {
+    "cut": "切り取り",
+    "copy": "コピー",
+    "paste": "貼り付け",
+    "newline": "改行を挿入",
+    "quote": "引用",
+    "copyLink": "リンクアドレスをコピー"
   },
   "usage": {
-    "checkingLabel": "tokentracker-cli を確認しています…",
-    "installingLabel": "tokentracker-cli をインストールしています…",
-    "installingDesc": "少し時間がかかる場合があります。インストール後、アプリが再検出してローカルサーバーを起動します。",
-    "startingLabel": "tokentracker サーバーを起動しています…",
-    "guideTitle": "使用統計を見るには tokentracker-cli をインストール",
-    "guideDesc": "使用統計は tokentracker-cli が提供します。ローカルサーバーを起動し、各 AI ツールのトークン使用量を集約してダッシュボードに表示します。",
-    "guideInstallLabel": "インストールコマンド",
-    "guideCopy": "コピー",
-    "guideCopied": "コピーしました",
-    "guideInstallNow": "今すぐインストール",
-    "guideNoteHooks": "初回起動時、tokentracker サーバーはインストール済みの AI ツールに hooks を書き込みます（これがデータ収集の仕組みです）。",
-    "guideNoteTelemetry": "本アプリでは匿名テレメトリを無効化しています。",
-    "errorTitle": "tokentracker サーバーの起動に失敗しました",
-    "errorRetry": "再試行"
+    "title": "使用統計",
+    "day": "日",
+    "week": "週",
+    "month": "月",
+    "total": "累計",
+    "custom": "指定",
+    "from": "開始日",
+    "to": "終了日",
+    "all": "すべて",
+    "source": "ソース",
+    "sources": "使用元",
+    "tokens": "合計トークン",
+    "estimate": "推定費用",
+    "chats": "会話",
+    "chatCount": "会話 {{n}} 回",
+    "trend": "利用推移",
+    "zoom": "推移を拡大",
+    "last7": "過去7日",
+    "last30": "過去30日",
+    "avg30": "30日平均",
+    "chat30": "30日会話",
+    "ranking": "利用順位",
+    "model": "モデル",
+    "modelCount": "{{n}} モデル",
+    "viewAll": "全 {{n}} モデルを表示",
+    "clear": "絞り込み解除",
+    "heat": "活動ヒートマップ",
+    "active": "活動 {{n}} 日",
+    "since": "利用開始",
+    "low": "少",
+    "high": "多",
+    "daily": "日別",
+    "projects": "プロジェクト",
+    "analysis": "分析",
+    "project": "項目",
+    "date": "日付",
+    "n": "合計",
+    "usd": "費用",
+    "input": "入力",
+    "output": "出力",
+    "cache": "キャッシュ",
+    "reasoning": "推論",
+    "avg": "日平均",
+    "avgCost": "日平均費用",
+    "unknown": "不明",
+    "empty": "期間内の利用なし",
+    "more": "もっと見る",
+    "less": "閉じる",
+    "close": "閉じる",
+    "share": "画像を共有",
+    "todayUsage": "今日の使用量",
+    "peak": "ピーク",
+    "sourceMix": "ソース別の使用量",
+    "scanPlugin": "スキャンしてプラグインを入手",
+    "warm": "暖色",
+    "plain": "白",
+    "dark": "ダーク",
+    "saveImage": "画像を保存",
+    "copyImage": "画像をコピー",
+    "zoomImage": "拡大",
+    "fitImage": "全体表示",
+    "copy": "概要をコピー",
+    "copied": "コピー済み",
+    "copyError": "手動でコピーしてください",
+    "export": "CSV 出力",
+    "saved": "保存しました",
+    "exportError": "出力失敗",
+    "theme": "テーマ切替",
+    "wide": "表示幅切替",
+    "details": "内訳",
+    "hideSync": "同期パネルを隠す",
+    "showSync": "同期パネルを表示",
+    "refresh": "再同期",
+    "pause": "一時停止",
+    "resume": "再開",
+    "retry": "再試行",
+    "done": "同期済み",
+    "paused": "一時停止中",
+    "find": "ローカル記録を検索中",
+    "finding": "検索中",
+    "check": "変更を確認中…",
+    "save": "集計中",
+    "read": "同期中",
+    "waiting": "待機中",
+    "error": "一部失敗",
+    "failed": "同期失敗",
+    "busy": "別画面で同期中",
+    "unreadable": "読取失敗",
+    "files": "{{n}} ファイル",
+    "last": "前回更新",
+    "local": "端末内で処理",
+    "first": "初回集計中",
+    "credit": "デザイン参考：オープンソースの",
+    "stop": "。",
+    "privacy": "概要は集計のみ。日別 CSV にプロジェクト名、パス、会話内容は含まれません。",
+    "costHint": "ローカルの米ドル単価で推定。単価不明は —。実際の請求と異なる場合があります。",
+    "partialCost": "下限値です。オフライン単価のないモデルは含まれません。",
+    "countsHint": "会話数はユーザーの発言数です。不明は —。キャッシュは読み書きの合計で、推論は出力に含まれる場合があります。",
+    "failureHint": "読み取れない記録があるため不完全な可能性があります。",
+    "firstHint": "履歴を端末内で読み取ります。離れると進捗を保存します。"
   },
   "mcp": {
     "title": "MCPサーバー",
@@ -1089,6 +1777,42 @@
     "manualConfig": "手動設定",
     "addFromMarket": "MCPマーケットから追加",
     "marketComingSoon": "MCPマーケット機能はまだ実装されていません。近日公開予定",
+    "import": {
+      "menuLabel": "GitHub Copilot からインポート",
+      "title": "GitHub Copilot からインポート",
+      "description": "GitHub Copilot の MCP 設定（ルートキー「servers」）を貼り付けてサーバーをインポートします。",
+      "placeholder": "{\n  \"servers\": {\n    \"my-server\": {\n      \"command\": \"npx\",\n      \"args\": [\"-y\", \"my-mcp-server\"]\n    }\n  }\n}",
+      "previewButton": "プレビュー",
+      "previewTitle": "インポートするサーバー",
+      "empty": "設定を貼り付けて「プレビュー」をクリックしてください。",
+      "footerHint": "インポートする前にサーバーと名前の変更を確認してください。",
+      "renamedFrom": "{{id}} から名前変更",
+      "renameSummary": "名前の競合により {{count}} 件をリネーム",
+      "confirm": "{{count}} 個のサーバーをインポート"
+    },
+    "market": {
+      "title": "MCP マーケットプレイス",
+      "subtitle": "レジストリソースを参照して、インストール可能な MCP サーバーを追加します。",
+      "searchPlaceholder": "サーバー、発行元、タグを検索",
+      "allSources": "すべてのソース",
+      "refresh": "マーケットプレイスを更新",
+      "loading": "マーケットプレイスの項目を読み込み中…",
+      "empty": "MCP サーバーが見つかりません。",
+      "selectServer": "インストール詳細を表示するにはサーバーを選択してください。",
+      "footerHint": "サーバーを追加する前に、コマンド、URL、ヘッダー、環境変数のプレースホルダーを確認してください。",
+      "addServer": "サーバーを追加",
+      "official": "公式",
+      "installable": "インストール可能",
+      "browseOnly": "閲覧のみ",
+      "repository": "リポジトリ",
+      "docs": "ドキュメント",
+      "homepage": "ホームページ",
+      "installOption": "インストールオプション",
+      "riskWarning": "このオプションはお使いのマシンでコマンドを実行します。追加する前に確認してください。",
+      "riskWarningUnverified": "このオプションは認識されないコマンドを実行します。提供元を信頼できる場合のみ追加してください。",
+      "noInstall": "このソースは検出用メタデータのみを公開しています。リポジトリの手順を確認してから、このサーバーを手動で追加してください。",
+      "configPreview": "設定プレビュー"
+    },
     "description": "説明",
     "command": "コマンド",
     "url": "URL",
@@ -1170,7 +1894,7 @@
         "title": "主な機能",
         "toolExtension": {
           "label": "ツール拡張",
-          "description": "ファイルシステムやネットワークアクセスなどの機能をAIに追加"
+          "description": "ファイルシステムやネットワークアクセスなどの機能をClaudeに追加"
         },
         "dataConnection": {
           "label": "データ接続",
@@ -1230,11 +1954,32 @@
     "noParams": "No Parameters",
     "required": "Required",
     "optional": "Optional",
-    "refreshServer": "Refresh {{name}}"
+    "refreshServer": "Refresh {{name}}",
+    "nativeStatus": "Native Codex MCP status"
   },
   "tools": {
+    "overwriteFile": "ファイルを上書き",
+    "browserAccessHint": {
+      "title": "このブラウザエラーは CC GUI の外部で発生しました",
+      "description": "外部のブラウザツールがページにアクセスできませんでした。これは CC GUI のエラーではありません。",
+      "report": "そのツールの提供元に報告してください。"
+    },
     "toolCall": "ツール呼び出し",
     "runCommand": "コマンドを実行",
+    "commandRead": "{{path}} を読む",
+    "commandList": "{{path}} を一覧表示",
+    "commandSearch": "{{path}} で {{query}} を検索",
+    "commandApprovalReason": "承認の理由",
+    "patchToggleDiff": "変更を表示",
+    "errorOutput": "エラーの詳細",
+    "resultUnknown": "個別のツール実行結果は不明です",
+    "patchNoDiff": "差分なし",
+    "patchKind": {
+      "add": "追加",
+      "delete": "削除",
+      "update": "更新",
+      "move": "移動"
+    },
     "contextEngine": "コンテキストエンジン",
     "task": "タスク",
     "promptLabel": "プロンプト",
@@ -1255,6 +2000,7 @@
     "listFiles": "ファイルをリスト",
     "findFile": "ファイルを検索",
     "todoList": "Todoリスト",
+    "previewOnly": "プレビューのみ",
     "editFileTitle": "ファイルを編集",
     "clickToOpen": "クリックして{{filePath}}を開く",
     "refreshFileInIdea": "IDEAでファイルを更新",
@@ -1262,17 +2008,39 @@
     "showDiffInIdea": "IDEAで変更を表示",
     "diffButton": "差分",
     "editBatchTitle": "ファイル一括編集",
+    "editGroupProgress": "{{completed}}/{{total}} 件完了",
+    "editGroupAllCompleted": "すべて完了",
+    "editGroupFailed": "失敗: {{count}} 件",
+    "editGroupEditCount": "{{count}} 件の編集",
     "searchBatchTitle": "一括検索",
     "editPrefix": "編集: {{fileName}}",
     "lineRange": "{{start}}-{{end}}行目",
     "lineSingle": "{{line}}行目",
     "filePath": "ファイルパス：",
     "unknownTool": "不明なツール",
+    "activity": {
+      "imageUnavailable": "プレビューできません。元の画像にアクセスできるか確認してください。",
+      "command": "{{count}} 件のコマンド",
+      "search": "{{count}} 件の検索",
+      "read": "{{count}} 件の読み取り",
+      "write": "{{count}} 件の書き込み",
+      "image": "{{count}} 枚の画像",
+      "collapse": "グループを閉じる",
+      "expand": "展開したままにする",
+      "pinned": "展開を維持",
+      "unknown": "結果の記録なし"
+    },
     "bashGroupBatchRun": "Batch Run Commands",
     "bashGroupBatchExecution": "Batch Execution",
     "bashGroupCompleted": "completed",
     "bashGroupAllCompleted": "All Completed",
     "bashGroupFailed": "failed",
+    "bashGroupCopyCommand": "コマンドをコピー",
+    "bashGroupCopyOutput": "出力をコピー",
+    "bashGroupOutput": "出力",
+    "bashGroupOutputFailed": "失敗",
+    "bashGroupRunning": "実行中…",
+    "bashGroupNoOutput": "（出力なし）",
     "reportFindings": {
       "title": "レビュー指摘",
       "findingsCount_one": "{{count}} 件の指摘",
@@ -1305,7 +2073,28 @@
     "stopped": "停止",
     "progress": "{{total}} 件中 {{completed}} 件完了"
   },
+  "subagent": {
+    "process": {
+      "title": "エージェントプロセス",
+      "prompt": "プロンプト",
+      "thought": "思考",
+      "filesRead_one": "{{count}} 件のファイルを読む",
+      "filesRead_other": "{{count}} 件のファイルを読む",
+      "otherTools": "その他ツール",
+      "result": "結果",
+      "showFullOutput": "出力全体を表示",
+      "loading": "エージェントプロセスを読み込み中…",
+      "unavailable": "セッションに id ができるまでプロセスログは利用できません。",
+      "reportGenerated": "構造化分析レポートを生成しました",
+      "historyTruncated": "履歴を短縮し、{{count}} 件の記録を省略しました。最初のタスクと最近のアクティビティは保持されています。",
+      "unitMs": "ミリ秒",
+      "unitS": "秒",
+      "unitTools": "ツール",
+      "unitTokens": "トークン"
+    }
+  },
   "statusPanel": {
+    "reviewChanged": "記録された変更が更新されました。元に戻す前に、もう一度確認してください。",
     "todoTab": "計画",
     "tasksTab": "タスク",
     "subagentTab": "サブエージェント",
@@ -1320,7 +2109,7 @@
     "undoChanges": "変更を元に戻す",
     "undoConfirmTitle": "ファイル変更を元に戻す",
     "undoWillDelete": "このファイルは新規作成されました。元に戻すとファイルが削除されます。",
-    "undoWillRestore": "AI が変更する前の状態にファイルを復元します。",
+    "undoWillRestore": "Claude が変更する前の状態にファイルを復元します。",
     "undoCannotUndo": "この操作は取り消せません。",
     "confirmUndo": "元に戻す",
     "undoSuccess": "{{fileName}} の変更を元に戻しました",
@@ -1383,7 +2172,7 @@
       "title": "Skills とは？",
       "overview": {
         "title": "概要",
-        "description": "Skills は、特定のタスクに対する AI のパフォーマンスを向上させる、動的にロードされる命令セット、スクリプト、リソースフォルダです。Skills は、企業のブランドガイドラインを使用してドキュメントを作成したり、組織固有のワークフローに従ってデータを分析したり、個人的なタスクを自動化したりするなど、特定のタスクを繰り返し可能な方法で完了する方法を AI に教えます。"
+        "description": "Skills は、特定のタスクに対する Claude のパフォーマンスを向上させる、動的にロードされる命令セット、スクリプト、リソースフォルダです。Skills は、企業のブランドガイドラインを使用してドキュメントを作成したり、組織固有のワークフローに従ってデータを分析したり、個人的なタスクを自動化したりするなど、特定のタスクを繰り返し可能な方法で完了する方法を Claude に教えます。"
       },
       "structure": {
         "title": "Skill 構造",
@@ -1416,7 +2205,7 @@
         "title": "使用のヒント",
         "item1": "Skill ディレクトリに有効な SKILL.md ファイルが含まれていることを確認してください",
         "item2": "Skill 名は小文字、数字、ハイフン（hyphen-case）を使用する必要があります",
-        "item3": "Skills はロード後、AI セッションで自動的に有効になります",
+        "item3": "Skills はロード後、Claude セッションで自動的に有効になります",
         "item4": "有効/無効トグルで個々の Skill のステータスを制御します",
         "item5": "チャットで Skill 名を言及して使用します。例：\"pdf skill を使用してフォームフィールドを抽出\""
       },
@@ -1477,7 +2266,20 @@
     }
   },
   "models": {
+    "gemini": {
+      "vanishedSelection": "モデル {{model}} は利用できなくなったため、CLI のデフォルトモデルに戻しました。"
+    },
     "addModel": "モデル追加",
+    "searchPlaceholder": "モデルを検索",
+    "clearSearch": "検索をクリア",
+    "noModelsFound": "モデルが見つかりません",
+    "noSearchMatches": "「{{query}}」に一致するモデルはありません",
+    "hiddenModelCount": "+ {{count}} 件のモデルがあります。入力して検索してください。",
+    "pinned": "ピン留め",
+    "pin": "ピン留め",
+    "unpin": "ピンを外す",
+    "retiredBadge": "提供終了",
+    "retiredCustomHint": "このモデル ID は API で提供されなくなりました。カスタムモデルとして追加されているため、置き換えずにそのまま送信します。",
     "longContext": {
       "label": "1M",
       "shortLabel": "1Mコンテキスト",
@@ -1489,33 +2291,9 @@
         "label": "Sonnet 4.6",
         "description": "Sonnet 4.6 · デフォルトモデルを使用"
       },
-      "opus46": {
-        "label": "Opus 4.7",
-        "description": "Opus 4.7 · 前世代フラッグシップモデル"
-      },
-      "opus46_1m": {
-        "label": "Opus 4.6",
-        "description": "Opus 4.6 · 高性能推論モデル"
-      },
-      "haiku45": {
-        "label": "Haiku 4.5",
-        "description": "Haiku 4.5 · 迅速な回答に最速"
-      },
-      "fable51": {
-        "label": "Fable 5.1",
-        "description": "Fable 5.1 · 前世代の Fable モデル"
-      },
-      "fable5": {
-        "label": "Fable 5",
-        "description": "Fable 5 · 前世代の Fable モデル"
-      },
       "sonnet5": {
         "label": "Sonnet 5",
         "description": "Sonnet 5 · デフォルトモデルを使用"
-      },
-      "opus5": {
-        "label": "Opus 5",
-        "description": "Opus 5 · 前世代の Opus モデル"
       },
       "sonnet55": {
         "label": "Sonnet 5.5",
@@ -1525,60 +2303,28 @@
         "label": "Opus 5.5",
         "description": "Opus 5.5 · 最新の Opus アップグレード"
       },
+      "opus5": {
+        "label": "Opus 5",
+        "description": "Opus 5 · 前世代の Opus モデル"
+      },
+      "opus46_1m": {
+        "label": "Opus 4.6",
+        "description": "Opus 4.6 · 高性能推論モデル"
+      },
+      "haiku45": {
+        "label": "Haiku 4.5",
+        "description": "Haiku 4.5 · 迅速な回答に最速"
+      },
       "fable52": {
         "label": "Fable 5.2",
         "description": "Fable 5.2 · 最も強力 · Mythosクラス"
+      },
+      "fable51": {
+        "label": "Fable 5.1",
+        "description": "Fable 5.1 · 前世代の Fable モデル"
       }
     },
     "codex": {
-      "gpt53codex": {
-        "label": "GPT-5.3-Codex",
-        "description": "最新の最先端エージェントコーディングモデル（機能強化版）"
-      },
-      "gpt55": {
-        "label": "GPT-5.5",
-        "description": "最新のフロンティアモデル。能力がさらに向上"
-      },
-      "gpt54": {
-        "label": "GPT-5.4",
-        "description": "拡張された能力を備えた最新の最先端モデル"
-      },
-      "gpt52codex": {
-        "label": "GPT-5.2-Codex",
-        "description": "最先端のエージェントコーディングモデル"
-      },
-      "gpt51codexMax": {
-        "label": "GPT-5.1-Codex-Max",
-        "description": "Codex最適化のフラッグシップ、深い推論と高速処理を両立"
-      },
-      "gpt54mini": {
-        "label": "GPT-5.4-Mini",
-        "description": "より軽量な最先端エージェントコーディングモデル"
-      },
-      "gpt53codexSpark": {
-        "label": "GPT-5.3-Codex-Spark",
-        "description": "超高速コーディングモデル"
-      },
-      "gpt52": {
-        "label": "GPT-5.2",
-        "description": "プロ向け作業と長時間エージェント向けに最適化"
-      },
-      "gpt51codexMini": {
-        "label": "GPT-5.1-Codex-Mini",
-        "description": "Codex用に最適化。より安価で高速ですが、性能は低下"
-      },
-      "gpt56sol": {
-        "label": "GPT-5.6 Sol",
-        "description": "複雑なプロフェッショナル業務向けのフロンティアモデル"
-      },
-      "gpt56terra": {
-        "label": "GPT-5.6 Terra",
-        "description": "知能とコストのバランスに優れた GPT-5.6 モデル"
-      },
-      "gpt56luna": {
-        "label": "GPT-5.6 Luna",
-        "description": "コスト重視のワークロードに最適化された GPT-5.6 モデル"
-      },
       "gpt6astra": {
         "label": "GPT-6 Astra",
         "description": "自律的なコンピュータ操作と長時間のエージェントタスク向けの新世代フラッグシップ"
@@ -1591,19 +2337,31 @@
         "label": "GPT-6 Sol",
         "description": "複雑なプロフェッショナル業務向けの GPT-6 フロンティアモデル"
       },
+      "gpt56sol": {
+        "label": "GPT-5.6 Sol",
+        "description": "複雑なプロフェッショナル業務向けのフロンティアモデル"
+      },
+      "gpt56terra": {
+        "label": "GPT-5.6 Terra",
+        "description": "知能とコストのバランスに優れた GPT-5.6 モデル"
+      },
       "gpt6luna": {
         "label": "GPT-6 Luna",
         "description": "コスト重視のワークロードに最適化された GPT-6 モデル"
       },
-      "gpt61terra": {
-        "label": "GPT-6.1 Terra",
-        "description": "知能とコストのバランスに優れた GPT-6.1 モデル"
+      "gpt56luna": {
+        "label": "GPT-5.6 Luna",
+        "description": "コスト重視のワークロードに最適化された GPT-5.6 モデル"
+      },
+      "gpt55": {
+        "label": "GPT-5.5",
+        "description": "最新のフロンティアモデル。能力がさらに向上"
+      },
+      "gpt54": {
+        "label": "GPT-5.4",
+        "description": "拡張された能力を備えた最新の最先端モデル"
       }
-    },
-    "searchPlaceholder": "モデルを検索",
-    "noModelsFound": "モデルが見つかりません",
-    "hiddenModelCount": "+ {{count}} 件のモデルがあります。入力して検索してください。",
-    "cliLoadFailed": "Failed to load models. Click to retry."
+    }
   },
   "modes": {
     "default": {
@@ -1629,9 +2387,74 @@
     },
     "bypassPermissions": {
       "label": "完全自動",
+      "shortLabel": "完全自動",
       "tooltip": "すべての権限チェックをバイパス",
-      "description": "完全自動、すべての権限チェックをバイパス[注意して使用]",
-      "shortLabel": "完全自動"
+      "description": "完全自動、すべての権限チェックをバイパス[注意して使用]"
+    },
+    "sandbox": {
+      "label": "サンドボックスモード",
+      "shortLabel": "サンドボックス",
+      "tooltip": "サンドボックスで実行（Gemini CLI のみ）",
+      "description": "ターミナル制限を有効にしたサンドボックスで実行します（Gemini CLI）"
+    }
+  },
+  "workspaceDiff": {
+    "title": "ワークスペースの変更",
+    "staged": "ステージ済み",
+    "unstaged": "未ステージ",
+    "untracked": "未追跡",
+    "noChanges": "変更は検出されませんでした",
+    "binary": "バイナリ",
+    "truncated": "ワークスペースのスナップショットが大きすぎるため切り詰められました",
+    "notGit": "現在のディレクトリは Git ワークツリーではありません",
+    "refresh": "更新",
+    "fileCount": "{{count}} 件のファイル"
+  },
+  "codexModes": {
+    "default": {
+      "label": "Suggest (approval)",
+      "tooltip": "Codex は読み取り専用のサンドボックスと approval_policy=on-request を使用し、ファイルの編集前に承認を求めます。読み取り専用コマンドは確認なしで実行されることがあり、シェルからの一部の書き込みは直接拒否されることがあります。",
+      "description": "ファイルの編集前に承認を求めます。読み取り専用コマンドは確認なしで実行されることがあり、シェルからの一部の書き込みは直接拒否されることがあります。"
+    },
+    "plan": {
+      "label": "Plan Mode",
+      "tooltip": "ネイティブ協業プランモード",
+      "description": "実装前にネイティブなプランを生成します。サンドボックスと承認ポリシーは独立しています"
+    },
+    "acceptEdits": {
+      "label": "Auto Edit",
+      "tooltip": "Codex approval_policy=on-request – asks for approval when needed",
+      "description": "Balanced option. Allows normal editing flow while still requiring approvals when needed."
+    },
+    "auto": {
+      "label": "代わりに承認",
+      "shortLabel": "自動承認",
+      "tooltip": "Codex approvals_reviewer=auto_review – 自動審査が対象の承認リクエストを処理します。",
+      "description": "workspace-write サンドボックスを維持し、承認できないリクエストはエスカレーションします。"
+    },
+    "bypassPermissions": {
+      "label": "Full Auto",
+      "tooltip": "Codex approval_policy=never – runs commands and writes files without prompting (workspace sandbox still enforced).",
+      "description": "Hands-off mode. Codex executes edits and shell commands immediately."
+    }
+  },
+  "ompApprovals": {
+    "title": "OMP の承認モードを選択",
+    "default": {
+      "label": "デフォルト",
+      "description": "未設定ならフルオート（OMP の tools.approvalMode）"
+    },
+    "alwaysAsk": {
+      "label": "確認する",
+      "description": "編集とコマンドの実行前に確認します"
+    },
+    "write": {
+      "label": "編集を自動承認",
+      "description": "コマンドの実行前のみ確認します"
+    },
+    "yolo": {
+      "label": "フルオート",
+      "description": "確認しません"
     }
   },
   "ompModes": {
@@ -1656,34 +2479,6 @@
       "description": "omp の plan ロールに設定されたモデルでこの会話を実行します。モデルドロップダウンを上書きします。"
     }
   },
-  "codexModes": {
-    "default": {
-      "label": "Suggest (approval)",
-      "tooltip": "Codex approval_policy=on-request – prompts before editing files or running shell commands.",
-      "description": "Safest option. Every write or command requires your approval."
-    },
-    "plan": {
-      "label": "Plan Mode",
-      "tooltip": "Plan mode - read-only analysis",
-      "description": "Uses only read-only tools, generates plan for user approval"
-    },
-    "acceptEdits": {
-      "label": "Auto Edit",
-      "tooltip": "Codex approval_policy=on-request – asks for approval when needed",
-      "description": "Balanced option. Allows normal editing flow while still requiring approvals when needed."
-    },
-    "auto": {
-      "label": "代わりに承認",
-      "shortLabel": "自動承認",
-      "tooltip": "Codex approvals_reviewer=auto_review – 自動審査が対象の承認リクエストを処理します。",
-      "description": "workspace-write サンドボックスを維持し、承認できないリクエストはエスカレーションします。"
-    },
-    "bypassPermissions": {
-      "label": "Full Auto",
-      "tooltip": "Codex approval_policy=never – runs commands and writes files without prompting (workspace sandbox still enforced).",
-      "description": "Hands-off mode. Codex executes edits and shell commands immediately."
-    }
-  },
   "providers": {
     "claude": {
       "label": "Claude Code"
@@ -1691,35 +2486,23 @@
     "codex": {
       "label": "Codex"
     },
+    "minimax": {
+      "label": "MiniMax Code"
+    },
+    "zcode": {
+      "label": "ZCode"
+    },
     "gemini": {
-      "label": "Gemini Cli"
+      "label": "Antigravity CLI"
     },
     "opencode": {
       "label": "OpenCode"
-    },
-    "grok": {
-      "label": "Grok CLI"
-    },
-    "kimi": {
-      "label": "Kimi CLI"
     },
     "pi": {
       "label": "PI CLI"
     },
     "omp": {
       "label": "OMP CLI"
-    },
-    "beta": {
-      "badge": "Beta",
-      "title": "Beta Feature",
-      "message": "This feature is still in Beta. If you encounter any bugs, please report them to the author promptly."
-    },
-    "manageCli": "CLI 設定",
-    "minimax": {
-      "label": "MiniMax Code"
-    },
-    "zcode": {
-      "label": "ZCode"
     }
   },
   "promptEnhancer": {
@@ -1734,7 +2517,18 @@
     "keepOriginal": "元のままにする",
     "enhanceFailed": "プロンプトの強化に失敗しました",
     "emptyPrompt": "最初にプロンプトを入力してください",
-    "copyEnhanced": "強化版をコピー"
+    "copyEnhanced": "強化版をコピー",
+    "modeLabel": "モード",
+    "modeAuto": "自動",
+    "modeManual": "手動",
+    "modeUnavailable": "利用不可",
+    "providerLabel": "CLI",
+    "providerUnresolved": "CLI 未解決",
+    "modelLabel": "モデル",
+    "modelUnresolved": "デフォルトモデル",
+    "openSettings": "設定",
+    "openSettingsTooltip": "プロンプト強化の設定を開く",
+    "resolvingUsage": "実行設定を解決中…"
   },
   "fileContext": {
     "placeholder": "ファイルコンテキスト",
@@ -1781,6 +2575,10 @@
     "xhigh": {
       "label": "最大",
       "description": "最大の推論深度"
+    },
+    "ultra": {
+      "label": "Ultra",
+      "description": "最大の推論深度と自動タスク委任"
     }
   },
   "errorBoundary": {
@@ -1818,6 +2616,16 @@
     "codexNetworkErrorChecks": "確認してください：\n1. ネットワーク接続は正常ですか\n2. プロキシを使用している場合、プロキシ設定を確認してください\n3. ファイアウォールが接続をブロックしていませんか",
     "codexError": "Codex エラー：",
     "codexErrorCheck": "ネットワーク接続と Codex 設定を確認してください",
+    "geminiAuthRequired": "Gemini CLI の認証が必要です：",
+    "geminiAuthCause": "- 原因：Gemini CLI (agy) がログインしていないか、認証情報の有効期限が切れています。",
+    "geminiAuthResolution": "- 解決方法：外部ターミナルで 'agy' を実行し、Google のインタラクティブなログイン フローを完了してください。",
+    "geminiAuthNote": "- 注意：このプラグインは Google の認証情報を管理せず、プラグイン内で Google ログインを行うこともありません。",
+    "geminiErrorDetails": "エラー詳細",
+    "geminiIdleReapStopped": "Gemini のターンを自動停止しました：Gemini CLI (agy) から {{window}} 間出力がありませんでした。",
+    "geminiIdleReapCauseAlive": "- 考えられる原因：CLI プロセスは存続しているものの出力がなく、インタラクティブなプロンプト（多くは認証）で停止しているか、バックエンド/ネットワークで滞留している可能性が高いです。",
+    "geminiIdleReapCauseExited": "- 考えられる原因：CLI プロセスは既に結果を返さずに終了していました。",
+    "geminiIdleReapWhatToDo": "- 対処方法：外部ターミナルで 'agy' を実行してログイン状態を確認し、キャンセルして再試行してください。ターンが正当に無出力だった場合（長時間のビルドなど）は、上限を引き上げてください。",
+    "geminiIdleReapSetting": "- この上限は設定可能です：Gemini プラグイン設定で gemini.idleReapMinutes を設定してください（0 で自動停止を無効化）。",
     "codexThinkingHint": "Codex が reasoning 項目を返しませんでした。思考プロセスが表示されない場合は、docs/codex/docs/config.md の hide_agent_reasoning/show_raw_agent_reasoning 設定を参照し、OpenAI アカウントが認証済みであることを確認してください。",
     "userDeniedPermission": "ユーザーが {{toolName}} ツールの使用権限を拒否しました",
     "userDidNotProvideAnswers": "ユーザーが回答を提供しませんでした",
@@ -1830,7 +2638,19 @@
     "uploadedImages": "{{count}} 枚の画像をアップロードしました",
     "uploadedAttachments": "添付ファイルをアップロードしました",
     "emptyMessage": "空のメッセージ",
-    "attachment": "添付ファイル"
+    "attachment": "添付ファイル",
+    "workspaceSubstituted": "[通知] 作業ディレクトリを置き換えました: 指定 \"{{requested}}\"、使用 \"{{effective}}\" ({{reason}})。",
+    "workspaceReasonUnsafe": "安全ではない作業ディレクトリ",
+    "workspaceReasonPluginInternal": "プラグイン内部のディレクトリ",
+    "workspaceReasonMissing": "ディレクトリが存在しません",
+    "workspaceReasonNotADirectory": "ディレクトリではありません",
+    "workspaceReasonTemporary": "一時ディレクトリ",
+    "attachmentNotDelivered": {
+      "notice": "[通知] 添付ファイルを配信できませんでした: \"{{name}}\" ({{reason}})。",
+      "nonImage": "画像の添付ファイルのみサポートしています",
+      "tooLarge": "画像が1画像あたり2 MBの制限を超えています",
+      "invalid": "画像データが存在しないか、読み取れません"
+    }
   },
   "changelog": {
     "title": "更新情報",
@@ -1847,10 +2667,94 @@
     "copied": "コピー済み",
     "openDependencySettings": "依存関係管理を開く",
     "recommended": "推奨",
+    "updateClaudeSdk": "SDK を更新",
+    "updatingClaudeSdk": "更新中...",
+    "updateClaudeSdkSuccess": "{{version}} に更新しました。メッセージをもう一度送信してください。",
+    "updateClaudeSdkFailed": "更新に失敗しました：{{error}}",
+    "updateClaudeSdkFailedUnknown": "更新に失敗しました。詳細は依存関係管理で確認してください。",
+    "updateClaudeSdkTimedOut": "15 分経っても結果がありません。依存関係管理で更新状況を確認してください。",
+    "updateClaudeSdkCustomCli": "SDK を {{version}} に更新しましたが、プラグインは独自に指定した Claude CLI（{{path}}）を実行しています。方法 2 でそちらを更新してください。",
+    "updateClaudeSdkAlreadyLatest": "{{version}} はこのプラグインが対応する最新の SDK ですが、このモデルにはさらに新しい Claude Code が必要です。プラグインの新しいリリースが出たら更新するか、別のモデルを選んでください。",
+    "codexWriterConflict": {
+      "title": "Codex の会話は使用中です",
+      "intro": "別の Codex クライアントまたはチャットウィンドウが、この会話の書き込み権を保持しています。",
+      "reason": "会話の期限切れを意味するものではありません。プラグインはロックの削除や他のクライアントの停止を自動では行いません。",
+      "solutions": {
+        "releaseWriter": {
+          "title": "使用中のクライアントで会話を解放する",
+          "step0": "この会話を使用している Codex クライアントまたはチャットウィンドウでタスクを停止し、会話を閉じるか解放してください。",
+          "step1": "解放を確認してから、ここで再送してください。ロックファイルを削除して強制的に復元しないでください。"
+        }
+      }
+    },
+    "codexThreadClosing": {
+      "title": "Codex の会話を終了しています",
+      "intro": "Codex がこの会話の終了処理を完了していないため、まだ復元できません。",
+      "reason": "この明示的な終了状態の場合のみ、タスク開始前に短時間再試行します。解消しない場合は元のエラーを表示します。",
+      "solutions": {
+        "waitForClose": {
+          "title": "前の会話の終了を待つ",
+          "step0": "元の Codex クライアントまたはチャットウィンドウが会話を解放してから、再試行してください。",
+          "step1": "繰り返す場合は、元のクライアントで解放後、履歴から会話を開き直してください。"
+        }
+      }
+    },
+    "codexThreadHistoryMissing": {
+      "title": "Codex の履歴が見つかりません",
+      "intro": "現在の Codex 実行環境では、この会話のネイティブ履歴が見つかりません。",
+      "reason": "履歴ディレクトリの変更や初回の初期化未完了でも発生します。履歴が削除されたとは限りません。",
+      "solutions": {
+        "checkStorage": {
+          "title": "元の履歴の保存先を確認する",
+          "step0": "元の CODEX_HOME とホスト環境を使用しているか確認してください。特にローカル環境と WSL の違いに注意してください。",
+          "step1": "元の履歴ディレクトリまたはバックアップを復元してから、履歴から会話を開き直してください。"
+        },
+        "startNewIfMissing": {
+          "title": "履歴を復元できない場合のみ新しく開始する",
+          "step0": "元の履歴を復元できないと確認した場合のみ、新しい会話を作成し、必要なコンテキストを再度提供してください。ここに表示されるメッセージだけでは Codex のネイティブコンテキストは復元されません。"
+        }
+      }
+    },
+    "codexThreadArchived": {
+      "title": "Codex の会話はアーカイブ済みです",
+      "intro": "Codex は、この会話がアーカイブ済みで直接再開できないと報告しています。",
+      "reason": "アーカイブはスレッドの期限切れではありません。復元のために新しい会話を作成する必要はありません。",
+      "solutions": {
+        "unarchive": {
+          "title": "元の会話のアーカイブを解除する",
+          "step0": "元の Codex クライアントでアーカイブを解除するか、元のエラーに表示された解除コマンドに従ってください。",
+          "step1": "プラグインの履歴一覧を更新し、この会話を開き直してから再送してください。"
+        }
+      }
+    },
+    "codexThreadResumeConfiguration": {
+      "title": "Codex の設定により復元できません",
+      "intro": "Codex が設定を読み込めないか、必須 MCP サーバーの初期化に失敗しました。",
+      "reason": "新しい会話を作成しても同じ設定の問題は解決しません。プラグインは必須サービスを自動で無効にしません。",
+      "solutions": {
+        "repairConfiguration": {
+          "title": "Codex が報告した設定を修正する",
+          "step0": "元のエラーで、失敗した設定項目または必須 MCP サーバーを確認してください。",
+          "step1": "Codex、プロバイダー、または MCP の設定で該当する設定、認証情報、接続を修正し、会話を開き直して再試行してください。"
+        }
+      }
+    },
     "codexThreadResume": {
-      "title": "セッションスレッドが無効です",
-      "intro": "新しいセッションを作成することでこの問題を解決できます。現在のセッションのスレッド ID は Codex サーバーに存在しなくなりました。",
-      "reason": "Codex は一定時間後に古いスレッドを削除するため、前のセッションを再開しようとするとこのエラーが発生することがあります。"
+      "title": "Codex の会話を復元できません",
+      "intro": "Codex がこの会話の復元に失敗しました。具体的な原因はまだ特定されていません。",
+      "reason": "復元の失敗だけでは期限切れとは判断できません。プラグインは元の会話を保持し、空の会話へ自動的に置き換えません。",
+      "solutions": {
+        "inspectCause": {
+          "title": "再試行の前に元のエラーを確認する",
+          "step0": "元のエラーと、この会話で使用していたプロバイダー、Codex 実行環境、履歴ディレクトリを確認してください。",
+          "step1": "応答やツールの実行がすでに表示されている場合は、再送前に結果を確認し、タスクの重複実行を防いでください。"
+        },
+        "checkCli": {
+          "title": "Codex CLI の互換性を確認する",
+          "step0": "ターミナルのバージョンをプラグインの CLI ページと比較してください。カスタムパスの場合は、その実行ファイルに --version を指定してください。",
+          "step1": "元のエラーが未対応の CLI やプロトコルのバージョンを示す場合は、公式手順で Codex を更新し、CLI の検出を更新してください。"
+        }
+      }
     },
     "sdkNativeBinaryMissing": {
       "title": "SDK のインストールが不完全 — ネイティブバイナリが見つかりません",
@@ -1869,6 +2773,40 @@
         }
       }
     },
+    "claudeCodeVersionTooOld": {
+      "title": "Claude Code SDK がこのモデルには古すぎます",
+      "intro": "プラグインはターミナルの claude コマンドではなく、独自の SDK に同梱された Claude Code を実行します。その同梱バージョンが、このモデルに必要なバージョンより古くなっています。",
+      "reason": "SDK はプラグインとは別にインストールされるため、プラグインやターミナルの claude コマンドを更新しても SDK は更新されません。",
+      "solutions": {
+        "updateSdk": {
+          "title": "方法 1：Claude Code SDK を更新する",
+          "step0": "サポートされている最新の SDK をインストールします。その後プラグインが Claude プロセスを再起動するので、すぐにメッセージを再送信できます。"
+        },
+        "updateCustomCli": {
+          "title": "方法 2：独自に指定した Claude CLI を更新する",
+          "step0": "「Claude CLI パス（オーバーライド）」を設定している場合、プラグインは SDK の代わりにそのバイナリを実行します。ターミナルで更新してください："
+        }
+      }
+    },
+    "claudeCodeWindowsTooOld": {
+      "title": "このバージョンの Windows では Claude Code を起動できません",
+      "intro": "必要なシステム関数が見つからなかったため、Windows が Claude Code の起動を停止しました（エラー 0xC0000139）。通常は Windows が古いことが原因です。Claude Code 2.1.118 以降は ClosePseudoConsole を使用しており、Windows 10 バージョン 1809 または Windows Server 2019 が必要です。",
+      "reason": "Windows はプログラムの読み込み時、つまり Claude Code が動き出す前に拒否するため、モデル、プロバイダー、権限の設定を変更しても解決しません。",
+      "solutions": {
+        "updateWindows": {
+          "title": "方法 1：Windows を更新する",
+          "step0": "Windows 10 バージョン 1809 以降、または Windows Server 2019 以降に更新してください。これらのバージョンには不足している関数が含まれています。"
+        },
+        "useOlderSdk": {
+          "title": "方法 2：古い SDK に切り替える",
+          "step0": "「依存関係管理」で SDK バージョンを v0.2.112 以前に切り替えてください。新しいモデルはこのバージョンを受け付けない場合があります。モデルから新しい Claude Code を求められた場合は、別のモデルを選ぶか Windows を更新してください。SDK を更新すると、このエラーが再び発生します。"
+        },
+        "checkCustomCli": {
+          "title": "方法 3：独自に指定した Claude CLI を確認する",
+          "step0": "「Claude CLI パス（オーバーライド）」を設定している場合、プラグインは SDK の代わりにそのバイナリを実行するため、SDK を切り替えても効果はありません。パスを消去するか、古い Claude Code を指定してください。Windows がすでに最新の場合は、まずここを確認してください。"
+        }
+      }
+    },
     "spawnEbusy": {
       "title": "spawn EBUSY — 子プロセスの起動に失敗",
       "intro": "このエラーは通常、Node.js のバージョン不一致または SDK のインストール不完全が原因です。以下の 2 つの方法を順に試してください：",
@@ -1884,6 +2822,69 @@
           "step1": "2. 「依存関係管理」を開いて最新の SDK を再インストール："
         }
       }
+    },
+    "codexCliVersionTooOld": {
+      "title": "Codex CLI が古いため、この権限モードを使用できません",
+      "intro": "完全自動と自動承認モードは自動審査設定を使用します。この Codex CLI はその設定を認識できずリクエストを拒否したため、メッセージは処理されませんでした。",
+      "reason": "プラグインはマシン上で検出した Codex CLI を実行するため、プラグインを更新しても CLI は更新されません。更新後もエラーが続く場合は、より古い codex が PATH の先頭にある可能性があります。",
+      "solutions": {
+        "updateCodexCli": {
+          "title": "方法 1：公式の手順に従って CLI をインストールまたは更新",
+          "step0": "1. 公式の手順を開き、実行環境に合わせてスタンドアロンインストーラー、npm、Homebrew のいずれかを選択します。更新は元のインストール経路で行い、スタンドアロン版に対して npm uninstall を実行しないでください：",
+          "step1": "2. 新しいターミナルでバージョンが更新されたことを確認し、IDE を再起動して新しい CLI を読み込みます："
+        },
+        "useDefaultMode": {
+          "title": "方法 2：権限モードを一時的に切り替える",
+          "step0": "デフォルトモードに切り替えます。このモードは自動審査を使用しないため、CLI を更新するまで作業を続けられます。それでもエラーが続く場合は、方法 1 で CLI を更新してください。"
+        }
+      }
+    },
+    "codexCliAppServerTooOld": {
+      "title": "Codex CLI が古いため起動できません",
+      "intro": "ローカルの Codex CLI はバージョンを正常に表示しますが、古いため、プラグインが codex app-server の起動時に渡す --listen オプションを認識できず、すぐに終了します。",
+      "reason": "プラグインはマシン上で検出した Codex CLI を実行するため、プラグインを更新しても CLI は更新されません。更新後もエラーが続く場合は、より古い codex が PATH の先頭にある可能性があります。",
+      "solutions": {
+        "updateCodexCli": {
+          "title": "方法 1：公式の手順に従って CLI をインストールまたは更新",
+          "step0": "1. 公式の手順を開き、実行環境に合わせてスタンドアロンインストーラー、npm、Homebrew のいずれかを選択します。更新は元のインストール経路で行い、スタンドアロン版に対して npm uninstall を実行しないでください：",
+          "step1": "2. 新しいターミナルでバージョンが更新されたことを確認し、IDE を再起動して新しい CLI を読み込みます："
+        },
+        "pointCodexBin": {
+          "title": "方法 2：動作するバイナリをプラグインに指定する",
+          "step0": "PATH 上のすべての codex を一覧表示します（Windows では where codex）。動作するものが先頭でない場合は、そのフルパスを環境変数 CODEX_BIN に設定して IDE を再起動してください。プラグインは後ろのインストールにも自動でフォールバックします。"
+        }
+      }
+    },
+    "codexCliUnavailable": {
+      "title": "Codex CLI を起動できませんでした",
+      "intro": "Codex CLI ランタイムが応答する前に終了しました。失敗した CLI のパスとその出力は上のエラーに表示されています。多くは Codex CLI のインストールが不完全なことが原因で、プラグインの不具合ではありません。",
+      "reason": "プラグインはマシン上で検出した Codex CLI から codex app-server を起動します。インストールが中途半端なコピー（例：グローバル npm インストールでプラットフォーム用バイナリが欠落）は終了コード 1 で終了し、そのターンも失敗します。",
+      "solutions": {
+        "reinstallCodexCli": {
+          "title": "方法 1：公式の手順に従って CLI をインストールまたは更新",
+          "step0": "1. 公式の手順を開き、実行環境に合わせてスタンドアロンインストーラー、npm、Homebrew のいずれかを選択します。更新は元のインストール経路で行い、スタンドアロン版に対して npm uninstall を実行しないでください：",
+          "step1": "2. 新しいターミナルでバージョンを確認し、プロバイダー管理 → CLI を更新してから再送信してください："
+        },
+        "pointCodexBin": {
+          "title": "方法 2：動作するバイナリをプラグインに指定する",
+          "step0": "PATH 上のすべての codex を一覧表示します（Windows では where codex）。動作するものが先頭でない場合は、そのフルパスを環境変数 CODEX_BIN に設定して IDE を再起動してください。プラグインは後ろのインストールにも自動でフォールバックします。"
+        }
+      }
     }
+  },
+  "codex": {
+    "plan": {
+      "title": "Codex plan",
+      "ready": "Plan ready",
+      "execute": "Execute plan",
+      "executing": "Executing…",
+      "adjust": "Continue adjusting"
+    }
+  },
+  "sessionSupplier": {
+    "label": "プロバイダー",
+    "choose": "プロバイダーを選択",
+    "nextTurn": "次のターンから適用",
+    "unavailable": "プロバイダーを利用できません。メニューを開き直して再試行するか、別のプロバイダーを選択してください。"
   }
 }

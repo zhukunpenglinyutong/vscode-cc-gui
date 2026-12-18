@@ -6,18 +6,27 @@ import { useInlineHistoryCompletion } from './useInlineHistoryCompletion.js';
 import {
   agentProvider,
   agentToDropdownItem,
+  codexCommandProvider,
+  codexCommandToDropdownItem,
   commandToDropdownItem,
   dollarCommandProvider,
   dollarCommandToDropdownItem,
   fileReferenceProvider,
   fileToDropdownItem,
+  ompCommandProvider,
   promptProvider,
   promptToDropdownItem,
   slashCommandProvider,
   type AgentItem,
   type PromptItem,
 } from '../providers/index.js';
+import {
+  getCommandInsertionText,
+  isCommandPlaceholder,
+} from '../utils/commandCompletionUtils.js';
 import { setCursorOffset } from '../utils/selectionUtils.js';
+import { publishNativeCodexSkills, rememberNativeCodexSkill } from '../providers/dollarCommandProvider';
+import { useCodexNativeCatalog } from '../../../hooks/useCodexNativeCatalog';
 
 interface UseChatInputCompletionsCoordinatorOptions {
   editableRef: RefObject<HTMLDivElement | null>;
@@ -65,6 +74,31 @@ export function useChatInputCompletionsCoordinator({
   onOpenPromptSettings,
 }: UseChatInputCompletionsCoordinatorOptions) {
   const renderFileTagsRef = useRef<() => void>(() => {});
+  const isCodexProvider = currentProvider === 'codex';
+  const nativeSkills = useCodexNativeCatalog(currentProvider, '', isCodexProvider, 'skills');
+  useEffect(() => {
+    // Keep the provider in loading state until the native catalog has actually
+    // answered. Publishing an empty loading snapshot marks it as success and
+    // makes the picker show "no results" before the first RPC completes.
+    // hasPendingRequests covers the activation commit where `loading` still
+    // holds the stale render value while refresh() is already in flight.
+    if (isCodexProvider && !nativeSkills.loading && !nativeSkills.hasPendingRequests()) {
+      // A partial catalog error (one unreadable SKILL.md, a stale skill under
+      // another cwd) must not wipe the whole `$` inventory, so publish whatever
+      // the runtime did return. A failed read that produced no rows proves
+      // nothing: publishing it would both erase every skill and mark the native
+      // catalog authoritative, which permanently discards the backend-scanned
+      // list. Keep that fallback until the runtime answers with real data.
+      if (!nativeSkills.error || nativeSkills.skills.length > 0) {
+        publishNativeCodexSkills(nativeSkills.skills);
+      }
+    }
+  }, [isCodexProvider, nativeSkills.error, nativeSkills.loading, nativeSkills.skills, nativeSkills.hasPendingRequests]);
+  const defaultCommandProvider = currentProvider === 'omp' ? ompCommandProvider : slashCommandProvider;
+  const commandProvider = isCodexProvider ? codexCommandProvider : defaultCommandProvider;
+  const commandItemConverter = isCodexProvider ? codexCommandToDropdownItem : commandToDropdownItem;
+  const dollarProvider = isCodexProvider ? codexCommandProvider : dollarCommandProvider;
+  const dollarItemConverter = isCodexProvider ? codexCommandToDropdownItem : dollarCommandToDropdownItem;
 
   const fileCompletion = useCompletionDropdown<FileItem>({
     trigger: '@',
@@ -98,14 +132,15 @@ export function useChatInputCompletionsCoordinator({
 
   const commandCompletion = useCompletionDropdown<CommandItem>({
     trigger: '/',
-    provider: slashCommandProvider,
-    toDropdownItem: commandToDropdownItem,
+    provider: commandProvider,
+    toDropdownItem: commandItemConverter,
     onSelect: (command, query) => {
-      if (!editableRef.current || !query) return;
+      if (!editableRef.current || !query || isCommandPlaceholder(command)) return;
+      if (isCodexProvider) rememberNativeCodexSkill(command);
       replaceTextAndSync(
         editableRef,
         getTextContent(),
-        `${command.label} `,
+        isCodexProvider ? getCommandInsertionText(command) : `${command.label} `,
         query,
         commandCompletion.replaceText,
         () => handleInputRef.current()
@@ -140,9 +175,14 @@ export function useChatInputCompletionsCoordinator({
     },
   });
 
+  const promptDataProvider = useCallback(
+    (query: string, signal: AbortSignal) => promptProvider(query, signal, currentProvider),
+    [currentProvider],
+  );
+
   const promptCompletion = useCompletionDropdown<PromptItem>({
     trigger: '!',
-    provider: promptProvider,
+    provider: promptDataProvider,
     toDropdownItem: promptToDropdownItem,
     onSelect: (prompt, query) => {
       if (
@@ -177,14 +217,15 @@ export function useChatInputCompletionsCoordinator({
 
   const dollarCommandCompletion = useCompletionDropdown<CommandItem>({
     trigger: '$',
-    provider: dollarCommandProvider,
-    toDropdownItem: dollarCommandToDropdownItem,
+    provider: dollarProvider,
+    toDropdownItem: dollarItemConverter,
     onSelect: (skill, query) => {
-      if (!editableRef.current || !query) return;
+      if (!editableRef.current || !query || isCommandPlaceholder(skill)) return;
+      if (isCodexProvider) rememberNativeCodexSkill(skill);
       replaceTextAndSync(
         editableRef,
         getTextContent(),
-        `${skill.label} `,
+        isCodexProvider ? getCommandInsertionText(skill) : `${skill.label} `,
         query,
         dollarCommandCompletion.replaceText,
         () => handleInputRef.current()
@@ -222,8 +263,9 @@ export function useChatInputCompletionsCoordinator({
     isDollarTriggerEnabled: currentProvider === 'codex',
   });
 
-  // Note: completion objects from useCompletionDropdown are stable references.
-  // We access .isOpen at call time, so we don't need .isOpen in deps.
+  // Note: completion objects are fresh object literals each render (NOT stable
+  // references). Reading .isOpen at call time is still correct because this
+  // callback is recreated per render and handleInputRef always holds the latest.
   const syncInlineCompletion = useCallback((text: string) => {
     const isOtherCompletionOpen =
       fileCompletion.isOpen ||

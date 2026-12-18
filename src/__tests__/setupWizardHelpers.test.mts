@@ -14,7 +14,7 @@ import {
   snapshotSdks,
   summarizeWizardSnapshot,
 } from '../setupWizardHelpers.ts';
-import { resolveCodexTargetTriple } from '../codexCliIntegrity.ts';
+import { resolveCodexTargetTriple, getCodexCliIntegrity } from '../../scripts/test/legacy-codex-integrity.ts';
 
 let tmpHome: string;
 
@@ -101,17 +101,17 @@ describe('sdkInstallDirectory', () => {
 });
 
 describe('listSdkIds', () => {
-  it('includes both claude-sdk and codex-sdk', () => {
+  it('offers only Claude SDK for installation', () => {
     const ids = listSdkIds();
     assert.ok(ids.includes('claude-sdk'));
-    assert.ok(ids.includes('codex-sdk'));
+    assert.ok(!ids.includes('codex-sdk'));
   });
 });
 
 describe('sdkPackageName', () => {
   it('returns npm package name for known SDKs', () => {
     assert.equal(sdkPackageName('claude-sdk'), '@anthropic-ai/claude-agent-sdk');
-    assert.equal(sdkPackageName('codex-sdk'), '@openai/codex-sdk');
+    assert.equal(sdkPackageName('codex-sdk'), null);
   });
 
   it('returns null for unknown SDK id', () => {
@@ -136,14 +136,14 @@ describe('getSdkStatus', () => {
     assert.equal(status.version, '1.2.3');
   });
 
-  it('reports installed with empty version when package.json malformed', () => {
+  it('does not offer a malformed legacy installation for management', () => {
     const dir = path.join(tmpHome, '.codemoss', 'dependencies', 'codex-sdk', 'node_modules', '@openai', 'codex-sdk');
     fs.mkdirSync(dir, { recursive: true });
     fs.writeFileSync(path.join(dir, 'package.json'), '{not json');
     const status = getSdkStatus('codex-sdk', tmpHome);
     assert.equal(status.installed, false);
     assert.equal(status.version, '');
-    assert.match(status.errorMessage ?? '', /Missing @openai\/codex package/);
+    assert.match(getCodexCliIntegrity(path.join(tmpHome,'.codemoss/dependencies/codex-sdk')).reason ?? '', /Missing @openai\/codex package/);
   });
 
   it('reports codex-sdk as not installed when the CLI binary is missing', () => {
@@ -160,11 +160,11 @@ describe('getSdkStatus', () => {
 
     const status = getSdkStatus('codex-sdk', tmpHome);
     assert.equal(status.installed, false);
-    assert.equal(status.version, '0.111.0');
-    assert.match(status.errorMessage ?? '', /Missing Codex CLI binary|Missing optional dependency/);
+    assert.equal(status.version, '');
+    assert.match(getCodexCliIntegrity(root).reason ?? '', /Missing Codex CLI binary|Missing optional dependency/);
   });
 
-  it('reports codex-sdk as installed when the current CLI binary layout exists', () => {
+  it('retains the B layout fixture but does not manage its SDK', () => {
     const targetTriple = resolveCodexTargetTriple();
     assert.ok(targetTriple);
     const platformPackage = CODEX_PLATFORM_PACKAGE_BY_TARGET[targetTriple];
@@ -189,10 +189,8 @@ describe('getSdkStatus', () => {
       fs.chmodSync(binaryPath, 0o755);
     }
 
-    const status = getSdkStatus('codex-sdk', tmpHome);
-    assert.equal(status.installed, true);
-    assert.equal(status.version, '0.142.4');
-    assert.equal(status.errorMessage, undefined);
+    assert.equal(getCodexCliIntegrity(root).complete, true);
+    assert.equal(getSdkStatus('codex-sdk', tmpHome).installed, false);
   });
 
   it('gracefully handles unknown sdkId', () => {
@@ -204,8 +202,8 @@ describe('getSdkStatus', () => {
 describe('snapshotSdks', () => {
   it('returns an entry per known SDK', () => {
     const all = snapshotSdks(tmpHome);
-    assert.equal(all.length, 2);
-    assert.deepEqual(all.map((s) => s.id).sort(), ['claude-sdk', 'codex-sdk']);
+    assert.equal(all.length, 1);
+    assert.deepEqual(all.map((s) => s.id).sort(), ['claude-sdk']);
   });
 });
 
@@ -243,9 +241,10 @@ describe('ensureSdkInstallScaffolding', () => {
   });
 
   it('does not overwrite an existing package.json on second call', () => {
-    const { dir } = ensureSdkInstallScaffolding('codex-sdk', tmpHome);
+    assert.throws(() => ensureSdkInstallScaffolding('codex-sdk', tmpHome));
+    const { dir } = ensureSdkInstallScaffolding('claude-sdk', tmpHome);
     fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ name: 'codex-sdk', custom: true }));
-    const second = ensureSdkInstallScaffolding('codex-sdk', tmpHome);
+    const second = ensureSdkInstallScaffolding('claude-sdk', tmpHome);
     assert.equal(second.created, false);
     const pkgJson = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8'));
     assert.equal(pkgJson.custom, true);

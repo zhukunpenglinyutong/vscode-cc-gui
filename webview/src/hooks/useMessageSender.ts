@@ -1,14 +1,29 @@
-import { useCallback, type RefObject } from 'react';
+import { isRecord, savePageState } from '../../../vscode-webview/pageState';
+import { useCallback, useEffect, useRef, useMemo, useSyncExternalStore, type RefObject } from 'react';
+import type { MessageDispatchResult, QueuedMessage } from './useMessageQueue';
+import { getSessionTransitionPending } from '../utils/sessionTransitionState';
+import { selectedCodexSkillInputs } from '../components/ChatInputBox/providers/dollarCommandProvider';
 import type { TFunction } from 'i18next';
 import { sendBridgeEvent } from '../utils/bridge';
+import { clearPendingStreamStart, markPendingStreamStart } from '../utils/streamLifecycle';
 import type { ClaudeContentBlock, ClaudeMessage } from '../types';
 import {
-  EFFORT_SUPPORTED_CLAUDE_MODELS,
+  OMP_APPROVAL_DEFAULT,
   apply1MContextSuffix,
 } from '../components/ChatInputBox/types';
-import type { Attachment, ChatInputBoxHandle, PermissionMode, ReasoningEffort, SelectedAgent, CodexFastMode } from '../components/ChatInputBox/types';
+import { claudeModelAllowsEffort, getAvailableReasoningLevels, resolveCurrentReasoningLevel } from '../components/ChatInputBox/reasoningUtils';
+import type { Attachment, ChatInputBoxHandle, OmpApprovalMode, PermissionMode, ReasoningEffort, SelectedAgent, CodexFastMode } from '../components/ChatInputBox/types';
+import { expandQuoteTokens, restoreQuotes, snapshotQuotes } from '../components/ChatInputBox/utils/quoteRegistry';
+import { encodeReviewMessage, parseReviewMessage } from '../utils/markdownReviewMessage';
 import type { ViewMode } from './useModelProviderState';
-import { isCliOnlyProvider } from './providers/cliProviders';
+import { codexRequiresManualFileReview } from './modelProviderStateHelpers';
+import { parseCodexCommand } from './codexCommandDispatcher';
+import {
+  codexModelReasoningEfforts,
+  getCodexReasoningCapabilities,
+  isCodexUltraCapabilityUnconfirmed,
+  subscribeCodexReasoningCapabilities,
+} from '../utils/codexReasoningCapabilities';
 
 /**
  * Command sets for local handling (shared with App.tsx to avoid duplication)
@@ -17,9 +32,17 @@ export const NEW_SESSION_COMMANDS = new Set(['/new', '/clear', '/reset']);
 export const RESUME_COMMANDS = new Set(['/resume', '/continue']);
 export const PLAN_COMMANDS = new Set(['/plan']);
 export const CONTEXT_COMMANDS = new Set(['/context']);
+export const CODEX_COMPACT_COMMANDS = new Set(['/compact']);
+export const CODEX_REVIEW_COMMANDS = new Set(['/review']);
 
 // Hoisted regex to avoid creating new RegExp on every call
 const WHITESPACE_REGEX = /\s+/;
+
+/** Whether `/context` is answered by the plugin itself. OMP has a `/context` of its own. */
+export function isLocalContextCommand(text: string, provider: string): boolean {
+  if (provider === 'omp' || !text.startsWith('/')) return false;
+  return CONTEXT_COMMANDS.has(text.split(WHITESPACE_REGEX)[0].toLowerCase());
+}
 
 function createContextUsageRequestId(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -28,31 +51,64 @@ function createContextUsageRequestId(): string {
   return `context-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
+function sendFailure(t: TFunction, code?: string) {
+  switch (code) {
+    case 'codex_other_writer': return t('chat.codexThreadInUse');
+    case 'codex_busy': return t('chat.codexThreadBusy');
+    case 'codex_archived': return t('chat.codexThreadArchived');
+    case 'history_not_ready': return t('chat.historyNotReady');
+    default: return t('chat.bridgeUnavailable', { defaultValue: 'Bridge is not available right now' });
+  }
+}
+
 function shouldSendReasoningEffort(provider: string, model: string): boolean {
+  // Gemini never carries a separate effort value: the tier is baked into the
+  // full model slug and some catalog slugs reject a dedicated effort flag.
+  if (provider === 'gemini') {
+    return false;
+  }
   if (provider !== 'claude') {
     return true;
   }
-  return EFFORT_SUPPORTED_CLAUDE_MODELS.has(model);
+  return claudeModelAllowsEffort(model);
+}
+
+/**
+ * Identity a steer is dispatched under (contract 2.1). The steerId is the
+ * webview-generated attempt id that every layer must echo back unchanged.
+ */
+export interface SteerMessageOptions {
+  steerId: string;
+  /** Current session id; empty lets Java fill it from the bound session. */
+  sessionId?: string;
+  /** Epoch of the turn the steer targets; empty lets Java fill it in. */
+  runtimeSessionEpoch?: string;
 }
 
 export interface UseMessageSenderOptions {
+  sessionId?: string | null;
+  contextBarFile?: string;
+  streaming?: boolean;
+  onRefused?: (row: QueuedMessage) => void;
+  onQueueReceipt?: (id: string, accepted: boolean) => void;
   t: TFunction;
   addToast: (message: string, type?: 'info' | 'success' | 'warning' | 'error') => void;
   currentProvider: string;
   selectedModel: string;
   permissionMode: PermissionMode;
   reasoningEffort: ReasoningEffort;
+  claudeUltracode?: boolean;
+  geminiSandbox?: boolean;
   codexFastMode: CodexFastMode;
-  /** Codex native auto-review support (SDK floor). When explicitly false, an
-   *  'auto' permission request degrades to 'default' like 'plan' does. */
-  codexNativeAutoReviewAvailable?: boolean;
+  codexCollaborationMode?: 'default' | 'plan';
+  codexApprovalPreset?: 'request' | 'auto' | 'sandboxed-auto' | 'full-access';
+  codexSandboxSelection?: 'read-only' | 'workspace-write' | 'danger-full-access';
+  codexNativeAutoReviewAvailable: boolean;
   dshPreset?: string;
-  streamingEnabledSetting: boolean;
+  ompApprovalMode?: OmpApprovalMode;
   selectedAgent: SelectedAgent | null;
-  currentSessionId: string | null;
-  sdkStatusLoaded: boolean;
+  sdkStatusLoading: boolean;
   currentSdkInstalled: boolean;
-  sentAttachmentsRef: RefObject<Map<string, Array<{ fileName: string; mediaType: string }>>>;
   chatInputRef: RefObject<ChatInputBoxHandle | null>;
   messagesContainerRef: RefObject<HTMLDivElement | null>;
   isUserAtBottomRef: RefObject<boolean>;
@@ -69,30 +125,34 @@ export interface UseMessageSenderOptions {
   longContextEnabled?: boolean;
   openContextUsageDialog: (requestId?: string | null, loading?: boolean) => void;
   closeContextUsageDialog: (requestId?: string | null) => boolean;
-  /** ContextBar selected file path (with optional #Lx-y), when auto-open-file is on */
-  contextBarFile?: string | null;
-  autoOpenFileEnabled?: boolean;
+  startCodexCompaction: () => boolean;
+  codexTurnActive?: boolean;
+  codexCompactionPending?: boolean;
 }
 
 /**
  * Handles message building, validation, and sending to the backend.
  */
 export function useMessageSender({
+  sessionId, contextBarFile, streaming, onRefused, onQueueReceipt,
   t,
   addToast,
   currentProvider,
   selectedModel,
   permissionMode,
   reasoningEffort,
+  claudeUltracode = false,
+  geminiSandbox = false,
   codexFastMode,
+  codexCollaborationMode = 'default',
+  codexApprovalPreset: savedCodexPreset = 'request',
+  codexSandboxSelection = 'workspace-write',
   codexNativeAutoReviewAvailable,
   dshPreset,
-  streamingEnabledSetting,
+  ompApprovalMode,
   selectedAgent,
-  currentSessionId,
-  sdkStatusLoaded,
+  sdkStatusLoading,
   currentSdkInstalled,
-  sentAttachmentsRef,
   chatInputRef,
   messagesContainerRef,
   isUserAtBottomRef,
@@ -109,16 +169,35 @@ export function useMessageSender({
   longContextEnabled,
   openContextUsageDialog,
   closeContextUsageDialog,
-  contextBarFile = null,
-  autoOpenFileEnabled = false,
+  startCodexCompaction,
+  codexTurnActive = false,
+  codexCompactionPending = false,
 }: UseMessageSenderOptions) {
+  const pending = useRef<string | null>(null);
+  useEffect(() => {
+    const invalidate = () => { pending.current = null; };
+    window.addEventListener('ccgui-binding', invalidate);
+    return () => {
+      window.removeEventListener('ccgui-binding', invalidate);
+      invalidate();
+    };
+  }, []);
+  // Retry a blocked message when switching to Suggest removes an auto-review conflict.
+  const codexApprovalPreset = codexRequiresManualFileReview(permissionMode) ? 'request' : savedCodexPreset;
+  // Queued messages stay queued while a restored Ultra choice is unconfirmed.
+  const codexCapabilities = useSyncExternalStore(subscribeCodexReasoningCapabilities, getCodexReasoningCapabilities);
+  const reasoningCapabilitiesUnconfirmed = currentProvider === 'codex' && reasoningEffort === 'ultra'
+    && codexCapabilities.status !== 'ready' && !codexCapabilities.effortsByModel.get(selectedModel)?.includes('ultra');
+  // Unconfirmed Ultra is already a queue gate. Refreshing its catalog does
+  // not restore a refused bridge handoff, even if the snapshot is new.
+  const queueRetryKey = useMemo(() => ({}), [currentProvider, selectedModel,
+    reasoningEffort, sdkStatusLoading, currentSdkInstalled, codexApprovalPreset, codexSandboxSelection]);
   /**
    * Check if the input is a new session command
    */
   const checkNewSessionCommand = useCallback((text: string): boolean => {
-    if (!text.startsWith('/')) return false;
-    const command = text.split(/\s+/)[0].toLowerCase();
-    if (NEW_SESSION_COMMANDS.has(command)) {
+    const parsed = parseCodexCommand(text);
+    if (parsed && parsed.kind === 'new') {
       forceCreateNewSession();
       return true;
     }
@@ -131,20 +210,27 @@ export function useMessageSender({
    * Note: This is also checked in App.tsx handleSubmit to bypass loading queue
    */
   const checkLocalCommand = useCallback((text: string): boolean => {
-    if (!text.startsWith('/')) return false;
-    const command = text.split(/\s+/)[0].toLowerCase();
+    const parsed = parseCodexCommand(text);
+    if (!parsed) return false;
 
     // /resume - open history view
-    if (RESUME_COMMANDS.has(command)) {
+    if (parsed.kind === 'resume') {
       setCurrentView('history');
       return true;
     }
 
-    // /plan - switch to plan mode (Claude only; Codex sends as normal text)
-    if (PLAN_COMMANDS.has(command) && currentProvider === 'claude') {
+    // A bare /plan switches the native collaboration mode; a command with a
+    // body is handled by handleSubmit so the body is sent exactly once (Codex).
+    // Claude keeps the legacy behavior for `/plan <args>`: switch the mode
+    // instead of leaking the literal command text to the model.
+    if (parsed.kind === 'plan'
+      && (currentProvider === 'claude'
+        || (currentProvider === 'codex' && !parsed.hasArguments))) {
       if (handleModeSelect) {
         handleModeSelect('plan');
-        addToast(t('chat.planModeEnabled', { defaultValue: 'Plan mode enabled' }), 'info');
+        if (currentProvider !== 'codex' || !window.__ccguiPageState) {
+          addToast(t('chat.planModeEnabled', { defaultValue: 'Plan mode enabled' }), 'info');
+        }
       }
       return true;
     }
@@ -152,52 +238,126 @@ export function useMessageSender({
     return false;
   }, [setCurrentView, handleModeSelect, currentProvider, addToast, t]);
 
+  const reviewRequest = useRef<string | null>(null);
+  useEffect(() => {
+    if (currentProvider !== 'codex' || !window.__ccguiPageState) return;
+    const reset = () => { reviewRequest.current = null; };
+    const finishReview = (event: Event) => {
+      if (!(event instanceof CustomEvent) || !reviewRequest.current) return;
+      let result: unknown = event.detail;
+      if (typeof result === 'string') {
+        try { result = JSON.parse(result); } catch { return; }
+      }
+      if (!isRecord(result) || result.requestType !== 'codex_review' || result.requestId !== reviewRequest.current) return;
+      reset();
+      if (result.outcome === 'cancelled') addToast(t('chat.requestInterrupted'), 'info');
+      else if (!result.success) addToast(t('chat.codexReviewFailed'), 'error');
+    };
+    window.addEventListener('codex-interaction-response', finishReview);
+    window.addEventListener('ccgui-binding', reset);
+    return () => {
+      window.removeEventListener('codex-interaction-response', finishReview);
+      window.removeEventListener('ccgui-binding', reset);
+    };
+  }, [currentProvider, sessionId, t, addToast]);
+
+  const checkCodexControlCommand = useCallback((text: string): MessageDispatchResult | null => {
+    if (currentProvider !== 'codex') return null;
+    const parsed = parseCodexCommand(text);
+    if (!parsed) return null;
+    if (parsed.kind === 'compact') {
+      if (parsed.hasArguments) {
+        addToast(t('chat.codexCompactUsage', { defaultValue: 'Use /compact without arguments' }), 'info');
+        return 'handled';
+      }
+      return startCodexCompaction() ? 'started' : 'blocked';
+    }
+    if (parsed.kind === 'review') {
+      if (parsed.hasArguments) {
+        addToast(t('chat.codexReviewUsage', { defaultValue: 'Use /review without arguments' }), 'info');
+        return 'handled';
+      }
+      reviewRequest.current = window.__ccguiPageState ? crypto.randomUUID() : null;
+      if (sendBridgeEvent('codex_review', JSON.stringify(reviewRequest.current
+        ? { requestId: reviewRequest.current, threadId: sessionId } : {}))) {
+        if (!window.__ccguiPageState) addToast(t('chat.codexReviewStarted', { defaultValue: 'Codex is reviewing the workspace' }), 'info');
+        return 'started';
+      } else {
+        reviewRequest.current = null;
+        addToast(t('chat.bridgeUnavailable', { defaultValue: 'Bridge is not available right now' }), 'error');
+        return 'refused';
+      }
+    }
+    if (parsed.kind === 'diff') {
+      if (parsed.hasArguments) {
+        addToast(t('chat.codexDiffUsage', { defaultValue: 'Use /diff without arguments' }), 'info');
+        return 'handled';
+      }
+      if (!sendBridgeEvent('codex_read_workspace_diff', JSON.stringify({}))) {
+        addToast(t('chat.bridgeUnavailable', { defaultValue: 'Bridge is not available right now' }), 'error');
+        return 'refused';
+      }
+      return 'handled';
+    }
+    if (parsed.kind === 'approvals') {
+      if (parsed.hasArguments) {
+        addToast(t('chat.codexApprovalsUsage', { defaultValue: 'Use /approvals without arguments' }), 'info');
+        return 'handled';
+      }
+      if (window.__ccguiPageState) window.dispatchEvent(new Event('ccgui-approvals'));
+      else {
+        setSettingsInitialTab('permissions');
+        setCurrentView('settings');
+      }
+      return 'handled';
+    }
+    return null;
+  }, [currentProvider, addToast, t, setSettingsInitialTab, setCurrentView, startCodexCompaction, sessionId]);
+
   /**
    * Check for context usage command (/context)
-   * Only available for Claude provider. Opens a dialog to display context window usage.
+   * Opens the plugin's context window dialog for Claude. OMP has a /context of
+   * its own, so there the command is sent on like any other.
    */
   const checkContextCommand = useCallback((text: string): boolean => {
-    if (!text.startsWith('/')) return false;
+    if (!isLocalContextCommand(text, currentProvider)) return false;
     const command = text.split(WHITESPACE_REGEX)[0].toLowerCase();
-    if (CONTEXT_COMMANDS.has(command)) {
-      if (currentProvider !== 'claude') {
-        addToast(t('chat.commandProviderOnly', {
-          command,
-          provider: 'Claude',
-          defaultValue: `${command} is only available for Claude provider`,
-        }), 'warning');
-        return true;
-      }
-
-      const requestId = createContextUsageRequestId();
-
-      // Open dialog with loading state immediately
-      openContextUsageDialog(requestId, true);
-
-      // Send bridge event to fetch context usage with current model
-      // Apply [1m] suffix if long context is enabled so the SDK creates
-      // a runtime with the correct context window limit.
-      const sent = sendBridgeEvent('get_context_usage', JSON.stringify({
-        model: apply1MContextSuffix(selectedModel, longContextEnabled ?? false),
-        requestId,
-      }));
-
-      if (!sent) {
-        closeContextUsageDialog(requestId);
-        addToast(t('chat.bridgeUnavailable', {
-          defaultValue: 'Bridge is not available right now',
-        }), 'error');
-      }
+    if (currentProvider !== 'claude') {
+      addToast(t('chat.commandProviderOnly', {
+        command,
+        provider: 'Claude',
+        defaultValue: `${command} is only available for Claude provider`,
+      }), 'warning');
       return true;
     }
-    return false;
+
+    const requestId = createContextUsageRequestId();
+
+    // Open dialog with loading state immediately
+    openContextUsageDialog(requestId, true);
+
+    // Send bridge event to fetch context usage with current model
+    // Apply [1m] suffix if long context is enabled so the SDK creates
+    // a runtime with the correct context window limit.
+    const sent = sendBridgeEvent('get_context_usage', JSON.stringify({
+      model: apply1MContextSuffix(selectedModel, longContextEnabled ?? false),
+      requestId,
+    }));
+
+    if (!sent) {
+      closeContextUsageDialog(requestId);
+      addToast(t('chat.bridgeUnavailable', {
+        defaultValue: 'Bridge is not available right now',
+      }), 'error');
+    }
+    return true;
   }, [currentProvider, selectedModel, longContextEnabled, addToast, t, openContextUsageDialog, closeContextUsageDialog]);
 
   /**
-   * Check for unimplemented slash commands
+   * Check for unimplemented slash commands (OMP implements /plugins itself)
    */
   const checkUnimplementedCommand = useCallback((text: string): boolean => {
-    if (!text.startsWith('/')) return false;
+    if (!text.startsWith('/') || currentProvider === 'omp') return false;
 
     const command = text.split(/\s+/)[0].toLowerCase();
     const unimplementedCommands = ['/plugin', '/plugins'];
@@ -213,11 +373,12 @@ export function useMessageSender({
         content: t('chat.commandNotImplemented', { command }),
         timestamp: new Date().toISOString(),
       };
+      window.__resetActiveInterTurnId?.();
       setMessages((prev) => [...prev, userMessage, assistantMessage]);
       return true;
     }
     return false;
-  }, [t, setMessages]);
+  }, [t, setMessages, currentProvider]);
 
   /**
    * Build content blocks for the user message
@@ -267,176 +428,147 @@ export function useMessageSender({
     attachments: Attachment[] | undefined,
     agentInfo: { id: string; name: string; prompt?: string } | null,
     fileTagsInfo: { displayPath: string; absolutePath: string }[] | null,
-    requestedPermissionMode: PermissionMode
+    requestedPermissionMode: PermissionMode,
+    clientMessageId: string
   ) => {
     const hasAttachments = Array.isArray(attachments) && attachments.length > 0;
-    const effectivePermissionMode: PermissionMode = currentProvider === 'codex'
-      && (requestedPermissionMode === 'plan'
-        || (requestedPermissionMode === 'auto' && !codexNativeAutoReviewAvailable))
-      ? 'default'
-      : requestedPermissionMode;
+    const effectivePermissionMode: PermissionMode = requestedPermissionMode;
     console.debug('[ModeSync][Frontend] send request mode', {
       provider: currentProvider,
       requestedMode: requestedPermissionMode,
       effectiveMode: effectivePermissionMode,
     });
 
+    // Read current capabilities synchronously: a settled catalog can arrive
+    // before the picker's reconciliation effect updates the selected effort.
+    const codexEfforts = currentProvider === 'codex' ? codexModelReasoningEfforts(selectedModel) : undefined;
+    // omp resolves a level its model lacks by itself, so its stored effort goes out unchanged;
+    // a Codex-only 'ultra' becomes omp's top level, which is what its picker shows.
+    const effectiveEffort = currentProvider === 'omp'
+      ? (reasoningEffort === 'ultra' ? 'max' : reasoningEffort)
+      : currentProvider === 'codex' && reasoningEffort !== 'ultra'
+        ? reasoningEffort
+        : resolveCurrentReasoningLevel(reasoningEffort,
+          getAvailableReasoningLevels(currentProvider, selectedModel, undefined, codexEfforts))?.id;
     const reasoningEffortPayload = shouldSendReasoningEffort(currentProvider, selectedModel)
-      ? { reasoningEffort }
+      ? { reasoningEffort: effectiveEffort }
       : {};
-    const sessionResumePayload = currentSessionId
-      ? {
-          sessionId: currentSessionId,
-          threadId: currentSessionId,
-        }
-      : {};
-    // Self-contained request identity for multi-window safety.
-    // Do not rely on the last set_provider/set_model on the shared bridge singleton —
-    // concurrent tabs race those globals and mix provider/model across windows.
-    //
-    // [1m] is a Claude-only long-context marker (Anthropic SDK / settings mapping).
-    // Applying it to Codex/Grok/etc. produces unknown model ids like:
-    //   grok[1m], gpt-5.6-sol[1m]
-    // which the upstream APIs reject. Only Claude gets the suffix.
-    const requestModel =
-      currentProvider === 'claude'
-        ? apply1MContextSuffix(selectedModel, longContextEnabled ?? false)
-        : selectedModel;
-    const requestIdentityPayload = {
-      provider: currentProvider,
-      model: requestModel,
-    };
-    console.debug('[CCG_DEBUG] sendMessageToBackend', {
-      provider: currentProvider,
-      model: requestIdentityPayload.model,
-      currentSessionId: currentSessionId || '',
-      hasAttachments,
-      requestedPermissionMode,
-      effectivePermissionMode,
-      streaming: streamingEnabledSetting,
-      textPreview: text.slice(0, 120),
-      sessionResumePayload,
-    });
+    // A reloaded page can still display the initial HTML value before Java
+    // replays its settings. Omit the switch so that send uses the current tab value.
+    const awaitingTabRecovery = window.__CCGUI_RECOVERY_RELOAD__ === true
+      && window.__CCGUI_RECOVERY_STATE_APPLIED__ !== true;
 
-    const contextBarPayload = autoOpenFileEnabled && contextBarFile
-      ? { contextBarFile }
-      : {};
-
-    if (hasAttachments) {
-      try {
-        const payload = JSON.stringify({
-          text,
-          attachments: (attachments || []).map(a => ({
-            fileName: a.fileName,
-            mediaType: a.mediaType,
-            data: a.data,
-          })),
-          agent: agentInfo,
-          fileTags: fileTagsInfo,
-          permissionMode: effectivePermissionMode,
-          streaming: streamingEnabledSetting,
-          ...requestIdentityPayload,
-          ...sessionResumePayload,
-          ...reasoningEffortPayload,
-          ...contextBarPayload,
-          ...(currentProvider === 'dsh' ? { dshPreset: dshPreset || '' } : {}),
-          codexFastMode,
-        });
-        sendBridgeEvent('send_message_with_attachments', payload);
-      } catch (error) {
-        console.error('[Frontend] Failed to serialize attachments payload', error);
-        const fallbackPayload = JSON.stringify({
-          text,
-          agent: agentInfo,
-          fileTags: fileTagsInfo,
-          permissionMode: effectivePermissionMode,
-          streaming: streamingEnabledSetting,
-          ...requestIdentityPayload,
-          ...sessionResumePayload,
-          ...reasoningEffortPayload,
-          ...contextBarPayload,
-          ...(currentProvider === 'dsh' ? { dshPreset: dshPreset || '' } : {}),
-          codexFastMode,
-        });
-        sendBridgeEvent('send_message', fallbackPayload);
-      }
-    } else {
+    try {
       const payload = JSON.stringify({
         text,
+        ...(hasAttachments ? { attachments: attachments!.map(attachment => ({
+          fileName: attachment.fileName, mediaType: attachment.mediaType, data: attachment.data,
+        })) } : {}),
         agent: agentInfo,
         fileTags: fileTagsInfo,
         permissionMode: effectivePermissionMode,
-        streaming: streamingEnabledSetting,
-        ...requestIdentityPayload,
-        ...sessionResumePayload,
+        ...(window.__ccguiPageState ? {
+          provider: currentProvider, sessionId, contextBarFile, streaming,
+          model: currentProvider === 'claude'
+            ? apply1MContextSuffix(selectedModel, longContextEnabled ?? false)
+            : selectedModel,
+        } : {}),
+        clientMessageId,
         ...reasoningEffortPayload,
-        ...contextBarPayload,
+        ...(currentProvider === 'claude' ? { claudeUltracode } : {}),
+        ...(currentProvider === 'gemini' && !awaitingTabRecovery ? { geminiSandbox } : {}),
         ...(currentProvider === 'dsh' ? { dshPreset: dshPreset || '' } : {}),
+        ...(currentProvider === 'omp' ? { ompApprovalMode: ompApprovalMode || OMP_APPROVAL_DEFAULT } : {}),
         codexFastMode,
+        ...(currentProvider === 'codex' ? {
+          codexSettings: {
+            collaborationMode: effectivePermissionMode === 'plan' ? 'plan' : codexCollaborationMode,
+            approvalPreset: savedCodexPreset,
+            sandboxSelection: codexSandboxSelection,
+            skills: selectedCodexSkillInputs(text),
+          },
+        } : {}),
       });
-      sendBridgeEvent('send_message', payload);
+      if (window.__ccguiPageState) {
+        const name = hasAttachments ? 'send_message_with_attachments' : 'send_message';
+        const request = window.__ccguiRequestResult ?? window.__ccguiRequest;
+        return request?.(name + ':' + payload) ?? false;
+      }
+      // Catalog refreshes can change a route's capability without changing its id.
+      // Re-sync at send time so restored or queued messages cannot use stale 1M state.
+      if (currentProvider === 'claude' && selectedModel.startsWith('ccs-claude-')) {
+        if (!sendBridgeEvent('set_model', apply1MContextSuffix(selectedModel, longContextEnabled ?? false))) return false;
+      }
+      return sendBridgeEvent(hasAttachments ? 'send_message_with_attachments' : 'send_message', payload);
+    } catch {
+      // Losing attachments changes the user's task; never retry it as text-only work.
+      return false;
     }
-  }, [
-    autoOpenFileEnabled,
-    codexFastMode,
-    codexNativeAutoReviewAvailable,
-    contextBarFile,
-    currentProvider,
-    currentSessionId,
-    dshPreset,
-    longContextEnabled,
-    selectedModel,
-    reasoningEffort,
-    streamingEnabledSetting,
-  ]);
+  }, [sessionId, contextBarFile, streaming, claudeUltracode, savedCodexPreset, codexCollaborationMode, codexFastMode, codexNativeAutoReviewAvailable,
+    codexSandboxSelection, currentProvider, dshPreset, geminiSandbox, ompApprovalMode, selectedModel, reasoningEffort, longContextEnabled]);
 
   /**
    * Execute message sending (from queue or directly)
    */
-  const executeMessage = useCallback((content: string, attachments?: Attachment[]) => {
-    const text = content.replace(/[\u200B-\u200D\uFEFF]/g, '').trim();
+  const executeMessage = useCallback((
+    content: string,
+    attachments?: Attachment[],
+    permissionModeOverride?: PermissionMode,
+    queued?: QueuedMessage,
+  ): MessageDispatchResult => {
+    if (getSessionTransitionPending()) return 'blocked';
+    // Expand inline quote chips (tokens) into their full Markdown blockquotes.
+    const review = parseReviewMessage(content);
+    const text = review ? encodeReviewMessage(review.batches, expandQuoteTokens(review.userText))
+      : expandQuoteTokens(content).replace(/[\u200B-\u200D\uFEFF]/g, '').trim();
     const hasAttachments = Array.isArray(attachments) && attachments.length > 0;
 
-    if (!text && !hasAttachments) return;
+    if (!text && !hasAttachments) return 'handled';
 
-    // Check SDK status (CLI providers use system binaries, not npm SDKs).
-    if (!isCliOnlyProvider(currentProvider)) {
-      if (!sdkStatusLoaded) {
-        addToast(t('chat.sdkStatusLoading'), 'info');
-        return;
-      }
-      if (!currentSdkInstalled) {
-        addToast(
-          t('chat.sdkNotInstalled', { provider: currentProvider === 'codex' ? 'Codex' : 'Claude Code' }) + ' ' + t('chat.goInstallSdk'),
-          'warning'
-        );
-        setSettingsInitialTab('dependencies');
-        setCurrentView('settings');
-        return;
-      }
+    if (currentProvider === 'codex' && isCodexUltraCapabilityUnconfirmed(selectedModel, reasoningEffort)) {
+      addToast(t(getCodexReasoningCapabilities().status === 'unavailable'
+        ? 'chat.codexUltraCapabilitiesUnavailable' : 'chat.codexUltraCapabilitiesLoading', {
+        defaultValue: getCodexReasoningCapabilities().status === 'unavailable'
+          ? 'Could not verify Ultra availability. Retry loading models or choose another effort.'
+          : 'Checking Ultra availability. Try sending again when model loading finishes.',
+      }), 'info');
+      return 'blocked';
     }
 
+    // Suggest enforces human review and read-only access regardless of saved
+    // preferences. A /plan message can override the picker for this turn.
+    const turnMode = permissionModeOverride ?? permissionMode;
+    if (currentProvider === 'codex'
+      && !codexRequiresManualFileReview(turnMode)
+      && savedCodexPreset === 'auto'
+      && codexSandboxSelection === 'danger-full-access') {
+      addToast(t('chat.codexSandboxConflict', {
+        defaultValue: 'Codex automatic review cannot use danger-full-access. Choose workspace-write or request approval.',
+      }), 'warning');
+      return 'blocked';
+    }
+
+    // Same gate as the input box: a provider that is already installed must
+    // not wait on the shared Claude/Codex SDK query.
+    if (sdkStatusLoading && !currentSdkInstalled) {
+      addToast(t('chat.sdkStatusLoading'), 'info');
+      return 'blocked';
+    }
+    if (!currentSdkInstalled) {
+      addToast(
+        t('chat.sdkNotInstalled', { provider: currentProvider === 'codex' ? 'Codex' : 'Claude Code' }) + ' ' + t('chat.goInstallSdk'),
+        'warning'
+      );
+      setSettingsInitialTab('dependencies');
+      setCurrentView('settings');
+      return 'blocked';
+    }
+
+    if (window.__ccguiPageState && pending.current) return 'refused';
+    const clientMessageId = queued?.id ?? createContextUsageRequestId();
     // Build user message content blocks
     const userContentBlocks = buildUserContentBlocks(text, attachments);
-    if (userContentBlocks.length === 0) return;
-
-    // Persist non-image attachment metadata
-    const nonImageAttachments = Array.isArray(attachments)
-      ? attachments.filter(a => !a.mediaType?.startsWith('image/'))
-      : [];
-    if (nonImageAttachments.length > 0) {
-      const MAX_ATTACHMENT_CACHE_SIZE = 100;
-      if (sentAttachmentsRef.current.size >= MAX_ATTACHMENT_CACHE_SIZE) {
-        const firstKey = sentAttachmentsRef.current.keys().next().value;
-        if (firstKey !== undefined) {
-          sentAttachmentsRef.current.delete(firstKey);
-        }
-      }
-      sentAttachmentsRef.current.set(text || '', nonImageAttachments.map(a => ({
-        fileName: a.fileName,
-        mediaType: a.mediaType,
-      })));
-    }
+    if (userContentBlocks.length === 0) return 'handled';
 
     // Create and add user message (optimistic update)
     const userMessage: ClaudeMessage = {
@@ -444,13 +576,19 @@ export function useMessageSender({
       content: text || '',
       timestamp: new Date().toISOString(),
       isOptimistic: true,
-      raw: { message: { content: userContentBlocks } },
+      raw: { clientMessageId, message: { content: userContentBlocks } },
     };
+    window.__resetActiveInterTurnId?.();
     setMessages((prev) => [...prev, userMessage]);
 
     // Set loading state
     setLoading(true);
     setLoadingStartTime(Date.now());
+    // Arm the pending-stream-start marker: until this turn's [STREAM_START]
+    // (or an error snapshot) arrives, late backend cleanup echoes from a just
+    // interrupted turn must not reset the loading state (see streamLifecycle.ts).
+    markPendingStreamStart(currentProvider === 'codex'
+      ? clientMessageId : undefined);
 
     // Scroll to bottom
     userPausedRef.current = false;
@@ -462,7 +600,7 @@ export function useMessageSender({
     });
 
     // Sync provider setting
-    sendBridgeEvent('set_provider', currentProvider);
+    const providerSynced = !!window.__ccguiPageState || sendBridgeEvent('set_provider', currentProvider);
 
     // Build agent info
     const agentInfo = selectedAgent ? {
@@ -470,76 +608,207 @@ export function useMessageSender({
       name: selectedAgent.name,
       prompt: selectedAgent.prompt,
     } : null;
-    console.debug('[CCG_DEBUG] selectedAgent before send', agentInfo ? {
-      id: agentInfo.id,
-      name: agentInfo.name,
-      hasPrompt: !!agentInfo.prompt,
-      promptLength: agentInfo.prompt?.length ?? 0,
-    } : null);
 
     // Extract file tag info
-    const fileTags = chatInputRef.current?.getFileTags() ?? [];
+    const fileTags = queued ? queued.fileTags ?? [] : chatInputRef.current?.getFileTags() ?? [];
     const fileTagsInfo = fileTags.length > 0 ? fileTags.map(tag => ({
       displayPath: tag.displayPath,
       absolutePath: tag.absolutePath,
     })) : null;
 
     // Send message to backend
-    sendMessageToBackend(text, attachments, agentInfo, fileTagsInfo, permissionMode);
+    const sent = providerSynced && sendMessageToBackend(
+      text,
+      attachments,
+      agentInfo,
+      fileTagsInfo,
+      turnMode,
+      clientMessageId,
+    );
+    const refuse = (code?: string) => {
+      clearPendingStreamStart();
+      setLoading(false);
+      setLoadingStartTime(null);
+      setStreamingActive(false);
+      // The queue/draft still owns refused work; remove only this speculative
+      // bubble so retrying it cannot produce a duplicate user message.
+      setMessages(prev => prev.filter(message => message !== userMessage));
+      addToast(sendFailure(t, code), 'error');
+    };
+    if (!sent) {
+      refuse();
+      return 'refused';
+    }
+    if (typeof sent !== 'boolean') {
+      // The queue retains its own row until the host accepts. Only a direct
+      // submission needs a separate recovery copy while the composer clears.
+      const row = queued ?? { id: clientMessageId, content, quotes: snapshotQuotes(content),
+        attachments, fileTags, queuedAt: Date.now() };
+      pending.current = clientMessageId;
+      if (!queued) savePageState({ handoff: row });
+      const generation = window.__ccguiBinding;
+      void sent.catch(() => false).then(receipt => {
+        if (generation !== window.__ccguiBinding || pending.current !== clientMessageId) return;
+        pending.current = null;
+        const accepted = typeof receipt === 'boolean' ? receipt : receipt.success;
+        if (!accepted) refuse(typeof receipt === 'boolean' ? undefined : receipt.code);
+        if (queued) return onQueueReceipt?.(clientMessageId, accepted);
+        if (!accepted) onRefused?.(row);
+        savePageState({ handoff: null });
+      });
+      if (queued) return 'pending';
+    }
+    return 'started';
   }, [
-    sdkStatusLoaded,
+    sdkStatusLoading,
     currentSdkInstalled,
     currentProvider,
+    selectedModel,
+    reasoningEffort,
+    dshPreset,
+    ompApprovalMode,
     permissionMode,
+    savedCodexPreset,
+    codexSandboxSelection,
     selectedAgent,
     buildUserContentBlocks,
-    sendMessageToBackend,
+    sendMessageToBackend, onRefused, onQueueReceipt,
     addToast,
     t,
   ]);
 
   /**
+   * Inject a queued message into the live turn instead of waiting for the
+   * turn to finish.
+   *
+   * The text is built exactly like `executeMessage` does, but the quotes are
+   * restored from the queued item's snapshot first: the input prunes quote
+   * tokens once the message leaves it, so without `restoreQuotes` a steered
+   * message would reach the CLI with its quoted code replaced by an empty
+   * string (R2-4).
+   *
+   * This path deliberately does not touch the loading state or add an
+   * optimistic bubble: the running turn keeps streaming, and the transcript
+   * row is owned by the steer receipt flow.
+   */
+  const steerMessage = useCallback((
+    item: QueuedMessage,
+    opts: SteerMessageOptions,
+  ): MessageDispatchResult => {
+    // The input pruned these once the message left it; restore before the
+    // tokens are expanded or the quote text becomes an empty string (R2-4).
+    restoreQuotes(item.quotes);
+    // Same text construction as executeMessage (see above).
+    const review = parseReviewMessage(item.content);
+    const text = review ? encodeReviewMessage(review.batches, expandQuoteTokens(review.userText))
+      : expandQuoteTokens(item.content).replace(/[\u200B-\u200D\uFEFF]/g, '').trim();
+    const attachments = item.attachments;
+    const hasAttachments = Array.isArray(attachments) && attachments.length > 0;
+
+    if (!text && !hasAttachments) return 'handled';
+
+    // Contract 2.1: only these five fields travel on the bridge. Java fills a
+    // blank sessionId / runtimeSessionEpoch from the bound session, so an
+    // unknown value stays an empty string rather than a guessed one.
+    const payload = JSON.stringify({
+      steerId: opts.steerId,
+      text,
+      ...(hasAttachments ? {
+        attachments: attachments!.map(attachment => ({
+          fileName: attachment.fileName,
+          mediaType: attachment.mediaType,
+          data: attachment.data,
+        })),
+      } : {}),
+      sessionId: opts.sessionId ?? '',
+      runtimeSessionEpoch: opts.runtimeSessionEpoch ?? '',
+    });
+    if (!sendBridgeEvent('steer_message', payload)) {
+      // Without the bridge no receipt can ever arrive, so fail here instead of
+      // leaving the row waiting on a timer.
+      addToast(t('chat.bridgeUnavailable', { defaultValue: 'Bridge is not available right now' }), 'error');
+      return 'blocked';
+    }
+    return 'started';
+  }, [addToast, t]);
+
+  /**
    * Handle message submission (from ChatInputBox)
    */
-  const handleSubmit = useCallback((content: string, attachments?: Attachment[]) => {
+  const handleSubmit = useCallback((content: string, attachments?: Attachment[], queued?: QueuedMessage): MessageDispatchResult => {
+    // Native commands such as /review bypass executeMessage, so guard their
+    // dispatch too while Java is deciding whether a session swap can commit.
+    if (getSessionTransitionPending()) return 'blocked';
     const text = content.replace(/[\u200B-\u200D\uFEFF]/g, '').trim();
     const hasAttachments = Array.isArray(attachments) && attachments.length > 0;
 
-    if (!text && !hasAttachments) return;
+    if (!text && !hasAttachments) return 'handled';
 
     // Check new session commands
-    if (checkNewSessionCommand(text)) return;
+    if (checkNewSessionCommand(text)) return 'handled';
 
     // Check local-handled commands (/resume, /plan)
-    if (checkLocalCommand(text)) return;
+    if (checkLocalCommand(text)) return 'handled';
+
+    // /plan with a body changes mode and submits only the body.
+    const parsedCommand = parseCodexCommand(text);
+    if (currentProvider === 'codex' && parsedCommand?.kind === 'plan') {
+      const body = parsedCommand.body;
+      if (body && handleModeSelect) {
+        handleModeSelect('plan');
+        return executeMessage(body, attachments, 'plan', queued);
+      }
+      return 'blocked';
+    }
+
+    if (currentProvider === 'codex' && parsedCommand?.kind === 'init') {
+      const initPrompt = 'Inspect this repository and create or update AGENTS.md with concise instructions for working in it.'
+        + (parsedCommand.body ? `\n\nAdditional instructions: ${parsedCommand.body}` : '');
+      return executeMessage(initPrompt, attachments, undefined, queued);
+    }
+
+    const controlResult = checkCodexControlCommand(text);
+    if (controlResult) return controlResult;
 
     // Check context usage command (/context)
-    if (checkContextCommand(text)) return;
+    if (checkContextCommand(text)) return 'handled';
 
     // Check for unimplemented commands
-    if (checkUnimplementedCommand(text)) return;
+    if (checkUnimplementedCommand(text)) return 'handled';
 
     // Execute message
-    executeMessage(content, attachments);
-  }, [checkNewSessionCommand, checkLocalCommand, checkContextCommand, checkUnimplementedCommand, executeMessage]);
+    return executeMessage(content, attachments, undefined, queued);
+  }, [checkNewSessionCommand, checkLocalCommand, checkContextCommand, checkCodexControlCommand, checkUnimplementedCommand, executeMessage, currentProvider, handleModeSelect]);
 
   /**
    * Interrupt the current session
    */
   const interruptSession = useCallback(() => {
-    // Block late CONTENT_DELTA from reviving the turn via ensureStreamingStarted.
-    window.__streamHardStopped = true;
-    setLoading(false);
-    setLoadingStartTime(null);
-    setStreamingActive(false);
-    isStreamingRef.current = false;
-
-    sendBridgeEvent('interrupt_session');
-  }, []);
+    if (window.__ccguiPageState) {
+      // A successful postMessage only means the host received the request.
+      return window.__ccguiRequest?.(currentProvider === 'codex' ? 'codex_abort_turn:' : 'interrupt_session:').catch(() => false) ?? Promise.resolve(false);
+    }
+    if (!sendBridgeEvent('interrupt_session')) {
+      addToast(t('chat.bridgeUnavailable', { defaultValue: 'Bridge is not available right now' }), 'error');
+      return false;
+    }
+    // Keep the queue gated until onStreamEnd/showLoading(false). An active
+    // native Codex turn has its own gate released by operationDone.
+    if (codexTurnActive && !codexCompactionPending) {
+      setLoading(false);
+      setLoadingStartTime(null);
+      setStreamingActive(false);
+      isStreamingRef.current = false;
+    }
+    return true;
+  }, [addToast, t, currentProvider, codexTurnActive, codexCompactionPending, setLoading, setLoadingStartTime, setStreamingActive, isStreamingRef]);
 
   return {
     handleSubmit,
     executeMessage,
+    steerMessage,
     interruptSession,
+    reasoningCapabilitiesUnconfirmed,
+    queueRetryKey,
   };
 }

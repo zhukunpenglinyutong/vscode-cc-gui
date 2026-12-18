@@ -3,6 +3,8 @@ import { BridgeContext } from '../types';
 
 export class SessionHandler implements BridgeHandler {
   readonly supportedEvents = [
+    'steerCapabilitiesRequest',
+    'steer_message',
     'send_message',
     'send_message_with_attachments',
     'preconnect',
@@ -15,17 +17,11 @@ export class SessionHandler implements BridgeHandler {
 
   constructor(private readonly context: BridgeContext) {}
 
-  handle({ event, content, webview }: BridgeMessage): boolean {
-    switch (event) {
-      case 'interrupt_session':
-        this.context.callbacks.sendToBridge('abort', content, webview);
-        return true;
-      case 'restart_session':
-        this.context.callbacks.sendToBridge('reset_runtime', content, webview);
-        return true;
-      default:
-        this.context.callbacks.sendToBridge(event, content, webview);
-        return true;
-    }
+  async handle(message: BridgeMessage): Promise<boolean> {
+    const { event, content, webview, reply } = message;
+    const command = event === 'interrupt_session' ? 'abort' : event === 'restart_session' ? 'reset_runtime' : event;
+    const accepted = await this.context.callbacks.sendToBridge(command, content, webview, message);
+    if (!accepted) reply?.(false, 'not_accepted');
+    return true;
   }
 }

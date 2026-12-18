@@ -15,21 +15,28 @@ import {
   type SubagentStatusRequest,
 } from './codexSubagentHistoryLoader';
 import { imageBlockFromLocalPath, restoreClaudeImageReferencesInContent } from './claudeImageRestore';
-import { filterDeadBranchEntries, isClaudeNoResponsePlaceholder } from './claudeConversationChain';
-import { codemossConfigPath, readCodemossConfigFile, writeCodemossConfigFile } from './codemossJsonStore';
+import { workspaceImageLoader } from './ClaudeHistoryImages';
+import { isClaudeNoResponsePlaceholder } from './claudeConversationChain';
+import { claudeHistoryRows } from './ClaudeHistoryRows';
+import { CodexHistoryCache } from './codexHistoryCache';
+import { BindingEvidence, evidenceOwner } from './PageChannel';
+import { HistoryAnnotations, parseAnnotation, type AnnotationAction } from './historyAnnotations';
 import { codexImageTagRegex, imagePathFromCodexImageTagMatch, stripCodexInlineImageTags as stripCodexInlineImageTagsText } from './codexImageTags';
+import { isRecord } from './codemossJsonStore';
+import { captureListedFile, matchesHistoryIdentity } from './historyDeletionFile';
+import { HistoryDeletion, type HistoryDeleteList, type CheckHistoryBusy } from './historyDeletion';
 import { GrokHistoryReader } from './GrokHistoryReader';
 import { OmpHistoryReader } from './OmpHistoryReader';
-import { DshHistoryReader } from './DshHistoryReader';
-import { ZcodeHistoryReader } from './ZcodeHistoryReader';
 import { MiniMaxHistoryReader } from './MiniMaxHistoryReader';
-import { hasLocalHistorySupport, isCliOnlyProvider } from '../../cli/cliTools';
+import { CliHistory } from './CliHistory';
+import { isCliOnlyProvider, isRuntimeProvider, type RuntimeProviderId } from '../../cli/cliTools';
+import { inputKey, type ChatBinding } from './ChatSessions';
+import { normalizeCodexUserTextForHistory } from './codexHistoryUserText';
+import type { CodexHistory } from './CodexHistory';
+import type { BridgeMessage } from '../types';
+import { RepositoryHistory } from './RepositoryHistory';
 
 const USER_INPUT_BY_SESSION_KEY = 'ccg.userInputBySession';
-/** Legacy migration source only — favorites now live in the shared FAVORITES_FILE. Never written to again. */
-const FAVORITES_KEY = 'ccg.historyFavorites';
-const FAVORITES_FILE = codemossConfigPath('favorites.json');
-const CODEX_HISTORY_CACHE_KEY = 'ccg.codexHistoryCache';
 /** Head/tail lite-read window (64KB), matching jetbrains-cc-gui's SessionLiteReader.LITE_READ_BUF_SIZE. */
 const LITE_HEAD_BYTES = 65536;
 
@@ -47,18 +54,19 @@ interface CodexHistoryMessage {
   raw?: { message: { content: Array<Record<string, unknown>> } };
 }
 
-type CodexHistoryCacheEntry = {
-  messages: any[];
-  updatedAt: string;
-  /** Always 'codex' for new writes; missing on legacy entries. */
-  provider?: 'codex';
-};
-
 export class HistoryService {
   private readonly context: vscode.ExtensionContext;
   private readonly log: vscode.OutputChannel;
   private readonly callWebviewJson: CallWebviewJson;
   private readonly getWorkspacePath: () => string;
+  private readonly deletion = new HistoryDeletion();
+  readonly cli: CliHistory;
+  private readonly repositories = new RepositoryHistory(
+    () => !!this.claudeDirectory && vscode.workspace.isTrusted
+      && this.context.globalState.get('ccg.session_git_repository_matching_enabled') === true,
+    () => this.getClaudeProjectsDir(),
+  );
+  private readonly chats = new BindingEvidence<{ id: string; provider: string; workspace: string }>();
   private codexSubagentLoader: CodexSubagentHistoryLoader | null = null;
   private readonly inFlightCodexSubagentRequests = new Set<string>();
   private readonly inFlightCodexStatusSessions = new Set<string>();
@@ -68,14 +76,22 @@ export class HistoryService {
     log: vscode.OutputChannel,
     callWebviewJson: CallWebviewJson,
     getWorkspacePath: () => string = () => '',
+    private readonly isHistoryBusy: CheckHistoryBusy = () => true,
+    private readonly claudeDirectory?: () => string,
   ) {
     this.context = context;
+    this.cli = new CliHistory(context,getWorkspacePath);
     this.log = log;
     this.callWebviewJson = callWebviewJson;
     this.getWorkspacePath = getWorkspacePath;
   }
 
-  recordSessionId(sessionId: string): void {
+  recordSessionId(sessionId: string, webview: vscode.Webview, provider: string | undefined): void {
+    if (!isValidSessionId(sessionId) || !evidenceOwner(webview)) return;
+    if (provider && isRuntimeProvider(provider)) {
+      this.chats.set(webview, { id: sessionId, provider, workspace: this.getWorkspacePath() });
+    }
+    if (provider !== 'claude' || this.claudeDirectory) return;
     try {
       const dir = path.join(os.homedir(), '.codemoss');
       if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
@@ -105,22 +121,12 @@ export class HistoryService {
         this.log.appendLine(`[HISTORY_DEBUG] appendCodexHistoryMessage dropped non-displayable ${role} content for sessionId="${sessionId}"`);
         return;
       }
-      const cache = this.context.globalState.get<Record<string, CodexHistoryCacheEntry>>(CODEX_HISTORY_CACHE_KEY) ?? {};
-      const storageKey = this.getScopedSessionStorageKey(sessionId);
-      const existing = cache[storageKey] ?? { messages: [], updatedAt: new Date().toISOString(), provider: 'codex' };
-      const nextMessages = [...existing.messages, normalizedMessage];
-      existing.messages = nextMessages.slice(-400);
-      existing.updatedAt = normalizedMessage.timestamp;
-      existing.provider = 'codex';
-      cache[storageKey] = existing;
-
-      const entries = Object.entries(cache)
-        .sort((a, b) => new Date(b[1].updatedAt).getTime() - new Date(a[1].updatedAt).getTime())
-        .slice(0, 200);
-      const trimmed: Record<string, CodexHistoryCacheEntry> = {};
-      for (const [sid, data] of entries) trimmed[sid] = data;
-      void this.context.globalState.update(CODEX_HISTORY_CACHE_KEY, trimmed);
-    } catch { /* ignore */ }
+      void this.codexCache().append(sessionId, normalizedMessage).catch(() => {
+        this.log.appendLine('[HISTORY] Codex cache update failed');
+      });
+    } catch {
+      this.log.appendLine('[HISTORY] Codex cache unavailable');
+    }
   }
 
   extractCodexTextFromContent(content: any): string {
@@ -166,105 +172,8 @@ export class HistoryService {
     return blocks;
   }
 
-  private normalizeCodexUserTextForHistory(text: string): string {
-    const trimmed = String(text || '').trim();
-    if (!trimmed) return '';
-
-    // Codex auto-injects the project's AGENTS.md as a whole user turn at session
-    // start (e.g. "# AGENTS.md instructions for <path>\n\n<INSTRUCTIONS>…"). It is
-    // context, not something the user typed, so drop it entirely.
-    if (/^#\s*AGENTS\.md instructions for\b/i.test(trimmed)) return '';
-
-    let normalized = trimmed;
-    // Handle both singular (<agent-instructions>) and plural (<agents-instructions>) forms.
-    // See message-service.js — plural wraps AGENTS.md content, singular wraps agentPrompt.
-    normalized = normalized.replace(/<agents?-instructions>[\s\S]*?<\/agents?-instructions>\s*/gi, '');
-    normalized = normalized.replace(/<environment_context>[\s\S]*?<\/environment_context>\s*/gi, '');
-    normalized = normalized.replace(/<ide-context>[\s\S]*?<\/ide-context>\s*/gi, '');
-    // Codex CLI injects a <recommended_plugins> context block as the first user
-    // turn (upstream bdcf21b2): stripped here so it cannot become the session title.
-    normalized = normalized.replace(/<recommended_plugins>[\s\S]*?<\/recommended_plugins>\s*/gi, '');
-
-    // Fallback for malformed/truncated wrapper blocks without explicit closing tags.
-    normalized = normalized.replace(/<agents?-instructions>[\s\S]*$/i, '');
-    normalized = normalized.replace(/<environment_context>[\s\S]*$/i, '');
-    normalized = normalized.replace(/<ide-context>[\s\S]*$/i, '');
-    normalized = normalized.replace(/<recommended_plugins>[\s\S]*$/i, '');
-
-    // Codex rollout files store the fully augmented prompt (unlike Claude .jsonl),
-    // so the appended markdown context blocks land here too. Mirror IDEA's
-    // UserMessageSanitizer (CodexMessageConverter) and cut them off.
-    normalized = this.stripAppendedContextMarkers(normalized);
-
-    normalized = normalized.trim();
-    if (normalized) return normalized;
-
-    if (this.looksLikeCodexInjectedContext(trimmed)) {
-      return '';
-    }
-
-    const lines = trimmed.split('\n').map(line => line.trim()).filter(Boolean);
-    for (let i = lines.length - 1; i >= 0; i -= 1) {
-      const line = lines[i];
-      if (
-        line.startsWith('<') ||
-        line.startsWith('### ') ||
-        line.startsWith('Workspace folders:') ||
-        line.startsWith('Root: ') ||
-        line.startsWith('The following context was supplied by the IDE.')
-      ) {
-        continue;
-      }
-      return line;
-    }
-    return '';
-  }
-
-  // Ported from IDEA UserMessageSanitizer.APPENDED_CONTEXT_MARKERS: when the IDE
-  // bridge appends a markdown context block after the user's text, cut from the
-  // earliest marker so only the typed prompt remains.
-  private static readonly APPENDED_CONTEXT_MARKERS: readonly string[] = [
-    '\n\n## Agent Role and Instructions\n\n',
-    '\n\n## Workspace Context\n\n',
-    '\n\n## Project Modules\n\nThis project contains multiple modules:\n',
-    '\n\n## Active Terminal Session\n\nThe user is working in the following terminal context:\n\n',
-    '\n\n## Referenced Files\n\nThe following files were referenced by the user:\n\n',
-    '\n\n## IDE Context\n\n',
-    "\n\n## User's Current IDE Context\n\nThe user is viewing this file in their IDE.",
-    "\n\n## User's Current IDE Context\n\nThe user is working in an IDE.",
-    '\n\n## Runtime Context\n\n',
-    '\n\n### Multi-Project Workspace Structure\n\n',
-    '\n\n### Project Module Structure\n\nThis project contains multiple modules:\n',
-  ];
-
-  private stripAppendedContextMarkers(text: string): string {
-    let cutIndex = -1;
-    for (const marker of HistoryService.APPENDED_CONTEXT_MARKERS) {
-      const idx = text.indexOf(marker);
-      if (idx <= 0) continue;
-      if (text.slice(0, idx).trim() === '') continue;
-      if (cutIndex === -1 || idx < cutIndex) cutIndex = idx;
-    }
-    return cutIndex < 0 ? text : text.slice(0, cutIndex);
-  }
-
-  private looksLikeCodexInjectedContext(text: string): boolean {
-    const trimmed = String(text || '').trim();
-    if (!trimmed) return false;
-    return (
-      /^<environment_context>[\s\S]*<\/environment_context>$/i.test(trimmed) ||
-      /^<ide-context>[\s\S]*<\/ide-context>$/i.test(trimmed) ||
-      /^<agents?-instructions>[\s\S]*<\/agents?-instructions>$/i.test(trimmed) ||
-      /^<recommended_plugins>[\s\S]*<\/recommended_plugins>$/i.test(trimmed) ||
-      /^<environment_context>[\s\S]*$/i.test(trimmed) ||
-      /^<ide-context>[\s\S]*$/i.test(trimmed) ||
-      /^<agents?-instructions>[\s\S]*$/i.test(trimmed) ||
-      /^<recommended_plugins>[\s\S]*$/i.test(trimmed)
-    );
-  }
-
   private shouldApplyStoredCodexUserInput(text: string): boolean {
-    return this.normalizeCodexUserTextForHistory(text).trim().length > 0;
+    return normalizeCodexUserTextForHistory(text).trim().length > 0;
   }
 
   private buildCodexHistoryMessage(
@@ -295,7 +204,7 @@ export class HistoryService {
     // older builds (pre recommended_plugins stripping, upstream bdcf21b2) heal on
     // read instead of needing a persisted-index version bump. The normalizer is
     // idempotent over anything it produces, so fresh entries are unaffected.
-    const normalizedDisplay = this.normalizeCodexUserTextForHistory(explicitDisplay || normalizedRaw);
+    const normalizedDisplay = normalizeCodexUserTextForHistory(explicitDisplay || normalizedRaw);
     const contentSource: CodexHistorySource = normalizedDisplay ? 'user_input' : 'system_context';
     if (!normalizedDisplay) return null;
     const normalizedUserBlocks = normalizedBlocks.length > 0
@@ -351,7 +260,7 @@ export class HistoryService {
       return message.displayContent.trim();
     }
     if (message?.type === 'user' && typeof message?.content === 'string') {
-      return this.normalizeCodexUserTextForHistory(message.content);
+      return normalizeCodexUserTextForHistory(message.content);
     }
     if (typeof message?.content === 'string') {
       return message.content.trim();
@@ -411,52 +320,23 @@ export class HistoryService {
   }
 
   loadHistoryData(provider: string, webview: vscode.Webview): void {
+    const listing = this.deletion.begin(webview, provider, this.getWorkspacePath());
     if (provider === 'codex') {
-      this.loadCodexHistoryData(webview);
+      this.loadCodexHistoryData(webview, listing);
       return;
     }
-    if (provider === 'grok') {
-      this.loadGrokHistoryData(webview);
+    // The baseline OMP path also captures file revisions for legacy deletion.
+    if (provider === 'omp' && !this.claudeDirectory) {
+      this.loadOmpHistoryData(webview, listing);
       return;
     }
-    if (provider === 'omp') {
-      this.loadOmpHistoryData(webview);
+    if (isCliOnlyProvider(provider)) {
+      void this.cli.list(provider,webview,()=>this.deletion.providerFor(webview,this.getWorkspacePath(),listing.listId) === provider);
       return;
     }
-    if (provider === 'minimax') {
-      this.loadMiniMaxHistoryData(webview);
-      return;
-    }
-    if (provider === 'dsh') {
-      // DSH history lives in the persistent host — fetched over RPC, async.
-      void this.loadDshHistoryData(webview);
-      return;
-    }
-    if (provider === 'zcode') {
-      // ZCode history is a live app-server query via channel-manager — async.
-      void this.loadZcodeHistoryData(webview);
-      return;
-    }
-    // Kimi / OpenCode / PI: chat works, but there is no local history reader yet.
-    // Must not fall through to Claude's ~/.claude/projects scan — that incorrectly
-    // shows Claude sessions under other CLI providers.
-    if (isCliOnlyProvider(provider) && !hasLocalHistorySupport(provider)) {
-      this.log.appendLine(`[HISTORY] loadHistoryData: provider="${provider}" has no local history support`);
-      webview.postMessage({
-        type: 'history_data',
-        content: JSON.stringify({
-          success: true,
-          sessions: [],
-          total: 0,
-          favorites: this.getFavorites(),
-          historyUnsupported: true,
-          provider,
-        }),
-      });
-      return;
-    }
+    if (provider !== 'claude') return;
     const projectsDir = this.getClaudeProjectsDir();
-    const favorites = this.getFavorites();
+    const { favorites, vscTitles, generatedTitles } = this.annotations('claude').read();
 
     let pluginSessionIds = new Set<string>();
     try {
@@ -469,18 +349,11 @@ export class HistoryService {
 
     const usageStats = this.context.globalState.get<any>('ccg.usageStats') ?? { sessions: [] };
     for (const s of (usageStats.sessions ?? [])) {
-      if (s.sessionId) pluginSessionIds.add(s.sessionId);
+      if (s.sessionId && (!s.provider || s.provider === 'claude')) pluginSessionIds.add(s.sessionId);
     }
 
-    let codemossTitles: Record<string, { customTitle: string }> = {};
-    try {
-      const titlesFile = path.join(os.homedir(), '.codemoss', 'session-titles.json');
-      if (fs.existsSync(titlesFile)) {
-        codemossTitles = JSON.parse(fs.readFileSync(titlesFile, 'utf8'));
-      }
-    } catch { /* ignore */ }
+    const codemossTitles = this.manualTitles();
 
-    const vscTitles: Record<string, string> = this.context.globalState.get('ccg.historyTitles') ?? {};
     const sessions: any[] = [];
 
     try {
@@ -513,12 +386,11 @@ export class HistoryService {
 
           const filePath = path.join(projectsDir, projectDir, `${sessionId}.jsonl`);
           try {
+            if (this.claudeDirectory && !captureListedFile(projectsDir, filePath)) continue;
             const stat = fs.statSync(filePath);
             // Lite-read head/tail (64KB each) so session-list metadata matches jetbrains-cc-gui's
             // ClaudeSessionLiteReader exactly (counts + title priority), keeping the two panels consistent.
-            const buf = fs.readFileSync(filePath);
-            const head = buf.length <= LITE_HEAD_BYTES ? buf.toString('utf8') : buf.subarray(0, LITE_HEAD_BYTES).toString('utf8');
-            const tail = buf.length <= LITE_HEAD_BYTES ? head : buf.subarray(buf.length - LITE_HEAD_BYTES).toString('utf8');
+            const { head, tail } = this.titleWindows(filePath);
 
             // Skip whole session if the first line marks it as a sidechain.
             if (this.liteIsSidechainFirstLine(head)) continue;
@@ -528,9 +400,10 @@ export class HistoryService {
             if (messageCount === 0) continue;
 
             // CLI-native title priority: customTitle > aiTitle (tail then head) > lastPrompt > summary > firstPrompt.
-            const cliDerivedTitle =
+            const customTitle =
               this.liteExtractJsonStringField(tail, 'customTitle', true) ??
-              this.liteExtractJsonStringField(head, 'customTitle', true) ??
+              this.liteExtractJsonStringField(head, 'customTitle', true);
+            const cliDerivedTitle = customTitle ??
               this.liteExtractJsonStringField(tail, 'aiTitle', true) ??
               this.liteExtractJsonStringField(head, 'aiTitle', true) ??
               this.liteExtractJsonStringField(tail, 'lastPrompt', true) ??
@@ -538,19 +411,21 @@ export class HistoryService {
               this.liteExtractFirstPromptFromHead(head) ??
               '';
 
-            const localTitle = codemossTitles[sessionId]?.customTitle || vscTitles[sessionId] || '';
+            const localTitle = vscTitles[sessionId] || codemossTitles.get(sessionId) || customTitle || '';
             // Metadata-only sessions (no derived title and no local override) are skipped, matching IDEA.
             if (!cliDerivedTitle && !localTitle) continue;
 
-            const title = localTitle || cliDerivedTitle || sessionId.slice(0, 8);
+            const title = localTitle || generatedTitles[sessionId] || cliDerivedTitle || sessionId.slice(0, 8);
             if (!this.liteIsValidSession(sessionId, cliDerivedTitle || title)) continue;
 
             if (!scopedProjectDir && !shouldIncludeClaudeHistorySession(entrypoint || undefined, pluginSessionIds.has(sessionId))) {
               continue;
             }
+            listing.include(sessionId, projectsDir, filePath);
             sessions.push({
               sessionId,
               title,
+              hasCustomTitle: !!localTitle,
               messageCount,
               lastTimestamp: stat.mtime.toISOString(),
               fileSize: stat.size,
@@ -565,10 +440,16 @@ export class HistoryService {
     } catch { /* ignore */ }
 
     const deduplicatedSessions = this.deduplicateHistorySessions(sessions);
+    // Do not add sibling checkouts to the deletion or annotation evidence.
+    deduplicatedSessions.push(...this.repositories.discover(webview, this.getWorkspacePath(),
+      new Set(deduplicatedSessions.map(row => row.sessionId))));
     deduplicatedSessions.sort((a, b) => new Date(b.lastTimestamp).getTime() - new Date(a.lastTimestamp).getTime());
     webview.postMessage({
       type: 'history_data',
-      content: JSON.stringify({ success: true, sessions: deduplicatedSessions, total: deduplicatedSessions.length, favorites }),
+      content: JSON.stringify({
+        success: true, sessions: deduplicatedSessions, total: deduplicatedSessions.length, favorites,
+        provider: listing.provider, listId: listing.listId,
+      }),
     });
   }
 
@@ -576,147 +457,17 @@ export class HistoryService {
     this.loadHistoryData(provider, webview);
   }
 
-  private async loadDshHistoryData(webview: vscode.Webview): Promise<void> {
-    try {
-      const favorites = this.getFavorites();
-      const vscTitles: Record<string, string> = this.context.globalState.get('ccg.historyTitles') ?? {};
-      const reader = new DshHistoryReader(this.context);
-      const result = await reader.getSessionsForProject(this.getWorkspacePath());
-      const toIso = (value: unknown): string => {
-        const ms = typeof value === 'number' && Number.isFinite(value) ? value : 0;
-        return ms > 0 ? new Date(ms).toISOString() : new Date(0).toISOString();
-      };
-      const sessions = result.sessions.map((session: any) => ({
-        sessionId: session.sessionId,
-        // Prefer user-renamed titles so list and chat header stay in sync.
-        title: vscTitles[session.sessionId] || session.title,
-        messageCount: session.messageCount ?? 0,
-        lastTimestamp: toIso(session.lastTimestamp),
-        firstTimestamp: toIso(session.firstTimestamp),
-        cwd: session.cwd,
-        provider: 'dsh',
-        isFavorited: Boolean(favorites[session.sessionId]),
-        favoritedAt: favorites[session.sessionId]?.favoritedAt,
-      }));
-      webview.postMessage({
-        type: 'history_data',
-        content: JSON.stringify({
-          success: result.success,
-          sessions,
-          total: sessions.length,
-          favorites,
-          error: result.error,
-        }),
-      });
-    } catch (error: any) {
-      this.log.appendLine(`[BRIDGE] loadDshHistoryData error: ${error?.message || error}`);
-      webview.postMessage({
-        type: 'history_data',
-        content: JSON.stringify({
-          success: false,
-          sessions: [],
-          total: 0,
-          error: String(error?.message || error),
-        }),
-      });
-    }
-  }
-  private async loadZcodeHistoryData(webview: vscode.Webview): Promise<void> {
-    try {
-      const favorites = this.getFavorites();
-      const vscTitles: Record<string, string> = this.context.globalState.get('ccg.historyTitles') ?? {};
-      const reader = new ZcodeHistoryReader(this.context);
-      const result = await reader.getSessionsForProject(this.getWorkspacePath());
-      const toIso = (value: unknown): string => {
-        const ms = typeof value === 'number' && Number.isFinite(value) ? value : 0;
-        return ms > 0 ? new Date(ms).toISOString() : new Date(0).toISOString();
-      };
-      const sessions = result.sessions.map((session) => ({
-        sessionId: session.sessionId,
-        // Prefer user-renamed titles so list and chat header stay in sync.
-        title: vscTitles[String(session.sessionId)] || session.title,
-        messageCount: session.messageCount ?? 0,
-        lastTimestamp: toIso(session.lastTimestamp),
-        firstTimestamp: toIso(session.firstTimestamp),
-        cwd: session.cwd,
-        provider: 'zcode',
-        isFavorited: Boolean(favorites[String(session.sessionId)]),
-        favoritedAt: favorites[String(session.sessionId)]?.favoritedAt,
-      }));
-      webview.postMessage({
-        type: 'history_data',
-        content: JSON.stringify({
-          success: result.success,
-          sessions,
-          total: sessions.length,
-          favorites,
-          error: result.error,
-        }),
-      });
-    } catch (error: any) {
-      this.log.appendLine(`[BRIDGE] loadZcodeHistoryData error: ${error?.message || error}`);
-      webview.postMessage({
-        type: 'history_data',
-        content: JSON.stringify({
-          success: false,
-          sessions: [],
-          total: 0,
-          error: String(error?.message || error),
-        }),
-      });
-    }
+  previewRepository(message: BridgeMessage, binding: ChatBinding, history: CodexHistory) {
+    return this.repositories.preview(message, binding, history);
   }
 
-  private loadGrokHistoryData(webview: vscode.Webview): void {
+  private loadOmpHistoryData(webview: vscode.Webview, listing: HistoryDeleteList): void {
     try {
-      const favorites = this.getFavorites();
-      const vscTitles: Record<string, string> = this.context.globalState.get('ccg.historyTitles') ?? {};
-      const reader = new GrokHistoryReader();
-      const workspace = this.getWorkspacePath();
-      const result = reader.getSessionsForProject(workspace);
-      const sessions = (result.sessions || []).map((session) => ({
-        sessionId: session.sessionId,
-        // Prefer user-renamed titles so list and chat header stay in sync.
-        title: vscTitles[session.sessionId] || session.title,
-        messageCount: session.messageCount,
-        lastTimestamp: new Date(session.lastTimestamp).toISOString(),
-        firstTimestamp: new Date(session.firstTimestamp).toISOString(),
-        cwd: session.cwd,
-        provider: 'grok',
-        isFavorited: Boolean(favorites[session.sessionId]),
-        fileSize: session.fileSize,
-      }));
-      webview.postMessage({
-        type: 'history_data',
-        content: JSON.stringify({
-          success: result.success,
-          sessions,
-          total: sessions.length,
-          favorites,
-          error: result.error,
-        }),
-      });
-    } catch (error: any) {
-      this.log.appendLine(`[BRIDGE] loadGrokHistoryData error: ${error?.message || error}`);
-      webview.postMessage({
-        type: 'history_data',
-        content: JSON.stringify({
-          success: false,
-          sessions: [],
-          total: 0,
-          error: String(error?.message || error),
-        }),
-      });
-    }
-  }
-
-  private loadOmpHistoryData(webview: vscode.Webview): void {
-    try {
-      const favorites = this.getFavorites();
-      const vscTitles: Record<string, string> = this.context.globalState.get('ccg.historyTitles') ?? {};
+      const { favorites, vscTitles } = this.annotations('omp').read();
       const reader = new OmpHistoryReader();
       const workspace = this.getWorkspacePath();
       const result = reader.getSessionsForProject(workspace);
+      for (const session of result.sessions) listing.include(session.sessionId, reader.sessionsRoot, session.filePath);
       const sessions = (result.sessions || []).map((session) => ({
         sessionId: session.sessionId,
         // Prefer user-renamed titles so list and chat header stay in sync.
@@ -733,7 +484,7 @@ export class HistoryService {
       webview.postMessage({
         type: 'history_data',
         content: JSON.stringify({
-          success: result.success,
+          success: result.success, provider: listing.provider, listId: listing.listId,
           sessions,
           total: sessions.length,
           favorites,
@@ -753,324 +504,148 @@ export class HistoryService {
       });
     }
   }
-  private loadMiniMaxHistoryData(webview: vscode.Webview): void {
+
+  readCliPreview(binding: ChatBinding, sessionId: string, signal: AbortSignal) {
+    return this.cli.read(binding,sessionId,signal);
+  }
+
+  /** Read first. A missing, stale or unreadable transcript must not retire a live chat. */
+  async loadSession(sessionId: string, provider: RuntimeProviderId, webview: vscode.Webview,
+    commit?: () => vscode.Webview | undefined): Promise<boolean> {
+    const workspace = this.getWorkspacePath();
+    let messages: unknown[] | undefined;
     try {
-      const favorites = this.getFavorites();
-      const vscTitles: Record<string, string> = this.context.globalState.get('ccg.historyTitles') ?? {};
-      const reader = new MiniMaxHistoryReader();
+      if (isValidSessionId(sessionId) && workspace) {
+        const rows = this.readSession(sessionId, provider, workspace);
+        messages = Array.isArray(rows) ? rows : await rows;
+      }
+    } catch {
+      this.log.appendLine('[BRIDGE] history read failed');
+    }
+    if (!messages?.length || workspace !== this.getWorkspacePath()) {
+      if (!commit) webview.postMessage({ type: 'session_messages', content: '[]' });
+      return false;
+    }
+    const target = commit ? commit() : webview;
+    if (!target) return false;
+    this.chats.set(target, { id: sessionId, provider, workspace });
+    target.postMessage({ type: 'session_messages', content: JSON.stringify(messages) });
+    return true;
+  }
+
+  // Preview callbacks need typed rows, not the legacy session_messages envelope.
+  // Perform all fallible reads before retiring the previous panel binding.
+  async readClaudePreview(sessionId: string, signal?: AbortSignal) {
+    const workspace = this.getWorkspacePath();
+    if (!this.claudeDirectory || !workspace || !isValidSessionId(sessionId)) return;
+    const root = this.getClaudeProjectsDir();
+    const file = path.join(root, sanitizeProjectPath(workspace), sessionId + '.jsonl');
+    await fs.promises.access(file, fs.constants.R_OK);
+    const before = captureListedFile(root, file);
+    if (!before || signal?.aborted) return;
+    const text = await fs.promises.readFile(file, { encoding:'utf8', signal });
+    if (signal?.aborted || workspace !== this.getWorkspacePath() || root !== this.getClaudeProjectsDir()
+        || before.version !== captureListedFile(root, file)?.version) return;
+    const rows = this.readClaudeSessionFile(file, sessionId, workspace, text);
+    if (!rows.length || !rows.every(isRecord)) return;
+    const { vscTitles, generatedTitles } = this.annotations('claude').read();
+    const manual = vscTitles[sessionId] || this.manualTitles().get(sessionId);
+    return { rows, title: manual || generatedTitles[sessionId] || '', generated: !manual };
+  }
+
+  // Never let a native preview read fall back to the shared legacy transcript cache.
+  async readCodexPreview(history: CodexHistory, binding: ChatBinding, sessionId: string, signal: AbortSignal) {
+    const view = binding.page.view;
+    try {
       const workspace = this.getWorkspacePath();
-      const result = reader.getSessionsForProject(workspace);
-      const sessions = (result.sessions || []).map((session) => ({
-        sessionId: session.sessionId,
-        // Prefer user-renamed titles so list and chat header stay in sync.
-        title: vscTitles[session.sessionId] || session.title,
-        messageCount: session.messageCount,
-        lastTimestamp: new Date(session.lastTimestamp).toISOString(),
-        firstTimestamp: new Date(session.firstTimestamp).toISOString(),
-        cwd: session.cwd,
-        provider: 'minimax',
-        isFavorited: Boolean(favorites[session.sessionId]),
-        favoritedAt: favorites[session.sessionId]?.favoritedAt,
-        fileSize: session.fileSize,
-      }));
-      webview.postMessage({
-        type: 'history_data',
-        content: JSON.stringify({
-          success: result.success,
-          sessions,
-          total: sessions.length,
-          favorites,
-          error: result.error,
-        }),
-      });
-    } catch (error: any) {
-      this.log.appendLine(`[BRIDGE] loadMiniMaxHistoryData error: ${error?.message || error}`);
-      webview.postMessage({
-        type: 'history_data',
-        content: JSON.stringify({
-          success: false,
-          sessions: [],
-          total: 0,
-          error: String(error?.message || error),
-        }),
-      });
+      const root = workspace && fs.realpathSync(workspace);
+      if (!root || root !== fs.realpathSync(binding.cwd)) return;
+      const result = await history.read(binding, sessionId, signal);
+      if (result && !signal.aborted && binding.page.view === view && evidenceOwner(view)
+          && workspace === this.getWorkspacePath() && root === fs.realpathSync(binding.cwd)) {
+        // A cold bookmark has no native list from which to inherit the scoped name.
+        const manual = this.annotations('codex').read().vscTitles[sessionId];
+        return { ...result, title: manual || result.title, generated: !manual };
+      }
+    } catch {
+      this.log.appendLine('[HISTORY] Codex session unavailable');
     }
   }
 
-  loadSession(sessionId: string, provider: string | undefined, webview: vscode.Webview): void {
-    if (!this.isValidSessionId(sessionId)) {
-      this.log.appendLine(`[BRIDGE] loadSession rejected invalid sessionId="${sessionId}"`);
-      webview.postMessage({ type: 'session_messages', content: JSON.stringify([]) });
-      return;
-    }
-
-    const knownProviders = new Set(['claude', 'codex', 'grok', 'kimi', 'opencode', 'pi', 'omp', 'dsh', 'zcode', 'minimax']);
-    const normalizedProvider = provider && knownProviders.has(provider) ? provider : undefined;
-    this.log.appendLine(`[BRIDGE] loadSession called: sessionId="${sessionId}" provider="${normalizedProvider ?? 'auto'}"`);
-
-    if (normalizedProvider === 'dsh') {
-      // DSH history is served by the host over RPC — async reader, never local files.
-      void (async () => {
-        try {
-          const reader = new DshHistoryReader(this.context);
-          const messages = await reader.getSessionMessages(sessionId);
-          this.log.appendLine(`[BRIDGE] loadSession: loaded ${messages.length} messages from dsh history`);
-          webview.postMessage({ type: 'session_messages', content: JSON.stringify(messages) });
-        } catch (e: any) {
-          this.log.appendLine(`[BRIDGE] loadSession dsh error: ${e?.message || e}`);
-          webview.postMessage({ type: 'session_messages', content: JSON.stringify([]) });
-        }
-      })();
-      return;
-    }
-
-    if (normalizedProvider === 'zcode') {
-      // ZCode transcripts live in the desktop client's store — live app-server
-      // query via channel-manager, never local files.
-      void (async () => {
-        try {
-          const reader = new ZcodeHistoryReader(this.context);
-          const messages = await reader.getSessionMessages(sessionId, this.getWorkspacePath());
-          this.log.appendLine(`[BRIDGE] loadSession: loaded ${messages.length} messages from zcode history`);
-          webview.postMessage({ type: 'session_messages', content: JSON.stringify(messages) });
-        } catch (e: any) {
-          this.log.appendLine(`[BRIDGE] loadSession zcode error: ${e?.message || e}`);
-          webview.postMessage({ type: 'session_messages', content: JSON.stringify([]) });
-        }
-      })();
-      return;
-    }
-
-    if (normalizedProvider === 'grok') {
-      try {
-        const reader = new GrokHistoryReader();
-        const messages = reader.getSessionMessages(sessionId, this.getWorkspacePath());
-        this.log.appendLine(`[BRIDGE] loadSession: loaded ${messages.length} messages from grok history`);
-        webview.postMessage({ type: 'session_messages', content: JSON.stringify(messages) });
-        return;
-      } catch (e: any) {
-        this.log.appendLine(`[BRIDGE] loadSession grok error: ${e?.message || e}`);
-        webview.postMessage({ type: 'session_messages', content: JSON.stringify([]) });
-        return;
-      }
-    }
-
-    if (normalizedProvider === 'omp') {
-      try {
-        const reader = new OmpHistoryReader();
-        const messages = reader.getSessionMessages(sessionId, this.getWorkspacePath());
-        this.log.appendLine(`[BRIDGE] loadSession: loaded ${messages.length} messages from omp history`);
-        webview.postMessage({ type: 'session_messages', content: JSON.stringify(messages) });
-        return;
-      } catch (e: any) {
-        this.log.appendLine(`[BRIDGE] loadSession omp error: ${e?.message || e}`);
-        webview.postMessage({ type: 'session_messages', content: JSON.stringify([]) });
-        return;
-      }
-    }
-    if (normalizedProvider === 'minimax') {
-      try {
-        const reader = new MiniMaxHistoryReader();
-        const messages = reader.getSessionMessages(sessionId, this.getWorkspacePath());
-        this.log.appendLine(`[BRIDGE] loadSession: loaded ${messages.length} messages from minimax history`);
-        webview.postMessage({ type: 'session_messages', content: JSON.stringify(messages) });
-        return;
-      } catch (e: any) {
-        this.log.appendLine(`[BRIDGE] loadSession minimax error: ${e?.message || e}`);
-        webview.postMessage({ type: 'session_messages', content: JSON.stringify([]) });
-        return;
-      }
-    }
-
-    // CLI providers without a history reader: do not probe Claude/Codex stores.
-    if (normalizedProvider && isCliOnlyProvider(normalizedProvider) && !hasLocalHistorySupport(normalizedProvider)) {
-      this.log.appendLine(`[BRIDGE] loadSession: provider="${normalizedProvider}" has no local history support`);
-      webview.postMessage({ type: 'session_messages', content: JSON.stringify([]) });
-      return;
-    }
-
-    const projectsDir = this.getClaudeProjectsDir();
-    this.log.appendLine(`[BRIDGE] loadSession projectsDir="${projectsDir}" exists=${fs.existsSync(projectsDir)}`);
-    try {
-      if (normalizedProvider !== 'codex' && normalizedProvider !== 'grok' && fs.existsSync(projectsDir)) {
-        for (const projectDir of this.getClaudeProjectDirsToScan(projectsDir)) {
-          const filePath = path.join(projectsDir, projectDir, `${sessionId}.jsonl`);
-          if (!fs.existsSync(filePath)) continue;
-          this.log.appendLine(`[BRIDGE] loadSession: found file ${filePath}`);
-          const messages = this.readClaudeSessionFile(filePath, sessionId, true);
-          this.log.appendLine(`[BRIDGE] loadSession: sending ${messages.length} messages via session_messages`);
-          webview.postMessage({ type: 'session_messages', content: JSON.stringify(messages) });
-          return;
-        }
-      }
-    } catch (e: any) {
-      this.log.appendLine(`[BRIDGE] loadSession error: ${e?.message || e}`);
-    }
-
-    try {
-      if (normalizedProvider !== 'claude' && normalizedProvider !== 'grok') {
-        // Never serve Grok-owned sessions through the Codex history paths.
-        if (this.getGrokSessionIdSet(this.getWorkspacePath()).has(sessionId)) {
-          this.log.appendLine(`[BRIDGE] loadSession: skipping codex paths for grok sessionId="${sessionId}"`);
-        } else {
-          const liveMessages = this.readCodexLiveMessages(sessionId);
-          if (liveMessages.length > 0) {
-            this.log.appendLine(`[BRIDGE] loadSession: loaded ${liveMessages.length} messages from codex live session`);
-            webview.postMessage({ type: 'session_messages', content: JSON.stringify(liveMessages) });
-            return;
-          }
-
-          const cache = this.context.globalState.get<Record<string, CodexHistoryCacheEntry>>(CODEX_HISTORY_CACHE_KEY) ?? {};
-          const entry = this.getCodexCacheEntryForCurrentWorkspace(cache, sessionId);
-          if (entry?.messages?.length) {
-            const messages = this.materializeCodexHistoryMessages(entry.messages);
-            this.log.appendLine(`[BRIDGE] loadSession: loaded ${messages.length} messages from codex cache`);
-            webview.postMessage({ type: 'session_messages', content: JSON.stringify(messages) });
-            return;
-          }
-        }
-      }
-    } catch { /* ignore */ }
-
-    if (normalizedProvider !== 'claude') {
-      const archivedMessages = this.readCodexArchivedMessages(sessionId);
-      if (archivedMessages.length > 0) {
-        this.log.appendLine(`[BRIDGE] loadSession: loaded ${archivedMessages.length} messages from codex archived file`);
-        webview.postMessage({ type: 'session_messages', content: JSON.stringify(archivedMessages) });
-        return;
-      }
-    }
-
-    this.log.appendLine('[BRIDGE] loadSession: no messages found, broadcasting empty');
-    webview.postMessage({ type: 'session_messages', content: JSON.stringify([]) });
+  private readClaudeHistory(sessionId: string, workspace: string) {
+    const root = this.getClaudeProjectsDir();
+    const file = path.join(root, sanitizeProjectPath(workspace), sessionId + '.jsonl');
+    if (this.claudeDirectory && !captureListedFile(root, file)) return [];
+    return fs.existsSync(file) ? this.readClaudeSessionFile(file, sessionId, workspace) : [];
   }
 
-  deleteHistorySession(content: string, webview: vscode.Webview): void {
-    try {
-      const parsed = typeof content === 'string' && content.startsWith('{')
-        ? JSON.parse(content) : null;
-      const sessionId = parsed ? parsed.sessionId : content.trim();
-      const parsedProvider = parsed ? String(parsed.provider || '').trim() : '';
-      if (parsedProvider === 'dsh') {
-        // DSH "delete" is a host-side archive — the event log stays in $DSH_HOME.
-        void (async () => {
-          try {
-            const archived = await new DshHistoryReader(this.context).deleteSession(String(sessionId || '').trim());
-            this.log.appendLine(`[HISTORY] Archive DSH session ${sessionId}: ${archived ? 'ok' : 'failed'}`);
-            webview.postMessage({ type: 'delete_history_session_result', content: JSON.stringify({ success: archived, sessionId }) });
-          } catch (e: any) {
-            this.log.appendLine(`[HISTORY] Archive DSH session ${sessionId} error: ${e?.message || e}`);
-            webview.postMessage({ type: 'delete_history_session_result', content: JSON.stringify({ success: false, sessionId, error: e?.message || String(e) }) });
-          }
-        })();
-        return;
+  private readSession(sessionId: string, provider: RuntimeProviderId, workspace: string) {
+    switch (provider) {
+      case 'dsh':
+      case 'zcode':
+      case 'pi':
+      case 'kimi':
+      case 'opencode':
+      case 'gemini': return this.cli.transcript(provider,sessionId).then(result=>result?.rows ?? []);
+      case 'grok': return new GrokHistoryReader().getSessionMessages(sessionId, workspace);
+      case 'omp': return new OmpHistoryReader().getSessionMessages(sessionId, workspace);
+      case 'minimax': return new MiniMaxHistoryReader().getSessionMessages(sessionId, workspace);
+      case 'claude': return this.readClaudeHistory(sessionId, workspace);
+      case 'codex': {
+        const live = this.readCodexMessages(sessionId);
+        if (live.length) return live;
+        const cached = this.codexCache().getScoped(sessionId);
+        return cached?.messages.length ? this.materializeCodexHistoryMessages(cached.messages)
+          : this.readCodexMessages(sessionId, true);
       }
-      if (parsedProvider === 'zcode') {
-        // ZCode delete prunes the session family in the CLI's own sqlite store.
-        void (async () => {
-          try {
-            const deleted = await new ZcodeHistoryReader(this.context)
-              .deleteSession(String(sessionId || '').trim(), this.getWorkspacePath());
-            this.log.appendLine(`[HISTORY] Delete ZCode session ${sessionId}: ${deleted ? 'ok' : 'not found'}`);
-            webview.postMessage({ type: 'delete_history_session_result', content: JSON.stringify({ success: deleted, sessionId }) });
-          } catch (e: any) {
-            this.log.appendLine(`[HISTORY] Delete ZCode session ${sessionId} error: ${e?.message || e}`);
-            webview.postMessage({ type: 'delete_history_session_result', content: JSON.stringify({ success: false, sessionId, error: e?.message || String(e) }) });
-          }
-        })();
-        return;
-      }
-      if (parsedProvider === 'omp') {
-        // OMP sessions are plain jsonl files under ~/.omp/agent/sessions/.
-        const deleted = new OmpHistoryReader().deleteSession(String(sessionId || '').trim(), this.getWorkspacePath());
-        this.log.appendLine(`[HISTORY] Delete OMP session ${sessionId}: ${deleted ? 'ok' : 'not found'}`);
-        webview.postMessage({ type: 'delete_history_session_result', content: JSON.stringify({ success: deleted, sessionId }) });
-        return;
-      }
-      if (parsedProvider === 'minimax') {
-        // MiniMax sessions live under ~/.minimax/v2/sessions/YYYY/MM/DD/<dir>.
-        const deleted = new MiniMaxHistoryReader().deleteSession(String(sessionId || '').trim(), this.getWorkspacePath());
-        this.log.appendLine(`[HISTORY] Delete MiniMax session ${sessionId}: ${deleted ? 'ok' : 'not found'}`);
-        webview.postMessage({ type: 'delete_history_session_result', content: JSON.stringify({ success: deleted, sessionId }) });
-        return;
-      }
-      const deleted = this.deleteSessionFiles(sessionId);
-      webview.postMessage({ type: 'delete_history_session_result', content: JSON.stringify({ success: deleted, sessionId }) });
-    } catch (e: any) {
-      webview.postMessage({ type: 'delete_history_session_result', content: JSON.stringify({ success: false, error: e.message }) });
+      default: return [];
     }
   }
 
-  deleteHistorySessions(content: string, webview: vscode.Webview): void {
-    try {
-      const parsed = this.safeJson<any>(content, []);
-      const sessionIds = Array.isArray(parsed) ? parsed : [];
-      let deleted = 0;
-      for (const sessionId of sessionIds.map(String).filter(Boolean)) {
-        if (this.deleteSessionFiles(sessionId)) deleted += 1;
-      }
-      webview.postMessage({
-        type: 'delete_history_sessions_result',
-        content: JSON.stringify({ success: true, deleted, sessionIds }),
-      });
-    } catch (e: any) {
-      webview.postMessage({ type: 'delete_history_sessions_result', content: JSON.stringify({ success: false, error: e.message }) });
-    }
+  deleteHistorySession(content: string, webview: vscode.Webview): Promise<void> {
+    return this.deleteListedSessions(content, webview, false);
+  }
+
+  deleteHistorySessions(content: string, webview: vscode.Webview): Promise<void> {
+    return this.deleteListedSessions(content, webview, true);
+  }
+
+  private deleteListedSessions(content: string, webview: vscode.Webview, batch: boolean): Promise<void> {
+    this.cli.invalidate(webview);
+    return this.deletion.run(webview, content, batch, this.getWorkspacePath(), this.isHistoryBusy,
+      (provider, ids) => this.clearDeletedMetadata(provider, ids));
+  }
+
+  private async clearDeletedMetadata(provider: string, ids: string[]): Promise<void> {
+    // Typed input has no provider tag. Preserve it when ownership cannot be proven.
+    const changes: Thenable<void>[] = [this.annotations(provider).clear(ids)];
+    if (provider === 'codex') changes.push(this.codexCache().remove(ids));
+    await Promise.all(changes);
   }
 
   exportHistorySession(content: string, webview: vscode.Webview): void {
+    const fail = () => this.callWebviewJson(webview, 'onExportSessionData', { error:'Session not found. Refresh history.' });
     try {
-      const parsed = this.safeJson<any>(content, { sessionId: content });
-      const sessionId = String(parsed.sessionId ?? content).trim();
-      const title = String(parsed.title ?? '');
-      // Provider-routed export (upstream HistoryExportService): CLI providers
-      // whose sessions live outside the Claude/Codex stores read via their reader.
-      const exportProvider = String(parsed.provider ?? '').trim();
-      if (exportProvider === 'zcode') {
-        void (async () => {
-          const messages = await new ZcodeHistoryReader(this.context)
-            .getSessionMessages(sessionId, this.getWorkspacePath());
-          if (!sessionId || messages.length === 0) {
-            this.callWebviewJson(webview, 'onExportSessionData', { error: 'Session not found', sessionId });
-            return;
-          }
-          this.callWebviewJson(webview, 'onExportSessionData', {
-            sessionId,
-            title: title || sessionId.slice(0, 8),
-            exportedAt: new Date().toISOString(),
-            messages,
-          });
-        })().catch((e) => this.callWebviewJson(webview, 'onExportSessionData', { error: e?.message || String(e) }));
-        return;
-      }
-      if (exportProvider === 'minimax') {
-        const messages = new MiniMaxHistoryReader().getSessionMessages(sessionId, this.getWorkspacePath());
-        if (!sessionId || messages.length === 0) {
-          this.callWebviewJson(webview, 'onExportSessionData', { error: 'Session not found', sessionId });
-          return;
-        }
+      const data: unknown = content.startsWith('{') ? JSON.parse(content) : {sessionId:content};
+      if (!isRecord(data) || typeof data.sessionId !== 'string' || !isValidSessionId(data.sessionId)) return fail();
+      const {sessionId,title,provider} = data;
+      const cwd = this.getWorkspacePath();
+      const deliver = (messages?: unknown[]) => {
+        if (!evidenceOwner(webview)) return;
+        if (!messages?.length || this.getWorkspacePath() !== cwd) return fail();
         this.callWebviewJson(webview, 'onExportSessionData', {
-          sessionId,
-          title: title || sessionId.slice(0, 8),
-          exportedAt: new Date().toISOString(),
-          messages,
+          sessionId, title:typeof title === 'string' && title || sessionId.slice(0,8),
+          exportedAt:new Date().toISOString(), messages,
         });
-        return;
-      }
-      const messages = this.readSessionMessages(sessionId);
-      if (!sessionId || messages.length === 0) {
-        this.callWebviewJson(webview, 'onExportSessionData', { error: 'Session not found', sessionId });
-        return;
-      }
-      this.callWebviewJson(webview, 'onExportSessionData', {
-        sessionId,
-        title: title || sessionId.slice(0, 8),
-        exportedAt: new Date().toISOString(),
-        messages,
-      });
-    } catch (e: any) {
-      this.callWebviewJson(webview, 'onExportSessionData', { error: e.message });
-    }
+      };
+      if (provider === undefined) return deliver(this.readSessionMessages(sessionId));
+      if (typeof provider !== 'string' || !isRuntimeProvider(provider)) return fail();
+      const messages = isCliOnlyProvider(provider)
+        ? this.cli.transcript(provider,sessionId).then(result=>result?.rows)
+        : this.readSession(sessionId,provider,cwd);
+      if (Array.isArray(messages)) deliver(messages);
+      else void messages.then(deliver,fail);
+    } catch { fail(); }
   }
 
   readSessionMessages(sessionId: string): any[] {
@@ -1084,62 +659,101 @@ export class HistoryService {
       for (const projectDir of this.getClaudeProjectDirsToScan(projectsDir)) {
         const filePath = path.join(projectsDir, projectDir, `${sessionId}.jsonl`);
         if (!fs.existsSync(filePath)) continue;
-        return this.readClaudeSessionFile(filePath, sessionId, false);
+        return this.readClaudeSessionFile(filePath, sessionId);
       }
     }
 
-    const liveMessages = this.readCodexLiveMessages(sessionId);
+    const liveMessages = this.readCodexMessages(sessionId);
     if (liveMessages.length > 0) return liveMessages;
 
-    const cache = this.context.globalState.get<Record<string, CodexHistoryCacheEntry>>(CODEX_HISTORY_CACHE_KEY) ?? {};
-    const entry = this.getCodexCacheEntryForCurrentWorkspace(cache, sessionId);
+    const entry = this.codexCache().get(sessionId);
     if (entry?.messages?.length) return this.materializeCodexHistoryMessages(entry.messages);
 
-    return this.readCodexArchivedMessages(sessionId);
+    return this.readCodexMessages(sessionId, true);
   }
 
-  updateHistoryTitle(content: string, webview: vscode.Webview): void {
+  private titleWindows(file: string) {
+    const fd = fs.openSync(file,'r');
     try {
-      const parsed = JSON.parse(content);
-      const sessionId: string = parsed.sessionId;
-      const title: string = parsed.title ?? parsed.customTitle ?? '';
-      const titles: Record<string, string> = this.context.globalState.get('ccg.historyTitles') ?? {};
-      titles[sessionId] = title;
-      void this.context.globalState.update('ccg.historyTitles', titles);
-      webview.postMessage({ type: 'update_history_title_result', content: JSON.stringify({ success: true, sessionId, title }) });
-    } catch (e: any) {
-      webview.postMessage({ type: 'update_history_title_result', content: JSON.stringify({ success: false, error: e.message }) });
+      const size = fs.fstatSync(fd).size;
+      const buffer = Buffer.alloc(Math.min(size, LITE_HEAD_BYTES));
+      const read = (offset: number) => buffer.toString('utf8',0,fs.readSync(fd,buffer,0,buffer.length,offset));
+      const head = read(0);
+      return { head, tail:size <= buffer.length ? head : read(size - buffer.length) };
+    } finally {
+      fs.closeSync(fd);
     }
   }
 
-  deleteHistoryTitle(content: string, webview: vscode.Webview): void {
+  private manualTitles(strict = false) {
+    const result = new Map<string,string>();
+    const file = path.join(os.homedir(), '.codemoss', 'session-titles.json');
     try {
-      const sessionId = typeof content === 'string' && content.startsWith('{')
-        ? JSON.parse(content).sessionId
-        : content.trim();
-      const titles: Record<string, string> = this.context.globalState.get('ccg.historyTitles') ?? {};
-      delete titles[sessionId];
-      void this.context.globalState.update('ccg.historyTitles', titles);
-      webview.postMessage({ type: 'delete_history_title_result', content: JSON.stringify({ success: true, sessionId }) });
-    } catch (e: any) {
-      webview.postMessage({ type: 'delete_history_title_result', content: JSON.stringify({ success: false, error: e.message }) });
-    }
-  }
-
-  toggleFavoriteSession(content: string, webview: vscode.Webview): void {
-    try {
-      const sessionId = typeof content === 'string' && content.startsWith('{')
-        ? JSON.parse(content).sessionId : content.trim();
-      const favorites = this.getFavorites();
-      if (favorites[sessionId]) {
-        delete favorites[sessionId];
-      } else {
-        favorites[sessionId] = { favoritedAt: Date.now() };
+      const data: unknown = JSON.parse(fs.readFileSync(file,'utf8'));
+      if (!isRecord(data)) throw new Error('Invalid titles');
+      for (const [key, value] of Object.entries(data)) {
+        if (isRecord(value) && typeof value.customTitle === 'string') result.set(key,value.customTitle);
       }
-      this.saveFavorites(favorites);
-      webview.postMessage({ type: 'toggle_favorite_result', content: JSON.stringify({ success: true, sessionId, isFavorited: !!favorites[sessionId] }) });
-    } catch (e: any) {
-      webview.postMessage({ type: 'toggle_favorite_result', content: JSON.stringify({ success: false, error: e.message }) });
+    } catch (error) {
+      // A broken legacy title store must not hide native history. Refuse regeneration.
+      if (strict && (!isRecord(error) || error.code !== 'ENOENT')) throw error;
+    }
+    return result;
+  }
+
+  hasManualClaudeTitle(id: string) {
+    if (this.manualTitles(true).get(id)) return true;
+    const root = this.getClaudeProjectsDir();
+    const file = path.join(root, sanitizeProjectPath(this.getWorkspacePath()), id + '.jsonl');
+    if (!captureListedFile(root,file)) return true;
+    const { head, tail } = this.titleWindows(file);
+    return !!(this.liteExtractJsonStringField(tail,'customTitle',true)
+      || this.liteExtractJsonStringField(head,'customTitle',true));
+  }
+
+  verifiesClaudeAnnotation(view: vscode.Webview, id: string, listId: string) {
+    return this.deletion.providerFor(view,this.getWorkspacePath(),listId) === 'claude'
+      && this.deletion.verifiesClaudeRow(view,id,this.getClaudeProjectsDir());
+  }
+
+  annotations(provider: string): HistoryAnnotations {
+    return new HistoryAnnotations(this.context.globalState, this.getWorkspacePath(), provider);
+  }
+
+  updateHistoryTitle(content: string, webview: vscode.Webview) {
+    return this.changeAnnotation('update_history_title', content, webview);
+  }
+
+  deleteHistoryTitle(content: string, webview: vscode.Webview) {
+    return this.changeAnnotation('delete_history_title', content, webview);
+  }
+
+  toggleFavoriteSession(content: string, webview: vscode.Webview) {
+    return this.changeAnnotation('toggle_favorite', content, webview);
+  }
+
+  private async changeAnnotation(action: AnnotationAction, content: string, webview: vscode.Webview) {
+    const type = action + '_result';
+    try {
+      if (!evidenceOwner(webview)) throw new Error('Stale chat');
+      const input = parseAnnotation(content);
+      const workspace = this.getWorkspacePath();
+      const chat = this.chats.get(webview);
+      // Chat renames also arrive when the SDK assigns a new ID, before any list exists.
+      const fromChat = action === 'update_history_title' && !input.listId && chat?.id === input.id;
+      const provider = fromChat
+        ? (chat.workspace === workspace ? chat.provider : undefined)
+        : this.deletion.providerFor(webview, workspace, input.listId);
+      if (!provider || (input.provider && input.provider !== provider)) throw new Error('Stale history');
+      if (this.claudeDirectory && !fromChat && (!input.listId
+        || !this.deletion.verifiesClaudeRow(webview, input.id, this.getClaudeProjectsDir()))) {
+        throw new Error('Refresh Claude history before renaming');
+      }
+      const result = await this.annotations(provider).apply(action, input);
+      webview.postMessage({ type, content: JSON.stringify({ success: true, ...result }) });
+      return result;
+    } catch {
+      webview.postMessage({ type, content: JSON.stringify({ success: false, error: 'Refresh history and retry.' }) });
     }
   }
 
@@ -1345,7 +959,7 @@ export class HistoryService {
     }
     // Sidechain rows are the same Claude JSONL shape as parent sessions; reuse
     // the normalizer but do not restore stored user inputs (agents have none).
-    const messages = this.readClaudeSessionFile(filePath, parentSessionId, false);
+    const messages = this.readClaudeSessionFile(filePath, parentSessionId);
     return {
       messages,
       completed: this.isSubagentTranscriptCompleted(filePath, messages),
@@ -1392,26 +1006,21 @@ export class HistoryService {
     this.callWebviewJson(webview, 'onConversionResult', result);
   }
 
-  private loadCodexHistoryData(webview: vscode.Webview): void {
-    const favorites = this.getFavorites();
-    const vscTitles: Record<string, string> = this.context.globalState.get('ccg.historyTitles') ?? {};
-    const cache = this.context.globalState.get<Record<string, CodexHistoryCacheEntry>>(CODEX_HISTORY_CACHE_KEY) ?? {};
+  private loadCodexHistoryData(webview: vscode.Webview, listing: HistoryDeleteList): void {
+    const { favorites, vscTitles } = this.annotations('codex').read();
     const workspacePath = this.getWorkspacePath();
     // Sessions owned by Grok must never appear under Codex history. Older builds
     // incorrectly wrote every provider's [MESSAGE] stream into this cache.
     const grokSessionIds = this.getGrokSessionIdSet(workspacePath);
-    this.purgeForeignProviderSessionsFromCodexCache(cache, grokSessionIds);
+    // Filter at read time. A bare ID cannot authorize removing another workspace’s cache.
     const sessions: any[] = [];
     let cacheSessionCount = 0;
     let archivedSessionCount = 0;
     let liveSessionCount = 0;
 
-    for (const [storageKey, data] of this.getCodexCacheEntriesForCurrentWorkspace(cache)) {
-      const sessionId = this.sessionIdFromScopedStorageKey(storageKey);
+    for (const [sessionId, data] of this.codexCache().entries()) {
       if (grokSessionIds.has(sessionId)) continue;
-      // Reject explicitly non-codex tags if present (defensive; writers always set 'codex').
-      if (data.provider && data.provider !== 'codex') continue;
-      const messages = this.materializeCodexHistoryMessages(Array.isArray(data.messages) ? data.messages : []);
+      const messages = this.materializeCodexHistoryMessages(data.messages);
       if (messages.length === 0) continue;
       const firstUser = messages.find((m: any) => m?.type === 'user' && this.getCodexMessageDisplayText(m).length > 0);
       const firstUserTitle = firstUser ? this.getCodexMessageDisplayText(firstUser) : '';
@@ -1436,7 +1045,7 @@ export class HistoryService {
           if (!file.endsWith('.jsonl')) continue;
           const filePath = path.join(archivedDir, file);
           const summary = summarizeCodexHistoryRows(loadCodexHistoryRowsFromFile(filePath), { imageBlockFromLocalPath }, {
-            normalizeUserDisplayText: (text) => this.normalizeCodexUserTextForHistory(text),
+            normalizeUserDisplayText: (text) => normalizeCodexUserTextForHistory(text),
           });
           let sessionId = summary?.sessionId ?? '';
           if (!sessionId) {
@@ -1446,6 +1055,7 @@ export class HistoryService {
           if (!sessionId || !summary || summary.messageCount === 0) continue;
           if (grokSessionIds.has(sessionId)) continue;
           if (workspacePath && !cwdMatchesProject(summary.cwd, workspacePath)) continue;
+          listing.include(sessionId, archivedDir, filePath);
           sessions.push({
             sessionId,
             title: vscTitles[sessionId] || summary.firstUserText || sessionId.slice(0, 8),
@@ -1466,6 +1076,7 @@ export class HistoryService {
         if (!summary?.sessionId || summary.messageCount === 0) continue;
         if (grokSessionIds.has(summary.sessionId)) continue;
         if (workspacePath && !cwdMatchesProject(summary.cwd, workspacePath)) continue;
+        listing.include(summary.sessionId, this.getCodexSessionsDir(), filePath);
         const existingIdx = sessions.findIndex(s => s.sessionId === summary.sessionId);
         const nextSession = {
           sessionId: summary.sessionId,
@@ -1500,27 +1111,47 @@ export class HistoryService {
     const deduplicatedSessions = this.deduplicateHistorySessions(sessions);
     this.log.appendLine(`[HISTORY_DEBUG] codex history sources cache=${cacheSessionCount} archived=${archivedSessionCount} live=${liveSessionCount} merged=${sessions.length} deduped=${deduplicatedSessions.length}`);
     deduplicatedSessions.sort((a, b) => new Date(b.lastTimestamp).getTime() - new Date(a.lastTimestamp).getTime());
-    webview.postMessage({ type: 'history_data', content: JSON.stringify({ success: true, sessions: deduplicatedSessions, total: deduplicatedSessions.length, favorites }) });
+    webview.postMessage({
+      type: 'history_data',
+      content: JSON.stringify({
+        success: true, sessions: deduplicatedSessions, total: deduplicatedSessions.length, favorites,
+        provider: listing.provider, listId: listing.listId,
+      }),
+    });
   }
 
-  private readClaudeSessionFile(filePath: string, sessionId: string, restoreUserInput: boolean): any[] {
-    const messages: any[] = [];
-    const userInputsAsTyped = restoreUserInput ? this.getStoredUserInputs(sessionId) : [];
+  private readClaudeSessionFile(filePath: string, sessionId: string, resumeWorkspace?: string, snapshot?: string) {
+    const restoreUserInput = !!resumeWorkspace;
+    const messages: unknown[] = [];
+    // Resumed sessions and inserted prompts break B's positional correspondence.
+    const userInputsAsTyped = restoreUserInput && !this.claudeDirectory ? this.getStoredUserInputs(sessionId, 'claude') : [];
     let userInputIdx = 0;
 
-    const rawEntries: any[] = [];
-    for (const line of fs.readFileSync(filePath, 'utf8').split('\n')) {
+    const rawEntries: unknown[] = [];
+    for (const line of (snapshot ?? fs.readFileSync(filePath, 'utf8')).split('\n')) {
       if (!line) continue;
       try {
         rawEntries.push(JSON.parse(line));
-      } catch { /* skip */ }
+      } catch {
+        if (snapshot !== undefined) throw new Error('History is incomplete. Retry after the writer finishes.');
+        // The legacy reader tolerates incomplete lines.
+      }
+    }
+
+    if (resumeWorkspace && !matchesHistoryIdentity(rawEntries, 'claude', sessionId, fs.realpathSync(resumeWorkspace))) {
+      return [];
     }
 
     // The CLI never deletes rewound messages; it forks the conversation in
     // place via parentUuid, leaving the discarded branch on disk as a dead
     // chain. A linear read would render it as live conversation, so filter to
     // the effective chain first (mirrors jetbrains-cc-gui's conversation-chain).
-    for (const msg of filterDeadBranchEntries(rawEntries)) {
+    const previewSession = resumeWorkspace && this.claudeDirectory ? sessionId : undefined;
+    for (const { source: msg, metadata, compact } of claudeHistoryRows(rawEntries, previewSession)) {
+      if (compact) {
+        messages.push(compact);
+        continue;
+      }
       try {
         let row = this.sessionMessageFromClaudeJsonlLine(msg);
         if (row?.type === 'user' && userInputIdx < userInputsAsTyped.length) {
@@ -1546,52 +1177,36 @@ export class HistoryService {
               };
             }
           }
-        } else if (row?.type === 'user' && restoreUserInput) {
+        } else if (row?.type === 'user' && restoreUserInput && metadata?.steered === undefined) {
           row = this.applyHistoryUserSkillFoldIfNoStoredInput(row);
         }
-        if (row) messages.push(row);
+        if (row) messages.push(metadata ? { ...row, raw: { ...metadata, ...row.raw } } : row);
       } catch { /* skip */ }
     }
     return messages;
   }
 
-  private readCodexArchivedMessages(sessionId: string): any[] {
-    try {
-      const archivedDir = this.getCodexArchivedDir();
-      if (!fs.existsSync(archivedDir)) return [];
-      for (const file of fs.readdirSync(archivedDir)) {
-        if (!file.endsWith('.jsonl')) continue;
-        const filePath = path.join(archivedDir, file);
-        const raw = fs.readFileSync(filePath, 'utf8');
-        if (!raw.includes(sessionId)) continue;
-        const summary = summarizeCodexHistoryRows(loadCodexHistoryRowsFromFile(filePath), { imageBlockFromLocalPath }, {
-          normalizeUserDisplayText: (text) => this.normalizeCodexUserTextForHistory(text),
+  private readCodexMessages(sessionId: string, archived = false) {
+    const workspace = fs.realpathSync(this.getWorkspacePath());
+    const root = archived ? this.getCodexArchivedDir() : this.getCodexSessionsDir();
+    if (!fs.existsSync(root)) return [];
+    const files = archived
+      ? fs.readdirSync(root).filter(name => name.endsWith('.jsonl')).map(name => path.join(root, name))
+      : this.getCodexLiveSessionFiles();
+    for (const file of files) {
+      try {
+        const rows = loadCodexHistoryRowsFromFile(file, sessionId);
+        if (!matchesHistoryIdentity(rows, 'codex', sessionId, workspace)) continue;
+        const messages = transformCodexHistoryRows(rows, { imageBlockFromLocalPath }, {
+          storedUserInputs: archived ? [] : this.getStoredUserInputs(sessionId, 'codex'),
+          shouldApplyStoredUserInput: text => this.shouldApplyStoredCodexUserInput(text),
+          normalizeUserDisplayText: text => normalizeCodexUserTextForHistory(text),
         });
-        const workspacePath = this.getWorkspacePath();
-        if (workspacePath && !cwdMatchesProject(summary?.cwd, workspacePath)) continue;
-        const messages = transformCodexHistoryRows(loadCodexHistoryRowsFromFile(filePath), { imageBlockFromLocalPath }, {
-          normalizeUserDisplayText: (text) => this.normalizeCodexUserTextForHistory(text),
-        });
-        if (messages.length > 0) return messages;
+        if (messages.length) return messages;
+      } catch {
+        // An unreadable candidate cannot establish ownership of this request.
       }
-    } catch { /* ignore */ }
-    return [];
-  }
-
-  private readCodexLiveMessages(sessionId: string): any[] {
-    try {
-      const liveFile = this.findCodexLiveSessionFile(sessionId);
-      if (!liveFile) return [];
-      this.log.appendLine(`[BRIDGE] readCodexLiveMessages: sessionId="${sessionId}" file="${liveFile}"`);
-      const userInputsAsTyped = this.getStoredUserInputs(sessionId);
-      const messages = transformCodexHistoryRows(loadCodexHistoryRowsFromFile(liveFile), { imageBlockFromLocalPath }, {
-        storedUserInputs: userInputsAsTyped,
-        shouldApplyStoredUserInput: (text) => this.shouldApplyStoredCodexUserInput(text),
-        normalizeUserDisplayText: (text) => this.normalizeCodexUserTextForHistory(text),
-      });
-      this.log.appendLine(`[HISTORY_DEBUG] readCodexLiveMessages sessionId="${sessionId}" messages=${messages.length}`);
-      return messages;
-    } catch { /* ignore */ }
+    }
     return [];
   }
 
@@ -1599,7 +1214,8 @@ export class HistoryService {
     if (msg?.type !== 'user' && msg?.type !== 'assistant') return null;
     const inner = msg.message;
     if (!inner || typeof inner !== 'object') return null;
-    const c = msg.type === 'user' ? restoreClaudeImageReferencesInContent(inner.content).content : inner.content;
+    const loader = this.claudeDirectory ? workspaceImageLoader(this.getWorkspacePath()) : imageBlockFromLocalPath;
+    const c = msg.type === 'user' ? restoreClaudeImageReferencesInContent(inner.content, loader).content : inner.content;
 
     let textOnly = '';
     if (typeof c === 'string') {
@@ -1697,113 +1313,6 @@ export class HistoryService {
     return true;
   }
 
-  private deleteGrokSession(sessionId: string): boolean {
-    try {
-      return new GrokHistoryReader().deleteSession(sessionId, this.getWorkspacePath());
-    } catch (e: any) {
-      this.log.appendLine(`[HISTORY] deleteGrokSession failed: ${e?.message || e}`);
-      return false;
-    }
-  }
-
-  private deleteSessionFiles(sessionId: string): boolean {
-    // Best-effort: remove matching Grok session if present.
-    this.deleteGrokSession(sessionId);
-    if (!this.isValidSessionId(sessionId)) {
-      this.log.appendLine(`[BRIDGE] deleteSessionFiles rejected invalid sessionId="${sessionId}"`);
-      return false;
-    }
-
-    let deleted = false;
-
-    let deletedClaudeFiles = 0;
-    let deletedCodexArchivedFiles = 0;
-    let deletedCodexLiveFiles = 0;
-    const projectsDir = this.getClaudeProjectsDir();
-    if (fs.existsSync(projectsDir)) {
-      for (const projectDir of fs.readdirSync(projectsDir)) {
-        const filePath = path.join(projectsDir, projectDir, `${sessionId}.jsonl`);
-        if (fs.existsSync(filePath)) {
-          fs.unlinkSync(filePath);
-          deleted = true;
-          deletedClaudeFiles += 1;
-        }
-      }
-    }
-
-    const archivedDir = this.getCodexArchivedDir();
-    if (fs.existsSync(archivedDir)) {
-      for (const file of fs.readdirSync(archivedDir)) {
-        const filePath = path.join(archivedDir, file);
-        if (file.endsWith('.jsonl') && (file.includes(sessionId) || fs.readFileSync(filePath, 'utf8').includes(sessionId))) {
-          fs.unlinkSync(filePath);
-          deleted = true;
-          deletedCodexArchivedFiles += 1;
-        }
-      }
-    }
-
-    for (const filePath of this.getCodexLiveSessionFiles()) {
-      try {
-        const summary = this.summarizeCodexLiveSessionFile(filePath);
-        const matchesSummary = summary?.sessionId === sessionId;
-        const matchesRaw = !matchesSummary && fs.readFileSync(filePath, 'utf8').includes(sessionId);
-        if (!matchesSummary && !matchesRaw) {
-          continue;
-        }
-        fs.unlinkSync(filePath);
-        deleted = true;
-        deletedCodexLiveFiles += 1;
-      } catch {
-        /* ignore individual file deletion failure */
-      }
-    }
-
-    const cache = this.context.globalState.get<Record<string, { messages: any[]; updatedAt: string }>>(CODEX_HISTORY_CACHE_KEY) ?? {};
-    if (cache[sessionId]) {
-      delete cache[sessionId];
-      void this.context.globalState.update(CODEX_HISTORY_CACHE_KEY, cache);
-      deleted = true;
-    }
-
-    const favorites = this.getFavorites();
-    if (favorites[sessionId]) {
-      delete favorites[sessionId];
-      this.saveFavorites(favorites);
-    }
-
-    const titles: Record<string, string> = this.context.globalState.get('ccg.historyTitles') ?? {};
-    if (titles[sessionId]) {
-      delete titles[sessionId];
-      void this.context.globalState.update('ccg.historyTitles', titles);
-    }
-
-    const storedUserInputs = this.context.globalState.get<Record<string, string[]>>(USER_INPUT_BY_SESSION_KEY) ?? {};
-    if (storedUserInputs[sessionId]) {
-      delete storedUserInputs[sessionId];
-      void this.context.globalState.update(USER_INPUT_BY_SESSION_KEY, storedUserInputs);
-    }
-
-    try {
-      const indexFile = this.getSessionIndexFile();
-      if (fs.existsSync(indexFile)) {
-        const index: Record<string, number> = JSON.parse(fs.readFileSync(indexFile, 'utf8'));
-        if (sessionId in index) {
-          delete index[sessionId];
-          fs.writeFileSync(indexFile, JSON.stringify(index, null, 2), 'utf8');
-        }
-      }
-    } catch {
-      /* ignore session index cleanup failure */
-    }
-
-    this.log.appendLine(
-      `[HISTORY_DEBUG] deleteSessionFiles sessionId="${sessionId}" deleted=${deleted} claude=${deletedClaudeFiles} codexArchived=${deletedCodexArchivedFiles} codexLive=${deletedCodexLiveFiles}`,
-    );
-
-    return deleted;
-  }
-
   private convertClaudeSessionEntrypoint(sessionId: string): Record<string, unknown> {
     return convertClaudeSessionEntrypoint(sessionId, this.getClaudeProjectsDir()) as Record<string, unknown>;
   }
@@ -1816,38 +1325,8 @@ export class HistoryService {
     return findClaudeSessionFile(this.getClaudeProjectsDir(), sessionId);
   }
 
-  private deleteIfExists(filePath: string): void {
-    try {
-      if (fs.existsSync(filePath)) {
-        fs.unlinkSync(filePath);
-      }
-    } catch { /* ignore cleanup errors */ }
-  }
-
-  private getWorkspaceStorageScope(): string {
-    return sanitizeProjectPath(this.getWorkspacePath());
-  }
-
-  private getScopedSessionStorageKey(sessionId: string): string {
-    const scope = this.getWorkspaceStorageScope();
-    return scope ? `${scope}::${sessionId}` : sessionId;
-  }
-
-  private sessionIdFromScopedStorageKey(storageKey: string): string {
-    const separator = storageKey.lastIndexOf('::');
-    return separator >= 0 ? storageKey.slice(separator + 2) : storageKey;
-  }
-
-  private getCodexCacheEntriesForCurrentWorkspace(
-    cache: Record<string, CodexHistoryCacheEntry>,
-  ): Array<[string, CodexHistoryCacheEntry]> {
-    const scope = this.getWorkspaceStorageScope();
-    const entries = Object.entries(cache);
-    if (!scope) {
-      return entries.filter(([key]) => !key.includes('::'));
-    }
-    const prefix = `${scope}::`;
-    return entries.filter(([key]) => key.startsWith(prefix));
+  private codexCache(): CodexHistoryCache {
+    return new CodexHistoryCache(this.context.globalState, this.getWorkspacePath());
   }
 
   /** Session ids that belong to Grok for the current (or all) project(s). */
@@ -1864,48 +1343,11 @@ export class HistoryService {
     }
   }
 
-  /**
-   * Remove cache entries that were incorrectly recorded for non-Codex providers
-   * (notably Grok) so they stop showing up in Codex history after upgrade.
-   */
-  private purgeForeignProviderSessionsFromCodexCache(
-    cache: Record<string, CodexHistoryCacheEntry>,
-    foreignSessionIds: Set<string>,
-  ): void {
-    if (foreignSessionIds.size === 0) return;
-    let removed = 0;
-    const next: Record<string, CodexHistoryCacheEntry> = { ...cache };
-    for (const key of Object.keys(next)) {
-      const sessionId = this.sessionIdFromScopedStorageKey(key);
-      if (!foreignSessionIds.has(sessionId)) continue;
-      delete next[key];
-      removed += 1;
-    }
-    if (removed === 0) return;
-    void this.context.globalState.update(CODEX_HISTORY_CACHE_KEY, next);
-    // Mutate caller's object so subsequent reads in this load see the purge.
-    for (const key of Object.keys(cache)) {
-      if (!(key in next)) delete cache[key];
-    }
-    this.log.appendLine(`[HISTORY] purged ${removed} foreign (non-codex) session(s) from codex history cache`);
-  }
-
-  private getCodexCacheEntryForCurrentWorkspace(
-    cache: Record<string, CodexHistoryCacheEntry>,
-    sessionId: string,
-  ): CodexHistoryCacheEntry | undefined {
-    const scopedKey = this.getScopedSessionStorageKey(sessionId);
-    if (cache[scopedKey]) return cache[scopedKey];
-    // Legacy unscoped cache entries cannot be tied back to a project. Only use them
-    // when there is no active workspace; otherwise they are the source of cross-project leakage.
-    return this.getWorkspaceStorageScope() ? undefined : cache[sessionId];
-  }
-
-  private getStoredUserInputs(sessionId: string): string[] {
+  private getStoredUserInputs(sessionId: string, provider: 'claude' | 'codex'): string[] {
     const bySid = this.context.globalState.get<Record<string, string[]>>(USER_INPUT_BY_SESSION_KEY) ?? {};
-    const scopedKey = this.getScopedSessionStorageKey(sessionId);
-    if (Array.isArray(bySid[scopedKey])) return bySid[scopedKey];
-    return this.getWorkspaceStorageScope() ? [] : bySid[sessionId] ?? [];
+    const key = inputKey(this.getWorkspacePath(), provider, sessionId);
+    // Legacy display overrides have no provider. Prefer the original transcript if ambiguous.
+    return Array.isArray(bySid[key]) ? bySid[key] : [];
   }
 
   private getClaudeProjectDirsToScan(projectsDir: string): string[] {
@@ -1918,7 +1360,7 @@ export class HistoryService {
   }
 
   private getClaudeProjectsDir(): string {
-    return path.join(os.homedir(), '.claude', 'projects');
+    return path.join(this.claudeDirectory?.() ?? path.join(os.homedir(), '.claude'), 'projects');
   }
 
   private getCodexArchivedDir(): string {
@@ -2051,21 +1493,6 @@ export class HistoryService {
     return results;
   }
 
-  private findCodexLiveSessionFile(sessionId: string): string | null {
-    const workspacePath = this.getWorkspacePath();
-    for (const filePath of this.getCodexLiveSessionFiles()) {
-      try {
-        const raw = fs.readFileSync(filePath, 'utf8');
-        if (!raw.includes(sessionId)) continue;
-        const summary = this.summarizeCodexLiveSessionFile(filePath);
-        if (summary?.sessionId && summary.sessionId !== sessionId) continue;
-        if (workspacePath && !cwdMatchesProject(summary?.cwd, workspacePath)) continue;
-        return filePath;
-      } catch { /* skip */ }
-    }
-    return null;
-  }
-
   private summarizeCodexLiveSessionFile(filePath: string): {
     sessionId: string;
     firstUserText: string;
@@ -2082,9 +1509,9 @@ export class HistoryService {
           ? sessionMeta.payload.id.trim()
           : '';
       const summary = summarizeCodexHistoryRows(rows, { imageBlockFromLocalPath }, {
-        storedUserInputs: sessionId ? this.getStoredUserInputs(sessionId) : [],
+        storedUserInputs: sessionId ? this.getStoredUserInputs(sessionId, 'codex') : [],
         shouldApplyStoredUserInput: (text) => this.shouldApplyStoredCodexUserInput(text),
-        normalizeUserDisplayText: (text) => this.normalizeCodexUserTextForHistory(text),
+        normalizeUserDisplayText: (text) => normalizeCodexUserTextForHistory(text),
       });
 
       if (!sessionId) {
@@ -2102,25 +1529,6 @@ export class HistoryService {
     } catch {
       return null;
     }
-  }
-
-  /** Seeds the shared favorites file from legacy globalState once, if it hasn't been created yet. */
-  private migrateFavoritesIfNeeded(): void {
-    if (fs.existsSync(FAVORITES_FILE)) return;
-    const legacy = this.context.globalState.get<Record<string, { favoritedAt: number }>>(FAVORITES_KEY);
-    if (legacy && Object.keys(legacy).length > 0) {
-      writeCodemossConfigFile(FAVORITES_FILE, legacy);
-    }
-  }
-
-  /** Favorites are shared via `~/.codemoss/favorites.json` so both this extension and jetbrains-cc-gui see the same starred sessions. */
-  private getFavorites(): Record<string, { favoritedAt: number }> {
-    this.migrateFavoritesIfNeeded();
-    return readCodemossConfigFile(FAVORITES_FILE, {});
-  }
-
-  private saveFavorites(favorites: Record<string, { favoritedAt: number }>): void {
-    writeCodemossConfigFile(FAVORITES_FILE, favorites);
   }
 
   // ==================== Lite-read helpers (parity with jetbrains-cc-gui SessionLiteReader) ====================

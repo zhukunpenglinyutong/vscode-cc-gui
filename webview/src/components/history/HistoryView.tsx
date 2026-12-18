@@ -1,121 +1,58 @@
+import { hasCliHistory } from '../../../../vscode-webview/cliHistory';
+import { RepositoryPreview } from './RepositoryPreview';
+import ConfirmDialog from '../ConfirmDialog';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { HistoryData, HistorySessionSummary } from '../../types';
-import VirtualList from './VirtualList';
 import { sendBridgeEvent } from '../../utils/bridge';
 import { copyToClipboard } from '../../utils/copyUtils';
-import { HistoryListItem, stopPropagationHandler } from './HistoryListItem';
-import { HistoryFilters } from './HistoryFilters';
-import { HistoryActions } from './HistoryActions';
+import { HistoryListItem } from './HistoryListItem';
+import { HistoryHeader } from './HistoryHeader';
+import { HistorySessionList } from './HistorySessionList';
+import { HistoryConfirmDialogs } from './HistoryConfirmDialogs';
+import { HistoryLoadingState, HistoryErrorState } from './HistoryStatusView';
+import { historyForProvider } from '../../utils/historyProvider';
+import { useHistorySessions, type HistoryOrder, type HistoryPeriod } from './useHistorySessions';
+import { useHistorySelection } from './useHistorySelection';
 
 // Deep search timeout (milliseconds)
 const DEEP_SEARCH_TIMEOUT_MS = 30000;
 
-const ROOT_STYLE: React.CSSProperties = {
-  height: '100%',
-  display: 'flex',
-  flexDirection: 'column',
-};
-
-const LIST_WRAPPER_STYLE: React.CSSProperties = {
-  flex: 1,
-  overflow: 'hidden',
-};
-
-const SPINNER_STYLE: React.CSSProperties = {
-  width: '48px',
-  height: '48px',
-  margin: '0 auto 16px',
-  border: '4px solid rgba(133, 133, 133, 0.2)',
-  borderTop: '4px solid #858585',
-  borderRadius: '50%',
-  animation: 'spin 1s linear infinite',
-};
-
-const CENTER_BLOCK_STYLE: React.CSSProperties = {
-  display: 'flex',
-  alignItems: 'center',
-  justifyContent: 'center',
-};
-
-const CENTER_BLOCK_FULL_HEIGHT_STYLE: React.CSSProperties = {
-  ...CENTER_BLOCK_STYLE,
-  height: '100%',
-};
-
-const EMPTY_TEXT_STYLE: React.CSSProperties = {
-  textAlign: 'center',
-  color: '#858585',
-};
-
-const EMPTY_ICON_STYLE: React.CSSProperties = {
-  fontSize: '48px',
-  marginBottom: '16px',
-};
-
-const EMPTY_HINT_STYLE: React.CSSProperties = {
-  fontSize: '12px',
-  marginTop: '8px',
-};
-
 interface HistoryViewProps {
   historyData: HistoryData | null;
-  currentProvider?: string; // Current provider (claude or codex)
+  currentProvider?: string;
+  onBack?: () => void;
   currentSessionId?: string | null; // Active session ID; its row must not offer conversion
-  onLoadSession: (sessionId: string, provider?: string) => void;
+  currentSessionBusy?: boolean;
+  onLoadSession: (sessionId: string, provider?: string, model?: string, agent?: string) => void;
   onDeleteSession: (sessionId: string) => void; // Delete session callback
   onDeleteSessions: (sessionIds: string[]) => void; // Batch delete sessions callback
   onExportSession: (sessionId: string, title: string) => void; // Export session callback
   onToggleFavorite: (sessionId: string) => void; // Toggle favorite callback
   onUpdateTitle: (sessionId: string, newTitle: string) => void; // Update title callback
+  onRegenerateTitle: (sessionId: string) => void; // Request AI title regeneration from session content
+  regeneratingTitleSessionIds: ReadonlySet<string>; // Sessions with regeneration in flight (shared with the chat-header button)
   onConvertToCliSession: (sessionId: string) => void; // Convert sidechain session to CLI session callback
 }
 
-const getComparableTimestamp = (timestamp: string | undefined) => {
-  if (!timestamp) {
-    return 0;
-  }
-  const value = new Date(timestamp).getTime();
-  return Number.isNaN(value) ? 0 : value;
-};
+// A provider change must discard selection, menus, pending confirmations and search.
+function HistoryView(props: HistoryViewProps) {
+  const provider = props.currentProvider || 'claude';
+  const scoped = useMemo(() => historyForProvider(props.historyData, provider), [props.historyData, provider]);
+  return <ProviderHistory key={provider} {...props} currentProvider={provider} historyData={scoped} />;
+}
 
-const deduplicateHistorySessions = (sessions: HistorySessionSummary[]) => {
-  const deduplicated = new Map<string, HistorySessionSummary>();
-
-  for (const session of sessions) {
-    if (!session?.sessionId) {
-      continue;
-    }
-
-    const dedupeKey = `${session.provider || 'unknown'}::${session.sessionId}`;
-    const existing = deduplicated.get(dedupeKey);
-    if (!existing) {
-      deduplicated.set(dedupeKey, session);
-      continue;
-    }
-
-    const existingTs = getComparableTimestamp(existing.lastTimestamp);
-    const incomingTs = getComparableTimestamp(session.lastTimestamp);
-    const preferred = incomingTs >= existingTs ? session : existing;
-    const fallback = preferred === session ? existing : session;
-
-    deduplicated.set(dedupeKey, {
-      ...preferred,
-      title: preferred.title || fallback.title,
-      messageCount: Math.max(preferred.messageCount || 0, fallback.messageCount || 0),
-      isFavorited: preferred.isFavorited || fallback.isFavorited,
-      favoritedAt: Math.max(preferred.favoritedAt || 0, fallback.favoritedAt || 0) || undefined,
-      provider: preferred.provider || fallback.provider,
-      entrypoint: preferred.entrypoint || fallback.entrypoint,
-    });
-  }
-
-  return Array.from(deduplicated.values());
-};
-
-const HistoryView = ({ historyData, currentProvider, currentSessionId, onLoadSession, onDeleteSession, onDeleteSessions, onExportSession, onToggleFavorite, onUpdateTitle, onConvertToCliSession }: HistoryViewProps) => {
+const ProviderHistory = ({
+  historyData, currentProvider, onBack, currentSessionId, currentSessionBusy, onLoadSession,
+  onDeleteSession, onDeleteSessions, onExportSession, onToggleFavorite, onUpdateTitle,
+  onRegenerateTitle, regeneratingTitleSessionIds, onConvertToCliSession,
+}: HistoryViewProps) => {
   const { t } = useTranslation();
-  const [viewportHeight, setViewportHeight] = useState(() => window.innerHeight || 600);
+  const [pendingDirectorySession, setPendingDirectorySession] = useState<HistorySessionSummary | null>(null);
+  const [collapsed, setCollapsed] = useState<Set<HistoryPeriod>>(() => new Set());
+  const [favoritesOnly, setFavoritesOnly] = useState(false);
+  const [entrypoint, setEntrypoint] = useState('');
+  const [order, setOrder] = useState<HistoryOrder>('recent');
   const [deletingSessionId, setDeletingSessionId] = useState<string | null>(null); // Session ID pending deletion
   const [convertingSessionId, setConvertingSessionId] = useState<string | null>(null); // Session ID pending conversion
   const [inputValue, setInputValue] = useState(''); // Immediate value of search input
@@ -127,9 +64,49 @@ const HistoryView = ({ historyData, currentProvider, currentSessionId, onLoadSes
   const copyTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null); // Copy status timeout timer
   const [copiedSessionId, setCopiedSessionId] = useState<string | null>(null); // Track which session ID was copied
   const [copyFailedSessionId, setCopyFailedSessionId] = useState<string | null>(null); // Track which session ID copy failed
-  const [isSelectionMode, setIsSelectionMode] = useState(false);
-  const [selectedSessionIds, setSelectedSessionIds] = useState<Set<string>>(() => new Set());
-  const [isDeletingSelected, setIsDeletingSelected] = useState(false);
+
+  const { groups, entrypoints, count, total } = useHistorySessions(historyData, searchQuery, favoritesOnly, entrypoint, order);
+  const hasFilters = !!searchQuery || favoritesOnly || !!entrypoint;
+  const cursor = currentProvider === 'codex' && historyData?.source === 'native' && historyData.partial
+    ? historyData.cursor : null;
+  const loadNextPage = useCallback(() => window.loadCodexHistoryPage?.(cursor), [cursor]);
+  const canLoadMore = cursor != null && !!window.loadCodexHistoryPage;
+  // A local filter or collapsed group can hide every new row. Keep a manual
+  // fallback there and only prefetch on scroll, so we don't fetch every page.
+  const autoFill = canLoadMore && !hasFilters && collapsed.size === 0;
+  const visibleGroups = useMemo(() => groups.map(group => {
+    if (currentProvider !== 'codex' || !currentSessionId) return group;
+    return { ...group, sessions: group.sessions.map(session => {
+      if (session.sessionId !== currentSessionId) return session;
+      // The current window knows the live turn state. Keep foreign writer protection.
+      const running = Boolean(currentSessionBusy) || session.ownedElsewhere === true;
+      return Boolean(session.running) === running ? session : { ...session, running };
+    }) };
+  }), [groups, currentProvider, currentSessionId, currentSessionBusy]);
+  const sessions = useMemo(() => visibleGroups.flatMap(group =>
+    collapsed.has(group.period) ? [] : group.sessions), [visibleGroups, collapsed]);
+  const toggleGroup = (period: HistoryPeriod) => {
+    setCollapsed(previous => {
+      const next = new Set(previous);
+      if (next.has(period)) next.delete(period);
+      else next.add(period);
+      return next;
+    });
+  };
+  const {
+    isSelectionMode,
+    selectedSessionIds,
+    selectedCount,
+    allVisibleSelected,
+    isDeletingSelected,
+    enterSelectionMode,
+    exitSelectionMode,
+    toggleSessionSelection,
+    toggleSelectAllVisible,
+    confirmDeleteSelected,
+    startDeleteSelected,
+    cancelDeleteSelected,
+  } = useHistorySelection(sessions, onDeleteSessions);
 
   // Clean up all timeout timers on unmount
   useEffect(() => {
@@ -145,16 +122,10 @@ const HistoryView = ({ historyData, currentProvider, currentSessionId, onLoadSes
     };
   }, []);
 
-  useEffect(() => {
-    const handleResize = () => setViewportHeight(window.innerHeight || 600);
-    window.addEventListener('resize', handleResize, { passive: true });
-    return () => window.removeEventListener('resize', handleResize);
-  }, []);
-
   // Debounce: update search keyword 300ms after input stops
   useEffect(() => {
     const timer = setTimeout(() => {
-      setSearchQuery(inputValue);
+      setSearchQuery(inputValue.trim());
     }, 300);
 
     return () => clearTimeout(timer);
@@ -164,95 +135,19 @@ const HistoryView = ({ historyData, currentProvider, currentSessionId, onLoadSes
   // Depend on stable content fields so an existing history list refresh also clears the spinner.
   useEffect(() => {
     if (historyData) {
-      setIsDeepSearching(prev => {
-        if (prev && deepSearchTimeoutRef.current) {
-          clearTimeout(deepSearchTimeoutRef.current);
-          deepSearchTimeoutRef.current = null;
-        }
-        return false;
-      });
+      clearTimeout(deepSearchTimeoutRef.current ?? undefined);
+      deepSearchTimeoutRef.current = null;
+      setIsDeepSearching(false);
     }
   }, [historyData?.success, historyData?.total, historyData?.sessions]);
 
-  // Sort and filter sessions: favorited on top (by favorite time descending), unfavorited below (original order)
-  const sessions = useMemo(() => {
-    const rawSessions = deduplicateHistorySessions(historyData?.sessions ?? []);
-
-    // Search filter (case-insensitive)
-    const filteredSessions = searchQuery.trim()
-      ? rawSessions.filter(s =>
-          s.title?.toLowerCase().includes(searchQuery.toLowerCase())
-        )
-      : rawSessions;
-
-    // Separate favorited and unfavorited sessions
-    const favorited = filteredSessions.filter(s => s.isFavorited);
-    const unfavorited = filteredSessions.filter(s => !s.isFavorited);
-
-    // Sort favorited sessions by favorite time descending
-    favorited.sort((a, b) => (b.favoritedAt || 0) - (a.favoritedAt || 0));
-
-    // Merge: favorited first, unfavorited after
-    return [...favorited, ...unfavorited];
-  }, [historyData?.sessions, searchQuery]);
-
-  const totalMessages = sessions.reduce((sum, session) => sum + (session.messageCount || 0), 0);
-  const infoBar = !historyData
-    ? ''
-    : t('history.totalSessions', {
-        count: sessions.length,
-        total: totalMessages,
-      });
-
-  const selectedCount = selectedSessionIds.size;
-  const allVisibleSelected = sessions.length > 0 && sessions.every(session => selectedSessionIds.has(session.sessionId));
-
-  useEffect(() => {
-    setSelectedSessionIds(prev => {
-      if (prev.size === 0) {
-        return prev;
-      }
-
-      const visibleSessionIds = new Set(sessions.map(session => session.sessionId));
-      const next = new Set(Array.from(prev).filter(sessionId => visibleSessionIds.has(sessionId)));
-      return next.size === prev.size ? prev : next;
-    });
-  }, [sessions]);
-
-  const enterSelectionMode = useCallback(() => {
-    setIsSelectionMode(true);
-  }, []);
-
-  const exitSelectionMode = useCallback(() => {
-    setIsSelectionMode(false);
-    setSelectedSessionIds(new Set());
-    setIsDeletingSelected(false);
-  }, []);
-
-  const toggleSessionSelection = useCallback((sessionId: string) => {
-    setSelectedSessionIds(prev => {
-      const next = new Set(prev);
-      if (next.has(sessionId)) {
-        next.delete(sessionId);
-      } else {
-        next.add(sessionId);
-      }
-      return next;
-    });
-  }, []);
-
-  const toggleSelectAllVisible = useCallback(() => {
-    setSelectedSessionIds(prev => {
-      if (sessions.length > 0 && sessions.every(session => prev.has(session.sessionId))) {
-        return new Set();
-      }
-      return new Set(sessions.map(session => session.sessionId));
-    });
-  }, [sessions]);
+  const canDelete = useCallback((id: string) =>
+    sessions.some(session => session.sessionId === id && !session.running), [sessions]);
 
   const handleDeleteRequest = useCallback((sessionId: string) => {
+    if (!canDelete(sessionId)) return;
     setDeletingSessionId(sessionId);
-  }, []);
+  }, [canDelete]);
 
   const handleExportRequest = useCallback((sessionId: string, title: string) => {
     onExportSession(sessionId, title);
@@ -263,21 +158,17 @@ const HistoryView = ({ historyData, currentProvider, currentSessionId, onLoadSes
   }, [onToggleFavorite]);
 
   const confirmDelete = useCallback(() => {
-    if (deletingSessionId) {
+    if (deletingSessionId && canDelete(deletingSessionId)) {
       onDeleteSession(deletingSessionId);
       setDeletingSessionId(null);
     }
-  }, [deletingSessionId, onDeleteSession]);
+  }, [deletingSessionId, canDelete, onDeleteSession]);
 
-  const confirmDeleteSelected = useCallback(() => {
-    if (selectedSessionIds.size === 0) {
-      setIsDeletingSelected(false);
-      return;
+  useEffect(() => {
+    if (deletingSessionId && !canDelete(deletingSessionId)) {
+      setDeletingSessionId(null);
     }
-
-    onDeleteSessions(Array.from(selectedSessionIds));
-    exitSelectionMode();
-  }, [selectedSessionIds, onDeleteSessions, exitSelectionMode]);
+  }, [deletingSessionId, canDelete]);
 
   const cancelDelete = useCallback(() => {
     setDeletingSessionId(null);
@@ -335,30 +226,41 @@ const HistoryView = ({ historyData, currentProvider, currentSessionId, onLoadSes
       return;
     }
     if (!isEditing) {
-      onLoadSession(session.sessionId, session.provider);
+      if (session.requiresCwdConfirmation && session.cwd) {
+        setPendingDirectorySession(session);
+        return;
+      }
+      onLoadSession(session.sessionId, session.provider, session.model, session.agent);
     }
   }, [isSelectionMode, toggleSessionSelection, onLoadSession]);
 
   const handleDeepSearch = useCallback(() => {
-    setIsDeepSearching(prev => {
-      if (prev) return prev;
-      sendBridgeEvent('deep_search_history', currentProvider || 'claude');
+    if (isDeepSearching) return;
 
-      if (deepSearchTimeoutRef.current) {
-        clearTimeout(deepSearchTimeoutRef.current);
-      }
+    if (hasCliHistory(currentProvider || '')) window.dispatchEvent(new Event('ccgui-refresh-history'));
+    else sendBridgeEvent('deep_search_history', currentProvider || 'claude');
 
-      deepSearchTimeoutRef.current = setTimeout(() => {
-        setIsDeepSearching(false);
-        deepSearchTimeoutRef.current = null;
-      }, DEEP_SEARCH_TIMEOUT_MS);
-      return true;
-    });
-  }, [currentProvider]);
+    clearTimeout(deepSearchTimeoutRef.current ?? undefined);
+
+    deepSearchTimeoutRef.current = setTimeout(() => {
+      setIsDeepSearching(false);
+      deepSearchTimeoutRef.current = null;
+    }, DEEP_SEARCH_TIMEOUT_MS);
+
+    setIsDeepSearching(true);
+  }, [isDeepSearching, currentProvider]);
 
   const handleConvertRequest = useCallback((sessionId: string) => {
     setConvertingSessionId(sessionId);
   }, []);
+
+  // AI title regeneration for Claude sessions.
+  // Spinner state and the result callback live in shared app-level state
+  // (SessionContext + sessionCallbacks) so the chat-header button shares them.
+
+  const handleRegenerateRequest = useCallback((sessionId: string) => {
+    onRegenerateTitle(sessionId);
+  }, [onRegenerateTitle]);
 
   const confirmConvert = useCallback(() => {
     if (convertingSessionId) {
@@ -371,81 +273,22 @@ const HistoryView = ({ historyData, currentProvider, currentSessionId, onLoadSes
     setConvertingSessionId(null);
   }, []);
 
-  const handleInputChange = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
-    setInputValue(e.target.value);
-  }, []);
-
-  const handleStartDeleteSelected = useCallback(() => {
-    setIsDeletingSelected(true);
-  }, []);
-
-  const handleCancelDeleteSelected = useCallback(() => {
-    setIsDeletingSelected(false);
-  }, []);
-
-  if (!historyData) {
-    return (
-      <div className="messages-container" style={CENTER_BLOCK_STYLE}>
-        <div style={EMPTY_TEXT_STYLE}>
-          <div style={SPINNER_STYLE}></div>
-          <div>{t('history.loading')}</div>
-        </div>
-      </div>
-    );
-  }
-
-  if (!historyData.success) {
-    return (
-      <div className="messages-container" style={CENTER_BLOCK_STYLE}>
-        <div style={EMPTY_TEXT_STYLE}>
-          <div style={EMPTY_ICON_STYLE}>⚠️</div>
-          <div>{historyData.error ?? t('history.loadFailed')}</div>
-        </div>
-      </div>
-    );
-  }
-
-  // Render empty state (no search results or no sessions)
-  const renderEmptyState = () => {
-    // If search returned no results
-    if (searchQuery.trim() && sessions.length === 0) {
-      return (
-        <div className="messages-container" style={CENTER_BLOCK_FULL_HEIGHT_STYLE}>
-          <div style={EMPTY_TEXT_STYLE}>
-            <div style={EMPTY_ICON_STYLE}>🔍</div>
-            <div>{t('history.noSearchResults')}</div>
-            <div style={EMPTY_HINT_STYLE}>{t('history.tryOtherKeywords')}</div>
-          </div>
-        </div>
-      );
+  const navigateHistory = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (event.nativeEvent.isComposing || event.altKey || event.ctrlKey || event.metaKey) return;
+    if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
+    const target = event.target as HTMLElement;
+    if (!target.matches('.history-item, .history-search-input')) return;
+    const rows = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('.history-item[tabindex]'));
+    const index = rows.indexOf(target) + (event.key === 'ArrowDown' ? 1 : -1);
+    if (rows[index]) {
+      event.preventDefault();
+      rows[index].focus({ preventScroll: true });
+      rows[index].scrollIntoView({ block: 'nearest' });
     }
-
-    // If there are no sessions at all
-    if (!searchQuery.trim() && sessions.length === 0) {
-      const unsupported = Boolean(historyData?.historyUnsupported);
-      return (
-        <div className="messages-container" style={CENTER_BLOCK_FULL_HEIGHT_STYLE}>
-          <div style={EMPTY_TEXT_STYLE}>
-            <div style={EMPTY_ICON_STYLE}>📭</div>
-            <div>{unsupported ? t('history.unsupportedTitle') : t('history.noSessions')}</div>
-            <div style={EMPTY_HINT_STYLE}>
-              {unsupported
-                ? t('history.unsupportedDesc', {
-                    provider: historyData?.provider || currentProvider || 'CLI',
-                  })
-                : t('history.noSessionsDesc')}
-            </div>
-          </div>
-        </div>
-      );
-    }
-
-    return null;
   };
 
   const renderHistoryItem = (session: HistorySessionSummary) => (
     <HistoryListItem
-      key={`${session.sessionId}-${session.lastTimestamp ?? '0'}`}
       session={session}
       isEditing={editingSessionId === session.sessionId}
       isSelected={selectedSessionIds.has(session.sessionId)}
@@ -453,6 +296,7 @@ const HistoryView = ({ historyData, currentProvider, currentSessionId, onLoadSes
       isCopied={copiedSessionId === session.sessionId}
       isCopyFailed={copyFailedSessionId === session.sessionId}
       isActiveSession={currentSessionId === session.sessionId}
+      isRegeneratingTitle={currentProvider === 'claude' && regeneratingTitleSessionIds.has(session.sessionId)}
       editingTitle={editingSessionId === session.sessionId ? editingTitle : ''}
       searchQuery={searchQuery}
       t={t}
@@ -466,112 +310,97 @@ const HistoryView = ({ historyData, currentProvider, currentSessionId, onLoadSes
       onDelete={handleDeleteRequest}
       onFavorite={handleFavoriteRequest}
       onCopySessionId={handleCopySessionId}
+      onRegenerateTitle={handleRegenerateRequest}
       onConvertToCliSession={handleConvertRequest}
     />
   );
 
-  const listHeight = Math.max(240, viewportHeight - 118);
-
   return (
-    <div style={ROOT_STYLE}>
-      <div className="history-header">
-        <div className="history-header-main">
-          {isSelectionMode ? (
-            <div className="history-selection-summary">
-              {t('history.selectedSessions', { count: selectedCount })}
-            </div>
-          ) : (
-            <div className="history-info">{infoBar}</div>
-          )}
-          <HistoryActions
-            isSelectionMode={isSelectionMode}
-            selectedCount={selectedCount}
-            visibleCount={sessions.length}
-            allVisibleSelected={allVisibleSelected}
-            isDeepSearching={isDeepSearching}
-            t={t}
-            onEnterSelectionMode={enterSelectionMode}
-            onExitSelectionMode={exitSelectionMode}
-            onToggleSelectAllVisible={toggleSelectAllVisible}
-            onStartDeleteSelected={handleStartDeleteSelected}
-            onDeepSearch={handleDeepSearch}
-          />
-        </div>
-        {!isSelectionMode && (
-          <HistoryFilters
-            inputValue={inputValue}
-            onInputChange={handleInputChange}
-            t={t}
-          />
-        )}
-        </div>
-      <div style={LIST_WRAPPER_STYLE}>
-        {sessions.length > 0 ? (
-          <VirtualList
-            items={sessions}
-            itemHeight={78}
-            height={listHeight}
+    <div className="history-view" onKeyDown={navigateHistory}>
+      <HistoryHeader
+        isSelectionMode={isSelectionMode}
+        selectedCount={selectedCount}
+        onBack={onBack}
+        ready={!!historyData?.success}
+        favoritesOnly={favoritesOnly}
+        onFavoritesChange={only => { setFavoritesOnly(only); setCollapsed(new Set()); }}
+        entrypoint={entrypoint}
+        entrypoints={entrypoints}
+        onEntrypointChange={type => { setEntrypoint(type); setCollapsed(new Set()); }}
+        order={order}
+        onOrderChange={setOrder}
+        allVisibleSelected={allVisibleSelected}
+        visibleCount={count}
+        isDeepSearching={isDeepSearching}
+        inputValue={inputValue}
+        t={t}
+        onEnterSelectionMode={() => { handleEditCancel(); enterSelectionMode(); }}
+        onExitSelectionMode={exitSelectionMode}
+        onToggleSelectAllVisible={toggleSelectAllVisible}
+        onStartDeleteSelected={startDeleteSelected}
+        onDeepSearch={handleDeepSearch}
+        onInputChange={value => { setInputValue(value); setCollapsed(new Set()); }}
+      />
+      {!historyData ? <HistoryLoadingState t={t} /> : !historyData.success ? (
+        <HistoryErrorState error={historyData.error ?? (historyData.cliRequestId ? t('startupHistory.unreadable') : undefined)} t={t} />
+      ) : (
+        <>
+          <HistorySessionList
+            key={JSON.stringify([searchQuery, favoritesOnly, entrypoint, order])}
+            groups={visibleGroups}
+            collapsed={collapsed}
+            onToggleGroup={toggleGroup}
             renderItem={renderHistoryItem}
-            getItemKey={(session) => `${session.sessionId}-${session.lastTimestamp ?? '0'}`}
-            className="messages-container"
+            hasFilters={hasFilters}
+            onNearEnd={canLoadMore && !historyData.pageStatus ? loadNextPage : undefined}
+            autoFill={autoFill}
+            t={t}
           />
-        ) : (
-          renderEmptyState()
-        )}
-      </div>
-
-      {/* Delete confirmation dialog */}
-      {deletingSessionId && (
-        <div className="modal-overlay" onClick={cancelDelete} role="presentation">
-          <div className="modal-content" onClick={stopPropagationHandler}>
-            <h3>{t('history.confirmDelete')}</h3>
-            <p>{t('history.deleteMessage')}</p>
-            <div className="modal-actions">
-              <button className="modal-btn modal-btn-cancel" onClick={cancelDelete}>
-                {t('common.cancel')}
+          <div className="history-footer">
+            <span>{t(total === undefined ? 'history.totalSessionsOnly' : 'history.totalSessions', { count, total })}</span>
+            {canLoadMore && historyData.pageStatus === 'loading' && (
+              <span role="status">{t('common.loading')}</span>
+            )}
+            {canLoadMore && historyData.pageStatus !== 'loading' && (!autoFill || historyData.pageStatus === 'error') && (
+              <button type="button" className="history-toolbar-btn" onClick={loadNextPage}>
+                {historyData.pageStatus === 'error' ? t('startupHistory.retry') : t('history.loadMore')}
               </button>
-              <button className="modal-btn modal-btn-danger" onClick={confirmDelete}>
-                {t('common.delete')}
-              </button>
-            </div>
+            )}
           </div>
-        </div>
+        </>
       )}
-
-      {/* Convert to CLI confirmation dialog */}
-      {convertingSessionId && (
-        <div className="modal-overlay" onClick={cancelConvert} role="presentation">
-          <div className="modal-content" onClick={stopPropagationHandler} role="dialog" aria-modal="true" aria-labelledby="convert-session-title">
-            <h3 id="convert-session-title">{t('history.confirmConvert')}</h3>
-            <p>{t('history.convertConfirmMessage')}</p>
-            <div className="modal-actions">
-              <button className="modal-btn modal-btn-cancel" onClick={cancelConvert}>
-                {t('common.cancel')}
-              </button>
-              <button className="modal-btn modal-btn-primary" onClick={confirmConvert}>
-                {t('history.convertButton')}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {isDeletingSelected && (
-        <div className="modal-overlay" onClick={handleCancelDeleteSelected} role="presentation">
-          <div className="modal-content" onClick={stopPropagationHandler} role="dialog" aria-modal="true" aria-labelledby="delete-selected-title">
-            <h3 id="delete-selected-title">{t('history.confirmDeleteSelected')}</h3>
-            <p>{t('history.deleteSelectedMessage', { count: selectedCount })}</p>
-            <div className="modal-actions">
-              <button className="modal-btn modal-btn-cancel" onClick={handleCancelDeleteSelected}>
-                {t('common.cancel')}
-              </button>
-              <button className="modal-btn modal-btn-danger" onClick={confirmDeleteSelected}>
-                {t('common.delete')}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      {window.__ccguiPageState && pendingDirectorySession
+        ? <RepositoryPreview session={pendingDirectorySession} close={() => setPendingDirectorySession(null)} />
+        : <ConfirmDialog
+        isOpen={pendingDirectorySession !== null}
+        title={t('history.confirmDirectoryTitle', 'Open session in another directory?')}
+        message={t('history.confirmDirectoryMessage', 'Commands and file changes will run in the directory shown below.')}
+        confirmText={t('common.confirm')}
+        cancelText={t('common.cancel')}
+        onCancel={() => setPendingDirectorySession(null)}
+        onConfirm={() => {
+          if (pendingDirectorySession) {
+            onLoadSession(pendingDirectorySession.sessionId, pendingDirectorySession.provider,
+              pendingDirectorySession.model, pendingDirectorySession.agent);
+          }
+          setPendingDirectorySession(null);
+        }}
+      >
+        <code style={{ overflowWrap: 'anywhere' }}>{pendingDirectorySession?.cwd}</code>
+      </ConfirmDialog>}
+      <HistoryConfirmDialogs
+        deletingSessionId={deletingSessionId}
+        convertingSessionId={convertingSessionId}
+        isDeletingSelected={isDeletingSelected}
+        selectedCount={selectedCount}
+        t={t}
+        onCancelDelete={cancelDelete}
+        onConfirmDelete={confirmDelete}
+        onCancelConvert={cancelConvert}
+        onConfirmConvert={confirmConvert}
+        onCancelDeleteSelected={cancelDeleteSelected}
+        onConfirmDeleteSelected={confirmDeleteSelected}
+      />
     </div>
   );
 };

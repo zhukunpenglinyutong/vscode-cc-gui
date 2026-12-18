@@ -358,6 +358,7 @@ test('abort while gated on an in-flight CLI turn fails the turn instead of hangi
   let query;
   __testing.setQueryFn((args) => {
     query = createScriptedQuery(args, [turn1]);
+    query.interrupt = async () => {};
     return query;
   });
 
@@ -391,8 +392,8 @@ test('a background-turn tail already in the pipe does not contaminate the next u
   // starts in that window.
   //
   // Without deferring the sink until the pipe is quiet, turn 2 would open its
-  // sink, receive the background assistant, then take the
-  // background *result* as its own — ending turn 2 before its real answer,
+  // sink, receive the background assistant, then take
+  // the background *result* as its own — ending turn 2 before its real answer,
   // which then completes unobserved between turns. Every later answer shifts
   // back by one ("answer to the previous / pre-previous phrase").
   const turn1 = [messageStart(), streamTextDelta('answer ONE'), assistantText('answer ONE'), RESULT_OK];

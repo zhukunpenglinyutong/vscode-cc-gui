@@ -2,7 +2,7 @@
   "name": "vscode-cc-gui",
   "displayName": "CCGUI / CC GUI（Claude Codex OpenCode Kimi）",
   "description": "CCGUI / CC GUI — independent open-source GUI for Claude Code, Codex, OpenCode, Kimi, Grok and more (unofficial)",
-  "version": "0.2.0",
+  "version": "0.7.0",
   "publisher": "MossX",
   "author": {
     "name": "MossX"
@@ -52,7 +52,8 @@
     "multi-agent"
   ],
   "activationEvents": [
-    "onStartupFinished"
+    "onStartupFinished",
+    "onWebviewPanel:ccGui.chatTab"
   ],
   "main": "./dist/extension.js",
   "icon": "media/icon.png",
@@ -93,11 +94,13 @@
       {
         "command": "ccGui.openPanel",
         "title": "%ccGui.command.openPanel.title%",
+        "category": "%ccGui.command.category%"
+      },
+      {
+        "command": "ccGui.openChatBeside",
+        "title": "%ccGui.command.openChatBeside.title%",
         "category": "%ccGui.command.category%",
-        "icon": {
-          "light": "media/icon-outline.svg",
-          "dark": "media/icon-outline.svg"
-        }
+        "icon": "media/icon-editor.svg"
       },
       {
         "command": "ccGui.newSession",
@@ -123,6 +126,17 @@
         "category": "%ccGui.command.category%"
       },
       {
+        "command": "ccGui.reviewMarkdownSelection",
+        "title": "%ccGui.command.reviewMarkdownSelection.title%",
+        "category": "%ccGui.command.category%",
+        "enablement": "config.ccGui.markdownReview.enabled && editorLangId == markdown && editorHasSelection"
+      },
+      {
+        "command": "ccGui.exportMarkdownReview",
+        "title": "%ccGui.command.exportMarkdownReview.title%",
+        "category": "%ccGui.command.category%"
+      },
+      {
         "command": "ccGui.sendSelection",
         "title": "%ccGui.command.sendSelection.title%",
         "category": "%ccGui.command.category%"
@@ -139,6 +153,7 @@
       },
       {
         "command": "ccGui.generateCommitMessage",
+        "enablement": "false",
         "title": "%ccGui.command.generateCommitMessage.title%",
         "category": "%ccGui.command.category%",
         "icon": "$(git-commit)"
@@ -160,6 +175,7 @@
       },
       {
         "command": "ccGui.runSetupWizard",
+        "enablement": "false",
         "title": "%ccGui.command.runSetupWizard.title%",
         "category": "%ccGui.command.category%"
       }
@@ -167,11 +183,16 @@
     "menus": {
       "editor/title": [
         {
-          "command": "ccGui.openPanel",
+          "command": "ccGui.openChatBeside",
           "group": "navigation@100"
         }
       ],
       "editor/context": [
+        {
+          "command": "ccGui.reviewMarkdownSelection",
+          "when": "config.ccGui.markdownReview.enabled && editorLangId == markdown && editorHasSelection",
+          "group": "ccGui@0"
+        },
         {
           "command": "ccGui.sendSelection",
           "when": "editorHasSelection",
@@ -203,20 +224,15 @@
         {
           "command": "ccGui.generateCommitMessage",
           "group": "navigation@50",
-          "when": "scmProvider == git"
+          "when": "false"
         },
         {
           "command": "ccGui.generateCommitMessage",
           "group": "1_ccgui@1",
-          "when": "scmProvider == git"
+          "when": "false"
         }
       ],
       "view/title": [
-        {
-          "command": "ccGui.newSession",
-          "when": "view == ccGui.mainView || view == ccGui.secondaryView",
-          "group": "navigation"
-        },
         {
           "command": "ccGui.openDevTools",
           "when": "ccGui.enableDebugLog && (view == ccGui.mainView || view == ccGui.secondaryView)",
@@ -241,6 +257,18 @@
     "configuration": {
       "title": "%ccGui.configuration.title%",
       "properties": {
+        "ccGui.markdownReview.enabled": {
+          "type": "boolean",
+          "scope": "window",
+          "default": true,
+          "description": "%ccGui.configuration.markdownReview.enabled.description%"
+        },
+        "ccGui.claudeConfigDir": {
+          "type": "string",
+          "scope": "machine",
+          "default": "",
+          "description": "Existing absolute Claude configuration directory. Leave blank for CLAUDE_CONFIG_DIR or ~/.claude. Start a new session after changing this."
+        },
         "ccGui.nodePath": {
           "type": "string",
           "default": "",
@@ -265,15 +293,44 @@
     "build:debug": "npm run build:ext:debug && npm run build:webview",
     "build:ext": "esbuild src/extension.ts --bundle --outfile=dist/extension.js --external:vscode --format=cjs --platform=node --minify",
     "build:ext:debug": "esbuild src/extension.ts --bundle --outfile=dist/extension.js --external:vscode --format=cjs --platform=node --sourcemap",
-    "build:webview": "cd webview && npm run build",
+    "prepare:webview": "node vscode-webview/build.mjs --prepare",
+    "build:webview": "npm run prepare:webview && node webview/node_modules/typescript/bin/tsc -p webview && node vscode-webview/build.mjs",
+    "test:preview-ui": "node webview/node_modules/vitest/vitest.mjs run --config vscode-webview/vitest.config.mjs && node webview/node_modules/typescript/bin/tsc -p vscode-webview",
     "watch": "esbuild src/extension.ts --bundle --outfile=dist/extension.js --external:vscode --format=cjs --platform=node --watch",
     "dev": "npm run watch",
-    "test:ext": "node --experimental-strip-types --no-warnings --test 'src/__tests__/**/*.test.mts'"
+    "test:ext": "node --experimental-strip-types --test \"src/**/*.test.mts\" \"scripts/**/*.test.mjs\"",
+    "typecheck": "tsc --noEmit --pretty false",
+    "test:bridge": "node scripts/check.mjs --bridge",
+    "check": "node scripts/check.mjs",
+    "package": "npm run check && node scripts/package-preview.mjs",
+    "package:fast": "node scripts/package-preview.mjs --fast",
+    "package:center": "npm run package",
+    "package:preview": "npm run package",
+    "check:baseline": "node scripts/upstream/rollback.mjs check",
+    "package:previous": "node scripts/upstream/rollback.mjs previous",
+    "test:desktop": "node scripts/upstream/verify-install.mjs",
+    "package:repair": "node scripts/upstream/rollback.mjs repair",
+    "try:repair": "node scripts/try-repair.mjs",
+    "package:sessions": "node scripts/upstream/rollback.mjs sessions",
+    "package:codex": "npm run package -- ccgui-phase-d-preview.vsix",
+    "package:history": "npm run package -- ccgui-phase-e-preview.vsix",
+    "try:center": "node scripts/try-repair.mjs --center",
+    "package:settings": "npm run package -- ccgui-phase-g-preview.vsix",
+    "try:settings": "node scripts/try-repair.mjs --settings",
+    "package:cli": "npm run package -- ccgui-phase-f-preview.vsix",
+    "try:cli": "node scripts/try-repair.mjs --cli",
+    "try:history": "node scripts/try-repair.mjs --history",
+    "try:codex": "node scripts/try-repair.mjs --codex",
+    "try:preview": "node scripts/try-repair.mjs --preview",
+    "try:sessions": "node scripts/try-repair.mjs --sessions"
   },
   "devDependencies": {
     "@types/node": "^20.0.0",
     "@types/vscode": "^1.85.0",
+    "@vscode/vsce": "4.1.1",
     "esbuild": "^0.20.0",
+    "jsonc-parser": "3.3.1",
+    "toml-eslint-parser": "0.10.0",
     "typescript": "~5.3.0"
   }
 }

@@ -2,11 +2,22 @@
  * File changes types for StatusPanel
  */
 
-/** File change status: A = Added (new file), M = Modified */
-export type FileChangeStatus = 'A' | 'M';
+/** Session changes include additions, modifications, deletions and renames. */
+export type FileChangeStatus = 'A' | 'M' | 'D' | 'R';
 
 /** Single edit operation record */
 export interface EditOperation {
+  toolUseId?: string;
+  ledgerKey?: string;
+  /** Keep All fingerprint of this operation, set by useFileChanges */
+  editKey?: string;
+  /** False when the recorded edit lacks enough context to reverse safely. */
+  oldStringKnown?: boolean;
+  fileChangeKind?: 'add' | 'update' | 'delete';
+  /** The path recorded by the creation operation, checked again before deletion. */
+  creationPath?: string;
+  moveFrom?: string;
+  patch?: string;
   toolName: string;
   oldString: string;
   newString: string;
@@ -22,13 +33,9 @@ export interface FileChangeSummary {
   filePath: string;
   fileName: string;
   status: FileChangeStatus;
-  /**
-   * Net additions for the session: diff(baseline, current), not sum of ops.
-   */
+  /** Added lines from the net diff, or from recorded edits when the baseline is unknown. */
   additions: number;
-  /**
-   * Net deletions for the session: diff(baseline, current), not sum of ops.
-   */
+  /** Deleted lines from the net diff, or from recorded edits when the baseline is unknown. */
   deletions: number;
   /** True when ≥2 agents in this session touched the file */
   multiAgent?: boolean;

@@ -1,11 +1,11 @@
 import { act, renderHook } from '@testing-library/react';
-import type { TFunction } from 'i18next';
+import { vi } from 'vitest';
+import { sendBridgeEvent } from '../utils/bridge';
 import { useDialogManagement } from './useDialogManagement';
 
-import type { PermissionRequest } from '../components/PermissionDialog';
-import type { AskUserQuestionRequest } from '../components/AskUserQuestionDialog';
-import type { PlanApprovalRequest } from '../components/PlanApprovalDialog';
-const t = ((key: string) => key) as TFunction;
+vi.mock('../utils/bridge', () => ({ sendBridgeEvent: vi.fn() }));
+
+const t = ((key: string) => key) as any;
 
 // Regression coverage for issue #1360. When the Java safety-net timer fires, or
 // a session switch calls clearPendingRequests, the backend force-closes the
@@ -14,9 +14,9 @@ const t = ((key: string) => key) as TFunction;
 // the queue-draining effect immediately re-opens the next queued (and now stale)
 // request, and a dialog from a previous session resurfaces in the new one.
 describe('useDialogManagement - forceClose queue draining (issue #1360)', () => {
-  const mkAsk = (requestId: string): AskUserQuestionRequest => ({ requestId, toolName: 'test', questions: [] });
-  const mkPermission = (channelId: string): PermissionRequest => ({ channelId, toolName: 'test', inputs: {} });
-  const mkPlan = (requestId: string): PlanApprovalRequest => ({ requestId, toolName: 'test' });
+  const mkAsk = (requestId: string) => ({ requestId } as any);
+  const mkPermission = (channelId: string) => ({ channelId } as any);
+  const mkPlan = (requestId: string) => ({ requestId } as any);
 
   it('forceCloseAskUserQuestionDialog(null) drains the whole queue; no queued dialog resurfaces', () => {
     const { result } = renderHook(() => useDialogManagement({ t }));
@@ -62,6 +62,84 @@ describe('useDialogManagement - forceClose queue draining (issue #1360)', () => 
     act(() => { result.current.forceCloseAskUserQuestionDialog('A'); });
     expect(result.current.askUserQuestionDialogOpen).toBe(false);
     expect(result.current.currentAskUserQuestionRequest).toBeNull();
+  });
+
+  it('replaces an open Grok question instead of queueing it behind the old dialog', () => {
+    const { result } = renderHook(() => useDialogManagement({ t }));
+    const ask = (requestId: string) => ({
+      requestId,
+      provider: 'grok' as const,
+      toolName: 'AskUserQuestion',
+      questions: [],
+      dialogToken: `token-${requestId}`,
+    });
+
+    act(() => { result.current.openAskUserQuestionDialog(ask('A')); });
+    act(() => { result.current.openAskUserQuestionDialog(ask('B')); });
+
+    expect(result.current.currentAskUserQuestionRequest?.requestId).toBe('B');
+    expect(sendBridgeEvent).toHaveBeenCalledWith(
+      'ask_user_question_response',
+      JSON.stringify({ requestId: 'A', dialogToken: 'token-A', answers: {} }),
+    );
+  });
+
+  it('ignores a replay of the Grok question that was just replaced', () => {
+    vi.mocked(sendBridgeEvent).mockClear();
+    const { result } = renderHook(() => useDialogManagement({ t }));
+    const ask = (requestId: string) => ({
+      requestId,
+      provider: 'grok' as const,
+      toolName: 'AskUserQuestion',
+      questions: [],
+      dialogToken: `token-${requestId}`,
+    });
+
+    act(() => { result.current.openAskUserQuestionDialog(ask('A')); });
+    act(() => { result.current.openAskUserQuestionDialog(ask('B')); });
+    act(() => { result.current.openAskUserQuestionDialog(ask('A')); });
+
+    expect(result.current.currentAskUserQuestionRequest?.requestId).toBe('B');
+    expect(sendBridgeEvent).toHaveBeenCalledTimes(1);
+    expect(sendBridgeEvent).toHaveBeenCalledWith(
+      'ask_user_question_response',
+      JSON.stringify({ requestId: 'A', dialogToken: 'token-A', answers: {} }),
+    );
+  });
+
+  it('answers a queued Grok question when a newer one arrives behind another provider', () => {
+    vi.mocked(sendBridgeEvent).mockClear();
+    const { result } = renderHook(() => useDialogManagement({ t }));
+    const ask = (requestId: string, provider: 'claude' | 'codex' | 'grok') => ({
+      requestId,
+      provider,
+      toolName: 'AskUserQuestion',
+      questions: [],
+      dialogToken: `token-${requestId}`,
+    });
+
+    act(() => { result.current.openAskUserQuestionDialog(ask('C', 'claude')); });
+    act(() => { result.current.openAskUserQuestionDialog(ask('D', 'codex')); });
+    act(() => { result.current.openAskUserQuestionDialog(ask('A', 'grok')); });
+    act(() => { result.current.openAskUserQuestionDialog(ask('B', 'grok')); });
+
+    expect(result.current.currentAskUserQuestionRequest?.requestId).toBe('C');
+    expect(sendBridgeEvent).toHaveBeenCalledWith(
+      'ask_user_question_response',
+      JSON.stringify({ requestId: 'A', dialogToken: 'token-A', answers: {} }),
+    );
+    expect(sendBridgeEvent).not.toHaveBeenCalledWith(
+      'ask_user_question_response',
+      JSON.stringify({ requestId: 'B', dialogToken: 'token-B', answers: {} }),
+    );
+    expect(sendBridgeEvent).not.toHaveBeenCalledWith(
+      'ask_user_question_response',
+      JSON.stringify({ requestId: 'D', dialogToken: 'token-D', answers: {} }),
+    );
+
+    act(() => { result.current.forceCloseAskUserQuestionDialog('C', 'token-C'); });
+
+    expect(result.current.currentAskUserQuestionRequest?.requestId).toBe('D');
   });
 
   it('forceClosePermissionDialog(null) drains the whole permission queue', () => {

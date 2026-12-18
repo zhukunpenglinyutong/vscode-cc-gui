@@ -1,7 +1,7 @@
 import type { ModelInfo, PermissionMode } from '../../components/ChatInputBox/types';
 
 /** Headless CLI providers that share Grok-style marker streaming (no npm SDK). */
-export const CLI_ONLY_PROVIDERS = new Set(['grok', 'kimi', 'opencode', 'pi', 'omp', 'dsh', 'minimax', 'zcode']);
+export const CLI_ONLY_PROVIDERS = new Set(['grok', 'kimi', 'opencode', 'pi', 'omp', 'dsh', 'minimax', 'gemini', 'zcode']);
 
 export function isCliOnlyProvider(providerId: string | null | undefined): boolean {
   return !!providerId && CLI_ONLY_PROVIDERS.has(providerId);
@@ -25,16 +25,35 @@ export function ompModeForModelId(modelId: string, roles: ModelInfo[]): Permissi
 }
 
 /**
- * Plan mode and provider-native auto review are not exposed for headless CLI providers,
- * so they are coerced to default. The legacy autoEdit alias is migrated to acceptEdits
- * (or default for OMP), while OMP preserves model-role ids (default / smol / slow / plan).
+ * The permission modes the gemini CLI natively supports (its ModeSelect set).
+ * `--sandbox` is an independent boolean toggle (not a permission mode), so
+ * legacy `'sandbox'` values and omp-only role ids are coerced to default on
+ * normalize passes.
+ */
+const GEMINI_MODE_IDS: ReadonlySet<string> = new Set([
+  'default', 'plan', 'acceptEdits', 'auto', 'bypassPermissions',
+]);
+
+/**
+ * Plan mode and provider-native auto review are not exposed for headless CLI
+ * providers, so they are coerced to default. The legacy autoEdit alias is
+ * migrated to acceptEdits (or default for OMP), while OMP preserves model-role
+ * ids (default / smol / slow / plan). Gemini is the other exception: the CLI
+ * natively supports plan/read-only (`agy --mode plan`) and auto (`agy --mode auto`).
+ *
+ * Legacy `'sandbox'` mode values are coerced to default for every provider now
+ * that Gemini sandbox is an independent boolean toggle; persistence migrates
+ * saved `{ geminiPermissionMode: 'sandbox' }` into `{ geminiSandbox: true }`.
  */
 export function normalizeCliPermissionMode(mode: PermissionMode, provider?: string | null): PermissionMode {
   if (provider === 'omp') {
-    return mode === 'auto' || mode === 'autoEdit' ? 'default' : mode;
+    return mode === 'auto' || mode === 'autoEdit' || mode === 'sandbox' ? 'default' : mode;
+  }
+  if (provider === 'gemini') {
+    return GEMINI_MODE_IDS.has(mode) ? mode : 'default';
   }
   if (mode === 'autoEdit') {
     return 'acceptEdits';
   }
-  return mode === 'plan' || mode === 'auto' ? 'default' : mode;
+  return mode === 'plan' || mode === 'auto' || mode === 'sandbox' ? 'default' : mode;
 }

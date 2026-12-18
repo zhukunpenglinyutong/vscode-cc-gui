@@ -1,3 +1,4 @@
+import { ConfigError } from './configTransaction.ts';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
@@ -25,4 +26,20 @@ export function writeCodemossConfigFile(filePath: string, config: Record<string,
   } catch {
     // Best-effort on platforms that ignore mode.
   }
+}
+
+/** Strict JSON boundary for configuration changes. Do not fall back on damaged inputs. */
+export function jsonObject(text: string, label: string): Record<string, unknown> {
+  let value: unknown;
+  try {
+    value = JSON.parse(text);
+  } catch {
+    throw new ConfigError(`Invalid JSON in ${label}.`);
+  }
+  if (!isRecord(value)) throw new ConfigError(`Expected a JSON object in ${label}.`);
+  return value;
+}
+
+export function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }

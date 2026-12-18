@@ -11,7 +11,7 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { ZcodeAppServerClient } from './zcode-appserver-client.js';
-import { resolveZcodeCliPath, resolveZcodeHome, buildZcodeEnv } from './zcode-config.js';
+import { resolveZcodeCliPath, resolveZcodeHome } from './zcode-config.js';
 
 const LIST_LIMIT = 500;
 
@@ -38,7 +38,6 @@ function openClient(cwd) {
     nodePath: process.execPath,
     cliPath,
     cwd,
-    env: buildZcodeEnv(),
     onReverseRequest: async (method) => {
       if (method === 'session/requestRuntimePreferences') {
         return {
@@ -52,7 +51,8 @@ function openClient(cwd) {
       throw err;
     },
   });
-  client.on('stderrLine', (line) => console.error(`[ZCODE-SERVER] ${line}`));
+  // Drain child diagnostics without copying account or conversation data into logs.
+  client.on('stderrLine', () => {});
   client.start();
   return client;
 }
@@ -76,6 +76,7 @@ export async function listSessions(cwd) {
   const client = openClient(cwd);
   try {
     const byId = new Map();
+    let listed = false;
     for (const workspace of workspaceVariants(cwd)) {
       let result;
       try {
@@ -84,21 +85,26 @@ export async function listSessions(cwd) {
           includeArchived: false,
           limit: LIST_LIMIT,
         });
-      } catch (err) {
-        console.error(`[ZCODE] session/list failed for ${workspace.workspacePath}: ${err.message}`);
+      } catch {
+        // Another workspace spelling can still succeed on Windows.
         continue;
       }
-      const sessions = Array.isArray(result?.sessions) ? result.sessions : [];
-      for (const s of sessions) {
+      if (!Array.isArray(result?.sessions)) continue;
+      listed = true;
+      for (const s of result.sessions) {
         if (!s || !s.sessionId || isSubagentSession(s.sessionId)) continue;
+        const actual = s.cwd || s.workspace?.workspacePath;
+        if (actual && (typeof actual !== 'string' || toForwardSlashes(actual) !== toForwardSlashes(cwd))) continue;
         byId.set(s.sessionId, s);
       }
     }
 
+    if (!listed) throw new Error('ZCode list unavailable. Check login and retry.');
     const sessions = [...byId.values()]
       .map((s) => ({
         sessionId: s.sessionId,
         title: s.title || 'Untitled session',
+        model: typeof s.model === 'string' ? s.model : undefined,
         messageCount: Number(s.messageCount) || 0,
         lastTimestamp: toEpochMs(s.updatedAt || s.createdAt),
         firstTimestamp: toEpochMs(s.createdAt),
@@ -127,11 +133,13 @@ export async function listSessions(cwd) {
 export async function getSessionMessages(sessionId, cwd) {
   const client = openClient(cwd);
   try {
-    await client.request('session/resume', {
+    const resumed = await client.request('session/resume', {
       sessionId,
       workspace: { workspacePath: cwd, workspaceKey: cwd },
     });
+    if (resumed?.sessionId && resumed.sessionId !== sessionId) throw new Error('ZCode session changed');
     const result = await client.request('session/messages', { sessionId });
+    if (result?.sessionId && result.sessionId !== sessionId) throw new Error('ZCode session changed');
     const messages = Array.isArray(result?.messages) ? result.messages : [];
     return messages.map((m) => mapMessage(m)).filter(Boolean);
   } finally {

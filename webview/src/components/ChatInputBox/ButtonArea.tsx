@@ -1,13 +1,16 @@
-import { useCallback, useMemo, useRef, useState, useEffect } from 'react';
+import { useCallback, useMemo, useState, useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
-import type { ButtonAreaProps, CodexFastMode, ModelInfo, PermissionMode, ReasoningEffort } from './types';
-import { ConfigSelect, DshPresetSelect, ModeSelect, ModelConfigSelect, ProviderSelect } from './selectors';
-import { CLAUDE_MODELS, CODEX_MODELS, DEFAULT_CLAUDE_MODEL_ID, GROK_MODELS, OMP_DEFAULT_MODEL_ID, OMP_MODELS, OMP_ROLE_MODELS } from './types';
+import type { ButtonAreaProps, CodexFastMode, ModelInfo, OmpApprovalMode, PermissionMode, ReasoningEffort } from './types';
+import { DEFAULT_CLAUDE_MODEL_ID, strip1MContextSuffix } from './types';
+import { ConfigSelect, ModeSelect, ModelConfigSelect, ProviderSelect } from './selectors';
 import { STORAGE_KEYS, validateCodexCustomModels } from '../../types/provider';
-import type { CodexCustomModel } from '../../types/provider';
 import { readClaudeModelMapping } from '../../utils/claudeModelMapping';
+import { readCustomClaudeModels } from '../../utils/customClaudeModels';
 import { useCliModels, useOmpRoles } from '../../hooks/providers/useCliModels';
-import { useToolbarCompact } from './hooks/useToolbarCompact';
+import { useToolbarSelectorCompact } from './hooks/useToolbarSelectorCompact';
+import { resolveProviderModels } from './resolveProviderModels';
+import { resolveVanishedGeminiSelection } from './geminiCatalog';
+import { useModelConfigToggles } from '../../contexts/ModelConfigTogglesContext';
 
 /**
  * Get custom Codex model list from localStorage
@@ -36,35 +39,6 @@ function getCustomCodexModels(): ModelInfo[] {
 }
 
 /**
- * Get custom Claude model list from localStorage
- * Uses runtime type validation for data safety
- */
-function getCustomClaudeModels(): ModelInfo[] {
-  if (typeof window === 'undefined' || !window.localStorage) {
-    return [];
-  }
-  try {
-    const stored = window.localStorage.getItem(STORAGE_KEYS.CLAUDE_CUSTOM_MODELS);
-    if (!stored) {
-      return [];
-    }
-    const parsed = JSON.parse(stored) as CodexCustomModel[];
-    if (!Array.isArray(parsed)) {
-      return [];
-    }
-    return parsed
-      .filter((m): m is CodexCustomModel => !!m && typeof m === 'object' && typeof m.id === 'string' && m.id.trim().length > 0)
-      .map(m => ({
-        id: m.id,
-        label: m.label || m.id,
-        description: m.description,
-      }));
-  } catch {
-    return [];
-  }
-}
-
-/**
  * ButtonArea - Bottom toolbar component
  * Contains mode selector, model selector, attachment button, prompt enhancer button, send/stop button
  */
@@ -72,14 +46,18 @@ export const ButtonArea = ({
   disabled = false,
   hasInputContent = false,
   isLoading = false,
+  backgroundStopLabel,
   isEnhancing = false,
   selectedModel = DEFAULT_CLAUDE_MODEL_ID,
-  permissionMode = 'bypassPermissions',
-  codexNativeAutoReviewAvailable = true,
+  permissionMode = 'default',
   currentProvider = 'claude',
+  codexNativeAutoReviewAvailable = true,
   reasoningEffort = 'high',
-  codexFastMode = 'normal',
   dshPreset = '',
+  claudeUltracode = false,
+  onClaudeUltracodeChange,
+  ompApprovalMode = 'default',
+  codexFastMode = 'normal',
   onSubmit,
   onStop,
   onModeSelect,
@@ -88,6 +66,7 @@ export const ButtonArea = ({
   onReasoningChange,
   onCodexFastModeChange,
   onDshPresetChange,
+  onOmpApprovalModeChange,
   onEnhancePrompt,
   alwaysThinkingEnabled = false,
   onToggleThinking,
@@ -100,12 +79,12 @@ export const ButtonArea = ({
   onOpenCliSettings,
   longContextEnabled = true,
   onLongContextChange,
+  addToast,
 }: ButtonAreaProps) => {
   const { t } = useTranslation();
-  const areaRef = useRef<HTMLDivElement>(null);
-  const compact = useToolbarCompact(areaRef);
   // const fileInputRef = useRef<HTMLInputElement>(null);
-  const { cliModels, cliModelsLoading, cliModelsError, cliDefaultModel, refreshCliModels } = useCliModels(currentProvider);
+  const { cliModels, cliModelsLoading, cliModelsError, cliDefaultModel, cliCatalogHasEntries, cliModelsReplaceBuiltIns,
+    cliModelsLoaded, cliReasoningCapabilitiesUnconfirmed, refreshCliModels } = useCliModels(currentProvider, 'session');
   // Dynamic omp roles (static smol/slow/plan fallback until loaded).
   const ompRoles = useOmpRoles();
 
@@ -137,117 +116,106 @@ export const ButtonArea = ({
     };
   }, []);
 
-  /**
-   * Apply model name mapping
-   * Maps base model IDs to actual model names (e.g., versions with capacity suffixes)
-   */
-  const applyModelMapping = useCallback((model: ModelInfo, mapping: { main?: string; haiku?: string; sonnet?: string; opus?: string }): ModelInfo => {
-    const modelKeyMap: Record<string, keyof typeof mapping> = {
-      'claude-sonnet-4-6': 'sonnet',
-      'claude-opus-4-8': 'opus',
-      'claude-opus-4-7': 'opus',
-      'claude-haiku-4-5': 'haiku',
-    };
-
-    const key = modelKeyMap[model.id];
-    const resolvedMapping = (key ? mapping[key] : undefined) || mapping.main;
-    if (resolvedMapping) {
-      const actualModel = String(resolvedMapping).trim();
-      if (actualModel.length > 0) {
-        // Keep the original id as unique identifier, only modify label to custom name
-        // This ensures id remains unique even if multiple models share the same displayName
-        return { ...model, label: actualModel };
-      }
-    }
-    return model;
-  }, []);
-
-  // Select model list based on current provider
-  // customModelsVersion triggers recalculation when localStorage changes
+  // Select model list based on current provider — shared with Prompt Enhancer /
+  // Commit AI settings so the three surfaces never diverge.
+  // customModelsVersion triggers recalculation when localStorage changes.
   const availableModels = useMemo(() => {
-    if (currentProvider === 'codex') {
-      // Merge built-in models and custom models
-      const customModels = getCustomCodexModels();
-      if (customModels.length === 0) {
-        return CODEX_MODELS;
-      }
-      // Custom models first, built-in models after
-      // Filter out built-in models that duplicate custom models
-      const customIds = new Set(customModels.map(m => m.id));
-      const filteredBuiltIn = CODEX_MODELS.filter(m => !customIds.has(m.id));
-      return [...customModels, ...filteredBuiltIn];
-    }
-    if (currentProvider === 'grok') {
-      return GROK_MODELS;
-    }
-    if (currentProvider === 'kimi' || currentProvider === 'minimax' || currentProvider === 'opencode' || currentProvider === 'pi' || currentProvider === 'dsh' || currentProvider === 'zcode') {
-      return cliModels;
-    }
-    if (currentProvider === 'omp') {
-      // 'auto' plus the dynamic catalog. Role entries (smol/slow/plan) live in
-      // the mode selector, NOT the model dropdown.
-      // Dedupe by id — the static-fallback 'auto' must not duplicate the
-      // OMP_MODELS one.
-      const merged = [...OMP_MODELS, ...cliModels];
-      const seenIds = new Set<string>();
-      return merged.filter((m) => {
-        if (seenIds.has(m.id)) return false;
-        seenIds.add(m.id);
-        return true;
-      });
-    }
-    if (typeof window === 'undefined' || !window.localStorage) {
-      return CLAUDE_MODELS;
-    }
-
-    // Apply model mapping to built-in models
-    let builtInModels = CLAUDE_MODELS;
+    let claudeMapping = null;
     try {
-      const mapping = readClaudeModelMapping();
-      if (Object.keys(mapping).length > 0) {
-        builtInModels = CLAUDE_MODELS.map((m) => applyModelMapping(m, mapping));
-      }
+      claudeMapping = readClaudeModelMapping();
     } catch {
-      // ignore
+      claudeMapping = null;
     }
+    return resolveProviderModels({
+      provider: currentProvider,
+      cliModels,
+      cliCatalogHasEntries,
+      claudeCustomModels: readCustomClaudeModels(),
+      codexCustomModels: getCustomCodexModels(),
+      claudeMapping,
+      claudeReplaceBuiltInOptions: cliModelsReplaceBuiltIns,
+    });
+    // customModelsVersion intentionally forces re-read of localStorage customs.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentProvider, customModelsVersion, cliModels, cliCatalogHasEntries, cliModelsReplaceBuiltIns]);
 
-    // Merge custom models (displayed before built-in models)
-    const customModels = getCustomClaudeModels();
-    if (customModels.length === 0) {
-      return builtInModels;
-    }
-    // Filter out built-in models that duplicate custom models
-    const customIds = new Set(customModels.map(m => m.id));
-    const filteredBuiltIn = builtInModels.filter(m => !customIds.has(m.id));
-    return [...customModels, ...filteredBuiltIn];
-  }, [currentProvider, applyModelMapping, customModelsVersion, cliModels, ompRoles]);
-
-  // When CLI model catalog arrives, ensure selection is a real entry.
-  // DSH prefers the host-configured default route when nothing valid is selected.
+  // When a dynamic model catalog arrives, ensure selection is a real entry.
   useEffect(() => {
-    // Skip validation while the dynamic catalog is still loading — until then
-    // the lists are static fallbacks (dsh: only 'auto'; omp roles: smol/slow/plan),
-    // so a persisted dynamic selection would be wrongly reset to the default.
-    if (cliModelsLoading) return;
-    if (currentProvider === 'omp') {
-      // Roles are valid selections but never appear in the model dropdown —
-      // validate against auto + catalog + roles.
-      if (!onModelSelect) return;
-      const roles = ompRoles.length > 0 ? ompRoles : OMP_ROLE_MODELS;
-      const exists = availableModels.some((model) => model.id === selectedModel)
-        || roles.some((role) => role.id === selectedModel);
-      if (!exists) {
-        onModelSelect(OMP_DEFAULT_MODEL_ID);
-      }
+    if (currentProvider === 'claude' && cliModelsLoaded && !cliModelsLoading && !cliModelsError
+      && selectedModel.startsWith('ccs-claude-')
+      && !availableModels.some(model => model.id === selectedModel)) {
+      // A member was removed, or cc-switch left aggregation mode. Wait for the
+      // real picker before replacing the saved route with a valid default.
+      onModelSelect?.(cliDefaultModel ?? DEFAULT_CLAUDE_MODEL_ID);
       return;
     }
-    if (currentProvider !== 'kimi' && currentProvider !== 'minimax' && currentProvider !== 'opencode' && currentProvider !== 'pi' && currentProvider !== 'dsh' && currentProvider !== 'zcode') return;
-    if (!cliModels.length || !onModelSelect) return;
-    const exists = cliModels.some((model) => model.id === selectedModel);
-    if (!exists) {
-      onModelSelect(cliDefaultModel ?? cliModels[0].id);
+    // Switching from a provider with its own picker (e.g. DeepSeek) to one with the built-in
+    // Claude list leaves that provider's model selected; sending it to Anthropic fails.
+    // Snap a non-Claude id that is not in the list (built-ins + custom models) back to the default.
+    if (currentProvider === 'claude' && cliModelsLoaded && !cliModelsLoading && !cliModelsReplaceBuiltIns
+      && availableModels.length > 0 && onModelSelect) {
+      const id = strip1MContextSuffix(selectedModel).trim().toLowerCase();
+      const looksClaude = id.startsWith('claude-') || /^(opus|sonnet|haiku|fable|default|best|opusplan)$/.test(id);
+      if (id && !looksClaude && !availableModels.some(model => strip1MContextSuffix(model.id) === strip1MContextSuffix(selectedModel))) {
+        onModelSelect(cliDefaultModel ?? DEFAULT_CLAUDE_MODEL_ID);
+        return;
+      }
     }
-  }, [availableModels, cliModels, cliModelsLoading, cliDefaultModel, currentProvider, onModelSelect, selectedModel]);
+    const isDynamicProvider = (currentProvider === 'claude' && cliModelsReplaceBuiltIns)
+      || currentProvider === 'kimi' || currentProvider === 'minimax'
+      || currentProvider === 'zcode'
+      || currentProvider === 'opencode'
+      || currentProvider === 'pi' || currentProvider === 'codex'
+      || currentProvider === 'grok' || currentProvider === 'omp'
+      || currentProvider === 'dsh' || currentProvider === 'gemini';
+    if (!isDynamicProvider) return;
+    // Only correct once a *real* catalog arrived. Static fallback lists
+    // (OPENCODE_MODELS = just "opencode-default", CODEX built-ins, …) must not
+    // clobber the user's choice — especially when ChatScreen remounts after
+    // leaving history and briefly shows the fallback before the cache/fetch
+    // lands.
+    if (!cliCatalogHasEntries) return;
+    if (cliModelsLoading) return;
+    if (!availableModels.length || !onModelSelect) return;
+    // OMP roles are not in the model list (they live in ModeSelect), so an
+    // active role must count as a valid selection — otherwise picking
+    // 'smol' in the mode selector would be clobbered back to the default
+    // the moment a catalog arrives.
+    const exists = availableModels.some((model) => model.id === selectedModel)
+      || (currentProvider === 'omp' && ompRoles.some((role) => role.id === selectedModel));
+    if (!exists) {
+      if (currentProvider === 'gemini') {
+        // A persisted slug missing from the live catalog (deprecated server
+        // side, stale localStorage) snaps back to 'auto' — and the correction
+        // is said out loud instead of applied silently.
+        const { next, vanished } = resolveVanishedGeminiSelection(
+          selectedModel,
+          availableModels,
+          cliDefaultModel ?? availableModels[0].id,
+        );
+        onModelSelect(next);
+        if (vanished) {
+          addToast?.(t('models.gemini.vanishedSelection', { model: selectedModel }), 'warning');
+        }
+        return;
+      }
+      onModelSelect(cliDefaultModel ?? availableModels[0].id);
+    }
+  }, [
+    availableModels,
+    currentProvider,
+    onModelSelect,
+    selectedModel,
+    cliDefaultModel,
+    cliCatalogHasEntries,
+    cliModelsReplaceBuiltIns,
+    cliModelsLoaded,
+    cliModelsError,
+    cliModelsLoading,
+    ompRoles,
+    addToast,
+    t,
+  ]);
 
   /**
    * Handle submit button click
@@ -300,12 +268,13 @@ export const ButtonArea = ({
     onCodexFastModeChange?.(mode);
   }, [onCodexFastModeChange]);
 
-  /**
-   * Handle DSH agent preset selection
-   */
   const handleDshPresetChange = useCallback((preset: string) => {
     onDshPresetChange?.(preset);
   }, [onDshPresetChange]);
+
+  const handleOmpApprovalModeChange = useCallback((mode: OmpApprovalMode) => {
+    onOmpApprovalModeChange?.(mode);
+  }, [onOmpApprovalModeChange]);
 
   /**
    * Handle enhance prompt button click
@@ -315,10 +284,42 @@ export const ButtonArea = ({
     onEnhancePrompt?.();
   }, [onEnhancePrompt]);
 
+  // Collapse selector labels for every CLI when left cluster is about to hit the send cluster (10px).
+  const { geminiSandbox = false } = useModelConfigToggles();
+  const buttonAreaRef = useRef<HTMLDivElement>(null);
+  const buttonAreaLeftRef = useRef<HTMLDivElement>(null);
+  const buttonAreaRightRef = useRef<HTMLDivElement>(null);
+  const selectorContentKey = [
+    currentProvider,
+    selectedModel,
+    permissionMode,
+    reasoningEffort,
+    claudeUltracode,
+    geminiSandbox,
+    codexFastMode,
+    dshPreset,
+    ompApprovalMode,
+    selectedAgent?.id ?? '',
+    cliModelsLoading ? 'loading' : 'ready',
+  ].join('|');
+  const selectorsCompact = useToolbarSelectorCompact(
+    buttonAreaRef,
+    buttonAreaLeftRef,
+    buttonAreaRightRef,
+    selectorContentKey,
+  );
+
+  const stopLabel = isLoading ? t('chat.stopGeneration') : backgroundStopLabel;
+
   return (
-    <div ref={areaRef} className={`button-area${compact ? ' toolbar-compact' : ''}`} data-provider={currentProvider}>
+    <div
+      ref={buttonAreaRef}
+      className={`button-area${selectorsCompact ? ' button-area--compact' : ''}`}
+      data-provider={currentProvider}
+    >
       {/* Left side: selectors */}
-      <div className="button-area-left">
+      <div ref={buttonAreaLeftRef} className="button-area-left">
+        {(!window.__ccguiPageState || currentProvider === 'claude' || currentProvider === 'codex') && <>
         <ConfigSelect
           alwaysThinkingEnabled={alwaysThinkingEnabled}
           onToggleThinking={onToggleThinking}
@@ -329,6 +330,7 @@ export const ButtonArea = ({
           onOpenAgentSettings={onOpenAgentSettings}
           currentProvider={currentProvider}
         />
+        </>}
         <ProviderSelect
           value={currentProvider}
           onChange={handleProviderSelect}
@@ -347,43 +349,52 @@ export const ButtonArea = ({
           models={availableModels}
           currentProvider={currentProvider}
           loading={cliModelsLoading}
+          reasoningCapabilitiesUnconfirmed={cliReasoningCapabilitiesUnconfirmed}
           error={cliModelsError}
           onRetry={() => refreshCliModels(currentProvider)}
-          onAddModel={onAddModel}
+          // Codex's catalog changes server-side without a CLI update; re-ask on every open.
+          onOpen={currentProvider === 'codex' ? () => refreshCliModels('codex', { quiet: true }) : undefined}
+          onAddModel={window.__ccguiPageState ? undefined : onAddModel}
           longContextEnabled={longContextEnabled}
           onLongContextChange={onLongContextChange}
           reasoningEffort={reasoningEffort}
           onReasoningChange={handleReasoningChange}
+          claudeUltracode={claudeUltracode}
+          onClaudeUltracodeChange={onClaudeUltracodeChange}
           codexFastMode={codexFastMode}
           onCodexFastModeChange={handleCodexFastModeChange}
+          dshPreset={dshPreset}
+          onDshPresetChange={handleDshPresetChange}
+          ompApprovalMode={ompApprovalMode}
+          onOmpApprovalModeChange={handleOmpApprovalModeChange}
         />
-        {currentProvider === 'dsh' && (
-          <DshPresetSelect value={dshPreset} onChange={handleDshPresetChange} />
-        )}
       </div>
 
       {/* Right side: tool buttons */}
-      <div className="button-area-right">
+      <div ref={buttonAreaRightRef} className="button-area-right">
         <div className="button-divider" />
 
         {/* Enhance prompt button */}
-        <button
+        {!window.__ccguiPageState && <button
           className="enhance-prompt-button has-tooltip"
           onClick={handleEnhanceClick}
           disabled={disabled || !hasInputContent || isLoading || isEnhancing}
           data-tooltip={`${t('promptEnhancer.tooltip')} (${t('promptEnhancer.shortcut')})`}
+          aria-label={t('promptEnhancer.tooltip')}
         >
           <span className={`codicon ${isEnhancing ? 'codicon-loading codicon-modifier-spin' : 'codicon-sparkle'}`} />
-        </button>
+        </button>}
 
         {/* Send/Stop button */}
-        {isLoading ? (
+        {isLoading || backgroundStopLabel ? (
           <button
-            className="submit-button stop-button"
+            key="stop"
+            className={`submit-button stop-button${backgroundStopLabel ? ' background-stop' : ''}`}
             onClick={handleStopClick}
-            title={t('chat.stopGeneration')}
+            title={stopLabel}
+            aria-label={stopLabel}
           >
-            <span className="codicon codicon-debug-stop" />
+            {!backgroundStopLabel && <span className="codicon codicon-debug-stop" aria-hidden="true" />}
           </button>
         ) : (
           <button
@@ -392,7 +403,7 @@ export const ButtonArea = ({
             disabled={disabled || !hasInputContent}
             title={t('chat.sendMessageEnter')}
           >
-            <span className="codicon codicon-send" />
+            <span className="codicon codicon-send" aria-hidden="true" />
           </button>
         )}
       </div>

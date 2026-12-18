@@ -5,8 +5,36 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { __testing } from './persistent-query-service.js';
-import { createTurnSink } from './runtime-lifecycle.js';
+import { __testing, getContextUsagePersistent } from './persistent-query-service.js';
+import { EventEmitter } from 'node:events';
+import { PassThrough } from 'node:stream';
+import { createTurnSink, buildRuntimeQueryOptions } from './runtime-lifecycle.js';
+
+test('context usage preserves the active supplier runtime after its configuration disappears', async () => {
+  let modelChanges = 0;
+  let reads = 0;
+  const runtime = {
+    closed: false, sessionId: 'supplier-status-session', runtimeSessionEpoch: 'supplier-status-epoch',
+    activeTurnCount: 1, modelId: 'claude-sonnet-5',
+    query: {
+      async getContextUsage() { reads++; return { totalTokens: 42 }; },
+      async setModel() { modelChanges++; },
+    },
+  };
+  __testing.setActiveTurnRuntime(runtime);
+  try {
+    await getContextUsagePersistent({ sessionId: runtime.sessionId, runtimeSessionEpoch: runtime.runtimeSessionEpoch,
+      model: 'claude-sonnet-5[1m]', supplierId: 'deleted-supplier-fixture' });
+    assert.equal(reads, 1);
+    assert.equal(modelChanges, 0);
+    assert.equal(runtime.closed, false);
+    assert.equal(__testing.getActiveTurnRuntime(), runtime);
+    await assert.rejects(getContextUsagePersistent({ sessionId: runtime.sessionId, runtimeSessionEpoch: 'stale-epoch' }),
+      /runtime session changed/);
+  } finally {
+    __testing.setActiveTurnRuntime(null);
+  }
+});
 
 test('abortCurrentTurn marks runtime as user-aborted before disposing it', async () => {
   let disposed = false;
@@ -21,6 +49,7 @@ test('abortCurrentTurn marks runtime as user-aborted before disposing it', async
       },
     },
     query: {
+      interrupt: async () => {},
       close() {},
     },
   };
@@ -52,6 +81,7 @@ test('abortCurrentTurn clears turnSink before marking abort', async () => {
       },
     },
     query: {
+      interrupt: async () => {},
       close() {},
     },
   };
@@ -83,6 +113,7 @@ test('abortCurrentTurn fails turnSink to unblock waiting take()', async () => {
       },
     },
     query: {
+      interrupt: async () => {},
       close() {},
     },
   };
@@ -124,6 +155,7 @@ test('abortCurrentTurn handles null turnSink gracefully', async () => {
       },
     },
     query: {
+      interrupt: async () => {},
       close() {},
     },
   };
@@ -150,6 +182,7 @@ test('abortCurrentTurn prevents perpetual reader from pushing to cleared sink', 
       done() {},
     },
     query: {
+      interrupt: async () => {},
       close() {},
     },
   };
@@ -189,6 +222,7 @@ test('abortCurrentTurn is idempotent (double abort is safe)', async () => {
       },
     },
     query: {
+      interrupt: async () => {},
       close() {},
     },
   };
@@ -353,6 +387,60 @@ test('executeTurn resets abortRequested at the start of a new turn', async () =>
 });
 
 // ============================================================================
+// Regression (#2069): a follow-up result arriving in-turn must be skipped
+// without losing the reload notification
+// ============================================================================
+
+test('executeTurn skips in-turn task-notification results but emits session_updated (#2069)', async () => {
+  // P1: a background follow-up result that lands while a user turn is active
+  // must not end the turn (the skip), but the skip must still emit
+  // session_updated so the Java reload recovers the follow-up content that
+  // already streamed into this turn. Previously the skip also suppressed the
+  // reload, so the follow-up answer could stay invisible forever.
+  const runtime = {
+    closed: false,
+    abortRequested: false,
+    sessionId: 'sess-p1',
+    runtimeSessionEpoch: null,
+    activeTurnCount: 0,
+    inputStream: { enqueue() {}, done() {} },
+    query: { close() {} },
+  };
+
+  const events = captureDaemonEvents();
+  try {
+    const turnPromise = __testing.executeTurn(runtime, {
+      requestedSessionId: 'sess-p1',
+      runtimeSessionEpoch: null,
+      options: { cwd: '/tmp' },
+      permissionMode: 'default',
+      streamingEnabled: false,
+      userMessage: { type: 'user', message: { role: 'user', content: 'hi' } },
+    });
+
+    // executeTurn awaits waitForReaderQuiescent before creating the turnSink.
+    while (!runtime.turnSink) {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    }
+
+    // A background follow-up result lands mid-turn: skipped, turn stays live.
+    runtime.turnSink.push({ type: 'result', is_error: false, origin: { kind: 'task-notification' } });
+    await new Promise((resolve) => setTimeout(resolve, 10));
+
+    // The user turn's own result then ends it normally.
+    runtime.turnSink.push({ type: 'result', is_error: false });
+    await turnPromise;
+  } finally {
+    events.restore();
+    await __testing.resetState();
+  }
+
+  const updates = events.list.filter((e) => e.event === 'session_updated');
+  assert.equal(updates.length, 1, 'skipped follow-up result must emit exactly one session_updated');
+  assert.equal(updates[0].sessionId, 'sess-p1');
+});
+
+// ============================================================================
 // Regression: a fresh send must never reuse a closed runtime
 // ============================================================================
 
@@ -387,5 +475,128 @@ test('acquireRuntime discards a closed runtime still registered from an abort', 
     assert.match(output, /SCENARIO_OK/, `child scenario did not pass:\n${output}`);
   } finally {
     fs.rmSync(tempHome, { recursive: true, force: true });
+  }
+});
+
+// ============================================================================
+// session_resume_expired notification
+// ============================================================================
+
+/** Capture process-level daemon events written via _originalStdoutWrite. */
+function captureDaemonEvents() {
+  const list = [];
+  const original = process.stdout._originalStdoutWrite;
+  process.stdout._originalStdoutWrite = (str) => {
+    try {
+      const parsed = JSON.parse(str);
+      if (parsed?.type === 'daemon') list.push(parsed);
+    } catch (_) { /* ignore non-JSON */ }
+    return true;
+  };
+  return {
+    list,
+    restore() {
+      if (original === undefined) delete process.stdout._originalStdoutWrite;
+      else process.stdout._originalStdoutWrite = original;
+    },
+  };
+}
+
+test('notifyExpiredResume emits session_resume_expired for a pruned resume target', () => {
+  const capture = captureDaemonEvents();
+  try {
+    __testing.notifyExpiredResume(
+      { requestedSessionId: 'pruned-session', runtimeSessionEpoch: 'expired-epoch' },
+      new Error('No conversation found with session ID: pruned-session')
+    );
+    assert.equal(capture.list.length, 1);
+    assert.equal(capture.list[0].event, 'session_resume_expired');
+    assert.equal(capture.list[0].sessionId, 'pruned-session');
+    assert.equal(capture.list[0].runtimeSessionEpoch, 'expired-epoch');
+  } finally {
+    capture.restore();
+  }
+});
+
+test('notifyExpiredResume stays silent for fresh sessions and unrelated errors', () => {
+  const capture = captureDaemonEvents();
+  try {
+    // Fresh session (no resume target): nothing to expire.
+    __testing.notifyExpiredResume(
+      { requestedSessionId: null },
+      new Error('No conversation found with session ID: whatever')
+    );
+    // Ordinary failure while resuming: not a missing-transcript signal.
+    __testing.notifyExpiredResume(
+      { requestedSessionId: 'live-session' },
+      new Error('API request failed: 500')
+    );
+    assert.equal(capture.list.length, 0);
+  } finally {
+    capture.restore();
+  }
+});
+
+test('notifyExpiredResume recognizes CLI stderr on process exit and emits once per runtime', () => {
+  const capture = captureDaemonEvents();
+  const runtime = {
+    stderrLines: ['No conversation found with session ID: pruned-session'],
+  };
+  const context = { requestedSessionId: 'pruned-session', runtimeSessionEpoch: 'expired-epoch' };
+  const error = Object.assign(new Error('Claude Code process exited with code 1'), { runtimeTerminated: true });
+  try {
+    assert.equal(__testing.notifyExpiredResume(context, error, runtime), true);
+    assert.equal(__testing.notifyExpiredResume(context, error, runtime), true);
+    assert.equal(capture.list.length, 1);
+    assert.equal(capture.list[0].event, 'session_resume_expired');
+  } finally {
+    capture.restore();
+  }
+});
+
+test('a .cmd launcher failing on a pruned session still triggers the expired-resume recovery', async () => {
+  const capture = captureDaemonEvents();
+  const child = new EventEmitter();
+  Object.assign(child, { stdin: new PassThrough(), stdout: new PassThrough(), stderr: new PassThrough(), exitCode: null, signalCode: null });
+  const runtime = { stderrLines: [] };
+  const options = buildRuntimeQueryOptions(
+    runtime,
+    { pathToClaudeCodeExecutable: 'C:\\tools\\work.cmd' },
+    { forceWindows: true, spawnFn: () => child },
+  );
+  try {
+    options.spawnClaudeCodeProcess({ command: 'C:\\tools\\work.cmd', args: ['--resume=pruned-session'], env: {} });
+    child.stderr.write('No conversation found with session ID: pruned-session\n');
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(runtime.stderrLines, ['No conversation found with session ID: pruned-session']);
+    const error = Object.assign(new Error('Claude Code process exited with code 1'), { runtimeTerminated: true });
+    assert.equal(__testing.notifyExpiredResume({ requestedSessionId: 'pruned-session', runtimeSessionEpoch: 'e' }, error, runtime), true);
+    assert.equal(capture.list.length, 1);
+    assert.equal(capture.list[0].event, 'session_resume_expired');
+  } finally {
+    capture.restore();
+  }
+});
+
+test('runtime options keep stderr collection for the SDK own spawn too', () => {
+  const runtime = { stderrLines: [] };
+  const options = buildRuntimeQueryOptions(runtime, { pathToClaudeCodeExecutable: '/opt/claude' });
+  options.stderr('boom\n');
+  assert.deepEqual(runtime.stderrLines, ['boom']);
+  assert.equal(options.pathToClaudeCodeExecutable, '/opt/claude');
+  assert.equal('spawnClaudeCodeProcess' in options, false);
+});
+
+test('notifyExpiredResume ignores old stderr when the current failure is unrelated', () => {
+  const capture = captureDaemonEvents();
+  try {
+    assert.equal(__testing.notifyExpiredResume(
+      { requestedSessionId: 'live-session', runtimeSessionEpoch: 'live-epoch' },
+      new Error('API request failed: 500'),
+      { stderrLines: ['No conversation found with session ID: some-other-session'] },
+    ), false);
+    assert.equal(capture.list.length, 0);
+  } finally {
+    capture.restore();
   }
 });

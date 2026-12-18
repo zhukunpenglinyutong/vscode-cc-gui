@@ -1,13 +1,18 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import * as vscode from 'vscode';
+import { requestObject } from '../services/chatRequest';
+import { trustedClaudeDirectory } from '../services/ClaudeRuntime';
+import { localImagePreview } from '../services/LocalImagePreview';
 import { BridgeContext, BridgeHandler, BridgeMessage } from '../types';
-import { callWindowFunction, parseJson, postJson } from './helpers';
+import { callWindowArgs, callWindowFunction, parseJson, postJson } from './helpers';
 
 export class FileHandler implements BridgeHandler {
   readonly supportedEvents = [
     'open_file',
     'open_browser',
+    'open_browser_external',
+    'preview_local_image',
     'save_json',
     'save_markdown',
     'refresh_file',
@@ -19,7 +24,8 @@ export class FileHandler implements BridgeHandler {
     'open_class',
   ] as const;
 
-  constructor(private readonly context: BridgeContext) {}
+  constructor(private readonly context: BridgeContext,
+    private readonly getDirectory: (webview: vscode.Webview) => string = () => context.getWorkspacePath()) {}
 
   async handle({ event, content, webview }: BridgeMessage): Promise<boolean> {
     switch (event) {
@@ -27,8 +33,17 @@ export class FileHandler implements BridgeHandler {
         await this.openFile(content);
         return true;
       case 'open_browser':
-        await vscode.env.openExternal(vscode.Uri.parse(content));
-        return true;
+      case 'open_browser_external':
+        return this.openExternal(content);
+      case 'preview_local_image': {
+        const data = requestObject(content);
+        if (typeof data?.requestId !== 'string' || !/^[\w-]{1,120}$/.test(data.requestId)) return false;
+        const directory = trustedClaudeDirectory(this.context.getWorkspacePath(),
+          this.getDirectory(webview), vscode.workspace.isTrusted);
+        const src = directory ? localImagePreview(directory, data.path) : null;
+        await webview.postMessage({ type: 'local_image_preview', requestId: data.requestId, src });
+        return !!src;
+      }
       case 'save_json':
         await this.saveFile(content, 'json', webview);
         return true;
@@ -36,7 +51,7 @@ export class FileHandler implements BridgeHandler {
         await this.saveFile(content, 'md', webview);
         return true;
       case 'refresh_file':
-        await this.refreshFile(content);
+        // VS Code watches workspace files. A forced revert could discard unsaved edits.
         return true;
       case 'get_workspace_path':
         postJson(webview, 'workspace_path', this.context.getWorkspacePath());
@@ -80,6 +95,17 @@ export class FileHandler implements BridgeHandler {
     }
   }
 
+  private async openExternal(content: string) {
+    if (!/^https?:\/\//i.test(content) || /[\x00-\x20\\]/.test(content)) return false;
+    try {
+      const url = new URL(content);
+      if (url.username || url.password) return false;
+      return await vscode.env.openExternal(vscode.Uri.parse(url.href, true));
+    } catch {
+      return false;
+    }
+  }
+
   private async openFile(pathWithLine: string): Promise<void> {
     const parsed = parseJson<any>(pathWithLine, null);
     const rawPath = parsed?.filePath ?? parsed?.path ?? pathWithLine;
@@ -91,15 +117,6 @@ export class FileHandler implements BridgeHandler {
       const pos = new vscode.Position(Math.max(0, Number(line) - 1), 0);
       editor.selection = new vscode.Selection(pos, pos);
       editor.revealRange(new vscode.Range(pos, pos), vscode.TextEditorRevealType.InCenter);
-    }
-  }
-
-  private async refreshFile(content: string): Promise<void> {
-    const data = parseJson<any>(content, { filePath: content });
-    const filePath = data.filePath ?? content;
-    const doc = vscode.workspace.textDocuments.find((item) => item.uri.fsPath === filePath);
-    if (doc) {
-      await vscode.commands.executeCommand('workbench.action.files.revert', doc.uri);
     }
   }
 
@@ -123,10 +140,7 @@ export class FileHandler implements BridgeHandler {
   }
 
   private addToast(webview: vscode.Webview, message: string, type: 'success' | 'error'): void {
-    webview.postMessage({
-      type: 'js_eval',
-      content: `window.addToast && window.addToast(${JSON.stringify(message)}, ${JSON.stringify(type)})`,
-    });
+    callWindowArgs(webview, 'addToast', [message, type]);
   }
 
   private async listFiles(content: string): Promise<{ files: any[]; root: string }> {
@@ -136,7 +150,7 @@ export class FileHandler implements BridgeHandler {
     const query = String(params.query ?? '').toLowerCase();
     const files: any[] = this.context.callbacks.listRuntimeContextItems(query);
     if (!root || !fs.existsSync(root)) {
-      this.context.log.appendLine(`[FILE] list_files skipped: missing root query="${query}" currentPath="${String(params.currentPath ?? '')}"`);
+      this.context.log.appendLine('[FILE] list_files skipped: missing root');
       return { files, root };
     }
 
@@ -146,9 +160,6 @@ export class FileHandler implements BridgeHandler {
     const max = 2000;
     const seen = new Set(files.map((item) => String(item.path ?? item.absolutePath ?? '')));
 
-    this.context.log.appendLine(
-      `[FILE] list_files root="${root}" scanRoot="${scanRoot}" query="${query}" currentPath="${String(params.currentPath ?? '')}"`,
-    );
 
     const pushFileItem = (item: any): void => {
       const key = String(item.path ?? item.absolutePath ?? '');
@@ -210,7 +221,7 @@ export class FileHandler implements BridgeHandler {
         });
       }
     } catch (error) {
-      this.context.log.appendLine(`[FILE] list_files findFiles failed: ${error instanceof Error ? error.message : String(error)}`);
+      this.context.log.appendLine('[FILE] list_files findFiles failed');
     };
 
     files.sort((left, right) => {
@@ -379,7 +390,7 @@ export class FileHandler implements BridgeHandler {
       return found[0].fsPath;
     } catch (error) {
       this.context.log.appendLine(
-        `[FILE] findWorkspacePathByName failed name="${base}": ${error instanceof Error ? error.message : String(error)}`,
+        '[FILE] findWorkspacePathByName failed',
       );
       return null;
     }

@@ -3,15 +3,26 @@
  * Centralizes tool name definitions to prevent inconsistencies.
  */
 
-// Read/file viewing tools
-export const READ_TOOL_NAMES = new Set(['read', 'read_file', 'read_multiple_files']);
+import { isPollingOnlyScript } from './codexPollingTool';
 
-// Edit/file modification tools (message-list grouping / EditToolBlock)
+// Keep agy file reads in the same group as other file reads.
+export const READ_TOOL_NAMES = new Set(['read', 'read_file', 'read_multiple_files', 'view_file']);
+
+export const PATCH_TOOL_NAMES = new Set(['apply_patch', 'file_change']);
+
+// Share grouping across replacement edits and supplied patch hunks.
+// `write_file` / `replace_file_content` / `multi_replace_file_content` are the
+// agy (Antigravity) edit names; they carry PascalCase file arguments that
+// normalizeToolInput translates into the shared snake_case shape.
 export const EDIT_TOOL_NAMES = new Set([
+  ...PATCH_TOOL_NAMES,
   'edit',
   'edit_file',
+  'replace_file_content',
+  'multi_replace_file_content',
   'replace_string',
   'write_to_file',
+  'write_file',
   'multiedit',
   // Grok / Cursor-style names (UI often shows "Search Replace")
   'search_replace',
@@ -21,13 +32,33 @@ export const EDIT_TOOL_NAMES = new Set([
 ]);
 
 // Bash/command execution tools
-export const BASH_TOOL_NAMES = new Set(['bash', 'run_terminal_cmd', 'exec_command', 'execute_command', 'shell_command']);
+export const BASH_TOOL_NAMES = new Set([
+  'bash',
+  'run_terminal_cmd',
+  'exec_command',
+  'execute_command',
+  'shell_command',
+  // agy (Antigravity): `run_command` takes `CommandLine` instead of `command`.
+  'run_command',
+]);
 
 // Search/grep/glob tools
-export const SEARCH_TOOL_NAMES = new Set(['grep', 'glob', 'search', 'find', 'search_files']);
+export const SEARCH_TOOL_NAMES = new Set([
+  'grep',
+  'glob',
+  'search',
+  'find',
+  'search_files',
+  // agy (Antigravity) search/list names sharing the same card.
+  'grep_search',
+  'find_by_name',
+  'list_dir',
+  // agy (Antigravity) web search: a single `Query`, no filesystem path.
+  'search_web',
+]);
 
 // Agent/subagent spawning tools
-export const AGENT_TOOL_NAMES = new Set(['task', 'agent', 'spawn_agent']);
+export const AGENT_TOOL_NAMES = new Set(['task', 'agent', 'spawn_agent', 'invoke_subagent']);
 
 // Structured code-review report tool. CamelCase names normalize to reportfindings;
 // snake_case aliases keep custom integrations compatible with the same renderer.
@@ -35,6 +66,17 @@ export const REPORT_FINDINGS_TOOL_NAMES = new Set(['reportfindings', 'report_fin
 
 // Task management tools (new structured Task API)
 export const TASK_MANAGE_TOOL_NAMES = new Set(['taskcreate', 'taskupdate', 'taskget', 'tasklist']);
+
+/**
+ * Tools that only report a plan snapshot: they feed the todo panel and must not
+ * leave a residual tool card. `update_steps` is the agy (Antigravity) name whose
+ * `steps[]` array replaces the previous list, the same contract as `update_plan`.
+ */
+export function isPlanToolName(toolName: string | undefined): boolean {
+  if (!toolName) return false;
+  const normalized = normalizeToolName(toolName);
+  return normalized === 'todowrite' || normalized === 'update_plan' || normalized === 'update_steps';
+}
 
 // Internal orchestration tools that may be useful during streaming but should
 // not remain as residual tool cards after the final answer is complete.
@@ -52,6 +94,9 @@ export const FILE_MODIFY_TOOL_NAMES = new Set([
   'write_file',
   'edit',
   'edit_file',
+  // agy (Antigravity) chunk-replacement edits: TargetFile + ReplacementChunks[].
+  'replace_file_content',
+  'multi_replace_file_content',
   'replace_string',
   'write_to_file',
   'notebookedit',
@@ -63,6 +108,10 @@ export const FILE_MODIFY_TOOL_NAMES = new Set([
   'str_replace',
   'strreplace',
   'apply_patch',
+  'file_change',
+  // JetBrains MCP server; its current edit tool is apply_patch above
+  'create_new_file',
+  'replace_text_in_file',
 ]);
 
 /**
@@ -73,8 +122,8 @@ export const FILE_MODIFY_TOOL_NAMES = new Set([
  * Does NOT split camelCase (TaskCreate stays "taskcreate") so existing sets keep working.
  */
 export function normalizeToolName(toolName: string): string {
-  const lower = toolName.toLowerCase().trim();
-  const mcpMatch = /^mcp__[^_]+__(.+)$/.exec(lower);
+  const lower = toolName.toLowerCase().trim().replace(/^(?:tools|functions|collaboration)\./, '');
+  const mcpMatch = /^mcp__.+?__(.+)$/.exec(lower);
   const base = mcpMatch ? mcpMatch[1] : lower;
   return base.replace(/[\s-]+/g, '_');
 }
@@ -94,20 +143,29 @@ export function isTransientInternalToolName(toolName: string | undefined): boole
 
 /**
  * Whether a content block is a tool_use that renders nothing in the message
- * list (TodoWrite, TaskCreate, update_plan, and transient internal tools once
- * streaming ends). Mirrors the null-return branches in ContentBlockRenderer so
+ * list (plan snapshots, TaskCreate, polling, local Promise computations,
+ * and transient internal tools once streaming ends). Mirrors the null-return branches in ContentBlockRenderer so
  * callers can filter such blocks before rendering - their arrival otherwise
  * re-renders the message and shifts the streaming thinking block's last-block
  * status, which flickered the thinking block. Pass the message's streaming
  * flag so the transient-internal branch matches the renderer's behavior.
  */
 export function isNonRenderedToolUse(
-  block: { type?: string; name?: string },
+  block: { type?: string; name?: string; input?: unknown },
   isStreaming: boolean,
 ): boolean {
   if (block.type !== 'tool_use') return false;
   const toolName = normalizeToolName(block.name ?? '');
-  if (toolName === 'todowrite' || toolName === 'update_plan' || TASK_MANAGE_TOOL_NAMES.has(toolName)) {
+  if (toolName === 'subagentactivity' || toolName === 'sub_agent_activity') return true;
+  if (toolName === 'write_stdin') return true;
+  // Local Promise bookkeeping has no tool action to display or include in command batches.
+  if (toolName === 'promise.resolve') return true;
+  if (toolName === 'exec' && block.input && typeof block.input === 'object') {
+    const input = block.input as Record<string, unknown>;
+    const script = input.code ?? input.patch ?? input.script;
+    if (typeof script === 'string' && isPollingOnlyScript(script)) return true;
+  }
+  if (isPlanToolName(toolName) || TASK_MANAGE_TOOL_NAMES.has(toolName)) {
     return true;
   }
   if (!isStreaming && isTransientInternalToolName(block.name)) {

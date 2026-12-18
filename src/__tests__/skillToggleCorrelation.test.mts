@@ -30,7 +30,7 @@ describe('attachToggleCorrelation', () => {
   });
 
   it('omits empty correlation fields instead of overwriting with blanks', () => {
-    const result = attachToggleCorrelation({ success: true, name: 'kept' }, { id: '', requestId: '' });
+    const result = attachToggleCorrelation({ success: true, name: 'kept' }, { id: '', requestId: '  ', name: ' ' });
     assert.equal('id' in result, false);
     assert.equal('requestId' in result, false);
     assert.equal(result.name, 'kept');

@@ -741,10 +741,12 @@ function coalesceAdjacentTextBlocks(blocks: Array<Record<string, unknown>>): Arr
   return result;
 }
 
-export function loadCodexHistoryRowsFromFile(filePath: string): CodexJsonlRow[] {
+export function loadCodexHistoryRowsFromFile(filePath: string, candidateId?: string): CodexJsonlRow[] {
   if (!filePath || !fs.existsSync(filePath)) return [];
-  return fs.readFileSync(filePath, 'utf8')
-    .split('\n')
+  const raw = fs.readFileSync(filePath, 'utf8');
+  // Fast negative filter only. The reader checks all native session_meta records before use.
+  if (candidateId && !raw.includes(candidateId)) return [];
+  return raw.split('\n')
     .filter(Boolean)
     .map((line) => {
       try {

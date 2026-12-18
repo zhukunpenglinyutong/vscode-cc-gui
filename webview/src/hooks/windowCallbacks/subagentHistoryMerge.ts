@@ -17,7 +17,17 @@ export function mergeSubagentHistory(
   existing: SubagentHistoryResponse | undefined,
   incoming: SubagentHistoryResponse,
 ): SubagentHistoryResponse {
-  const merged = { ...existing, ...incoming };
+  if (incoming.nativeTaskId && incoming.nativeTaskId !== existing?.nativeTaskId) return incoming;
+  const resolvedAgentId = incoming.agentId || existing?.agentId;
+  const resolvedAgentPath = incoming.agentPath || existing?.agentPath;
+  const merged: SubagentHistoryResponse = {
+    ...existing,
+    ...incoming,
+    ...(resolvedAgentId ? { agentId: resolvedAgentId } : {}),
+    ...(resolvedAgentPath ? { agentPath: resolvedAgentPath } : {}),
+  };
+  if (!resolvedAgentId) delete merged.agentId;
+  if (!resolvedAgentPath) delete merged.agentPath;
   if (!isTerminal(existing)) {
     return merged;
   }

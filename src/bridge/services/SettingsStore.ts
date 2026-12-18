@@ -4,7 +4,10 @@ import * as vscode from 'vscode';
 import { NodeDetector } from '../../nodeDetector';
 import { isLikelyNodeExecutable } from '../../nodeDetectorUtils';
 import { LanguageConfigPayload, resolveLanguageConfig } from '../../language';
+import { defaultCodexAccess } from '../codexAccess';
 import { StateStore } from './StateStore';
+import { trustedClaudeDirectory } from './ClaudeRuntime';
+import { basicFont } from './basicFont';
 import {
   MIN_NODE_MAJOR_VERSION,
   formatNodeRequirementError,
@@ -158,7 +161,8 @@ export class SettingsStore {
   }
 
   getCodexSandboxMode(): 'workspace-write' | 'danger-full-access' {
-    const mode = this.state.getString('ccg.codex_sandbox_mode', 'workspace-write');
+    const mode = this.context.globalState.get<unknown>('ccg.codex_sandbox_mode');
+    if (mode === undefined) return defaultCodexAccess.sandboxSelection;
     return mode === 'danger-full-access' ? 'danger-full-access' : 'workspace-write';
   }
 
@@ -220,10 +224,14 @@ export class SettingsStore {
   }
 
   getWorkingDirectoryPayload(workspacePath: string): { customWorkingDir: string; effectiveWorkingDir: string; workspacePath: string } {
-    const customWorkingDir = this.state.getString('ccg.working_directory', '');
+    const saved = this.state.get<unknown>('ccg.working_directory', '');
+    const customWorkingDir = typeof saved === 'string' ? saved : '';
+    // Older releases saved one directory across projects. Keep it for the
+    // original workspace without binding new pages to a stale or foreign path.
+    const usable = customWorkingDir && trustedClaudeDirectory(workspacePath, customWorkingDir, vscode.workspace.isTrusted);
     return {
       customWorkingDir,
-      effectiveWorkingDir: customWorkingDir || workspacePath,
+      effectiveWorkingDir: usable ? customWorkingDir : workspacePath,
       workspacePath,
     };
   }
@@ -242,8 +250,8 @@ export class SettingsStore {
     };
   }
 
-  getUiFontConfig(): FontConfig {
-    return this.getResolvedFontConfig('ccg.ui_font_config', { appendSansFallback: true });
+  getUiFontConfig(includeData = true): FontConfig {
+    return this.getResolvedFontConfig('ccg.ui_font_config', { appendSansFallback: true, includeData });
   }
 
   async setUiFontConfig(content: string): Promise<FontConfig> {
@@ -251,8 +259,8 @@ export class SettingsStore {
     return this.getUiFontConfig();
   }
 
-  getCodeFontConfig(): FontConfig {
-    return this.getResolvedFontConfig('ccg.code_font_config', { appendSansFallback: false });
+  getCodeFontConfig(includeData = true): FontConfig {
+    return this.getResolvedFontConfig('ccg.code_font_config', { appendSansFallback: false, includeData });
   }
 
   async setCodeFontConfig(content: string): Promise<FontConfig> {
@@ -301,8 +309,7 @@ export class SettingsStore {
   async setProjectCommitPrompt(content: string, workspacePath: string): Promise<void> {
     const prompt = this.extractJsonField(content, 'prompt') ?? this.extractJsonField(content, 'commitPrompt') ?? content;
     const map = this.state.get<Record<string, string>>('ccg.project_commit_prompt', {});
-    map[workspacePath || '__NO_WORKSPACE__'] = prompt;
-    await this.state.update('ccg.project_commit_prompt', map);
+    await this.state.update('ccg.project_commit_prompt', { ...map, [workspacePath || '__NO_WORKSPACE__']: prompt });
   }
 
   getSoundConfig(): any {
@@ -520,7 +527,7 @@ export class SettingsStore {
     );
   }
 
-  private getResolvedFontConfig(key: string, options: { appendSansFallback: boolean }): FontConfig {
+  private getResolvedFontConfig(key: string, options: { appendSansFallback: boolean; includeData: boolean }): FontConfig {
     const stored = this.state.get<Partial<FontConfig>>(key, { mode: 'followEditor' });
     const editor = this.getEditorFontConfig();
     const mode: FontMode = stored.mode === 'customFile' ? 'customFile' : 'followEditor';
@@ -528,8 +535,8 @@ export class SettingsStore {
       ? ['Inter', 'system-ui', 'sans-serif']
       : ['Consolas', 'monospace'];
 
-    if (mode === 'customFile' && stored.customFontPath) {
-      const file = this.readFontFile(stored.customFontPath);
+    if (mode === 'customFile' && typeof stored.customFontPath === 'string' && stored.customFontPath) {
+      const file = this.readFontFile(stored.customFontPath, options.includeData);
       if (file) {
         return {
           mode,
@@ -576,15 +583,9 @@ export class SettingsStore {
       : { mode: 'followEditor' });
   }
 
-  private readFontFile(fontPath: string): { base64: string; format: 'truetype' | 'opentype' } | null {
+  private readFontFile(fontPath: string, includeData: boolean): { base64?: string; format: 'truetype' | 'opentype' } | null {
     try {
-      if (!fontPath || !fs.existsSync(fontPath) || !fs.statSync(fontPath).isFile()) return null;
-      const ext = path.extname(fontPath).toLowerCase();
-      if (!['.ttf', '.otf'].includes(ext)) return null;
-      return {
-        base64: fs.readFileSync(fontPath).toString('base64'),
-        format: ext === '.otf' ? 'opentype' : 'truetype',
-      };
+      return basicFont(fontPath, includeData);
     } catch {
       return null;
     }

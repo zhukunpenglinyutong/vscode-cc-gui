@@ -43,7 +43,6 @@
   color: white;
   cursor: pointer;
   transition: background 0.15s, opacity 0.15s;
-  flex-shrink: 0;
 }
 
 .submit-button:hover:not(:disabled) {
@@ -66,5 +65,32 @@
 
 .stop-button:hover {
   background: #d32f2f;
+}
+
+.background-stop {
+  position: relative;
+}
+
+.background-stop::before {
+  content: '';
+  position: absolute;
+  inset: 4px;
+  border: 2px solid rgb(255 255 255 / 35%);
+  border-top-color: currentColor;
+  border-radius: 50%;
+}
+
+.background-stop::after {
+  content: '';
+  width: 8px;
+  height: 8px;
+  border-radius: 1px;
+  background: currentColor;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .background-stop::before {
+    animation: spin 1.2s linear infinite;
+  }
 }
 

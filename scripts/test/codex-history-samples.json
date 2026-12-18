@@ -1,0 +1,30 @@
+{
+  "empty": {
+    "requestType": "codex_native_list_threads", "requestId": "first", "source": "native",
+    "data": [], "nextCursor": "continue", "hasMore": true
+  },
+  "page": {
+    "requestType": "codex_native_read_thread", "requestId": "read", "source": "native",
+    "threadId": "demo", "thread": { "id": "demo", "name": "Example", "archived": false },
+    "busy": false, "cursor": "older",
+    "rows": [
+      {
+        "type": "assistant", "content": "Reply",
+        "raw": {
+          "type": "assistant", "codexItemId": "item", "codexThreadId": "demo", "codexTurnId": "turn",
+          "uuid": "codex:demo:turn:item", "codexItemType": "agentMessage", "codexAuthoritative": true,
+          "codexSnapshot": true, "historySource": "native",
+          "message": { "role": "assistant", "content": [{ "type": "text", "text": "Reply" }] }
+        }
+      }
+    ]
+  },
+  "missing": {
+    "requestType": "codex_native_read_thread", "requestId": "missing", "source": "native",
+    "threadId": "elsewhere", "code": "read_failed", "error": "Could not read Codex history. Check the CLI and refresh history."
+  },
+  "busy": {
+    "requestType": "codex_native_read_thread", "requestId": "busy", "source": "native",
+    "threadId": "demo", "code": "busy", "error": "Codex is busy. Wait for the current turn and refresh history."
+  }
+}

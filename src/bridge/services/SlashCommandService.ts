@@ -2,6 +2,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import * as vscode from 'vscode';
+import type { RuntimeProviderId } from '../types';
 
 export interface SlashCommand {
   name: string;
@@ -57,13 +58,13 @@ const MAX_CODEX_REPO_SCAN_LEVELS = 3;
 export class SlashCommandService {
   constructor(
     private readonly getWorkspacePath: () => string,
-    private readonly getActiveProvider: () => 'claude' | 'codex',
+    private readonly getActiveProvider: () => RuntimeProviderId,
     private readonly log: vscode.OutputChannel,
     private readonly isCodexLocalConfigAuthorized: () => boolean = () => false,
+    private readonly claudeDirectory: () => string = () => path.join(os.homedir(), '.claude'),
   ) {}
 
-  refresh(webview: vscode.Webview): void {
-    const provider = this.getActiveProvider();
+  refresh(webview: vscode.Webview, provider = this.getActiveProvider()): void {
     const workspacePath = this.getWorkspacePath();
     const activeFile = vscode.window.activeTextEditor?.document.uri.scheme === 'file'
       ? vscode.window.activeTextEditor.document.uri.fsPath
@@ -82,7 +83,8 @@ export class SlashCommandService {
     }
   }
 
-  expandSkillCommand(text: string): string | null {
+  expandSkillCommand(text: string, provider: RuntimeProviderId): string | null {
+    if (provider !== 'claude') return null;
     const trimmed = text.trim();
     if (!trimmed.startsWith('/')) return null;
 
@@ -90,6 +92,7 @@ export class SlashCommandService {
     const commandName = (spaceIdx === -1 ? trimmed : trimmed.slice(0, spaceIdx)).toLowerCase();
     const userArgs = spaceIdx === -1 ? '' : trimmed.slice(spaceIdx + 1).trim();
 
+    if (!/^\/[^/\\]+$/.test(commandName) || commandName === '/.' || commandName === '/..') return null;
     if (CLAUDE_CLI_BUILTINS.has(commandName)) return null;
 
     for (const dir of this.getSkillsScanDirs(this.getWorkspacePath())) {
@@ -109,7 +112,7 @@ export class SlashCommandService {
     return null;
   }
 
-  private getCommands(provider: 'claude' | 'codex', cwd: string, currentFilePath: string): SlashCommand[] {
+  private getCommands(provider: RuntimeProviderId, cwd: string, currentFilePath: string): SlashCommand[] {
     if (provider === 'codex') {
       return this.mergeCommands(
         CODEX_BUILTIN_COMMANDS,
@@ -117,6 +120,7 @@ export class SlashCommandService {
       );
     }
 
+    if (provider !== 'claude') return [];
     const commandDirs = this.getCommandScanDirs(cwd);
     const skillDirs = this.getSkillsScanDirs(cwd);
     const commands = this.mergeCommands(
@@ -130,14 +134,14 @@ export class SlashCommandService {
   private getCommandScanDirs(cwd: string): string[] {
     return this.unique([
       ...this.walkWorkspaceAncestors(cwd).map((dir) => path.join(dir, '.claude', 'commands')),
-      path.join(os.homedir(), '.claude', 'commands'),
+      path.join(this.claudeDirectory(), 'commands'),
     ]).filter((dir) => fs.existsSync(dir));
   }
 
   private getSkillsScanDirs(cwd: string): string[] {
     return this.unique([
       ...this.walkWorkspaceAncestors(cwd).map((dir) => path.join(dir, '.claude', 'skills')),
-      path.join(os.homedir(), '.claude', 'skills'),
+      path.join(this.claudeDirectory(), 'skills'),
     ]).filter((dir) => fs.existsSync(dir));
   }
 

@@ -24,6 +24,7 @@ vi.mock('../../contexts/SubagentContext', () => ({
   useSessionProvider: () => mockUseSessionProvider(),
   useGetToolResultRaw: () => mockGetToolResultRaw,
   useTaskEvent: (toolUseId: string | undefined) => mockUseTaskEvent(toolUseId),
+  useSubagentStates: () => [],
 }));
 
 describe('TaskExecutionBlock polling', () => {
@@ -360,7 +361,7 @@ describe('TaskExecutionBlock polling', () => {
     const stats = container.querySelector('.subagent-process-stats');
     expect(stats).toBeTruthy();
     expect(stats?.textContent).toContain('7');
-    expect(stats?.textContent).toContain('4,200');
+    expect(stats?.textContent).toContain((4200).toLocaleString());
     expect(container.querySelector('.subagent-result-card')?.textContent).toContain('调研完成');
   });
 
@@ -436,6 +437,17 @@ describe('TaskExecutionBlock polling', () => {
     expect(container.querySelector('.task-header')?.textContent).toContain('reviewer');
     fireEvent.click(container.querySelector('.task-header') as HTMLElement);
     expect(container.textContent).not.toContain(opaqueMessage);
+  });
+
+  it('shows a native spawn prompt in the shared Claude process detail card', () => {
+    mockUseSessionProvider.mockReturnValue('codex');
+    const prompt = 'Inspect the compact request and report its terminal result.';
+    const { container } = render(<TaskExecutionBlock name="spawn_agent" toolId="native-spawn"
+      input={{ native: true, agent_id: 'child', prompt }} />);
+    fireEvent.click(container.querySelector('.task-header') as HTMLElement);
+    expect(container.querySelector('.subagent-prompt-card')?.textContent).toBe(prompt);
+    expect(container.querySelectorAll('.subagent-prompt-card')).toHaveLength(1);
+    expect(container.querySelector('.tool-status-indicator')?.className).toContain('pending');
   });
 
   it('loads full details when only a lightweight status snapshot exists', () => {

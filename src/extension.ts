@@ -3,27 +3,22 @@ import { CcGuiPanel } from './panel';
 import { BridgeServer } from './bridge';
 import { ClaudeQuickFixProvider, QuickFixCommandArgs } from './quickFix';
 import { buildQuickFixPrompt, collectQuickFixActions } from './quickFixPrompt';
-import {
-  CommitMessageService,
-  getWorkspacePath,
-  setScmCommitInputBox,
-} from './commitMessage';
 import { SessionTemplateService } from './sessionTemplate';
-import { registerSetupWizard } from './setupWizard';
+
 
 export function activate(context: vscode.ExtensionContext) {
-  const bridge = new BridgeServer(context);
+  const bridge = new BridgeServer(context, true);
   const panel = new CcGuiPanel(context, bridge);
-  const sessionTemplates = new SessionTemplateService(context, bridge, panel);
+  const sessionTemplates = new SessionTemplateService(context, bridge, panel, true);
   context.subscriptions.push(bridge);
 
-  registerSetupWizard(context);
+  const unavailable = () => vscode.window.showWarningMessage('This command is disabled in the Claude preview.');
 
   const webviewViewOptions = { webviewOptions: { retainContextWhenHidden: true } };
   context.subscriptions.push(
-    // Left Activity Bar (solid icon)
+    // Left Activity Bar
     vscode.window.registerWebviewViewProvider('ccGui.mainView', panel, webviewViewOptions),
-    // Right Secondary Side Bar (outline icon)
+    // Right Secondary Side Bar
     vscode.window.registerWebviewViewProvider('ccGui.secondaryView', panel, webviewViewOptions)
   );
 
@@ -40,6 +35,17 @@ export function activate(context: vscode.ExtensionContext) {
     vscode.commands.registerCommand('ccGui.openPanel', async () => {
       // Focus primary Activity Bar webview (left sidebar).
       await vscode.commands.executeCommand('ccGui.mainView.focus');
+    }),
+
+    vscode.commands.registerCommand('ccGui.openChatBeside', async () => {
+      // Before 1.106, VS Code puts views from unknown containers in Explorer.
+      const [major, minor] = vscode.version.split('.').map(Number);
+      const supportsSecondary = major > 1 || (major === 1 && minor >= 106);
+      try {
+        await vscode.commands.executeCommand(supportsSecondary ? 'ccGui.secondaryView.focus' : 'ccGui.mainView.focus');
+      } catch {
+        throw new Error('Could not open the CC GUI side bar. Try the CC GUI icon in the Activity Bar.');
+      }
     }),
 
     vscode.commands.registerCommand('ccGui.newSession', () => {
@@ -71,6 +77,9 @@ export function activate(context: vscode.ExtensionContext) {
       await vscode.commands.executeCommand('workbench.action.closeSidebar');
     }),
 
+    vscode.commands.registerCommand('ccGui.reviewMarkdownSelection', () => bridge.reviews.comment()),
+    vscode.commands.registerCommand('ccGui.exportMarkdownReview', () => bridge.reviews.exportDraft()),
+
     vscode.commands.registerCommand('ccGui.sendSelection', async () => {
       const editor = vscode.window.activeTextEditor;
       if (!editor) return;
@@ -78,8 +87,7 @@ export function activate(context: vscode.ExtensionContext) {
         await vscode.commands.executeCommand('ccGui.mainView.focus');
         return;
       }
-      insertIntoChatInput(bridge, buildSelectionReference(editor));
-      await vscode.commands.executeCommand('ccGui.mainView.focus');
+      await bridge.insertIntoChat(buildSelectionReference(editor));
     }),
 
     vscode.commands.registerCommand('ccGui.copySelectionReference', async () => {
@@ -97,61 +105,11 @@ export function activate(context: vscode.ExtensionContext) {
         if (!editor || editor.document.uri.scheme !== 'file') return;
         filePaths.push(editor.document.uri.fsPath);
       }
-      insertIntoChatInput(bridge, filePaths.map((filePath) => `@${filePath}`).join(' '));
-      await vscode.commands.executeCommand('ccGui.mainView.focus');
+      await bridge.insertIntoChat(filePaths.map((filePath) => `@${filePath}`).join(' '));
     }),
 
-    vscode.commands.registerCommand('ccGui.generateCommitMessage', async () => {
-      const workspacePath = getWorkspacePath();
-      if (!workspacePath) {
-        vscode.window.showWarningMessage('No workspace folder open');
-        return;
-      }
-
-      const service = new CommitMessageService(context, bridge);
-      if (!service.isEnabled()) {
-        vscode.window.showInformationMessage('AI commit message generation is disabled in CC GUI settings');
-        return;
-      }
-
-      await vscode.window.withProgress(
-        {
-          location: vscode.ProgressLocation.Notification,
-          title: 'Generating commit message...',
-          cancellable: false,
-        },
-        async () => {
-          try {
-            const result = await service.generate(workspacePath, {
-              onProgress: (partial) => {
-                // Stream partial commit text into the SCM input box as tokens arrive.
-                setScmCommitInputBox(partial);
-              },
-            });
-            if (result.commitMessage) {
-              const applied = setScmCommitInputBox(result.commitMessage);
-              if (applied) {
-                vscode.window.showInformationMessage('Commit message generated');
-                return;
-              }
-              bridge.broadcast('js_eval',
-                `window.insertCodeSnippetAtCursor && window.insertCodeSnippetAtCursor(${JSON.stringify(result.commitMessage)})`
-              );
-              await vscode.commands.executeCommand('ccGui.mainView.focus');
-              return;
-            }
-
-            bridge.broadcast('js_eval',
-              `window.insertCodeSnippetAtCursor && window.insertCodeSnippetAtCursor(${JSON.stringify(result.prompt)})`
-            );
-            await vscode.commands.executeCommand('ccGui.mainView.focus');
-            vscode.window.showWarningMessage(`Commit message generation fell back to chat prompt: ${result.error ?? 'unknown error'}`);
-          } catch (error: any) {
-            vscode.window.showWarningMessage(error?.message || String(error));
-          }
-        }
-      );
-    }),
+    vscode.commands.registerCommand('ccGui.generateCommitMessage', unavailable),
+    vscode.commands.registerCommand('ccGui.runSetupWizard', unavailable),
 
     vscode.commands.registerCommand('ccGui.quickFixWithClaude', async (input?: vscode.Diagnostic | QuickFixCommandArgs) => {
       const editor = vscode.window.activeTextEditor;
@@ -170,10 +128,7 @@ export function activate(context: vscode.ExtensionContext) {
 
       const availableActions = await collectQuickFixActions(document, diag);
       const prompt = buildQuickFixPrompt(document, diag, targetEditor, availableActions);
-      bridge.broadcast('js_eval',
-        `window.insertCodeSnippetAtCursor && window.insertCodeSnippetAtCursor(${JSON.stringify(prompt)})`
-      );
-      await vscode.commands.executeCommand('ccGui.mainView.focus');
+      await bridge.insertIntoChat(prompt);
     }),
 
     vscode.commands.registerCommand('ccGui.saveSessionTemplate', async () => {
@@ -187,12 +142,6 @@ export function activate(context: vscode.ExtensionContext) {
 }
 
 export function deactivate() {}
-
-function insertIntoChatInput(bridge: BridgeServer, text: string): void {
-  bridge.broadcast('js_eval',
-    `window.insertCodeSnippetAtCursor && window.insertCodeSnippetAtCursor(${JSON.stringify(text)})`
-  );
-}
 
 function buildSelectionReference(editor: vscode.TextEditor): string {
   const filePath = editor.document.uri.fsPath;

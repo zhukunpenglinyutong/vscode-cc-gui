@@ -8,10 +8,6 @@ const CHANNEL_SCRIPT = 'channel-manager.js';
 const PROVIDER = 'zcode';
 const HISTORY_TIMEOUT_MS = 50_000;
 const MAX_OUTPUT_CHARS = 8_000_000;
-// stderr is drained and only the tail is kept, for diagnostics on
-// timeout/failure — it must never block the child process.
-const MAX_STDERR_CHARS = 8_192;
-
 export interface ZcodeSessionListResult {
   success: boolean;
   sessions: Record<string, unknown>[];
@@ -43,8 +39,8 @@ export class ZcodeHistoryReader {
   constructor(private readonly context: vscode.ExtensionContext) {}
 
   /** Sessions for one project, shaped like the other CLI readers. */
-  async getSessionsForProject(projectPath: string): Promise<ZcodeSessionListResult> {
-    const result = await this.runCommand('listSessions', { cwd: projectPath || '' });
+  async getSessionsForProject(projectPath: string, signal?: AbortSignal): Promise<ZcodeSessionListResult> {
+    const result = await this.runCommand('listSessions', { cwd: projectPath || '' },signal);
     if (!result.payload) {
       return {
         success: false,
@@ -54,7 +50,7 @@ export class ZcodeHistoryReader {
     }
     const payload = result.payload;
     return {
-      success: payload.success === true,
+      success: payload.success === true && payload.provider === 'zcode' && Array.isArray(payload.sessions),
       sessions: Array.isArray(payload.sessions) ? payload.sessions.filter(isJsonObjectRow) : [],
       total: typeof payload.total === 'number' ? payload.total : undefined,
       sessionCount: typeof payload.sessionCount === 'number' ? payload.sessionCount : undefined,
@@ -63,14 +59,16 @@ export class ZcodeHistoryReader {
   }
 
   /** One session's messages in the Claude-shaped JSON object list. */
-  async getSessionMessages(sessionId: string, cwd: string): Promise<Record<string, unknown>[]> {
+  async getSessionMessages(sessionId: string, cwd: string, signal?: AbortSignal): Promise<Record<string, unknown>[]> {
     const id = String(sessionId || '').trim();
     if (!id) {
       return [];
     }
-    const result = await this.runCommand('getSessionMessages', { sessionId: id, cwd: cwd || '' });
+    const result = await this.runCommand('getSessionMessages', { sessionId: id, cwd: cwd || '' },signal);
     const payload = result.payload;
-    if (!payload || payload.success !== true || !Array.isArray(payload.messages)) {
+    if (!payload || payload.success !== true || !Array.isArray(payload.messages)
+        || (payload.provider !== undefined && payload.provider !== PROVIDER)
+        || (payload.sessionId !== undefined && payload.sessionId !== id)) {
       return [];
     }
     return payload.messages.filter(isJsonObjectRow);
@@ -91,7 +89,8 @@ export class ZcodeHistoryReader {
    * process and return its last JSON stdout object (same spawn pattern as
    * CliModelsHandler / runDshBridgeCommand).
    */
-  private runCommand(command: string, stdinPayload: Record<string, unknown>): Promise<ZcodeCommandResult> {
+  private runCommand(command: string, stdinPayload: Record<string, unknown>, signal?: AbortSignal): Promise<ZcodeCommandResult> {
+    signal?.throwIfAborted();
     const node = NodeDetector.find(this.context);
     if (!node) {
       return Promise.resolve({ payload: null, error: 'Node.js executable not found' });
@@ -107,51 +106,40 @@ export class ZcodeHistoryReader {
     return new Promise<ZcodeCommandResult>((resolve) => {
       let settled = false;
       let output = '';
-      let stderrTail = '';
+
       const child = cp.spawn(node, [script, PROVIDER, command], {
         cwd: bridgeDir,
-        env: { ...process.env, ZCODE_USE_STDIN: 'true' },
+        env: { ...process.env, ZCODE_USE_STDIN: 'true', __AI_BRIDGE_ENV_PROBED:'1' },
         stdio: ['pipe', 'pipe', 'pipe'],
       });
 
+      const cancel = () => finish({ payload:null, error:'Cancelled' });
       const finish = (result: ZcodeCommandResult) => {
         if (settled) return;
         settled = true;
         clearTimeout(timer);
+        signal?.removeEventListener('abort',cancel);
         if (child.exitCode === null && !child.killed) {
           try { child.kill('SIGKILL'); } catch { /* already gone */ }
         }
         resolve(result);
       };
 
-      const timer = setTimeout(() => {
-        const tail = stderrTail.trim();
-        finish({ payload: null, error: `Timed out running zcode ${command}${tail ? ` (stderr: ${tail})` : ''}` });
-      }, HISTORY_TIMEOUT_MS);
+      const timer = setTimeout(() => finish({payload:null,error:'ZCode history timed out'}), HISTORY_TIMEOUT_MS);
+      signal?.addEventListener('abort',cancel,{once:true});
 
+      child.stdout?.setEncoding('utf8');
       child.stdout?.on('data', (chunk: Buffer | string) => {
         if (output.length < MAX_OUTPUT_CHARS) {
           output += chunk.toString();
           if (output.length > MAX_OUTPUT_CHARS) output = output.slice(0, MAX_OUTPUT_CHARS);
         }
       });
-      child.stderr?.on('data', (chunk: Buffer | string) => {
-        stderrTail += chunk.toString();
-        if (stderrTail.length > MAX_STDERR_CHARS) {
-          stderrTail = stderrTail.slice(-MAX_STDERR_CHARS);
-        }
-      });
-      child.on('error', (error: Error) => {
-        finish({ payload: null, error: error.message });
-      });
-      child.on('close', () => {
-        const payload = extractJsonObject(output);
-        if (!payload) {
-          const tail = stderrTail.trim();
-          finish({ payload: null, error: `No JSON output from zcode ${command}${tail ? ` (stderr: ${tail})` : ''}` });
-          return;
-        }
-        finish({ payload });
+      child.stderr?.resume();
+      child.on('error', () => finish({payload:null,error:'Cannot start ZCode history reader'}));
+      child.on('close', code => {
+        const payload = (code ?? child.exitCode) === 0 ? extractJsonObject(output) : null;
+        finish({payload});
       });
 
       child.stdin?.on('error', () => { /* child gone before stdin flush */ });

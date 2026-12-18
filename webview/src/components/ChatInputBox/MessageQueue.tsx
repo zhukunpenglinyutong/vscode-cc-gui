@@ -1,40 +1,256 @@
+import { useCallback, useMemo, useRef, useState } from 'react';
+import type { KeyboardEvent } from 'react';
+import type { TFunction } from 'i18next';
 import type { QueuedMessage } from '../../hooks/useMessageQueue';
+import { createEdgeInsertResolver, useDragSort } from '../settings/hooks/useDragSort';
+import ConfirmDialog from '../ConfirmDialog';
+import { useDragAutoScroll } from './hooks/useDragAutoScroll.js';
 
 export interface MessageQueueProps {
   /** Queue items */
   queue: QueuedMessage[];
   /** Remove item callback */
   onRemove: (id: string) => void;
+  onSendNow?: (id: string) => void;
+  /**
+   * Edit item callback: the caller removes the message from the queue and
+   * restores its content and attachments into the input draft. The edit action
+   * is only rendered when a handler is provided.
+   */
+  onEdit?: (id: string) => void;
+  /** Reorder callback (orderedIds[0] executes first); drag is disabled when absent */
+  onReorder?: (orderedIds: string[]) => void;
+  /**
+   * Steer callback: inject the row into the running turn. The action only
+   * renders for `queued` rows and when both the handler and `canSteer` allow it.
+   */
+  onSteer?: (id: string) => void;
+  /** Whether the live runtime accepts steers (capability gate, design §2.1). */
+  canSteer?: boolean;
+  /**
+   * Requeue callback for a `steered-failed` row. The click asks for
+   * confirmation first: the CLI may already have executed the message.
+   */
+  onRequeue?: (id: string) => void;
+  /** Translation function */
+  t: TFunction;
 }
+
+/** Only a `queued` (or unset) row can be edited, steered or dragged. */
+const isQueuedRow = (item: QueuedMessage): boolean =>
+  item.status === undefined || item.status === 'queued';
 
 /**
  * MessageQueue - Displays queued messages above input box
- * Shows numbered list with message preview and close button
+ * Shows numbered rows with a drag handle, message preview, send, edit and remove buttons.
+ * Items render in reverse order so the next message to execute (queue[0]) is at the bottom.
+ * Drag is initiated only from the gripper handle (pointer-based), so text in the
+ * row stays selectable and other controls are unaffected.
  */
-export function MessageQueue({ queue, onRemove }: MessageQueueProps) {
+export function MessageQueue({
+  queue, onRemove, onSendNow, onEdit, onReorder, onSteer, canSteer = false, onRequeue, t,
+}: MessageQueueProps) {
+  /**
+   * Rows that are settled or in flight (steering / steered / steered-failed)
+   * cannot be dragged. They are pinned for `useDragSort` so they never appear
+   * in `onSort`, and the queue's own reorder puts them back at their original
+   * index (applyQueueOrder fixedIds).
+   */
+  const pinnedIds = useMemo(
+    () => queue.filter(item => !isQueuedRow(item)).map(item => item.id),
+    [queue],
+  );
+
+  /**
+   * Sort callback fired when a drag completes.
+   * useDragSort emits orderedIds in real queue order (not display order), so
+   * they can be handed straight to the parent reorder.
+   */
+  const handleSort = useCallback((orderedIds: string[]) => {
+    onReorder?.(orderedIds);
+  }, [onReorder]);
+  /**
+   * Keyboard reorder for the drag handle: the list renders reversed (queue[0]
+   * at the bottom), so ArrowUp moves the message later in the queue (visually
+   * up) and ArrowDown moves it earlier (visually down). Only queued rows take
+   * part: a pinned row must never be swapped out of its slot.
+   */
+  const handleReorderKeyDown = useCallback((e: KeyboardEvent, id: string) => {
+    if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
+    e.preventDefault();
+    e.stopPropagation();
+    const index = queue.findIndex(item => item.id === id);
+    if (index === -1 || !isQueuedRow(queue[index])) return;
+    const direction = e.key === 'ArrowUp' ? 1 : -1;
+    // Skip over pinned rows to the nearest queued neighbour.
+    let swapIndex = index + direction;
+    while (swapIndex >= 0 && swapIndex < queue.length && !isQueuedRow(queue[swapIndex])) {
+      swapIndex += direction;
+    }
+    if (swapIndex < 0 || swapIndex >= queue.length) return;
+    const next = [...queue];
+    [next[index], next[swapIndex]] = [next[swapIndex], next[index]];
+    onReorder?.(next.map(item => item.id));
+  }, [queue, onReorder]);
+
+  const containerRef = useRef<HTMLDivElement>(null);
+
+  // Row middle drops 'on' the row (legacy dashed highlight); row edges, gaps
+  // and container padding resolve to insert slots. Rows are displayed in
+  // reverse of queue order, so `reversed` flips placements into queue order.
+  const resolveDropTarget = useMemo(
+    () => createEdgeInsertResolver(() => containerRef.current, { reversed: true }),
+    [],
+  );
+
+  // Only the pointer-based path is used; `queue` (parent state) is the single
+  // source of truth for rendering because reorder applies synchronously.
+  const { draggedId, dragOverId, dragOverPlacement, handlePointerDown } = useDragSort({
+    items: queue,
+    onSort: handleSort,
+    pinnedIds,
+    resolveDropTarget,
+  });
+
+  // The list is a fixed-height scroll container; auto-scroll it while dragging
+  // near its edges so rows outside the viewport can be reached.
+  useDragAutoScroll(containerRef, draggedId !== null);
+
+  // Requeue asks for confirmation first: the CLI may already have executed the
+  // message, so the click opens an in-app dialog instead of running it again.
+  // `window.confirm` is not used because JCEF does not provide a handler for it.
+  const [requeueCandidate, setRequeueCandidate] = useState<string | null>(null);
+  const closeRequeueConfirm = useCallback(() => setRequeueCandidate(null), []);
+  const confirmRequeue = useCallback(() => {
+    const id = requeueCandidate;
+    setRequeueCandidate(null);
+    if (id && onRequeue) onRequeue(id);
+  }, [requeueCandidate, onRequeue]);
+
   if (queue.length === 0) {
     return null;
   }
 
+  const canReorder = typeof onReorder === 'function' && queue.length > 1;
+
   return (
-    <div className="message-queue">
+    <div className="message-queue" ref={containerRef}>
+      <ConfirmDialog
+        isOpen={requeueCandidate !== null}
+        title={t('chat.queue.requeue', { defaultValue: 'Put back in the queue' })}
+        message={t('chat.queue.requeueConfirm', {
+          defaultValue: 'This message may already have been executed. '
+            + 'Putting it back in the queue can run it a second time. Continue?',
+        })}
+        confirmText={t('common.confirm', { defaultValue: 'Confirm' })}
+        cancelText={t('common.cancel', { defaultValue: 'Cancel' })}
+        onConfirm={confirmRequeue}
+        onCancel={closeRequeueConfirm}
+      />
       {/* Render in reverse order so newest is at bottom (closest to input) */}
       {[...queue].reverse().map((item, reversedIndex) => {
         // Calculate actual queue position (1-based, from bottom)
         const queuePosition = queue.length - reversedIndex;
+        // Placement is in queue order; the display is reversed, so 'after'
+        // (higher index) draws the insert line above the row and 'before' below it.
+        const isDragOver = dragOverId === item.id;
+        const queuedRow = isQueuedRow(item);
+        const itemClassName = [
+          'message-queue-item',
+          !queuedRow && `message-queue-item-${item.status}`,
+          draggedId === item.id && 'dragging',
+          isDragOver && dragOverPlacement === 'on' && 'drag-over',
+          isDragOver && dragOverPlacement === 'after' && 'insert-above',
+          isDragOver && dragOverPlacement === 'before' && 'insert-below',
+        ].filter(Boolean).join(' ');
         return (
-          <div key={item.id} className="message-queue-item">
+          <div key={item.id} className={itemClassName} data-drag-sort-id={item.id}>
+            {canReorder && queuedRow && (
+              <div
+                className="message-queue-drag-handle"
+                data-drag-sort-handle
+                role="button"
+                tabIndex={0}
+                aria-label={t('chat.queue.reorderLabel', { position: queuePosition })}
+                title={t('chat.queue.reorderHint')}
+                onKeyDown={(e) => handleReorderKeyDown(e, item.id)}
+                onPointerDown={(e) => handlePointerDown(e, item.id, e.currentTarget.closest<HTMLElement>('[data-drag-sort-id]'))}
+              >
+                <span className="codicon codicon-gripper" />
+              </div>
+            )}
             <span className="message-queue-number">{queuePosition}</span>
+            {item.status === 'sending' && <span className="codicon codicon-loading codicon-modifier-spin" title={t('common.loading')} />}
+            {queuedRow && item.manual && <span className="codicon codicon-debug-pause" title={t('chat.queue.sendNow')} />}
+            {window.__ccguiPageState && !!item.attachments?.length && (
+              <span className="codicon codicon-attach" title={item.attachments.map(file => file.fileName).join('\n')}>
+                {item.attachments.length}
+              </span>
+            )}
             <span className="message-queue-content" title={item.content}>
               {item.content}
             </span>
-            <button
-              className="message-queue-remove"
-              onClick={() => onRemove(item.id)}
-              title="Remove from queue"
-            >
-              <span className="codicon codicon-close" />
-            </button>
+            {onSendNow && queuedRow && (
+              <button
+                type="button"
+                className="message-queue-send-now"
+                aria-label={t('chat.queue.sendNowLabel', { position: queuePosition })}
+                title={t('chat.queue.sendNow')}
+                onClick={() => onSendNow(item.id)}
+              >
+                <span className="codicon codicon-arrow-up" aria-hidden="true" />
+              </button>
+            )}
+            {onEdit && queuedRow && (
+              <button
+                type="button"
+                className="message-queue-edit"
+                aria-label={t('chat.queue.editLabel', { position: queuePosition })}
+                title={t('chat.queue.edit')}
+                onClick={() => onEdit(item.id)}
+              >
+                <span className="codicon codicon-edit" aria-hidden="true" />
+              </button>
+            )}
+            {canSteer && onSteer && queuedRow && (
+              <button
+                type="button"
+                className="message-queue-steer"
+                aria-label={t('chat.queue.steerLabel', {
+                  position: queuePosition, defaultValue: 'Steer message {{position}}',
+                })}
+                title={t('chat.queue.steer', { defaultValue: 'Insert into the running turn' })}
+                onClick={() => onSteer(item.id)}
+              >
+                <span className="codicon codicon-run-above" aria-hidden="true" />
+              </button>
+            )}
+            {item.status === 'steered-failed' && onRequeue && (
+              <button
+                type="button"
+                className="message-queue-requeue"
+                aria-label={t('chat.queue.requeueLabel', {
+                  position: queuePosition, defaultValue: 'Requeue message {{position}}',
+                })}
+                title={t('chat.queue.requeue', { defaultValue: 'Put back in the queue' })}
+                onClick={() => setRequeueCandidate(item.id)}
+              >
+                <span className="codicon codicon-history" aria-hidden="true" />
+              </button>
+            )}
+            {/* A steering row is mid-injection: deleting it would let a late
+                rejected receipt re-insert it at the head and auto-send it. */}
+            {item.status !== 'steering' && item.status !== 'sending' && (
+              <button
+                type="button"
+                className="message-queue-remove"
+                aria-label={t('chat.queue.removeLabel', { position: queuePosition })}
+                title={t('chat.queue.remove')}
+                onClick={() => onRemove(item.id)}
+              >
+                <span className="codicon codicon-close" aria-hidden="true" />
+              </button>
+            )}
           </div>
         );
       })}

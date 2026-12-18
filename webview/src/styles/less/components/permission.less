@@ -15,6 +15,14 @@
     animation: slideFromBottom 0.2s ease-out;
 }
 
+.permission-dialog-overlay.non-blocking-question {
+    pointer-events: none;
+
+    > * {
+        pointer-events: auto;
+    }
+}
+
 @keyframes slideFromBottom {
     from {
         transform: translateY(100%);
@@ -470,20 +478,11 @@
     overflow: hidden;
     text-overflow: ellipsis;
     margin-right: 8px;
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
 }
 
 .permission-dialog-v3-command-header .command-arrow {
     color: var(--color-success);
-    flex-shrink: 0;
-}
-
-.permission-dialog-v3-command-header .command-cwd {
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    margin-right: 6px;
 }
 
 .permission-dialog-v3-command-header .command-toggle {
@@ -530,6 +529,69 @@
     line-height: 1.5;
     white-space: pre-wrap;
     word-break: break-all;
+}
+
+.codex-file-approval-preview {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.codex-file-approval-preview > p {
+    margin: 0;
+    color: var(--text-muted);
+}
+
+.codex-file-approval-card {
+    overflow: hidden;
+    border: 1px solid var(--border-primary);
+    border-radius: 6px;
+    background: var(--bg-secondary);
+}
+
+.codex-file-approval-header {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 7px 9px;
+    border-bottom: 1px solid var(--border-primary);
+    font-family: var(--idea-editor-font-family, monospace);
+    font-size: 12px;
+}
+
+.codex-file-approval-kind {
+    flex: 0 0 auto;
+    color: var(--text-muted);
+    text-transform: uppercase;
+}
+
+.codex-file-approval-path {
+    min-width: 0;
+    flex: 1;
+    overflow: hidden;
+    color: var(--text-primary);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.codex-file-approval-stats {
+    display: flex;
+    flex: 0 0 auto;
+    gap: 6px;
+}
+
+.codex-file-approval-stats .additions {
+    color: var(--diff-added-accent);
+}
+
+.codex-file-approval-stats .deletions {
+    color: var(--diff-deleted-accent);
+}
+
+.codex-file-approval-empty {
+    margin: 0;
+    padding: 10px;
+    color: var(--text-muted);
 }
 
 .permission-dialog-v3-options {
@@ -592,6 +654,24 @@
 
 .permission-dialog-v3-option.selected .option-key {
     color: rgba(255, 255, 255, 0.7);
+    background: rgba(255, 255, 255, 0.15);
+}
+
+/* Command prefix / host a rule button would allow; long prefixes are
+   truncated and the full text stays available on hover. */
+.permission-dialog-v3-option .option-detail {
+    max-width: 16em;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-family: var(--idea-editor-font-family, monospace);
+    font-size: 12px;
+    padding: 1px 6px;
+    border-radius: 4px;
+    background: var(--bg-elevated);
+}
+
+.permission-dialog-v3-option.selected .option-detail {
     background: rgba(255, 255, 255, 0.15);
 }
 
@@ -684,14 +764,8 @@
     border-radius: 6px;
     color: var(--text-warning);
     font-size: 13px;
-    margin: 8px 0 0 0;
-    flex-shrink: 0;
+    margin: -8px 0 0 0;
     animation: slideIn 0.3s ease-out;
-}
-
-/* When the timeout banner is visible, tighten the subtitle top spacing */
-.timeout-warning-banner + .permission-dialog-v3-subtitle {
-    margin-top: 10px;
 }
 
 .timeout-warning-banner .codicon {

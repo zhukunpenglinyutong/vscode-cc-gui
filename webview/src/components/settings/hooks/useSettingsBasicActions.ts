@@ -1,9 +1,12 @@
 // hooks/useSettingsBasicActions.ts
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useSyncExternalStore } from 'react';
 export type { UiFontConfig, CodeFontConfig } from '../../../types/uiFontConfig';
 import type { UiFontConfig, CodeFontConfig } from '../../../types/uiFontConfig';
 import type { CommitAiConfig, CommitAiProvider } from '../../../types/aiFeatureConfig';
-import { DEFAULT_COMMIT_AI_CONFIG } from '../../../types/aiFeatureConfig';
+import {
+  DEFAULT_COMMIT_AI_CONFIG,
+  pickAutoAiFeatureProvider,
+} from '../../../types/aiFeatureConfig';
 import type { PromptEnhancerConfig, PromptEnhancerProvider } from '../../../types/promptEnhancer';
 import { DEFAULT_PROMPT_ENHANCER_CONFIG } from '../../../types/promptEnhancer';
 import {
@@ -11,9 +14,9 @@ import {
   clampPermissionDialogTimeoutSeconds,
 } from '../../../utils/permissionDialogTimeout';
 import {
-  DEFAULT_STREAM_STALL_TIMEOUT_SECONDS,
-  clampStreamStallTimeoutSeconds,
-} from '../../../utils/streamStallTimeout';
+  DEFAULT_HISTORY_LOAD_TIMEOUT_SECONDS,
+  clampHistoryLoadTimeoutSeconds,
+} from '../../../utils/historyLoadTimeout';
 import {
   getSkipNewSessionConfirm,
   SKIP_NEW_SESSION_CONFIRM_EVENT,
@@ -25,12 +28,17 @@ import {
   setDetailedOutputEnabled,
   type DetailedOutputEnabledChangedDetail,
 } from '../../../utils/detailedOutputPreference';
+import { bashGroupCollapsePreference } from '../../../utils/bashGroupCollapsePreference';
+import { editGroupCollapsePreference } from '../../../utils/editGroupCollapsePreference';
+import { codexRequiresManualFileReview } from '../../../hooks/modelProviderStateHelpers';
 
 const sendToJava = (message: string) => {
   if (window.sendToJava) {
     window.sendToJava(message);
   }
 };
+
+export type CodexSandboxModeOption = 'read-only' | 'workspace-write' | 'danger-full-access';
 
 export interface UseSettingsBasicActionsProps {
   streamingEnabledProp?: boolean;
@@ -41,8 +49,22 @@ export interface UseSettingsBasicActionsProps {
   onAutoOpenFileEnabledChangeProp?: (enabled: boolean) => void;
   permissionDialogTimeoutSecondsProp?: number;
   onPermissionDialogTimeoutChangeProp?: (seconds: number) => void;
-  streamStallTimeoutSecondsProp?: number;
-  onStreamStallTimeoutChangeProp?: (seconds: number) => void;
+  /** Active Codex permission mode (e.g. 'default' for Suggest Mode). */
+  codexPermissionModeProp?: string;
+  /**
+   * Live Codex access scope owned by the chat state. The chat sends this value
+   * with every turn, so it is the only truthful source for the panel — the
+   * Java-side legacy `codexSandboxMode` record is never consulted at runtime.
+   */
+  codexSandboxSelectionProp?: CodexSandboxModeOption;
+  /** Provenance of the current scope: 'user' | 'native' | 'migrated' | 'default'. */
+  codexSandboxSourceProp?: string;
+  /** Sandbox the app-server last confirmed; null means "not confirmed yet". */
+  codexSandboxEffectiveProp?: CodexSandboxModeOption | null;
+  /** Writes the choice back into the chat state so the next turn keeps it. */
+  onCodexSandboxSelectionChangeProp?: (mode: CodexSandboxModeOption) => void;
+  /** Current chat CLI — prompt enhancer auto mode follows this when available. */
+  currentProvider?: string;
 }
 
 export interface UseSettingsBasicActionsReturn {
@@ -54,6 +76,8 @@ export interface UseSettingsBasicActionsReturn {
   minNodeVersion: number;
   savingNodePath: boolean;
   claudeCliPath: string;
+  claudeConfigDir: string;
+  savingClaudeConfigDir: boolean;
   savingClaudeCliPath: boolean;
   workingDirectory: string;
   savingWorkingDirectory: boolean;
@@ -69,13 +93,24 @@ export interface UseSettingsBasicActionsReturn {
   /** Streaming enabled state (prefers prop over local state) */
   streamingEnabled: boolean;
   localStreamingEnabled: boolean;
-  codexSandboxMode: 'workspace-write' | 'danger-full-access';
+  codexSandboxMode: CodexSandboxModeOption;
+  codexSandboxSource: string;
+  /** The scope the next turn will send (same source of truth as the radio). */
+  codexSandboxDesired: CodexSandboxModeOption;
+  /** Last confirmed sandbox, or null when the runtime has not reported one. */
+  codexSandboxEffective: CodexSandboxModeOption | null;
+  /** Whether Suggest Mode currently enforces read-only manual file review. */
+  codexSuggestModeEnforced: boolean;
+  codexSandboxConflict: boolean;
   /** Send shortcut state (prefers prop over local state) */
   sendShortcut: 'enter' | 'cmdEnter';
   localSendShortcut: 'enter' | 'cmdEnter';
   /** Auto open file state (prefers prop over local state) */
   autoOpenFileEnabled: boolean;
   localAutoOpenFileEnabled: boolean;
+  /** Application-level startup history loading preference. */
+  loadHistoryOnStartup: boolean;
+  historyLoadTimeoutSeconds: number;
   commitPrompt: string;
   savingCommitPrompt: boolean;
   projectCommitPrompt: string;
@@ -85,26 +120,31 @@ export interface UseSettingsBasicActionsReturn {
   selectedSound: string;
   customSoundPath: string;
   diffExpandedByDefault: boolean;
+  bashGroupCollapsedByDefault: boolean;
+  handleBashGroupCollapsedByDefaultChange: (collapsed: boolean) => void;
+  editGroupCollapsedByDefault: boolean;
+  handleEditGroupCollapsedByDefaultChange: (collapsed: boolean) => void;
   historyCompletionEnabled: boolean;
   /** Whether to skip the "create new session with existing messages" confirm dialog. */
   skipNewSessionConfirm: boolean;
   commitGenerationEnabled: boolean;
   aiTitleGenerationEnabled: boolean;
+  sessionGitRepositoryMatchingEnabled: boolean;
   statusBarWidgetEnabled: boolean;
-  enableDebugLog: boolean;
   taskCompletionNotificationEnabled: boolean;
   askUserQuestionNotificationEnabled: boolean;
   detailedOutputEnabled: boolean;
-  permissionDialogTimeoutSeconds: number;
-  streamStallTimeoutSeconds: number;
+  systemNotificationOnlyWhenUnfocused: boolean;
+  askUserQuestionSoundNotificationEnabled: boolean;
   commitAiConfig: CommitAiConfig;
   promptEnhancerConfig: PromptEnhancerConfig;
 
   // =========================================================================
   // Handler functions (public API for components)
   // =========================================================================
-  handleSaveNodePath: (pathOverride?: string) => void;
+  handleSaveNodePath: () => void;
   handleSaveClaudeCliPath: () => void;
+  handleSaveClaudeConfigDir: () => void;
   handleSaveWorkingDirectory: () => void;
   handleUiFontSelectionChange: (selection: string) => void;
   handleSaveUiFontCustomPath: (path: string) => void;
@@ -113,9 +153,11 @@ export interface UseSettingsBasicActionsReturn {
   handleSaveCodeFontCustomPath: (path: string) => void;
   handleBrowseCodeFontFile: () => void;
   handleStreamingEnabledChange: (enabled: boolean) => void;
-  handleCodexSandboxModeChange: (mode: 'workspace-write' | 'danger-full-access') => void;
+  handleCodexSandboxModeChange: (mode: 'read-only' | 'workspace-write' | 'danger-full-access') => void;
   handleSendShortcutChange: (shortcut: 'enter' | 'cmdEnter') => void;
   handleAutoOpenFileEnabledChange: (enabled: boolean) => void;
+  handleLoadHistoryOnStartupChange: (enabled: boolean) => void;
+  handleHistoryLoadTimeoutChange: (seconds: number) => void;
   handleSoundNotificationEnabledChange: (enabled: boolean) => void;
   handleSoundOnlyWhenUnfocusedChange: (enabled: boolean) => void;
   handleSelectedSoundChange: (soundId: string) => void;
@@ -127,13 +169,15 @@ export interface UseSettingsBasicActionsReturn {
   handleSaveProjectCommitPrompt: () => void;
   handleCommitGenerationEnabledChange: (enabled: boolean) => void;
   handleAiTitleGenerationEnabledChange: (enabled: boolean) => void;
+  handleSessionGitRepositoryMatchingEnabledChange: (enabled: boolean) => void;
   handleStatusBarWidgetEnabledChange: (enabled: boolean) => void;
-  handleEnableDebugLogChange: (enabled: boolean) => void;
   handleTaskCompletionNotificationEnabledChange: (enabled: boolean) => void;
   handleAskUserQuestionNotificationEnabledChange: (enabled: boolean) => void;
   handleDetailedOutputEnabledChange: (enabled: boolean) => void;
+  handleSystemNotificationOnlyWhenUnfocusedChange: (enabled: boolean) => void;
+  handleAskUserQuestionSoundNotificationEnabledChange: (enabled: boolean) => void;
+  permissionDialogTimeoutSeconds: number;
   handlePermissionDialogTimeoutChange: (seconds: number) => void;
-  handleStreamStallTimeoutChange: (seconds: number) => void;
   handleCommitAiProviderChange: (provider: CommitAiProvider) => void;
   handleCommitAiModelChange: (model: string) => void;
   handleCommitAiResetToDefault: () => void;
@@ -150,6 +194,8 @@ export interface UseSettingsBasicActionsReturn {
   /** @internal */ setMinNodeVersion: (version: number) => void;
   /** @internal */ setSavingNodePath: (saving: boolean) => void;
   /** @internal */ setClaudeCliPath: (path: string) => void;
+  /** @internal */ setClaudeConfigDir: (path: string) => void;
+  /** @internal */ setSavingClaudeConfigDir: (saving: boolean) => void;
   /** @internal */ setSavingClaudeCliPath: (saving: boolean) => void;
   /** @internal */ setWorkingDirectory: (dir: string) => void;
   /** @internal */ setSavingWorkingDirectory: (saving: boolean) => void;
@@ -165,9 +211,12 @@ export interface UseSettingsBasicActionsReturn {
   /** @internal */ setUiFontConfig: (config: UiFontConfig | undefined) => void;
   /** @internal */ setCodeFontConfig: (config: CodeFontConfig | undefined) => void;
   /** @internal */ setLocalStreamingEnabled: (enabled: boolean) => void;
-  /** @internal */ setCodexSandboxMode: (mode: 'workspace-write' | 'danger-full-access') => void;
+  /** @internal */ setCodexSandboxMode: (mode: 'read-only' | 'workspace-write' | 'danger-full-access') => void;
+  /** @internal */ setCodexSandboxSource: (source: string) => void;
   /** @internal */ setLocalSendShortcut: (shortcut: 'enter' | 'cmdEnter') => void;
   /** @internal */ setLocalAutoOpenFileEnabled: (enabled: boolean) => void;
+  /** @internal */ setLoadHistoryOnStartup: (enabled: boolean) => void;
+  /** @internal */ setHistoryLoadTimeoutSeconds: (seconds: number) => void;
   /** @internal */ setCommitPrompt: (prompt: string) => void;
   /** @internal */ setSavingCommitPrompt: (saving: boolean) => void;
   /** @internal */ setProjectCommitPrompt: (prompt: string) => void;
@@ -181,10 +230,12 @@ export interface UseSettingsBasicActionsReturn {
   /** @internal */ setSkipNewSessionConfirm: (enabled: boolean) => void;
   /** @internal */ setCommitGenerationEnabled: (enabled: boolean) => void;
   /** @internal */ setAiTitleGenerationEnabled: (enabled: boolean) => void;
+  /** @internal */ setSessionGitRepositoryMatchingEnabled: (enabled: boolean) => void;
   /** @internal */ setStatusBarWidgetEnabled: (enabled: boolean) => void;
-  /** @internal */ setEnableDebugLog: (enabled: boolean) => void;
   /** @internal */ setTaskCompletionNotificationEnabled: (enabled: boolean) => void;
   /** @internal */ setAskUserQuestionNotificationEnabled: (enabled: boolean) => void;
+  /** @internal */ setSystemNotificationOnlyWhenUnfocused: (enabled: boolean) => void;
+  /** @internal */ setAskUserQuestionSoundNotificationEnabled: (enabled: boolean) => void;
   /** @internal */ setCommitAiConfig: (config: CommitAiConfig) => void;
   /** @internal */ setPromptEnhancerConfig: (config: PromptEnhancerConfig) => void;
 }
@@ -198,18 +249,24 @@ export function useSettingsBasicActions({
   onAutoOpenFileEnabledChangeProp,
   permissionDialogTimeoutSecondsProp,
   onPermissionDialogTimeoutChangeProp,
-  streamStallTimeoutSecondsProp,
-  onStreamStallTimeoutChangeProp,
+  codexPermissionModeProp,
+  codexSandboxSelectionProp,
+  codexSandboxSourceProp,
+  codexSandboxEffectiveProp,
+  onCodexSandboxSelectionChangeProp,
+  currentProvider,
 }: UseSettingsBasicActionsProps): UseSettingsBasicActionsReturn {
   // Node.js path
   const [nodePath, setNodePath] = useState('');
   const [nodeVersion, setNodeVersion] = useState<string | null>(null);
-  const [minNodeVersion, setMinNodeVersion] = useState(20);
+  const [minNodeVersion, setMinNodeVersion] = useState(18);
   const [savingNodePath, setSavingNodePath] = useState(false);
 
   // Custom Claude CLI path (overrides bundled SDK when set)
   const [claudeCliPath, setClaudeCliPath] = useState('');
   const [savingClaudeCliPath, setSavingClaudeCliPath] = useState(false);
+  const [claudeConfigDir, setClaudeConfigDir] = useState('');
+  const [savingClaudeConfigDir, setSavingClaudeConfigDir] = useState(false);
 
   // Working directory configuration
   const [workingDirectory, setWorkingDirectory] = useState('');
@@ -231,9 +288,20 @@ export function useSettingsBasicActions({
   const [localStreamingEnabled, setLocalStreamingEnabled] = useState<boolean>(false);
   const streamingEnabled = streamingEnabledProp ?? localStreamingEnabled;
 
-  const [codexSandboxMode, setCodexSandboxMode] = useState<'workspace-write' | 'danger-full-access'>(
-    'workspace-write'
-  );
+  // Codex access scope - prefer the chat-owned props (the value every turn
+  // actually sends), fall back to the Java legacy record only when no chat
+  // state was handed in. `effective` stays null until the runtime confirms a
+  // policy: showing the requested value there was the reported lie.
+  const [codexSandboxMode, setCodexSandboxMode] = useState<CodexSandboxModeOption>('workspace-write');
+  const [codexSandboxSource, setCodexSandboxSource] = useState('default');
+  const hasChatSandbox = codexSandboxSelectionProp !== undefined;
+  const effectiveCodexSandboxMode = hasChatSandbox ? codexSandboxSelectionProp : codexSandboxMode;
+  const effectiveCodexSandboxSource = hasChatSandbox ? (codexSandboxSourceProp ?? 'default') : codexSandboxSource;
+  const codexSuggestModeEnforced = codexRequiresManualFileReview(codexPermissionModeProp);
+  const codexSandboxDesired: CodexSandboxModeOption = codexSuggestModeEnforced ? 'read-only' : effectiveCodexSandboxMode;
+  // `effective` is only ever the runtime-confirmed policy: null until the
+  // app-server reports one. Showing the requested value here was the reported lie.
+  const codexSandboxEffective = hasChatSandbox ? (codexSandboxEffectiveProp ?? null) : null;
 
   // Send shortcut configuration - prefer props, fallback to local state
   const [localSendShortcut, setLocalSendShortcut] = useState<'enter' | 'cmdEnter'>('enter');
@@ -242,6 +310,12 @@ export function useSettingsBasicActions({
   // Auto open file configuration - prefer props, fallback to local state
   const [localAutoOpenFileEnabled, setLocalAutoOpenFileEnabled] = useState<boolean>(false);
   const autoOpenFileEnabled = autoOpenFileEnabledProp ?? localAutoOpenFileEnabled;
+
+  // Application-level startup history loading configuration.
+  const [loadHistoryOnStartup, setLoadHistoryOnStartup] = useState<boolean>(true);
+  const [historyLoadTimeoutSeconds, setHistoryLoadTimeoutSeconds] = useState(
+    DEFAULT_HISTORY_LOAD_TIMEOUT_SECONDS,
+  );
 
   // Commit AI prompt configuration
   const [commitPrompt, setCommitPrompt] = useState('');
@@ -265,6 +339,16 @@ export function useSettingsBasicActions({
       return false;
     }
   });
+
+  // Independent batch command and file edit display preferences (localStorage-only).
+  const bashGroupCollapsedByDefault = useSyncExternalStore(
+    bashGroupCollapsePreference.subscribe,
+    bashGroupCollapsePreference.get,
+  );
+  const editGroupCollapsedByDefault = useSyncExternalStore(
+    editGroupCollapsePreference.subscribe,
+    editGroupCollapsePreference.get,
+  );
 
   // History completion toggle configuration
   const [historyCompletionEnabled, setHistoryCompletionEnabled] = useState<boolean>(() => {
@@ -296,16 +380,17 @@ export function useSettingsBasicActions({
   const [aiTitleGenerationEnabled, setAiTitleGenerationEnabled] = useState<boolean>(true);
 
   // Status bar widget toggle (default: true)
-  const [statusBarWidgetEnabled, setStatusBarWidgetEnabled] = useState<boolean>(true);
+  const [sessionGitRepositoryMatchingEnabled, setSessionGitRepositoryMatchingEnabled] = useState<boolean>(false);
 
-  // Debug log toggle (default: false — quiet by default)
-  const [enableDebugLog, setEnableDebugLog] = useState<boolean>(false);
+  const [statusBarWidgetEnabled, setStatusBarWidgetEnabled] = useState<boolean>(true);
 
   // Task completion notification toggle (default: false, opt-in feature)
   const [taskCompletionNotificationEnabled, setTaskCompletionNotificationEnabled] = useState<boolean>(false);
 
   // AskUserQuestion reminder notification toggle (default: false, opt-in feature)
   const [askUserQuestionNotificationEnabled, setAskUserQuestionNotificationEnabled] = useState<boolean>(false);
+  const [systemNotificationOnlyWhenUnfocused, setSystemNotificationOnlyWhenUnfocused] = useState<boolean>(false);
+  const [askUserQuestionSoundNotificationEnabled, setAskUserQuestionSoundNotificationEnabled] = useState<boolean>(false);
 
   // Detailed message footer output (localStorage-only, default: false to preserve original footer style)
   const [detailedOutputEnabled, setDetailedOutputEnabledState] = useState<boolean>(() =>
@@ -330,10 +415,6 @@ export function useSettingsBasicActions({
   const permissionDialogTimeoutSeconds =
     permissionDialogTimeoutSecondsProp ?? DEFAULT_PERMISSION_DIALOG_TIMEOUT_SECONDS;
 
-  // Stream stall timeout — also owned by App.tsx for the live chat watchdog.
-  const streamStallTimeoutSeconds =
-    streamStallTimeoutSecondsProp ?? DEFAULT_STREAM_STALL_TIMEOUT_SECONDS;
-
   const [commitAiConfig, setCommitAiConfig] = useState<CommitAiConfig>(
     DEFAULT_COMMIT_AI_CONFIG
   );
@@ -352,13 +433,9 @@ export function useSettingsBasicActions({
     } catch { /* ignore storage errors */ }
   }, [diffExpandedByDefault]);
 
-  const handleSaveNodePath = useCallback((pathOverride?: string) => {
+  const handleSaveNodePath = useCallback(() => {
     setSavingNodePath(true);
-    const nextPath = (pathOverride ?? nodePath ?? '').trim();
-    if (pathOverride !== undefined) {
-      setNodePath(nextPath);
-    }
-    const payload = { path: nextPath };
+    const payload = { path: (nodePath || '').trim() };
     sendToJava(`set_node_path:${JSON.stringify(payload)}`);
   }, [nodePath]);
 
@@ -367,6 +444,12 @@ export function useSettingsBasicActions({
     const payload = { path: (claudeCliPath || '').trim() };
     sendToJava(`set_claude_cli_path:${JSON.stringify(payload)}`);
   }, [claudeCliPath]);
+
+  const handleSaveClaudeConfigDir = useCallback(() => {
+    setSavingClaudeConfigDir(true);
+    const payload = { path: (claudeConfigDir || '').trim() };
+    sendToJava(`set_claude_config_dir:${JSON.stringify(payload)}`);
+  }, [claudeConfigDir]);
 
   const handleSaveWorkingDirectory = useCallback(() => {
     setSavingWorkingDirectory(true);
@@ -437,11 +520,18 @@ export function useSettingsBasicActions({
     }
   }, [onStreamingEnabledChangeProp]);
 
-  const handleCodexSandboxModeChange = useCallback((mode: 'workspace-write' | 'danger-full-access') => {
+  const handleCodexSandboxModeChange = useCallback((mode: CodexSandboxModeOption) => {
     setCodexSandboxMode(mode);
+    setCodexSandboxSource('user');
+    // The chat state is what every turn sends; without this the next message
+    // would overwrite the new scope with the stale one.
+    onCodexSandboxSelectionChangeProp?.(mode);
     const payload = { sandboxMode: mode };
     sendToJava(`set_codex_sandbox_mode:${JSON.stringify(payload)}`);
-  }, []);
+    // New Codex handlers receive provenance and validate the independent
+    // access range; the legacy message above remains for older hosts.
+    sendToJava(`set_codex_sandbox_selection:${JSON.stringify({ selection: mode, source: 'user' })}`);
+  }, [onCodexSandboxSelectionChangeProp]);
 
   // Send shortcut change handler
   const handleSendShortcutChange = useCallback((shortcut: 'enter' | 'cmdEnter') => {
@@ -468,6 +558,17 @@ export function useSettingsBasicActions({
       sendToJava(`set_auto_open_file_enabled:${JSON.stringify(payload)}`);
     }
   }, [onAutoOpenFileEnabledChangeProp]);
+
+  const handleLoadHistoryOnStartupChange = useCallback((enabled: boolean) => {
+    setLoadHistoryOnStartup(enabled);
+    sendToJava(`set_load_history_on_startup:${JSON.stringify({ loadHistoryOnStartup: enabled })}`);
+  }, []);
+
+  const handleHistoryLoadTimeoutChange = useCallback((seconds: number) => {
+    const bounded = clampHistoryLoadTimeoutSeconds(seconds);
+    setHistoryLoadTimeoutSeconds(bounded);
+    sendToJava(`set_history_load_timeout:${JSON.stringify({ historyLoadTimeoutSeconds: bounded })}`);
+  }, []);
 
   // Sound notification toggle change handler
   const handleSoundNotificationEnabledChange = useCallback((enabled: boolean) => {
@@ -526,18 +627,16 @@ export function useSettingsBasicActions({
     sendToJava(`set_ai_title_generation_enabled:${JSON.stringify(payload)}`);
   }, []);
 
+  const handleSessionGitRepositoryMatchingEnabledChange = useCallback((enabled: boolean) => {
+    setSessionGitRepositoryMatchingEnabled(enabled);
+    sendToJava(`set_session_git_repository_matching_enabled:${JSON.stringify({ sessionGitRepositoryMatchingEnabled: enabled })}`);
+  }, []);
+
   // Status bar widget toggle change handler
   const handleStatusBarWidgetEnabledChange = useCallback((enabled: boolean) => {
     setStatusBarWidgetEnabled(enabled);
     const payload = { statusBarWidgetEnabled: enabled };
     sendToJava(`set_status_bar_widget_enabled:${JSON.stringify(payload)}`);
-  }, []);
-
-  // Debug log toggle change handler
-  const handleEnableDebugLogChange = useCallback((enabled: boolean) => {
-    setEnableDebugLog(enabled);
-    const payload = { enableDebugLog: enabled };
-    sendToJava(`set_enable_debug_log:${JSON.stringify(payload)}`);
   }, []);
 
   // Task completion notification toggle change handler
@@ -559,6 +658,18 @@ export function useSettingsBasicActions({
     setDetailedOutputEnabled(enabled);
   }, []);
 
+  const handleSystemNotificationOnlyWhenUnfocusedChange = useCallback((enabled: boolean) => {
+    setSystemNotificationOnlyWhenUnfocused(enabled);
+    const payload = { systemNotificationOnlyWhenUnfocused: enabled };
+    sendToJava(`set_system_notification_only_when_unfocused:${JSON.stringify(payload)}`);
+  }, []);
+
+  const handleAskUserQuestionSoundNotificationEnabledChange = useCallback((enabled: boolean) => {
+    setAskUserQuestionSoundNotificationEnabled(enabled);
+    const payload = { askUserQuestionSoundNotificationEnabled: enabled };
+    sendToJava(`set_ask_user_question_sound_notification_enabled:${JSON.stringify(payload)}`);
+  }, []);
+
   // Permission dialog timeout change handler
   const handlePermissionDialogTimeoutChange = useCallback((seconds: number) => {
     const clamped = clampPermissionDialogTimeoutSeconds(seconds);
@@ -567,17 +678,6 @@ export function useSettingsBasicActions({
     const payload = { permissionDialogTimeoutSeconds: clamped };
     sendToJava(`set_permission_dialog_timeout:${JSON.stringify(payload)}`);
   }, [onPermissionDialogTimeoutChangeProp]);
-
-  const handleStreamStallTimeoutChange = useCallback((seconds: number) => {
-    const clamped = clampStreamStallTimeoutSeconds(seconds);
-    onStreamStallTimeoutChangeProp?.(clamped);
-    // Keep the streaming watchdog in sync immediately (no wait for round-trip).
-    if (typeof window !== 'undefined') {
-      window.__streamStallTimeoutSeconds = clamped;
-    }
-    const payload = { streamStallTimeoutSeconds: clamped };
-    sendToJava(`set_stream_stall_timeout:${JSON.stringify(payload)}`);
-  }, [onStreamStallTimeoutChangeProp]);
 
   const handleCommitAiProviderChange = useCallback((provider: CommitAiProvider) => {
     const providerAvailable = commitAiConfig.availability[provider];
@@ -611,22 +711,23 @@ export function useSettingsBasicActions({
   }, [commitAiConfig]);
 
   const handleCommitAiResetToDefault = useCallback(() => {
+    // Auto mode follows the current chat provider when that CLI is available.
+    const autoProvider = pickAutoAiFeatureProvider(
+      commitAiConfig.availability,
+      currentProvider,
+    );
     const nextConfig: CommitAiConfig = {
       ...commitAiConfig,
       provider: null,
-      effectiveProvider: commitAiConfig.availability.codex
-        ? 'codex'
-        : (commitAiConfig.availability.claude ? 'claude' : null),
-      resolutionSource: commitAiConfig.availability.codex || commitAiConfig.availability.claude
-        ? 'auto'
-        : 'unavailable',
+      effectiveProvider: autoProvider,
+      resolutionSource: autoProvider ? 'auto' : 'unavailable',
     };
     setCommitAiConfig(nextConfig);
     sendToJava(`set_commit_ai_config:${JSON.stringify({
       provider: null,
       models: nextConfig.models,
     })}`);
-  }, [commitAiConfig]);
+  }, [commitAiConfig, currentProvider]);
 
   const handlePromptEnhancerProviderChange = useCallback((provider: PromptEnhancerProvider) => {
     const providerAvailable = promptEnhancerConfig.availability[provider];
@@ -660,22 +761,89 @@ export function useSettingsBasicActions({
   }, [promptEnhancerConfig]);
 
   const handlePromptEnhancerResetToDefault = useCallback(() => {
+    // Auto mode follows the current chat provider when that CLI is available.
+    const autoProvider = pickAutoAiFeatureProvider(
+      promptEnhancerConfig.availability,
+      currentProvider,
+    );
     const nextConfig: PromptEnhancerConfig = {
       ...promptEnhancerConfig,
       provider: null,
-      effectiveProvider: promptEnhancerConfig.availability.codex
-        ? 'codex'
-        : (promptEnhancerConfig.availability.claude ? 'claude' : null),
-      resolutionSource: promptEnhancerConfig.availability.codex || promptEnhancerConfig.availability.claude
-        ? 'auto'
-        : 'unavailable',
+      effectiveProvider: autoProvider,
+      resolutionSource: autoProvider ? 'auto' : 'unavailable',
     };
     setPromptEnhancerConfig(nextConfig);
     sendToJava(`set_prompt_enhancer_config:${JSON.stringify({
       provider: null,
       models: nextConfig.models,
     })}`);
-  }, [promptEnhancerConfig]);
+  }, [promptEnhancerConfig, currentProvider]);
+
+  // Keep auto-mode effectiveProvider in sync when the chat CLI changes.
+  useEffect(() => {
+    if (promptEnhancerConfig.provider !== null) {
+      return;
+    }
+    const nextEffective = pickAutoAiFeatureProvider(
+      promptEnhancerConfig.availability,
+      currentProvider,
+    );
+    if (nextEffective === promptEnhancerConfig.effectiveProvider) {
+      return;
+    }
+    setPromptEnhancerConfig((prev) => {
+      if (prev.provider !== null) {
+        return prev;
+      }
+      const resolved = pickAutoAiFeatureProvider(prev.availability, currentProvider);
+      if (resolved === prev.effectiveProvider) {
+        return prev;
+      }
+      return {
+        ...prev,
+        effectiveProvider: resolved,
+        resolutionSource: resolved ? 'auto' : 'unavailable',
+      };
+    });
+  }, [
+    currentProvider,
+    promptEnhancerConfig.provider,
+    promptEnhancerConfig.availability,
+    promptEnhancerConfig.effectiveProvider,
+  ]);
+
+  // Keep commit AI auto-mode effectiveProvider in sync when the chat CLI changes.
+  useEffect(() => {
+    if (commitAiConfig.provider !== null) {
+      return;
+    }
+    const nextEffective = pickAutoAiFeatureProvider(
+      commitAiConfig.availability,
+      currentProvider,
+    );
+    if (nextEffective === commitAiConfig.effectiveProvider) {
+      return;
+    }
+    setCommitAiConfig((prev) => {
+      if (prev.provider !== null) {
+        return prev;
+      }
+      const resolved = pickAutoAiFeatureProvider(prev.availability, currentProvider);
+      if (resolved === prev.effectiveProvider) {
+        return prev;
+      }
+      return {
+        ...prev,
+        effectiveProvider: resolved,
+        resolutionSource: resolved ? 'auto' : 'unavailable',
+      };
+    });
+  }, [
+    currentProvider,
+    commitAiConfig.provider,
+    commitAiConfig.availability,
+    commitAiConfig.effectiveProvider,
+  ]);
 
   // Commit AI prompt save handler
   const handleSaveCommitPrompt = useCallback(() => {
@@ -704,6 +872,10 @@ export function useSettingsBasicActions({
     setClaudeCliPath,
     savingClaudeCliPath,
     setSavingClaudeCliPath,
+    claudeConfigDir,
+    setClaudeConfigDir,
+    savingClaudeConfigDir,
+    setSavingClaudeConfigDir,
     workingDirectory,
     setWorkingDirectory,
     savingWorkingDirectory,
@@ -717,14 +889,24 @@ export function useSettingsBasicActions({
     localStreamingEnabled,
     setLocalStreamingEnabled,
     streamingEnabled,
-    codexSandboxMode,
+    codexSandboxMode: effectiveCodexSandboxMode,
     setCodexSandboxMode,
+    codexSandboxSource: effectiveCodexSandboxSource,
+    setCodexSandboxSource,
+    codexSandboxDesired,
+    codexSandboxEffective,
+    codexSuggestModeEnforced,
+    codexSandboxConflict: false,
     localSendShortcut,
     setLocalSendShortcut,
     sendShortcut,
     localAutoOpenFileEnabled,
     setLocalAutoOpenFileEnabled,
     autoOpenFileEnabled,
+    loadHistoryOnStartup,
+    setLoadHistoryOnStartup,
+    historyLoadTimeoutSeconds,
+    setHistoryLoadTimeoutSeconds,
     commitPrompt,
     setCommitPrompt,
     savingCommitPrompt,
@@ -739,12 +921,17 @@ export function useSettingsBasicActions({
     setCustomSoundPath,
     diffExpandedByDefault,
     setDiffExpandedByDefault,
+    bashGroupCollapsedByDefault,
+    handleBashGroupCollapsedByDefaultChange: bashGroupCollapsePreference.set,
+    editGroupCollapsedByDefault,
+    handleEditGroupCollapsedByDefaultChange: editGroupCollapsePreference.set,
     historyCompletionEnabled,
     setHistoryCompletionEnabled,
     skipNewSessionConfirm,
     setSkipNewSessionConfirm,
     handleSaveNodePath,
     handleSaveClaudeCliPath,
+    handleSaveClaudeConfigDir,
     handleSaveWorkingDirectory,
     handleUiFontSelectionChange,
     handleSaveUiFontCustomPath,
@@ -756,6 +943,8 @@ export function useSettingsBasicActions({
     handleCodexSandboxModeChange,
     handleSendShortcutChange,
     handleAutoOpenFileEnabledChange,
+    handleLoadHistoryOnStartupChange,
+    handleHistoryLoadTimeoutChange,
     handleSoundNotificationEnabledChange,
     handleSoundOnlyWhenUnfocusedChange,
     handleSelectedSoundChange,
@@ -775,12 +964,12 @@ export function useSettingsBasicActions({
     aiTitleGenerationEnabled,
     setAiTitleGenerationEnabled,
     handleAiTitleGenerationEnabledChange,
+    sessionGitRepositoryMatchingEnabled,
+    setSessionGitRepositoryMatchingEnabled,
+    handleSessionGitRepositoryMatchingEnabledChange,
     statusBarWidgetEnabled,
     setStatusBarWidgetEnabled,
     handleStatusBarWidgetEnabledChange,
-    enableDebugLog,
-    setEnableDebugLog,
-    handleEnableDebugLogChange,
     taskCompletionNotificationEnabled,
     setTaskCompletionNotificationEnabled,
     handleTaskCompletionNotificationEnabledChange,
@@ -789,10 +978,14 @@ export function useSettingsBasicActions({
     handleAskUserQuestionNotificationEnabledChange,
     detailedOutputEnabled,
     handleDetailedOutputEnabledChange,
+    systemNotificationOnlyWhenUnfocused,
+    setSystemNotificationOnlyWhenUnfocused,
+    handleSystemNotificationOnlyWhenUnfocusedChange,
+    askUserQuestionSoundNotificationEnabled,
+    setAskUserQuestionSoundNotificationEnabled,
+    handleAskUserQuestionSoundNotificationEnabledChange,
     permissionDialogTimeoutSeconds,
     handlePermissionDialogTimeoutChange,
-    streamStallTimeoutSeconds,
-    handleStreamStallTimeoutChange,
     commitAiConfig,
     setCommitAiConfig,
     handleCommitAiProviderChange,

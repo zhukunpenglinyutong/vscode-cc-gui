@@ -8,7 +8,6 @@
  * Centralizes prompt management for easier maintenance and modification.
  */
 import { getWindowsPathConstraint } from '../utils/prompt-utils.js';
-import { buildContextAppend } from './context-append.js';
 
 const PROMPT_VALUE_MAX_LEN = 256;
 
@@ -29,6 +28,42 @@ function sanitizePromptValue(value) {
     str = str.slice(0, PROMPT_VALUE_MAX_LEN) + '...';
   }
   return str;
+}
+
+/** Compact per-turn facts; durable role/OS instructions stay in the system prompt. */
+function buildTurnIDEContextPrompt(openedFiles) {
+  if (!openedFiles || typeof openedFiles !== 'object') return '';
+  const { active, selection, others, isWorkspace, workspaceRoot, subprojects, modules, activeSubproject } = openedFiles;
+  const lines = [];
+  if (typeof active === 'string' && active.trim()) lines.push(`Active file: ${sanitizePromptValue(active)}`);
+  if (typeof selection?.selectedText === 'string' && selection.selectedText) {
+    const text = selection.selectedText;
+    // Selected source can itself contain Markdown fences. Preserve it exactly.
+    const longestFence = (text.match(/`+/g) || []).reduce((longest, run) => Math.max(longest, run.length), 2);
+    const fence = '`'.repeat(longestFence + 1);
+    lines.push(`Selection, lines ${sanitizePromptValue(selection.startLine) || '?'}-${sanitizePromptValue(selection.endLine) || '?'}:`,
+      fence, text, fence);
+  }
+  if (typeof openedFiles.vscodeContext === 'string' && openedFiles.vscodeContext) lines.push(openedFiles.vscodeContext);
+  const otherPaths = Array.isArray(others) ? others.filter(path => typeof path === 'string' && path.trim()) : [];
+  if (otherPaths.length) lines.push('Other open files:', ...otherPaths.map(path => `- ${sanitizePromptValue(path)}`));
+  if (isWorkspace || workspaceRoot) lines.push(`Workspace${workspaceRoot ? `: ${sanitizePromptValue(workspaceRoot)}` : ': multiple projects'}`);
+  if (Array.isArray(subprojects)) {
+    for (const project of subprojects) {
+      if (!project || typeof project !== 'object') continue;
+      lines.push(`Subproject: ${sanitizePromptValue(project.name) || 'unknown'}${project.type ? ` (${sanitizePromptValue(project.type)})` : ''}`
+        + `${project.loaded === false ? ' [not loaded]' : ''}${project.path ? `: ${sanitizePromptValue(project.path)}` : ''}`);
+    }
+  }
+  if (activeSubproject) lines.push(`Active subproject: ${sanitizePromptValue(activeSubproject)}`);
+  if (Array.isArray(modules) && modules.length) {
+    const names = modules.map(module => sanitizePromptValue(module?.name)).filter(Boolean);
+    if (names.length) lines.push(`Modules: ${names.join(', ')}`);
+  }
+  return lines.length ? [
+    "The user's explicit request takes priority. Use selected code, then the active file, to resolve ambiguous references; other files are supporting context.",
+    ...lines,
+  ].join('\n') : '';
 }
 
 /**
@@ -59,7 +94,6 @@ function buildIDEContextPrompt(openedFiles, agentPrompt = null) {
 
   if (agentPrompt && typeof agentPrompt === 'string' && agentPrompt.trim() !== '') {
     console.log('[Agent] [OK] buildIDEContextPrompt: Adding agent prompt to system context');
-    console.log('[Agent] [OK] Agent prompt preview:', agentPrompt.length > 100 ? agentPrompt.substring(0, 100) + '...' : agentPrompt);
     prompt += '\n\n## Agent Role and Instructions\n\n';
     prompt += 'You are acting as a specialized agent with the following role and instructions:\n\n';
     prompt += agentPrompt.trim();
@@ -82,10 +116,9 @@ function buildIDEContextPrompt(openedFiles, agentPrompt = null) {
   const hasOthers = Array.isArray(others) && others.length > 0;
   const hasWorkspace = !!isWorkspace;
   const hasModules = Array.isArray(modules) && modules.length > 1;
-  const explicitContext = buildContextAppend(openedFiles, null);
 
   // If there's no valid information, return only the agent prompt (if any)
-  if (!hasActive && !hasOthers && !hasWorkspace && !hasModules && !explicitContext) {
+  if (!hasActive && !hasOthers && !hasWorkspace && !hasModules) {
     return prompt;
   }
 
@@ -203,12 +236,6 @@ function buildIDEContextPrompt(openedFiles, agentPrompt = null) {
 
   // Usage guide
   prompt += '---\n\n';
-  if (explicitContext) {
-    prompt += '## Explicit IDE References\n\n';
-    prompt += explicitContext;
-    prompt += '\n\n---\n\n';
-  }
-
   prompt += '**How to use this context**:\n';
   prompt += '- If the user asks a vague question (e.g., "what does this do?", "is this correct?"), apply it to the PRIMARY FOCUS (selected code or active file)\n';
   prompt += '- If the user mentions "this file", "this code", "here" -> They mean the active file or selected code\n';
@@ -227,6 +254,7 @@ function buildIDEContextPrompt(openedFiles, agentPrompt = null) {
  */
 export {
   buildIDEContextPrompt,
+  buildTurnIDEContextPrompt,
   sanitizePromptValue,
   // Additional prompt building functions can be added here in the future
   // e.g.: buildErrorContextPrompt, buildDebugContextPrompt, etc.

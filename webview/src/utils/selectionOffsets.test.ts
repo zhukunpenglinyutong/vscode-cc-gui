@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach } from 'vitest';
 import { captureRangeOffsets, restoreRangeOffsets } from './selectionOffsets';
 
 describe('selectionOffsets', () => {
@@ -6,12 +6,6 @@ describe('selectionOffsets', () => {
 
   beforeEach(() => {
     container = document.createElement('div');
-    // jsdom's Selection.contains checks require the node to be in the document.
-    document.body.appendChild(container);
-  });
-
-  afterEach(() => {
-    container.remove();
   });
 
   function selectRange(startNode: Text, startOff: number, endNode: Text, endOff: number) {

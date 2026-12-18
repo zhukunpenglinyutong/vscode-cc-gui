@@ -19,6 +19,7 @@ const LOGO_WRAPPER_STYLE: React.CSSProperties = { position: 'relative', display:
 const VERSION_TAG_STYLE: React.CSSProperties = { cursor: 'pointer' };
 
 export interface WelcomeScreenProps {
+  /** Runtime CLI provider (claude / codex / opencode / …); welcome logo follows CLI only */
   currentProvider: string;
   t: TFunction;
   onProviderChange: (provider: string) => void;
@@ -31,13 +32,7 @@ export const WelcomeScreen = memo(function WelcomeScreen({
   onProviderChange,
   onVersionClick,
 }: WelcomeScreenProps): React.ReactElement {
-  const providerLabels: Record<string, string> = {
-    claude: t('providers.claude.label'),
-    codex: t('providers.codex.label'),
-    gemini: t('providers.gemini.label'),
-    opencode: t('providers.opencode.label'),
-    dsh: t('providers.dsh.label'),
-  };
+  const provider = t(`providers.${currentProvider}.label`, { defaultValue: currentProvider });
 
   return (
     <div style={ROOT_STYLE}>
@@ -51,11 +46,11 @@ export const WelcomeScreen = memo(function WelcomeScreen({
           onClick={onVersionClick}
           onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') onVersionClick?.(); }}
         >
-          v{APP_VERSION}
+          {APP_VERSION}
         </span>
       </div>
       <div>
-        <AnimatedText text={t('chat.sendMessage', { provider: providerLabels[currentProvider] ?? currentProvider })} />
+        <AnimatedText text={t('chat.sendMessage', { provider })} />
       </div>
     </div>
   );

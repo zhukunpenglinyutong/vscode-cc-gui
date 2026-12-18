@@ -1,7 +1,70 @@
 {
+  "startupHistory": {
+    "unloaded": "इस बहाल सत्र का इतिहास अभी लोड नहीं हुआ है।",
+    "loading": "सत्र का इतिहास लोड हो रहा है…",
+    "loaded_one": "इतिहास का {{count}} संदेश लोड हुआ।",
+    "loaded_other": "इतिहास के {{count}} संदेश लोड हुए।",
+    "missing": "सहेजा गया इतिहास अब उपलब्ध नहीं है। नया सत्र तैयार है।",
+    "timeout": "इतिहास लोड करने का समय समाप्त हुआ। फिर कोशिश करें चुनें।",
+    "cancelled": "इतिहास लोड करना रद्द हुआ। फिर कोशिश करें चुनें।",
+    "failed": "इतिहास लोड नहीं हुआ। फिर कोशिश करें चुनें।",
+    "superseded": "नई गतिविधि ने इतिहास लोड करना रोक दिया। लोड करने के लिए फिर कोशिश करें चुनें।",
+    "load": "इतिहास लोड करें",
+    "retry": "फिर कोशिश करें",
+    "cancel": "रद्द करें"
+  },
+  "markdownReview": {
+    "legacyContextCard": "Markdown समीक्षा संदर्भ",
+    "contextCard_one": "Markdown समीक्षा · {{count}} आइटम",
+    "contextCard_other": "Markdown समीक्षा · {{count}} आइटम",
+    "contextDetails": "स्रोत स्नैपशॉट और संदर्भ",
+    "settings": {
+      "submitShortcut": {
+        "label": "Markdown टिप्पणी भेजने का शॉर्टकट",
+        "enter": "Enter भेजता है, Ctrl+Enter नई पंक्ति जोड़ता है",
+        "ctrlEnter": "Ctrl+Enter भेजता है, Enter नई पंक्ति जोड़ता है",
+        "hint": "टिप्पणी जोड़ने और सहेजने पर लागू होता है। Shift+Enter हमेशा नई पंक्ति जोड़ता है; macOS पर Command का उपयोग करें। IME पुष्टि भेजती नहीं है।"
+      },
+      "title": "Markdown समीक्षाएँ (वर्तमान प्रोजेक्ट)",
+      "on": "सक्षम",
+      "off": "अक्षम",
+      "error": "समीक्षा प्राथमिकताएँ अपडेट नहीं हो सकीं। सेटिंग्स फिर खोलें और पुनः प्रयास करें।",
+      "enabled": {
+        "label": "Markdown पूर्वावलोकन एनोटेशन सक्षम करें (बीटा)",
+        "hint": "वर्तमान प्रोजेक्ट के मूल Markdown पूर्वावलोकन में समीक्षा नियंत्रण जोड़ता है। अक्षम करने पर ओवरले तुरंत छिप जाता है और मौजूदा टिप्पणियाँ बनी रहती हैं। सक्षम करने के बाद, पहले से खुला पूर्वावलोकन एक बार फिर खोलना होगा ताकि नियंत्रण दिखें।"
+      },
+      "autoAddToChat": {
+        "label": "टिप्पणियाँ वर्तमान चैट ड्राफ़्ट में स्वतः जोड़ें (बीटा)",
+        "hint": "डिफ़ॉल्ट रूप से बंद। टिप्पणी बनाने या संपादित करने पर उसका नवीनतम स्नैपशॉट चयनित CC GUI चैट इनपुट में जुड़ता है। भेजने से पहले ड्राफ़्ट जाँचें। टिप्पणी पूरी करने या हटाने पर उसका स्वतः जोड़ा गया ड्राफ़्ट भी वापस लिया जाता है; मैन्युअल रूप से जोड़ी गई टिप्पणियाँ और उद्धरण बने रहते हैं।"
+      },
+      "autoDeleteAffected": {
+        "label": "ऐसी टिप्पणियाँ स्वतः हटाएँ जिन्हें अब नहीं खोजा जा सकता (बीटा)",
+        "hint": "जब तक उद्धरण का आरंभ या अंत वाला अंश मिल सकता है, संपादन और लाइन ब्रेक केवल टिप्पणी को 'मूल पाठ बदला' के रूप में बनाए रखते हैं; वे उसे नहीं हटाते। टिप्पणी केवल तब हटती है जब कोई भी अंश न मिले। स्वरूपित चयन पूरा स्रोत ब्लॉक कवर कर सकता है। सफ़ाई पूर्णता सिद्ध नहीं करती: एजेंट को अधूरे आइटम बताने होंगे। स्वतः जोड़े गए ड्राफ़्ट हटाई गई टिप्पणी के साथ वापस लिए जाते हैं; मैन्युअल जोड़ और उद्धरण अप्रभावित रहते हैं।"
+      },
+      "persist": {
+        "label": "पुनः आरंभ के बाद टिप्पणियाँ और लंबित स्नैपशॉट रखें (बीटा)",
+        "hint": "डिफ़ॉल्ट रूप से बंद: डेटा केवल तब तक रखा जाता है जब तक यह प्रोजेक्ट खुला है। प्रोजेक्ट वर्कस्पेस में सहेजने के लिए सक्षम करें। अक्षम करने पर अगली IDE सहेजने पर संग्रहित सामग्री हट जाती है और मौजूदा टिप्पणियाँ बनी रहती हैं। चैट संदेश अपने मौजूदा स्टोरेज का उपयोग करते हैं। बंद होने पर प्रोजेक्ट बंद करने या IDE पुनः आरंभ करने से टिप्पणियाँ और न भेजे गए ड्राफ़्ट खो जाते हैं।"
+      },
+      "versionRequired": "Markdown टिप्पणियों के लिए IntelliJ IDEA 2024.3 या नया संस्करण आवश्यक है।"
+    },
+    "count_one": "{{count}} समीक्षा आइटम",
+    "count_other": "{{count}} समीक्षा आइटम",
+    "removeBatch": "ड्राफ़्ट से समीक्षा हटाएँ",
+    "remove": "हटाएँ",
+    "snapshot": "यह ड्राफ़्ट एक स्नैपशॉट है; स्रोत की बाद की टिप्पणियाँ इसे नहीं बदलतीं।",
+    "tooLarge": "यह समीक्षा बहुत बड़ी है। भेजने से पहले कुछ आइटम हटाएँ।",
+    "block": "स्रोत ब्लॉक",
+    "source": "चयनित पाठ",
+    "quote": "उद्धरण",
+    "attached": "स्थान मिल गया",
+    "ambiguous": "कई संभावित स्थान",
+    "orphaned": "मूल पाठ बदल गया"
+  },
   "common": {
     "ready": "तैयार",
     "loading": "लोड हो रहा है",
+    "expand": "विस्तार करें",
+    "collapse": "संक्षिप्त करें",
     "save": "सहेजें",
     "cancel": "रद्द करें",
     "confirm": "पुष्टि करें",
@@ -23,10 +86,7 @@
     "info": "जानकारी",
     "seconds": "से",
     "minutes": "मि",
-    "optional": "Optional",
-    "collapse": "संक्षिप्त करें",
-    "expand": "विस्तार करें",
-    "gotIt": "समझ गया"
+    "optional": "Optional"
   },
   "chat": {
     "sendMessage": "{{provider}} को संदेश भेजें",
@@ -47,8 +107,50 @@
     "currentMode": "वर्तमान मोड: {{mode}}",
     "currentModel": "वर्तमान मॉडल: {{model}}",
     "removeAttachment": "अटैचमेंट हटाएं",
+    "queue": {
+      "sendNow": "अभी भेजें (मौजूदा जवाब रुक जाएगा)",
+      "sendNowLabel": "कतार में संदेश {{position}} अभी भेजें",
+      "edit": "कतार में संदेश संपादित करें",
+      "remove": "कतार से हटाएं",
+      "editLabel": "कतार में संदेश {{position}} संपादित करें",
+      "removeLabel": "कतार से संदेश {{position}} हटाएं",
+      "reorderLabel": "संदेश {{position}} का क्रम बदलें",
+      "reorderHint": "क्रम बदलने के लिए खींचें, या फोकस करके तीर कुंजियों का उपयोग करें",
+      "mergedIntoDraft": "कतार में संदेश वर्तमान ड्राफ्ट में जोड़ दिया गया",
+      "attachmentsNotRestored": "कतार में रखे संदेश के अनुलग्नक पुनर्स्थापित नहीं हो सके",
+      "editBlockedAttachments": "इसके अनुलग्नक यहाँ पुनर्स्थापित नहीं किए जा सकते, संदेश कतार में रहता है",
+      "steerNow": "चालू टर्न में डालें",
+      "steerLabel": "संदेश {{position}} को टर्न में डालें",
+      "steering": "इस टर्न में डाला जा रहा है…",
+      "steered": "इस टर्न में डाल दिया गया",
+      "requeueNow": "कतार में वापस रखें",
+      "requeueConfirm": "यह संदेश पहले ही निष्पादित हो सकता है। इसे कतार में वापस रखने से यह दूसरी बार चल सकता है। जारी रखें?",
+      "steer": "चालू टर्न में डालें",
+      "requeue": "कतार में वापस रखें",
+      "requeueLabel": "संदेश {{position}} को कतार में वापस रखें"
+    },
+    "steer": {
+      "badgeDeferred": "अलग चरण में शुरू हुआ",
+      "badgeUnconfirmed": "भेजा गया, अपुष्ट",
+      "badgeSteered": "इस टर्न में डाल दिया गया",
+      "badgePending": "इस टर्न में डाला जा रहा है…",
+      "undelivered": "भेजा गया संदेश वितरित नहीं हुआ। यह कतार में रहता है ताकि आप इसे फिर से भेज सकें।",
+      "rejected": {
+        "no_active_turn": "इस संदेश को डालने के लिए कोई चालू टर्न नहीं है।",
+        "session_mismatch": "यह संदेश डाले जाने से पहले सत्र बदल गया।",
+        "runtime_closed": "यह संदेश डालने से पहले Claude रनटाइम बंद हो गया।",
+        "unsupported_cli_version": "Claude CLI का यह संस्करण चालू टर्न में संदेश नहीं डाल सकता।",
+        "invalid_steer_id": "डालने का अनुरोध विकृत होने के कारण अस्वीकार हुआ।",
+        "invalid_session": "यह डालने के लिए सत्र तैयार नहीं था।",
+        "attachment_limit": "चालू टर्न में डालने के लिए बहुत अधिक अनुलग्नक (सीमा 10)।",
+        "message_too_large": "यह संदेश चालू टर्न में डालने के लिए बहुत बड़ा है।",
+        "unsupported_provider": "यह प्रदाता चल रहे टर्न में संदेश डालने में सक्षम नहीं है।",
+        "duplicate_steer_id": "यह संदेश पहले ही चल रहे टर्न में डाला जा चुका है, दोबारा न करें।"
+      }
+    },
     "closePreview": "पूर्वावलोकन बंद करें",
     "loadingDropdown": "लोड हो रहा है...",
+    "modelsLoadFailed": "मॉडल लोड करने में विफल। पुनः प्रयास के लिए क्लिक करें",
     "addAttachment": "अटैचमेंट जोड़ें",
     "stopGeneration": "जनरेशन रोकें",
     "generatingResponse": "प्रतिक्रिया उत्पन्न हो रही है",
@@ -64,6 +166,7 @@
     "noAvailableAgents": "कोई उपलब्ध एजेंट नहीं",
     "collapse": "संक्षिप्त करें",
     "expand": "विस्तार करें",
+    "bridgeUnavailable": "ब्रिज अभी उपलब्ध नहीं है",
     "backToTop": "शीर्ष पर वापस",
     "backToBottom": "नीचे वापस",
     "refresh": "रिफ्रेश",
@@ -83,18 +186,39 @@
     "localProject": "स्थानीय",
     "disabled": "अक्षम",
     "sdkNotInstalled": "{{provider}} SDK इंस्टॉल नहीं है। चैट शुरू करने के लिए कृपया SDK इंस्टॉल करें।",
+    "codexUltraCapabilitiesLoading": "Ultra की उपलब्धता जाँची जा रही है। मॉडल लोड होने के बाद फिर से भेजें।",
+    "codexUltraCapabilitiesUnavailable": "Ultra की उपलब्धता की पुष्टि नहीं हो सकी। मॉडल दोबारा लोड करें या दूसरा प्रयास स्तर चुनें।",
+    "sessionTransitionTakingLonger": "सत्र बदलने में अपेक्षा से अधिक समय लग रहा है। आप इसे फिर से खोलने का प्रयास कर सकते हैं; कतार के संदेश रुके हुए हैं।",
+    "sessionTransitionInProgress": "सत्र बदलना पहले से जारी है। कृपया कुछ क्षण प्रतीक्षा करें।",
     "sdkStatusLoading": "Checking SDK status...",
+    "pasteImagePreparing": "पेस्ट की गई छवि तैयार हो रही है...",
+    "sdkStatusUnavailable": "SDK स्थिति की जांच नहीं हो सकी।",
+    "retrySdkStatus": "पुनः प्रयास करें",
     "openSourceBanner": "यह प्रोजेक्ट 100% ओपन सोर्स और मुफ़्त है (नकली प्रोजेक्ट से सावधान रहें)",
+    "openSourceBannerStar": "Star",
+    "openSourceBannerStarAria": "GitHub पर रिपॉजिटरी खोलें और स्टार करें",
     "goInstallSdk": "इंस्टॉल करने जाएं",
     "commandNotImplemented": "`{{command}}` सुविधा अभी तक लागू नहीं की गई है।",
     "clearCommandDescription": "बातचीत इतिहास साफ़ करें और नया सत्र शुरू करें",
     "attachmentFile": "[अटैचमेंट: {{fileName}}]",
     "unknownFile": "Unknown file",
     "attachmentsUploaded": "[अटैचमेंट अपलोड हो गए]",
+    "streamingConnected": "{{provider}} कनेक्ट हो गया, आपके प्रश्न को समझ रहा है",
     "showEarlierMessages": "{{count}} पुराने संदेश दिखाएं",
+    "directory": {
+      "earlier": "पिछली बातचीत लोड करें",
+      "title": "प्रश्न सूची",
+      "search": "प्रश्न खोजें",
+      "return": "चरण {{number}} · नवीनतम संदेशों पर लौटें"
+    },
+    "showEarlierTurns": "पहले के {{count}} संवाद दौर दिखाएं ({{remaining}} लोड किए हुए शेष)",
+    "loadEarlierTurns": "डिस्क से पहले के {{count}} दौर लोड करें ({{total}} में से {{remaining}} शेष)",
+    "loadingEarlierTurns": "पहले के संवाद लोड हो रहे हैं...",
     "totalDuration": "इस जवाब में लगा समय",
     "tokenUsage": "{{input}} इन / {{output}} आउट",
     "tokenUsageDetail": "टर्न कुल — इनपुट {{input}} · कैश लेखन {{cacheWrite}} · कैश पठन {{cacheRead}} · आउटपुट {{output}}",
+    "tokenUsageThinking": "चिंतन {{thinking}}",
+    "cacheHitsWithRatio": " ({{tokens}} कैश हिट, {{ratio}})",
     "search": {
       "ariaLabel": "बातचीत में खोजें",
       "placeholder": "बातचीत में खोजें...",
@@ -108,28 +232,106 @@
       "matchCase": "केस मिलान (Alt+C)",
       "wholeWord": "पूरा शब्द (Alt+W)",
       "regex": "नियमित अभिव्यक्ति (Alt+R)",
-      "invalidRegex": "अमान्य रेगेक्स",
-      "openTooltip": "बातचीत में खोजें (Cmd/Ctrl+F)"
+      "invalidRegex": "अमान्य रेगेक्स"
     },
     "compactSummary": {
+      "receivedTime": "दर्ज समय",
       "summarizedConversation": "सारांशित वार्तालाप",
       "compactSummary": "संक्षिप्त सारांश",
       "messagesUpTo": "इस बिंदु तक के {{count}} संदेश सारांशित किए गए",
       "messagesFrom": "इस बिंदु से आगे के {{count}} संदेश सारांशित किए गए",
       "userContext": "संदर्भ: \"{{context}}\"",
       "expand": "सारांश विस्तृत करें",
-      "collapse": "सारांश संक्षिप्त करें"
+      "collapse": "सारांश संक्षिप्त करें",
+      "nativeCompleted": "संदर्भ संक्षिप्त किया गया",
+      "nativeInProgress": "संदर्भ संक्षिप्त हो रहा है",
+      "nativeFailed": "संक्षेपण विफल",
+      "nativeInterrupted": "संक्षेपण बाधित",
+      "manual": "मैन्युअल",
+      "auto": "स्वचालित",
+      "timeUnknown": "समय अज्ञात",
+      "turnTime": "टर्न का आरंभ समय"
     },
-    "openSourceBannerStar": "Star",
-    "openSourceBannerStarAria": "GitHub पर रिपॉजिटरी खोलें और स्टार करें",
-    "cacheHitsWithRatio": "(कैश हिट {{tokens}}, {{ratio}})",
-    "planModeEnabled": "Plan मोड सक्षम",
-    "commandProviderOnly": "{{command}} केवल {{provider}} प्रदाता के लिए उपलब्ध है",
-    "bridgeUnavailable": "ब्रिज अभी उपलब्ध नहीं है"
+    "codexCompactUsage": "Use /compact without arguments",
+    "codexCompactStarted": "Codex is compacting the conversation",
+    "codexReviewUsage": "Use /review without arguments",
+    "codexReviewStarted": "Codex is reviewing the workspace",
+    "codexDiffUsage": "Use /diff without arguments",
+    "codexApprovalsUsage": "Use /approvals without arguments",
+    "codexCliOutdated": "Codex CLI {{version}} पुराना है; कुछ मॉडल और अनुमति मोड ठीक से काम नहीं कर सकते। {{minimumVersion}} या नए संस्करण में अपडेट करें।",
+    "codexSandboxConflict": "Codex automatic review cannot use danger-full-access. Choose workspace-write or request approval.",
+    "continueRefiningPlan": "इस योजना को और बेहतर बनाना जारी रखें:",
+    "backgroundTasksRunning": "{{count}} पृष्ठभूमि कार्य चल रहे हैं",
+    "backgroundTasksRunning_one": "{{count}} पृष्ठभूमि कार्य चल रहा है",
+    "backgroundTasksRunning_other": "{{count}} पृष्ठभूमि कार्य चल रहे हैं",
+    "stopBackgroundTasks": "पृष्ठभूमि कार्य रोकें",
+    "backgroundTasksPill": "{{count}} पृष्ठभूमि कार्य",
+    "backgroundTasksPill_one": "{{count}} पृष्ठभूमि कार्य",
+    "backgroundTasksPill_other": "{{count}} पृष्ठभूमि कार्य",
+    "backgroundTasksTitle": "पृष्ठभूमि कार्य",
+    "backgroundTasksActive": "{{count}} चल रहे हैं",
+    "backgroundTasksActive_one": "{{count}} चल रहा है",
+    "backgroundTasksActive_other": "{{count}} चल रहे हैं",
+    "backgroundTasksStopAfterAnswer": "उत्तर के बाद रोका जा सकता है",
+    "backgroundTaskDetails": {
+      "type": "प्रकार",
+      "taskId": "कार्य ID",
+      "runId": "रन ID",
+      "parent": "मूल कार्य",
+      "elapsed": "चलने का समय"
+    },
+    "backgroundTaskTypes": {
+      "local_bash": "कमांड",
+      "local_agent": "सबएजेंट",
+      "remote_agent": "रिमोट एजेंट",
+      "local_workflow": "वर्कफ़्लो",
+      "in_process_teammate": "साथी",
+      "monitor_mcp": "मॉनिटर",
+      "other": "कार्य"
+    },
+    "planUsage": {
+      "title": "Claude प्लान का उपयोग",
+      "balanceLabel": "शेष राशि: ",
+      "balanceRemaining": "शेष राशि: {{value}}",
+      "balanceDetail": "कुल {{total}} · उपयोग किया गया {{used}}",
+      "grokTitle": "Grok प्लान का उपयोग",
+      "geminiTitle": "Antigravity प्लान का उपयोग",
+      "codexTitle": "Codex प्लान का उपयोग",
+      "seriesGemini": "Gemini",
+      "series3p": "Claude और GPT",
+      "staleIdle": "यह पिछली बार पढ़ा गया मान है। अगली बार Grok उपयोग करने पर यह रीफ्रेश होगा",
+      "loading": "उपयोग लोड हो रहा है…",
+      "unavailable": "उपयोग अनुपलब्ध",
+      "dash": "उपयोग —",
+      "tooltipWindow": "{{period}} · {{percent}} उपयोग किया गया",
+      "tooltipReset": "रीसेट: {{value}} (स्थानीय समय)",
+      "clickToSwitch": "विंडो बदलने के लिए क्लिक करें",
+      "remaining": "शेष",
+      "status": {
+        "fast": "तेज़ खपत",
+        "steady": "सामान्य गति",
+        "slow": "धीमी खपत",
+        "low": "कोटा कम है",
+        "empty": "समाप्त",
+        "unused": "अप्रयुक्त",
+        "unknown": "गति अज्ञात",
+        "stale": "पिछला आँकड़ा"
+      },
+      "resetIn": "रीसेट में {{time}}",
+      "forecast": "इस गति से कोटा लगभग {{time}} में खत्म होगा, रीसेट से {{early}} पहले।",
+      "updated": "अपडेट {{time}}",
+      "stale": "डेटा पुराना हो सकता है (रीफ्रेश विफल)"
+    }
   },
   "settings": {
     "title": "सेटिंग्स",
     "basic": {
+      "bashGroupCollapsed": {
+        "label": "टूल सारांश डिफ़ॉल्ट रूप से समेटें",
+        "hint": "सभी CLI पर लागू। बंद होने पर अगला समूह शुरू होने तक पिछला समूह खुला रहता है। मैन्युअल चयन को प्राथमिकता मिलती है।",
+        "enabled": "चालू",
+        "disabled": "बंद"
+      },
       "title": "बुनियादी कॉन्फ़िगरेशन",
       "description": "पेज थीम, भाषा और Node.js रनटाइम वातावरण कॉन्फ़िगर करें",
       "tabs": {
@@ -139,8 +341,8 @@
       },
       "theme": {
         "label": "इंटरफ़ेस थीम",
-        "system": "Follow IDE",
-        "systemDesc": "Automatically follow IDE theme",
+        "system": "VS Code का अनुसरण करें",
+        "systemDesc": "VS Code की थीम का अनुसरण करें",
         "light": "लाइट",
         "lightDesc": "ताज़ा और उज्ज्वल, दिन के उपयोग के लिए उपयुक्त",
         "dark": "डार्क",
@@ -148,7 +350,7 @@
       },
       "language": {
         "label": "इंटरफ़ेस भाषा",
-        "followIde": "IDE का अनुसरण करें",
+        "followIde": "VS Code का अनुसरण करें",
         "simplifiedChinese": "简体中文",
         "traditionalChinese": "繁體中文",
         "english": "English",
@@ -172,6 +374,11 @@
         "label": "Claude CLI पथ (ओवरराइड)",
         "placeholder": "उदा. /usr/local/bin/claude — अंतर्निहित SDK का उपयोग करने के लिए खाली छोड़ें",
         "hint": "वैकल्पिक। सेट करने पर, प्लगइन अंतर्निहित @anthropic-ai/claude-agent-sdk के बजाय इस बाइनरी को चलाता है। सहेजने पर डेमॉन पुनः आरंभ होता है।"
+      },
+      "claudeConfigDir": {
+        "label": "Claude कॉन्फ़िग निर्देशिका (ओवरराइड)",
+        "placeholder": "उदा. ~/.claude-work — CLAUDE_CONFIG_DIR या ~/.claude का उपयोग करने के लिए खाली छोड़ें",
+        "hint": "वैकल्पिक। चैट इतिहास, सत्र क्रियाएँ और Claude प्रक्रिया ~/.claude के बजाय इस निर्देशिका को पढ़ती हैं। प्लगइन की settings.json और MCP सर्वर इसी निर्देशिका का पालन करते हैं; इसके Skills और Hooks पेज अब भी ~/.claude का उपयोग करते हैं। उपयोग सांख्यिकी इसे ~/.claude में जोड़कर संयुक्त रूप से गिनती है (प्रोफ़ाइल के अनुसार अलग नहीं), और चल रहा सांख्यिकी सर्वर अगले सिंक पर इसे उठा लेता है; इसे खाली करने पर भी पहले गिना जा चुका उपयोग बना रहता है। पूर्ण पथ या ~/… का उपयोग करें; WSL के node के साथ /home/me/.claude-work जैसा Linux पथ भी काम करता है, और Windows का CLAUDE_CONFIG_DIR उपयोग नहीं होता। इसे उसी प्रोफ़ाइल के Claude CLI पथ के साथ उपयोग करें। सहेजने पर डेमॉन पुनः आरंभ होता है।"
       },
       "workingDirectory": {
         "label": "Working Directory",
@@ -223,6 +430,17 @@
         "disabled": "अक्षम",
         "hint": "सक्षम होने पर, प्रोजेक्ट ट्री में फ़ाइल चुनने पर उसका फ़ाइल पथ स्वचालित रूप से AI को भेजा जाएगा (ध्यान दें: केवल फ़ाइल पथ भेजा जाता है, फ़ाइल सामग्री नहीं)। अक्षम होने पर मैन्युअल कार्रवाई आवश्यक है।"
       },
+      "loadHistoryOnStartup": {
+        "label": "शुरुआत में सत्र का इतिहास लोड करें",
+        "enabled": "चालू",
+        "disabled": "बंद",
+        "hint": "बहाल सत्रों का इतिहास अपने आप लोड करें। विफलता या समय समाप्त होने पर मैन्युअल रूप से फिर कोशिश करें।"
+      },
+      "historyLoadTimeout": {
+        "label": "इतिहास लोड करने की समय सीमा",
+        "unit": "सेकंड",
+        "hint": "स्वचालित बहाली और मैन्युअल लोड की समय सीमा समान है (5–120 सेकंड)। बातचीत में फिर कोशिश कर सकते हैं।"
+      },
       "promptEnhancer": {
         "label": "Prompt Enhancer",
         "modelLabel": "Enhancer Model",
@@ -233,23 +451,79 @@
           "claude": "Claude Code",
           "codex": "Codex",
           "grok": "Grok CLI",
+          "kimi": "Kimi CLI",
+          "opencode": "OpenCode",
+          "pi": "PI CLI",
+          "omp": "OMP CLI",
+          "minimax": "MiniMax Code",
           "zcode": "ZCode"
         },
         "currentProviderAuto": "Currently using automatic selection: {{provider}}",
         "currentProviderManual": "Currently using manually selected provider: {{provider}}",
-        "currentProviderUnavailable": "The selected provider is currently unavailable: {{provider}}"
+        "currentProviderUnavailable": "The selected provider is currently unavailable: {{provider}}",
+        "modeLabel": "चयन मोड",
+        "modeAuto": "स्वचालित",
+        "modeManual": "मैनुअल",
+        "autoSummary": "वर्तमान चैट CLI का अनुसरण · वर्तमान में {{provider}}",
+        "autoUnavailable": "कोई CLI उपलब्ध नहीं। मैन्युअल चुनें।"
       },
       "diffExpanded": {
         "label": "डिफ़ॉल्ट रूप से अंतर दिखाएं",
-        "enabled": "विस्तारित",
-        "disabled": "संक्षिप्त",
+        "enabled": "सक्षम",
+        "disabled": "अक्षम",
         "hint": "सक्षम होने पर, चैट में कोड अंतर डिफ़ॉल्ट रूप से विस्तारित होंगे। अक्षम होने पर, अंतर संक्षिप्त शुरू होते हैं।"
       },
       "taskCompletionNotification": {
-        "label": "कार्य पूर्ण सूचना",
+        "label": "कार्य पूर्ण सिस्टम सूचना",
         "enabled": "सक्षम",
         "disabled": "अक्षम",
-        "hint": "सक्षम होने पर, AI कार्य पूरा होने पर चैट पैनल में टोस्ट दिखाता है। अक्षम होने पर नहीं दिखाता।"
+        "hint": "सक्षम होने पर, AI कार्य पूरा होने पर सिस्टम सूचना दिखाता है। अक्षम होने पर, कोई सूचना नहीं दिखती।"
+      },
+      "askUserQuestionNotification": {
+        "label": "प्रश्न सिस्टम सूचना",
+        "enabled": "सक्षम",
+        "disabled": "अक्षम",
+        "hint": "सक्षम होने पर, Claude द्वारा प्रश्न पूछने पर सिस्टम सूचना दिखाता है ताकि आप इसे मिस न करें। अक्षम होने पर, कोई सूचना नहीं दिखती।"
+      },
+      "detailedOutput": {
+        "label": "विस्तृत आउटपुट जानकारी",
+        "enabled": "चालू",
+        "disabled": "बंद",
+        "hint": "चालू होने पर, उपलब्ध होने पर संदेशों के नीचे अनुमानित टर्न लागत दिखेगी और इनपुट Token सारांश में कैश हिट शामिल होंगे। Token उपयोग हमेशा दिखाई देता रहेगा।"
+      },
+      "askUserQuestionSoundNotification": {
+        "label": "प्रश्न चेतावनी ध्वनि",
+        "enabled": "सक्षम",
+        "disabled": "अक्षम",
+        "hint": "जब सहायक उत्तर या अनुमति मांगे, तो ध्वनि बजाएं।"
+      },
+      "systemNotificationOnlyWhenUnfocused": {
+        "label": "सिस्टम सूचनाएं केवल तब दिखाएं जब VS Code फोकस में न हो",
+        "enabled": "सक्षम",
+        "disabled": "अक्षम",
+        "hint": "सक्षम होने पर, कार्य पूर्ण और प्रश्न सिस्टम सूचनाएं केवल तब दिखती हैं जब VS Code फोकस में न हो।"
+      },
+      "soundNotification": {
+        "label": "कार्य पूर्ण चेतावनी ध्वनि",
+        "enabled": "सक्षम",
+        "disabled": "अक्षम",
+        "hint": "सक्षम होने पर, AI कार्य पूरा होने पर सूचना ध्वनि चलेगी, ताकि स्क्रीन से दूर होने पर भी आपको पता चल सके।",
+        "onlyWhenUnfocused": "चेतावनी ध्वनियां केवल तब चलाएं जब VS Code फोकस में न हो",
+        "onlyWhenUnfocusedHint": "सक्षम होने पर, कार्य पूर्ण और प्रश्न चेतावनी ध्वनियां केवल तब चलती हैं जब VS Code फोकस में न हो।",
+        "selectSound": "सूचना ध्वनि",
+        "soundDefault": "डिफ़ॉल्ट",
+        "soundChime": "चाइम",
+        "soundBell": "घंटी",
+        "soundDing": "डिंग",
+        "soundSuccess": "सफलता",
+        "soundCustom": "कस्टम...",
+        "customSound": "कस्टम ध्वनि फ़ाइल",
+        "customSoundPlaceholder": "ऑडियो फ़ाइल पथ चुनें या दर्ज करें",
+        "customSoundHint": "WAV, MP3, AIFF प्रारूप समर्थित हैं",
+        "testSound": "परीक्षण",
+        "browse": "ब्राउज़",
+        "useDefault": "डिफ़ॉल्ट उपयोग करें",
+        "customSoundSaved": "कस्टम ध्वनि सहेजी गई"
       },
       "sendShortcut": {
         "label": "भेजने का शॉर्टकट",
@@ -261,13 +535,25 @@
       "permissionDialogTimeout": {
         "label": "अनुमति और प्रश्न संवाद टाइमआउट",
         "unit": "सेकंड",
-        "hint": "AI प्रश्न संवाद और अनुमति अनुरोध संवाद के लिए टाइमआउट सेट करें (30~3600 सेकंड)। टाइमआउट के बाद, संवाद स्वचालित रूप से बंद हो जाएगा और AI जारी रहेगा।"
+        "hint": "Claude प्रश्न संवाद और अनुमति अनुरोध संवाद के लिए टाइमआउट सेट करें (30~3600 सेकंड)। टाइमआउट के बाद, संवाद स्वचालित रूप से बंद हो जाएगा और Claude जारी रहेगा।"
+      },
+      "ideBackground": {
+        "label": "IDEA की पृष्ठभूमि छवि का उपयोग करें",
+        "enabled": "चालू",
+        "disabled": "बंद",
+        "hint": "चैट में IDEA की पृष्ठभूमि छवि दिखाएँ। अगर कोई छवि सेट नहीं है, तो चैट की पृष्ठभूमि का रंग दिखेगा।"
       },
       "chatBgColor": {
         "label": "चैट पृष्ठभूमि रंग",
         "custom": "कस्टम",
         "reset": "रीसेट करें",
         "hint": "चैट क्षेत्र के पृष्ठभूमि रंग को अनुकूलित करें। थीम डिफ़ॉल्ट का पालन करने के लिए खाली छोड़ दें।"
+      },
+      "chatBarColor": {
+        "label": "हेडर और स्टेटस बार का रंग",
+        "custom": "कस्टम",
+        "reset": "रीसेट करें",
+        "hint": "सेशन हेडर और टास्क स्टेटस बार के लिए एक थीम रंग चुनें। वर्तमान UI थीम अपनाने के लिए इसे खाली छोड़ें।"
       },
       "userMsgColor": {
         "label": "उपयोगकर्ता संदेश रंग",
@@ -281,23 +567,11 @@
         "disabled": "अक्षम",
         "hint": "अक्षम होने पर, मौजूदा संदेशों वाले सत्र में नया बनाने पर पुष्टि संवाद नहीं दिखेगा।"
       },
-      "detailedOutput": {
-        "label": "विस्तृत आउटपुट जानकारी",
-        "enabled": "चालू",
-        "disabled": "बंद",
-        "hint": "चालू होने पर, उपलब्ध होने पर संदेशों के नीचे अनुमानित टर्न लागत दिखेगी और इनपुट Token सारांश में कैश हिट शामिल होंगे। Token उपयोग हमेशा दिखाई देता रहेगा।"
-      },
-      "askUserQuestionNotification": {
-        "label": "उपयोगकर्ता प्रश्न सूचना",
+      "sessionGitRepositoryMatching": {
+        "label": "Git रिमोट रिपॉज़िटरी के आधार पर सत्र मिलाएँ",
         "enabled": "सक्षम",
         "disabled": "अक्षम",
-        "hint": "सक्षम होने पर, AI द्वारा प्रश्न पूछने पर सिस्टम सूचना दिखाता है ताकि आप इसे मिस न करें। अक्षम होने पर, कोई सूचना नहीं दिखती।"
-      },
-      "chatBarColor": {
-        "label": "Chat bar color",
-        "custom": "Custom",
-        "reset": "Reset",
-        "hint": "Applies to the chat header and status bar. Leave empty to follow the theme default."
+        "hint": "उन दूसरी डायरेक्टरी का Codex और Claude Code इतिहास भी शामिल करें जिनका नॉर्मलाइज़्ड रिमोट होस्ट, मालिक और रिपॉज़िटरी एक जैसा है। Git जानकारी उपलब्ध न होने पर वर्किंग डायरेक्टरी से मिलान होता है।"
       }
     },
     "providers": "प्रदाता प्रबंधन",
@@ -314,6 +588,7 @@
       "manage": "मॉडल प्रबंधन",
       "pricing": {
         "title": "मूल्य (USD प्रति 1M tokens)",
+        "optionalLabel": "वैकल्पिक",
         "hint": "वैकल्पिक। उस token प्रकार के लिए डिफ़ॉल्ट दर उपयोग करने हेतु फ़ील्ड खाली छोड़ें।",
         "inputLabel": "इनपुट",
         "outputLabel": "आउटपुट",
@@ -324,21 +599,20 @@
         "cacheWriteShort": "कैश लेखन",
         "cacheReadShort": "कैश पठन",
         "invalidValue": "मूल्य एक गैर-ऋणात्मक संख्या होना चाहिए",
-        "defaultPricing": "डिफ़ॉल्ट मूल्य उपयोग में",
-        "optionalLabel": "वैकल्पिक"
+        "defaultPricing": "डिफ़ॉल्ट मूल्य उपयोग में"
+      },
+      "contextWindow": {
+        "label": "अधिकतम कॉन्टेक्स्ट (K टोकन)",
+        "placeholder": "उदा. 500",
+        "hint": "वैकल्पिक। टोकन को हजारों में पूर्णांक के रूप में दर्ज करें (500 = 500,000 टोकन)। इसका उपयोग केवल प्लगइन के कॉन्टेक्स्ट उपयोग प्रदर्शन में होता है।",
+        "invalidValue": "अधिकतम कॉन्टेक्स्ट K इकाइयों में एक धनात्मक पूर्णांक होना चाहिए",
+        "summary": "कॉन्टेक्स्ट: {{value}} टोकन"
       },
       "configuredSectionTitle": "कॉन्फ़िगर किए गए Claude मॉडल",
       "configuredSectionDesc": "सक्रिय Claude प्रदाता या settings.json के मॉडल पहले से ही चयनकर्ता में दिखते हैं। यहाँ केवल मूल्य बदला जा सकता है।",
       "configuredEditHint": "यह मॉडल सक्रिय Claude प्रदाता या settings.json द्वारा प्रबंधित है। यहाँ केवल मूल्य बदला जा सकता है।",
       "customSectionTitle": "कस्टम मॉडल",
-      "editPricing": "मूल्य संपादित करें",
-      "contextWindow": {
-        "label": "Context window (K tokens)",
-        "placeholder": "e.g. 200 for 200K",
-        "hint": "Optional. Enter thousands of tokens (200 = 200,000). Codex only.",
-        "invalidValue": "Maximum context must be a positive integer in K units",
-        "summary": "Context: {{value}} tokens"
-      }
+      "editPricing": "मूल्य संपादित करें"
     },
     "dependencies": "SDK निर्भरताएं",
     "dependenciesDesc": "AI SDK निर्भरताओं की इंस्टॉलेशन और अपडेट प्रबंधित करें",
@@ -348,8 +622,8 @@
       "installPolicyTip": "इंस्टॉलेशन में समस्या? त्रुटि को टर्मिनल CLI AI में कॉपी करके हल करें",
       "claudeSdkName": "Claude Code SDK",
       "claudeSdkDescription": "Claude AI सुविधाओं के लिए आवश्यक। Claude Code SDK और संबंधित निर्भरताएं शामिल हैं।",
-      "codexSdkName": "Codex SDK",
-      "codexSdkDescription": "Codex AI सुविधाओं के लिए आवश्यक। OpenAI Codex SDK शामिल है।",
+      "codexMigratedTitle": "Codex अब प्रदाता प्रबंधन → CLI में है",
+      "codexMigratedDesc": "Codex अब यहाँ SDK इंस्टॉल नहीं करता। यह आपके कंप्यूटर पर पहले से इंस्टॉल Codex CLI (@openai/codex) का उपयोग करता है और चैट आधिकारिक app-server के माध्यम से चलती है। इसकी स्थिति प्रदाता प्रबंधन → CLI में देखें; अगर यह इंस्टॉल नहीं है, तो टर्मिनल में npm install -g @openai/codex चलाएँ और फिर उस पेज पर Re-check दबाएँ।",
       "loading": "निर्भरता स्थिति लोड हो रही है...",
       "install": "इंस्टॉल करें",
       "installing": "इंस्टॉल हो रहा है...",
@@ -365,22 +639,11 @@
       "uninstallSuccess": "{{name}} अनइंस्टॉल हो गया",
       "uninstallFailed": "अनइंस्टॉल विफल: {{error}}",
       "updating": "अपडेट हो रहा है...",
-      "updateSuccess": "{{name}} सफलतापूर्वक अपडेट हो गया"
+      "updateSuccess": "{{name}} सफलतापूर्वक अपडेट हो गया",
+      "cliTransportBadge": "CLI · {{transport}}"
     },
     "usage": "उपयोग सांख्यिकी",
     "usageDesc": "अपनी Token खपत, लागत सांख्यिकी और उपयोग प्रवृत्ति विश्लेषण देखें",
-    "socialDocs": "आधिकारिक दस्तावेज़",
-    "socialTitle": "हमें फॉलो करें",
-    "socialGithub": "GitHub रिपॉजिटरी — Star करें!",
-    "socialX": "X (Twitter) @ZPeng31310",
-    "socialZhihu": "Zhihu @vscodeai",
-    "socialXiaohongshu": "Xiaohongshu (RED)",
-    "socialDouyin": "Douyin — फॉलो करने के लिए होवर करके स्कैन करें",
-    "socialYoutube": "YouTube चैनल",
-    "douyinQrAlt": "Douyin QR कोड",
-    "douyinId": "Douyin ID: nengyongai",
-    "douyinCopied": "Douyin ID क्लिपबोर्ड पर कॉपी हो गया",
-    "douyinCopyFailed": "कॉपी करने में विफल। कृपया मैन्युअल रूप से कॉपी करें।",
     "mcp": "MCP सर्वर",
     "mcpDesc": "Model Context Protocol सर्वर कॉन्फ़िगर और प्रबंधित करें",
     "permissions": "अनुमति कॉन्फ़िगरेशन",
@@ -400,7 +663,12 @@
         "providerUnavailable": "अनुपलब्ध",
         "currentProviderAuto": "वर्तमान में स्वचालित चयन का उपयोग: {{provider}}",
         "currentProviderManual": "वर्तमान में मैन्युअल रूप से चयनित प्रदाता का उपयोग: {{provider}}",
-        "currentProviderUnavailable": "चयनित प्रदाता वर्तमान में अनुपलब्ध है: {{provider}}"
+        "currentProviderUnavailable": "चयनित प्रदाता वर्तमान में अनुपलब्ध है: {{provider}}",
+        "modeLabel": "चयन मोड",
+        "modeAuto": "स्वचालित",
+        "modeManual": "मैनुअल",
+        "autoSummary": "वर्तमान चैट CLI का अनुसरण · वर्तमान में {{provider}}",
+        "autoUnavailable": "कोई CLI उपलब्ध नहीं। मैन्युअल चुनें।"
       },
       "prompt": {
         "label": "Additional Prompt",
@@ -467,8 +735,7 @@
         "enabled": "सक्षम",
         "disabled": "अक्षम",
         "hint": "सक्षम होने पर, नए सत्र की पहली प्रतिक्रिया के बाद Haiku मॉडल छोटा शीर्षक स्वतः बनाएगा। अक्षम होने पर सत्र पहले उपयोगकर्ता संदेश को शीर्षक के रूप में रखेगा।"
-      },
-      "loadError": "सेटिंग्स लोड करने में विफल"
+      }
     },
     "codexFeatureUnavailable": "यह सेटिंग अनुभाग अभी Codex में उपलब्ध नहीं है। कृपया Claude Code पर स्विच करें।",
     "sidebar": {
@@ -479,12 +746,56 @@
     "communityDesc": "नवीनतम जानकारी और तकनीकी सहायता के लिए आधिकारिक WeChat समूह में शामिल होने के लिए नीचे QR कोड स्कैन करें",
     "communityQrTip": "WeChat से स्कैन करके समुदाय में शामिल हों",
     "communityQrAlt": "आधिकारिक WeChat समुदाय QR कोड",
+    "socialDocs": "आधिकारिक दस्तावेज़",
+    "socialTitle": "हमें फॉलो करें",
+    "socialGithub": "GitHub रिपॉजिटरी — Star करें!",
+    "socialX": "X (Twitter) @ZPeng31310",
+    "socialZhihu": "Zhihu @vscodeai",
+    "socialXiaohongshu": "Xiaohongshu (RED)",
+    "socialDouyin": "Douyin — फॉलो करने के लिए होवर करके स्कैन करें",
+    "socialYoutube": "YouTube चैनल",
+    "douyinQrAlt": "Douyin QR कोड",
+    "douyinId": "Douyin ID: nengyongai",
+    "douyinCopied": "Douyin ID क्लिपबोर्ड पर कॉपी हो गया",
+    "douyinCopyFailed": "कॉपी करने में विफल। कृपया मैन्युअल रूप से कॉपी करें।",
     "sponsor": "Sponsor",
     "sponsorDesc": "If this project helps you, consider sponsoring to support ongoing maintenance!",
     "alipay": "Alipay",
     "wechatPay": "WeChat Pay",
     "paypal": "PayPal",
     "provider": {
+      "backup": {
+        "exportInvalidConfig": "निर्यात विफल: सहेजे गए प्रदाता का कॉन्फ़िगरेशन सत्यापन में विफल रहा। कोई बैकअप फ़ाइल नहीं बनाई गई।",
+        "errorProvider": "सहेजे गए प्रदाता #{{index}} की जाँच करें (स्थानीय सेटिंग और CLI लॉगिन प्रविष्टियों को छोड़कर)।",
+        "errorField": "फ़ील्ड: {{field}}।",
+        "import": "आयात करें",
+        "export": "निर्यात करें",
+        "importFile": "CC GUI बैकअप से आयात करें",
+        "importTitle": "{{engine}} प्रदाता आयात करें",
+        "exportTitle": "{{engine}} प्रदाता निर्यात करें",
+        "scope": "केवल इस टैब में सहेजे गए प्रदाता कॉन्फ़िगरेशन (कुंजियों सहित) स्थानांतरित होते हैं। स्थानीय CLI लॉगिन सत्र और सक्रिय स्थिति शामिल नहीं हैं।",
+        "mergeHint": "केवल विश्वसनीय फ़ाइलें आयात करें। समान कॉन्फ़िगरेशन छोड़ दिए जाते हैं; अलग कॉन्फ़िगरेशन बिना ओवरराइट या सक्रिय किए जोड़े जाते हैं। नाम, नोट्स, ID और तारीखें डुप्लिकेट पहचान में शामिल नहीं हैं।",
+        "selectFile": "बैकअप फ़ाइल चुनें",
+        "passwordOptional": "निर्यात पासवर्ड (वैकल्पिक)",
+        "passwordRequired": "फ़ाइल का पासवर्ड दर्ज करें",
+        "confirmPassword": "पासवर्ड की पुष्टि करें",
+        "plaintextWarning": "मैं समझता/समझती हूँ: बिना पासवर्ड के API कुंजियाँ सादे पाठ में निर्यात होंगी। फ़ाइल सुरक्षित रखें।",
+        "passwordHint": "कम से कम 8 अक्षर रखें; लंबा और अद्वितीय पासवर्ड सुझाया जाता है। खोया पासवर्ड पुनर्प्राप्त नहीं किया जा सकता।",
+        "passwordShort": "पासवर्ड में कम से कम 8 अक्षर होने चाहिए।",
+        "passwordMismatch": "पासवर्ड मेल नहीं खाते।",
+        "working": "प्रक्रिया जारी है, कृपया प्रतीक्षा करें…",
+        "importSuccess": "आयात पूरा: {{imported}} जोड़े गए, {{skipped}} डुप्लिकेट कॉन्फ़िगरेशन छोड़े गए।",
+        "exportSuccess": "कॉन्फ़िगरेशन निर्यात हो गया।",
+        "exportPartial": "निर्यात किए गए प्रदाता: {{exported}}। सत्यापन में विफल होने के कारण छोड़े गए: {{skipped}} ({{positions}}; क्रमांक में स्थानीय सेटिंग और CLI लॉगिन प्रविष्टियाँ शामिल नहीं)।",
+        "invalidFile": "अमान्य फ़ाइल, असमर्थित संस्करण या अमान्य कॉन्फ़िगरेशन। कुछ भी आयात नहीं हुआ।",
+        "wrongEngine": "यह फ़ाइल दूसरे टैब की है। संबंधित Claude Code / Codex टैब चुनें।",
+        "tooLarge": "फ़ाइल या कॉन्फ़िगरेशन बहुत बड़ा है (अधिकतम 8 MiB और 2000 प्रदाता)।",
+        "empty": "प्रक्रिया के लिए कोई प्रदाता कॉन्फ़िगरेशन नहीं है।",
+        "wrongPassword": "गलत पासवर्ड या क्षतिग्रस्त एन्क्रिप्टेड फ़ाइल। कुछ भी आयात नहीं हुआ।",
+        "failed": "कार्रवाई विफल हुई। फ़ाइल की अनुमतियाँ और कॉन्फ़िगरेशन जाँचकर फिर प्रयास करें।",
+        "busy": "दूसरा आयात/निर्यात चल रहा है। बाद में फिर प्रयास करें।",
+        "timeout": "परिणाम की प्रतीक्षा का समय समाप्त हुआ। प्रक्रिया अभी चल सकती है; फिर प्रयास करने से पहले सूची या निर्यात की गई फ़ाइल जाँचें।"
+      },
       "currentConfig": "वर्तमान ClaudeCode कॉन्फ़िगरेशन",
       "loading": "लोड हो रहा है...",
       "noConfig": "कोई कॉन्फ़िगरेशन जानकारी नहीं",
@@ -566,7 +877,7 @@
             "proxyConfigCodeLabel": "~/.claude/settings.json",
             "proxyConfigCode": "{\n  \"env\": {\n    \"HTTP_PROXY\": \"http://127.0.0.1:7897\",\n    \"HTTPS_PROXY\": \"http://127.0.0.1:7897\"\n  }\n}",
             "issuePrefix": "यदि यह अभी भी काम नहीं करता, तो GitHub पर समस्या रिपोर्ट करें: ",
-            "issueUrl": "https://github.com/zhukunpenglinyutong/vscode-cc-gui/issues"
+            "issueUrl": "https://github.com/zhukunpenglinyutong/idea-claude-code-gui/issues"
           },
           "codex": {
             "title": "Codex सदस्यता खाता सेटअप",
@@ -580,7 +891,7 @@
             "proxyConfigCodeLabel": "",
             "proxyConfigCode": "",
             "issuePrefix": "यदि यह अभी भी काम नहीं करता, तो GitHub पर समस्या रिपोर्ट करें: ",
-            "issueUrl": "https://github.com/zhukunpenglinyutong/vscode-cc-gui/issues"
+            "issueUrl": "https://github.com/zhukunpenglinyutong/idea-claude-code-gui/issues"
           }
         }
       },
@@ -617,6 +928,8 @@
         "modelMapping": "मॉडल मैपिंग (JSON के env में इंजेक्ट किया जाएगा)",
         "mainModel": "मुख्य मॉडल",
         "mainModelPlaceholder": "उदाहरण: claude-sonnet-4-6",
+        "fableModel": "Fable डिफ़ॉल्ट मॉडल",
+        "fableModelPlaceholder": "उदाहरण: claude-fable-5",
         "haikuModel": "Haiku डिफ़ॉल्ट मॉडल",
         "haikuModelPlaceholder": "उदाहरण: claude-haiku-4-5",
         "sonnetModel": "Sonnet डिफ़ॉल्ट मॉडल",
@@ -638,27 +951,24 @@
         "visualView": "Visual",
         "formatJson": "Format",
         "invalidJson": "Invalid JSON format, please switch to code view to fix",
-        "presetGroup": "Quick Presets",
-        "fableModel": "Fable डिफ़ॉल्ट मॉडल",
-        "fableModelPlaceholder": "उदाहरण: claude-fable-5"
+        "presetGroup": "Quick Presets"
       },
       "presets": {
         "custom": "Custom",
         "zhipu": "Zhipu GLM",
-        "kimi": "Kimi K2",
+        "kimi": "Kimi",
+        "kimiCoding": "Kimi Coding",
         "deepseek": "DeepSeek",
         "minimax": "MiniMax",
         "xiaomi": "Xiaomi MiMo",
         "xiaomiPlan": "Xiaomi MiMo Plan",
         "qwen": "Alibaba Qwen",
-        "openrouter": "OpenRouter",
-        "kimiCoding": "Kimi Coding",
         "bailian": "Bailian",
         "bailianCoding": "Bailian Coding",
         "longcat": "LongCat",
-        "opencodeGo": "OpenCode Go"
-      },
-      "disabled": "अक्षम"
+        "opencodeGo": "OpenCode Go",
+        "openrouter": "OpenRouter"
+      }
     },
     "comingSoon": "सुविधा जल्द आ रही है...",
     "permissionsComingSoon": "अनुमति कॉन्फ़िगरेशन सुविधा जल्द आ रही है...",
@@ -675,6 +985,9 @@
         "editTitle": "Edit Provider: {{name}}",
         "addDescription": "Configure new Codex provider, will be written to ~/.codex/ directory",
         "editDescription": "Changes will be applied immediately to ~/.codex/ directory",
+        "officialPreset": "OpenAI Official Direct",
+        "officialSectionHint": "Use your manually entered OPENAI_API_KEY with the official endpoint https://api.openai.com/v1.",
+        "presetHint": "These presets include only third-party or proxy endpoints that match the Claude Code provider set.",
         "providerName": "Provider Name",
         "providerNamePlaceholder": "e.g., Codex Official",
         "configJson": "Config",
@@ -715,40 +1028,36 @@
         "envKeyInvalid": "Invalid key name (must start with letter/underscore, alphanumeric only)",
         "envKeyProtected": "Cannot set built-in variable: {{key}}",
         "envKeyDuplicate": "Duplicate key: {{key}}",
-        "envValueTooLong": "मान बहुत लंबा है (अधिकतम {{max}} अक्षर)",
-        "officialPreset": "OpenAI आधिकारिक डायरेक्ट",
-        "officialSectionHint": "मैन्युअली दर्ज क्रेडेंशियल के साथ आधिकारिक एंडपॉइंट https://api.openai.com से सीधे कनेक्ट करें।",
-        "presetHint": "ये प्रीसेट अनुरोधों को OpenAI आधिकारिक API के बजाय थर्ड-पार्टी या प्रॉक्सी एंडपॉइंट पर भेजते हैं।",
-        "noEnvVars": "कोई पर्यावरण चर सेट नहीं"
+        "envValueTooLong": "मान बहुत लंबा है (अधिकतम {{max}} अक्षर)"
       }
     },
     "agent": {
-      "title": "एजेंट",
+      "title": "प्रॉम्प्ट",
       "create": "बनाएं",
-      "createAgent": "एजेंट बनाएं",
-      "createAgentHint": "एजेंट सेटिंग्स पेज पर जाने के लिए क्लिक करें",
-      "customAgents": "कस्टम एजेंट",
-      "noAgents": "कोई कस्टम एजेंट नहीं",
-      "noAgentsDropdown": "कोई एजेंट नहीं",
+      "createAgent": "प्रॉम्प्ट बनाएं",
+      "createAgentHint": "प्रॉम्प्ट सेटिंग्स पेज पर जाने के लिए क्लिक करें",
+      "customAgents": "कस्टम प्रॉम्प्ट",
+      "noAgents": "कोई कस्टम प्रॉम्प्ट नहीं",
+      "noAgentsDropdown": "कोई प्रॉम्प्ट नहीं",
       "loadFailed": "लोड विफल",
       "loading": "लोड हो रहा है...",
       "menu": "मेनू",
-      "addSuccess": "एजेंट सफलतापूर्वक बनाया गया",
-      "updateSuccess": "एजेंट सफलतापूर्वक अपडेट किया गया",
-      "deleteSuccess": "एजेंट सफलतापूर्वक हटाया गया",
+      "addSuccess": "प्रॉम्प्ट सफलतापूर्वक बनाया गया",
+      "updateSuccess": "प्रॉम्प्ट सफलतापूर्वक अपडेट किया गया",
+      "deleteSuccess": "प्रॉम्प्ट सफलतापूर्वक हटाया गया",
       "operationSuccess": "ऑपरेशन सफल",
       "operationFailed": "ऑपरेशन विफल",
       "deleteConfirmTitle": "हटाने की पुष्टि करें",
-      "deleteConfirmMessage": "क्या आप एजेंट \"{{name}}\" को हटाना चाहते हैं? यह क्रिया पूर्ववत नहीं की जा सकती।",
-      "clearAgent": "चयनित एजेंट साफ़ करें",
+      "deleteConfirmMessage": "क्या आप प्रॉम्प्ट \"{{name}}\" को हटाना चाहते हैं? यह क्रिया पूर्ववत नहीं की जा सकती।",
+      "clearAgent": "चयनित प्रॉम्प्ट साफ़ करें",
       "dialog": {
-        "addTitle": "एजेंट बनाएं",
-        "editTitle": "एजेंट संपादित करें",
+        "addTitle": "प्रॉम्प्ट बनाएं",
+        "editTitle": "प्रॉम्प्ट संपादित करें",
         "name": "नाम",
-        "namePlaceholder": "एजेंट का नाम दर्ज करें",
-        "nameRequired": "कृपया एजेंट का नाम दर्ज करें",
+        "namePlaceholder": "प्रॉम्प्ट का नाम दर्ज करें",
+        "nameRequired": "कृपया प्रॉम्प्ट का नाम दर्ज करें",
         "prompt": "प्रॉम्प्ट",
-        "promptPlaceholder": "एजेंट की भूमिका, स्वर, कार्यप्रवाह, टूल प्राथमिकताएं और नियम दर्ज करें। (वैकल्पिक)",
+        "promptPlaceholder": "प्रॉम्प्ट की भूमिका, स्वर, कार्यप्रवाह, टूल प्राथमिकताएं और नियम दर्ज करें। (वैकल्पिक)",
         "promptHint": "प्रॉम्प्ट बातचीत की शुरुआत में AI को सिस्टम निर्देश के रूप में भेजा जाएगा",
         "confirmAdd": "बनाएं",
         "saveChanges": "सहेजें"
@@ -788,9 +1097,51 @@
         "saveChanges": "Save"
       }
     },
-    "configure": "कॉन्फ़िगर करें",
+    "gemini": {
+      "idleReapLabel": "मौन टर्न को स्वतः रोकें",
+      "idleReapHelp": "इतने मिनटों तक बिना किसी आउटपुट के चल रहे Gemini टर्न को समाप्त कर देता है — आमतौर पर इंटरैक्टिव प्रॉम्प्ट पर अटकी CLI या अटका हुआ बैकएंड। 0 से स्वतः रोकना बंद हो जाता है।",
+      "idleReapDisabled": "अक्षम"
+    },
     "cli": {
-      "hint": "These CLIs must be installed and configured in your system terminal. The plugin only detects installation status and version — it will never install them for you. Confirm each CLI works in the terminal before coming back here to use it.",
+      "hint": "टर्मिनल में CLI इंस्टॉल और कॉन्फ़िगर करें। Homebrew से इंस्टॉल किए गए Codex को एक क्लिक में अपडेट कर सकते हैं।",
+      "update": {
+        "auto": "चैट में अपडेट रिमाइंडर दिखाएँ (हर 6 घंटे में जाँच)",
+        "check": "अपडेट जाँचें",
+        "available": "CLI अपडेट उपलब्ध है",
+        "how": "तरीका देखें",
+        "skip": "यह संस्करण छोड़ें",
+        "later": "24 घंटे बाद याद दिलाएँ",
+        "current": "v{{version}} से नया स्थिर संस्करण नहीं मिला",
+        "failed": "अपडेट की जाँच नहीं हो सकी। बाद में फिर कोशिश करें।",
+        "guide": "संस्करण की जानकारी npm से आती है। दूसरे चैनलों पर रिलीज़ देर से आ सकती है। काम पूरा होने पर टर्मिनल में उसी तरीके से अपडेट करें जिससे इंस्टॉल किया था।",
+        "newRelease": "{{name}} का नया संस्करण उपलब्ध है",
+        "now": "अभी अपडेट करें",
+        "after": "जवाब के बाद",
+        "cancelQueue": "रद्द करें",
+        "more": "अपडेट के और विकल्प",
+        "details": "अपडेट का विवरण",
+        "disable": "अपडेट रिमाइंडर बंद करें",
+        "settings": "CLI सेटिंग्स",
+        "restore": "रिमाइंडर बहाल करें",
+        "queued": "अपडेट कतार में है",
+        "wait": "जवाब पूरा होते ही शुरू होगा",
+        "checking": "{{name}} की जाँच जारी है",
+        "installing": "{{name}} इंस्टॉल हो रहा है",
+        "steps": {
+          "checking": "स्रोत और संस्करण की जाँच",
+          "installing": "Codex CLI डाउनलोड और इंस्टॉल करना",
+          "verifying": "नए संस्करण की पुष्टि"
+        },
+        "updateFailed": "Homebrew अपडेट पूरा नहीं कर सका। दोबारा कोशिश करें या विवरण देखें।",
+        "verifying": "{{name}} के नए संस्करण की पुष्टि",
+        "updated": "{{name}} अपडेट हो गया",
+        "nextLaunch": "v{{version}} · अगली बार CLI शुरू होने पर लागू होगा",
+        "installFailed": "{{name}} अपडेट नहीं हुआ",
+        "busy": "Codex व्यस्त है। बाद में फिर कोशिश करें।",
+        "changed": "इंस्टॉलेशन बदल गया। दोबारा जाँचें।",
+        "verifyFailed": "नए संस्करण की पुष्टि नहीं हुई। दोबारा कोशिश करें या विवरण देखें।",
+        "brewGuide": "Homebrew से Codex अपडेट होगा। चैट और ड्राफ़्ट सुरक्षित रहेंगे। नया संस्करण अगली बार CLI शुरू होने पर लागू होगा।"
+      },
       "refresh": "Re-check",
       "retry": "Retry",
       "loading": "Checking CLI installation status…",
@@ -800,11 +1151,23 @@
         "notInstalled": "Not installed"
       },
       "viewInstallGuide": "Install guide",
-      "howToInstall": "View install guide",
+      "howToInstall": "Install guide",
       "copy": "Copy",
       "copied": "Copied to clipboard",
       "copyFailed": "Failed to copy",
       "tools": {
+        "codex": {
+          "name": "Codex CLI",
+          "description": "स्थापित Codex CLI का पता लगाता है। संस्करण जाँच खाता कॉन्फ़िगरेशन नहीं पढ़ती; चैट app-server का उपयोग करती है।"
+        },
+        "minimax": {
+          "name": "MiniMax Code",
+          "description": "MiniMax terminal coding agent. Node.js 22.19+ / 24+ (23 नहीं) आवश्यक; कमांड: minimax / mcode"
+        },
+        "zcode": {
+          "name": "ZCode",
+          "description": "GLM मॉडल के साथ Zhipu ZCode डेस्कटॉप कोडिंग ऐप"
+        },
         "grok": {
           "name": "Grok CLI",
           "description": "xAI Grok terminal coding agent"
@@ -819,19 +1182,15 @@
         },
         "pi": {
           "name": "PI CLI",
-          "description": "Minimal terminal coding agent with multi-provider model support"
+          "description": "मल्टी-प्रोवाइडर मॉडल सपोर्ट वाला मिनिमल टर्मिनल कोडिंग एजेंट"
         },
         "omp": {
           "name": "OMP CLI",
           "description": "मल्टी-प्रोवाइडर मॉडल सपोर्ट वाला Oh My Pi टर्मिनल कोडिंग एजेंट"
         },
-        "minimax": {
-          "name": "MiniMax Code",
-          "description": "MiniMax terminal coding agent. Node.js 22.19+ / 24+ (23 नहीं) आवश्यक; कमांड: minimax / mcode"
-        },
-        "zcode": {
-          "name": "ZCode",
-          "description": "GLM मॉडल के साथ Zhipu ZCode डेस्कटॉप कोडिंग ऐप"
+        "gemini": {
+          "name": "Antigravity CLI",
+          "description": "गूगल एंटीग्रेविटी टर्मिनल कोडिंग एजेंट (agy)"
         }
       },
       "installDialog": {
@@ -846,17 +1205,174 @@
         "altCommand": "Alternative install method",
         "openDocs": "Open official docs"
       },
-      "listTitle": "Local CLI tools",
-      "summary": "{{installed}} / {{total}} installed",
-      "moreComingSoon": "More coming soon",
-      "copyPath": "Copy path",
+      "listTitle": "स्थानीय CLI टूल",
+      "summary": "{{installed}} / {{total}} स्थापित",
+      "moreComingSoon": "जल्द और समर्थन",
+      "copyPath": "पथ कॉपी करें",
       "visibility": {
         "hide": "प्रदाता स्विचर में छिपाएँ",
         "show": "प्रदाता स्विचर में दिखाएँ"
       }
+    },
+    "permissionsPanel": {
+      "codexSandboxTitle": "Codex Sandbox Mode",
+      "codexSandboxDesc": "Codex डिफ़ॉल्ट रूप से danger-full-access का उपयोग करता है। यह आपके खाते की अनुमतियों के साथ कमांड चला सकता है और कार्यक्षेत्र के बाहर भी फ़ाइलें पढ़ और लिख सकता है। लिखने की अनुमति सीमित करने के लिए workspace-write या read-only चुनें।",
+      "workspaceWriteTitle": "workspace-write",
+      "workspaceWriteDesc": "Read/write is limited to the workspace. System-level operations are restricted for safety.",
+      "fullAccessTitle": "danger-full-access",
+      "fullAccessDesc": "Allows higher system access, suitable for commands like adb or docker that require extra permissions.",
+      "hint": "This setting only affects Codex process sandboxing and does not change Claude Code permission behavior.",
+      "desired": "Desired: {{mode}}",
+      "effective": "Effective: {{mode}}",
+      "conflict": "Native policy rejected the requested access range.",
+      "source": "Source: {{source}}",
+      "readOnlyTitle": "Read only",
+      "readOnlyDesc": "Inspect files without writing to the workspace.",
+      "suggestModeReadOnlyHint": "सुझाव मोड में फ़ाइलें केवल पढ़ी जा सकती हैं। बदलाव करने से पहले अनुमति माँगी जाती है। मोड बदलने पर सैंडबॉक्स की सहेजी गई सेटिंग ({{mode}}) बदल सकती है।"
+    },
+    "hooks": {
+      "title": "Hooks",
+      "description": "Codex और Claude Code हुक देखें और सुरक्षित रूप से संपादित करें।",
+      "refresh": "रीफ़्रेश करें",
+      "provider": "प्रदाता",
+      "scope": "दायरा",
+      "all": "सभी",
+      "allProviders": "सभी प्रदाता",
+      "allScopes": "सभी दायरे",
+      "global": "उपयोगकर्ता",
+      "project": "परियोजना",
+      "projectLocal": "परियोजना (स्थानीय अधिलेखन)",
+      "search": "Hooks खोजें",
+      "searchPlaceholder": "ईवेंट, कमांड या पथ खोजें",
+      "noMatches": "फ़िल्टर से मेल खाने वाला कोई Hook नहीं है।",
+      "toggleUnavailable": "प्रदाता का व्यवहार सत्यापित होने तक अलग Hook को चालू या बंद नहीं किया जा सकता।",
+      "enabled": "सक्रिय",
+      "disabled": "निष्क्रिय",
+      "enable": "Hook सक्रिय करें",
+      "disable": "Hook निष्क्रिय करें",
+      "managedToggleHint": "CC GUI द्वारा प्रबंधित स्विच; मूल कॉन्फ़िगरेशन सुरक्षित और पुनर्स्थापनीय रहता है।",
+      "nativeToggleHint": "Codex की उपयोगकर्ता प्राथमिकता बदलता है। निष्पादन पर भरोसे, सुविधाओं और नीतियों का भी नियंत्रण रहता है।",
+      "toggleFailed": "Hook बदलना विफल",
+      "loading": "Hooks खोजे जा रहे हैं…",
+      "empty": "कोई Hook नहीं मिला।",
+      "valid": "प्रारूप पहचाना गया",
+      "validationWarning": "समीक्षा आवश्यक",
+      "matcher": "मिलान शर्त",
+      "noCommand": "कोई कमांड नहीं",
+      "readOnly": "केवल पढ़ने योग्य",
+      "viewSource": "स्रोत देखें",
+      "editSource": "स्रोत संपादित करें",
+      "sourcePreview": "Hook स्रोत पूर्वावलोकन",
+      "sourceTab": "स्रोत",
+      "detailsTab": "विवरण",
+      "viewMode": "Hook दृश्य",
+      "loadingSource": "स्रोत लोड हो रहा है…",
+      "sourceEditor": "Hook स्रोत संपादक",
+      "affectedFile": "प्रभावित फ़ाइल",
+      "backupDirectory": "बैकअप फ़ोल्डर",
+      "latestBackup": "इस संपादन सत्र का पिछला बैकअप पुनर्स्थापित करें",
+      "lastModified": "अंतिम संशोधन",
+      "event": "ईवेंट",
+      "format": "प्रारूप",
+      "revision": "संशोधन",
+      "command": "कमांड",
+      "validationIssues": "सत्यापन समस्याएँ",
+      "providerFields": "प्रदाता के फ़ील्ड",
+      "noProviderFields": "प्रदाता के अतिरिक्त फ़ील्ड नहीं",
+      "none": "कोई नहीं",
+      "reviewChanges": "बदलावों की समीक्षा करें",
+      "hideChanges": "बदलाव छिपाएँ",
+      "noChanges": "सहेजने के लिए कोई बदलाव नहीं",
+      "technicalInfo": "तकनीकी जानकारी",
+      "moreActions": "और कार्रवाइयाँ",
+      "conflictTitle": "स्रोत बाहर से बदल गया है",
+      "conflictDescription": "बाहरी संस्करण लोड करें या मसौदा बनाए रखकर नवीनतम संशोधन से मिलाएँ।",
+      "reloadExternal": "बाहरी संस्करण फिर लोड करें",
+      "keepDraft": "मसौदा रखें और मिलाएँ",
+      "discardDraft": "मसौदा छोड़ें",
+      "discardChangesTitle": "न सहेजे गए बदलाव छोड़ें?",
+      "discardChangesMessage": "बंद करने पर न सहेजे गए बदलाव खो जाएँगे।",
+      "backupOnSave": "सहेजने से पहले बैकअप बनता है",
+      "save": "सहेजें",
+      "saving": "सहेजा जा रहा है…",
+      "restore": "इस संपादन सत्र का पिछला बैकअप पुनर्स्थापित करें",
+      "saveFailed": "सहेजना विफल",
+      "sourceLoadFailed": "स्रोत फिर लोड करना विफल",
+      "noPreview": "पूर्वावलोकन उपलब्ध नहीं।",
+      "sourceNotice": "{{count}} स्रोतों की समीक्षा आवश्यक है; उनकी कार्रवाइयाँ सीमित हैं।",
+      "sharedProjectWarning": "परियोजना कॉन्फ़िगरेशन कमिट होकर अन्य उपयोगकर्ताओं को प्रभावित कर सकता है। साझा करने से पहले अंतर जाँचें।",
+      "bridgeUnavailable": "IDE कनेक्शन उपलब्ध नहीं है। सेटिंग पृष्ठ फिर खोलें।",
+      "sourceTimeout": "पढ़ने का समय समाप्त हुआ। संपादन से पहले स्रोत फिर लोड करें।",
+      "mutationTimeout": "पुष्टि का समय समाप्त हुआ। बदलाव सहेजा गया हो सकता है; फिर प्रयास से पहले रीफ़्रेश करें।",
+      "mutationConfirmedLate": "विलंबित सहेजने की पुष्टि मिली। मसौदा सुरक्षित है; स्रोत फिर लोड करें।",
+      "issues": {
+        "COMMAND_MISSING": "कमांड अनुपस्थित",
+        "TYPE_MISSING": "प्रकार अनुपस्थित",
+        "HOOKS_NOT_OBJECT": "hooks एक ऑब्जेक्ट होना चाहिए",
+        "SETTINGS_NOT_OBJECT": "सेटिंग एक ऑब्जेक्ट होनी चाहिए",
+        "INVALID_JSON": "अमान्य JSON",
+        "HOOK_ENTRY_NOT_OBJECT": "Hook प्रविष्टि ऑब्जेक्ट होनी चाहिए",
+        "INVALID_TOML": "अमान्य TOML",
+        "CODEX_HOOKS_NOT_TABLE": "Codex hooks एक तालिका होनी चाहिए",
+        "CODEX_HOOK_EVENT_NOT_ARRAY": "Hook ईवेंट सरणी होने चाहिए",
+        "CODEX_HOOK_ENTRY_NOT_TABLE": "Hook प्रविष्टि तालिका होनी चाहिए",
+        "CODEX_ENABLED_INVALID": "सक्रियण फ़ील्ड अमान्य",
+        "CODEX_MATCHER_INVALID": "मिलान शर्त अमान्य",
+        "CODEX_COMMANDS_INVALID": "वैध कमांड या MCP टूल अनुपस्थित",
+        "CODEX_HOOKS_FEATURE_DISABLED": "Hooks सुविधा निष्क्रिय",
+        "READ_FAILED": "पढ़ना विफल",
+        "CODEX_EVENT_UNSUPPORTED": "सत्यापित स्कीमा में ईवेंट समर्थित नहीं",
+        "CODEX_HANDLER_UNSUPPORTED": "हैंडलर का प्रकार समर्थित नहीं",
+        "CODEX_HOOK_FILE_FIELDS_INVALID": "Hook फ़ाइल के फ़ील्ड अमान्य",
+        "CODEX_STATE_INLINE_UNSUPPORTED": "इनलाइन स्थिति सुरक्षित रूप से संपादित नहीं की जा सकती; स्थिति तालिका प्रयोग करें।",
+        "LINKED_SOURCE_READ_ONLY": "लिंक की गई फ़ाइलें केवल पढ़ने के लिए हैं। मूल फ़ाइल सीधे संपादित करें।",
+        "HOOK_SOURCE_UNAVAILABLE": "स्रोत फ़ाइल उपलब्ध नहीं है।"
+      },
+      "sharedToggleTitle": "साझा प्रोजेक्ट बदलाव की पुष्टि करें",
+      "sharedToggleMessage": "इससे साझा .claude/settings.json फ़ाइल बदलेगी और अन्य सहयोगियों पर असर पड़ सकता है। पुनर्स्थापना डेटा केवल इस कंप्यूटर पर रहता है।",
+      "confirmSharedToggle": "साझा कॉन्फ़िगरेशन बदलें",
+      "sensitiveSourceWarning": "इस फ़ाइल में क्रेडेंशियल और संवेदनशील सेटिंग हो सकती हैं। संपादन के लिए तैयार होने पर ही दिखाएँ।",
+      "revealSource": "कॉन्फ़िगरेशन दिखाएँ",
+      "errors": {
+        "HOOK_SHARED_CONFIRMATION_REQUIRED": "पहले साझा प्रोजेक्ट कॉन्फ़िगरेशन बदलाव की पुष्टि करें।",
+        "HOOK_CATALOG_TIMEOUT": "हुक रीफ़्रेश का समय समाप्त हुआ। दूसरा हुक बदलने से पहले रीफ़्रेश करें।",
+        "HOOK_REVISION_CONFLICT": "फ़ाइल इस पेज के बाहर बदली गई है। रीफ़्रेश करके फिर कोशिश करें।",
+        "HOOK_RESTORE_CONFLICT": "Hook बहाल नहीं हो सका क्योंकि फ़ाइल में यह इवेंट अब सूची नहीं है। फ़ाइल ठीक करके फिर कोशिश करें।",
+        "HOOK_TOGGLE_LOCKED": "इस फ़ाइल में दूसरा बदलाव चल रहा है। थोड़ी देर बाद फिर कोशिश करें।",
+        "HOOK_TOGGLE_LOCK_FAILED": "इस बदलाव के लिए फ़ाइल लॉक नहीं की जा सकी।",
+        "HOOK_FILE_LOCKED": "इस फ़ाइल में दूसरा बदलाव चल रहा है। थोड़ी देर बाद फिर कोशिश करें।",
+        "HOOK_NOT_FOUND": "यह Hook अब फ़ाइल में नहीं है। सूची रीफ़्रेश करें।",
+        "HOOK_NOT_DISABLED": "यह Hook अक्षम नहीं है। सूची रीफ़्रेश करें।",
+        "HOOK_ALREADY_DISABLED": "यह Hook पहले से अक्षम है। सूची रीफ़्रेश करें।",
+        "HOOK_STATE_WRITE_FAILED": "अक्षम Hook का रिकॉर्ड सहेजा नहीं जा सका। फ़ाइल का बदलाव जहाँ तक संभव था वापस ले लिया गया।",
+        "HOOK_TOGGLE_FAILED": "Hook बदला नहीं जा सका।",
+        "INVALID_HOOK_PATH": "यह फ़ाइल यहाँ नहीं बदली जा सकती। लिंक की गई फ़ाइलें और ज्ञात स्थानों से बाहर की फ़ाइलें केवल पढ़ने के लिए हैं।",
+        "INVALID_BACKUP_PATH": "बैकअप फ़ाइल उपलब्ध नहीं है।",
+        "SOURCE_TOO_LARGE": "फ़ाइल 128 KB से बड़ी है, इसे यहाँ संपादित नहीं किया जा सकता।",
+        "INVALID_REQUEST": "अनुरोध अमान्य है। पेज रीफ़्रेश करके फिर कोशिश करें।",
+        "WRITE_FAILED": "फ़ाइल सहेजी नहीं जा सकी।",
+        "RESTORE_FAILED": "बैकअप बहाल नहीं हो सका।",
+        "UNSUPPORTED_HOOK_PROVIDER": "इस प्रकार का Hook यहाँ नहीं बदला जा सकता।",
+        "UNKNOWN_ERROR": "अज्ञात त्रुटि।"
+      }
     }
   },
   "history": {
+    "today": "आज",
+    "yesterday": "कल",
+    "lastWeek": "पिछले 7 दिन",
+    "lastMonth": "पिछले 30 दिन",
+    "older": "पुराने",
+    "all": "सभी",
+    "favorites": "पसंदीदा",
+    "recent": "हाल के",
+    "messages": "सबसे अधिक संदेश",
+    "size": "सबसे बड़ी फ़ाइल",
+    "filterType": "सत्र प्रकार से फ़िल्टर करें",
+    "sortGroup": "हर समूह में क्रम बदलें",
+    "current": "वर्तमान",
+    "moreActions": "अन्य विकल्प",
+    "copyId": "सत्र ID कॉपी करें",
     "title": "इतिहास सत्र",
     "sessionDeleted": "सत्र हटा दिया गया",
     "confirmDelete": "हटाने की पुष्टि करें",
@@ -882,10 +1398,12 @@
     "loading": "इतिहास लोड हो रहा है...",
     "loadFailed": "लोड विफल",
     "noSessions": "कोई इतिहास सत्र नहीं",
-    "noSessionsDesc": "वर्तमान परियोजना में Claude सत्र रिकॉर्ड नहीं मिले",
+    "noSessionsDesc": "वर्तमान परियोजना में सत्र रिकॉर्ड नहीं मिले",
     "totalSessions": "कुल {{count}} सत्र · {{total}} संदेश",
+    "totalSessionsOnly": "कुल {{count}} सत्र",
     "messageCount": "{{count}} संदेश",
-    "searchPlaceholder": "सत्र शीर्षक खोजें...",
+    "messageCountUnknown": "संदेश संख्या उपलब्ध नहीं",
+    "searchPlaceholder": "शीर्षक या ID से खोजें",
     "noSearchResults": "कोई मिलान सत्र नहीं मिला",
     "tryOtherKeywords": "अन्य खोज कीवर्ड आज़माएं",
     "deepSearchTooltip": "Deep Search (clear cache and reload)",
@@ -894,6 +1412,16 @@
     "cancelEditButton": "रद्द करें",
     "titleTooLong": "शीर्षक बहुत लंबा (अधिकतम 50 वर्ण)",
     "titleUpdated": "शीर्षक अपडेट किया गया",
+    "regenerateTitle": "बातचीत से शीर्षक फिर से जेनरेट करें",
+    "titleRegenerated": "शीर्षक फिर से जेनरेट हुआ",
+    "titleRegenerateFailed": {
+      "generic": "शीर्षक फिर से जेनरेट करने में विफल",
+      "emptySession": "शीर्षक बनाने के लिए कोई बातचीत सामग्री नहीं है",
+      "disabled": "सेटिंग्स में AI शीर्षक जेनरेशन बंद है",
+      "sessionNotFound": "सेशन रिकॉर्ड फ़ाइल नहीं मिली",
+      "generationFailed": "शीर्षक जेनरेशन विफल, कृपया बाद में पुनः प्रयास करें",
+      "customTitle": "इस सत्र के लिए मैन्युअल शीर्षक सेट है, जो AI शीर्षक पर प्राथमिकता रखता है"
+    },
     "copySessionId": "CLI resume के लिए सेशन ID कॉपी करें",
     "sessionIdCopied": "सेशन ID कॉपी किया गया",
     "copyFailed": "कॉपी विफल",
@@ -930,9 +1458,23 @@
       "sdk-cli": "यह सत्र प्लगइन द्वारा SDK के माध्यम से बनाया गया था और CLI में डिफ़ॉल्ट रूप से नहीं दिखाया गया है। टर्मिनल CLI की /resume सूची में इसे दिखाने के लिए 'CLI में कनवर्ट करें' पर क्लिक करें",
       "claude-vscode": "यह सत्र VS Code एक्सटेंशन द्वारा बनाया गया था और CLI में डिफ़ॉल्ट रूप से नहीं दिखाया गया है। टर्मिनल CLI की /resume सूची में इसे दिखाने के लिए 'CLI में कनवर्ट करें' पर क्लिक करें",
       "remote": "यह सत्र Claude Code के रिमोट इंस्टेंस द्वारा बनाया गया था"
-    }
+    },
+    "loadMore": "Load more",
+    "sessionInUse": "उपयोग में चल रहे सत्र हटाए नहीं जा सकते।",
+    "deleteFailed": "सत्र हटाया नहीं जा सका। कृपया फिर से प्रयास करें।",
+    "confirmDirectoryTitle": "सत्र को दूसरी डायरेक्टरी में खोलें?",
+    "confirmDirectoryMessage": "कमांड और फ़ाइल बदलाव नीचे दिखाई गई डायरेक्टरी में चलेंगे।",
+    "executionDirectory": "यहाँ चलाएँ"
   },
   "permission": {
+    "waiting": {
+      "question": "आपके उत्तर की प्रतीक्षा है",
+      "permission": "अनुमति की प्रतीक्षा है",
+      "plan": "योजना की स्वीकृति की प्रतीक्षा है",
+      "queued": "कतार में: {{count}}"
+    },
+    "timedOut": "समय समाप्त",
+    "allowSession": "इस सत्र के लिए अनुमति दें",
     "dialogTitle": "अनुमति अनुरोध",
     "allow": "एक बार अनुमति दें",
     "allowAlways": "हमेशा अनुमति दें",
@@ -953,10 +1495,29 @@
       "readDirectory": "निर्देशिका पढ़ें",
       "timeoutWarning": "कृपया जल्द उत्तर दें, डायलॉग {{seconds}} सेकंड में स्वचालित रूप से बंद हो जाएगा"
     },
-    "timeoutWarning": "कृपया जल्द उत्तर दें, डायलॉग {{seconds}} सेकंड में स्वचालित रूप से बंद हो जाएगा"
+    "userCancelled": "Permission request cancelled",
+    "previewUnavailable": "Native file preview is unavailable. You can deny or cancel this request.",
+    "requestedPermissions": "Requested native permissions",
+    "allowWithRule": "Allow with this command rule",
+    "allowWithNetworkRule": "Allow with this network rule",
+    "codexDeliveryRetry": "Codex को आपका चुनाव नहीं मिला ({{error}})। कृपया फिर से चुनें।",
+    "codexDeliveryFailed": "Codex को आपका चुनाव नहीं मिला ({{error}})। अगर बातचीत आगे नहीं बढ़ती, तो रोकें पर क्लिक करके संदेश फिर से भेजें।",
+    "codexDeliveryUnconfirmed": "Codex ने अभी तक आपके चुनाव की पुष्टि नहीं की है ({{error}})। यह अभी भी लागू हो सकता है, इसलिए दोबारा जवाब न दें; अगर बातचीत आगे नहीं बढ़ती, तो रोकें पर क्लिक करके संदेश फिर से भेजें।"
+  },
+  "modelConfig": {
+    "approvals": "अनुमोदन",
+    "ultracode": {
+      "label": "Ultracode",
+      "description": "स्वचालित कार्य प्रत्यायोजन वाला Claude का मूल वर्कफ़्लो। चुने गए तर्क स्तर को बनाए रखता है।"
+    },
+    "geminiSandbox": {
+      "label": "सैंडबॉक्स",
+      "description": "टर्मिनल सैंडबॉक्स (--sandbox) के भीतर Gemini CLI कमांड चलाएँ। अगले टर्न से लागू होगा।"
+    }
   },
   "askUserQuestion": {
-    "title": "AI के पास आपके लिए कुछ प्रश्न हैं",
+    "ompTitle": "OMP के पास आपके लिए कुछ प्रश्न हैं",
+    "title": "Claude के पास आपके लिए कुछ प्रश्न हैं",
     "progress": "प्रश्न {{current}} / {{total}}",
     "multiSelectHint": "आप एकाधिक विकल्प चुन सकते हैं",
     "cancel": "रद्द करें",
@@ -969,14 +1530,20 @@
     "timeoutWarning": "कृपया जल्द उत्तर दें, डायलॉग {{seconds}} सेकंड में स्वचालित रूप से बंद हो जाएगा",
     "expand": "विस्तार करें",
     "collapse": "संक्षिप्त करें",
-    "clickToAnswer": "उत्तर देने के लिए क्लिक करें"
+    "clickToAnswer": "उत्तर देने के लिए क्लिक करें",
+    "recordTitle": "Codex के प्रश्न",
+    "recordAnswer": "आपका उत्तर",
+    "recordSkipped": "छोड़ा गया (बिना उत्तर दिए बंद किया गया)",
+    "answerNotSent": "Codex के प्रश्न का आपका उत्तर नहीं भेजा गया, क्योंकि अभी कोई दूसरी चैट खुली है। उस चैट पर लौटें और उत्तर फिर से भेजें।"
   },
   "planApproval": {
+    "sendFeedback": "सुझाव भेजें",
+    "revise": "बदलाव सुझाएँ",
     "title": "Plan Ready for Approval",
-    "subtitle": "AI has finished planning and is ready to execute.",
+    "subtitle": "Claude has finished planning and is ready to execute.",
     "requestedPermissions": "Requested Permissions",
     "executionMode": "Execution Mode",
-    "executionModeDescription": "Select how AI should execute the plan:",
+    "executionModeDescription": "Select how Claude should execute the plan:",
     "approve": "Approve & Execute",
     "reject": "Reject",
     "toApprove": "to approve",
@@ -1002,7 +1569,11 @@
     "invalidJsonConfig": "अमान्य JSON कॉन्फ़िग प्रारूप",
     "providerAdded": "प्रदाता जोड़ा गया",
     "providerUpdated": "प्रदाता अपडेट किया गया",
-    "providerDeleted": "प्रदाता हटाया गया"
+    "providerDeleted": "प्रदाता हटाया गया",
+    "codexSettingsDispatchFailed": "Codex की सेटिंग IDE को नहीं भेजी जा सकी। चैट दोबारा खोलकर फिर कोशिश करें।",
+    "codexSettingsRuntimeInactive": "Codex रनटाइम निष्क्रिय है। चैट फिर से खोलें और दोबारा प्रयास करें।",
+    "codexSettingsServiceUnavailable": "Codex सेवा उपलब्ध नहीं है। चैट फिर से खोलें और दोबारा प्रयास करें।",
+    "codexSettingsUpdateFailed": "Codex सेटिंग्स की पुष्टि नहीं हो सकी। चैट फिर से खोलें और दोबारा प्रयास करें।"
   },
   "config": {
     "clickToCopy": "कॉपी करने के लिए क्लिक करें",
@@ -1014,6 +1585,39 @@
       "loading": "प्रदाता लोड हो रहे हैं...",
       "empty": "कोई प्रदाता उपलब्ध नहीं",
       "switched": "{{provider}} पर स्विच किया गया"
+    },
+    "antigravityQuota": {
+      "title": "Antigravity कोटा",
+      "cliMissing": "कोटा देखने के लिए Antigravity CLI (agy) इंस्टॉल करें।",
+      "cliOutdated": "Antigravity CLI {{version}} या नया संस्करण ज़रूरी है। agy update चलाएँ।",
+      "noQuota": "कोटा नहीं मिला। देखें कि agy में कौन-सा खाता साइन इन है।",
+      "timeout": "कोटा जाँच का समय समाप्त हुआ। फिर से कोशिश करने के लिए यह पैनल दोबारा खोलें।",
+      "queryFailed": "कोटा नहीं मिल सका। फिर से कोशिश करने के लिए यह पैनल दोबारा खोलें।",
+      "buckets": {
+        "gemini-5h": "Gemini · 5 घंटे",
+        "gemini-weekly": "Gemini · साप्ताहिक",
+        "gemini-argon-wtu-weekly": "Gemini Argon · साप्ताहिक",
+        "3p-5h": "Claude और GPT · 5 घंटे",
+        "3p-weekly": "Claude और GPT · साप्ताहिक"
+      }
+    },
+    "providerQuota": {
+      "loading": "कोटा लोड हो रहा है...",
+      "unavailable": "कोटा उपलब्ध नहीं है",
+      "lastUpdated": "{{value}} को अपडेट किया गया",
+      "windowRemainingPercent": "{{percent}}% शेष",
+      "windowRemainingPercentWithReset": "{{percent}}% शेष · {{value}} को रीसेट",
+      "windowUsedOnly": "{{used}} उपयोग किया गया",
+      "windowUnavailable": "अनुपलब्ध"
+    },
+    "codexQuota": {
+      "title": "Codex कोटा",
+      "fiveHour": "5 घंटे का उपयोग",
+      "weekly": "साप्ताहिक उपयोग",
+      "monthly": "मासिक उपयोग",
+      "periodUsage": "{{period}} का उपयोग",
+      "reset": "कोटा रीसेट हो गया है। उपयोग के नए आँकड़े देखने के लिए अगले Codex अनुरोध के बाद मेन्यू फिर खोलें।",
+      "apiKeyMode": "API कुंजी मोड में सदस्यता कोटा नहीं है"
     },
     "nodeProcesses": {
       "title": "Node प्रक्रिया प्रबंधक",
@@ -1058,23 +1662,119 @@
   "markdown": {
     "copyCode": "कोड कॉपी करें",
     "copyMessage": "संदेश कॉपी करें",
-    "copySuccess": "कॉपी हो गया"
+    "copySuccess": "कॉपी हो गया",
+    "quoteMessage": "संदेश उद्धृत करें",
+    "quoteSuccess": "उद्धृत किया गया!"
+  },
+  "contextMenu": {
+    "cut": "काटें",
+    "copy": "कॉपी करें",
+    "paste": "पेस्ट करें",
+    "newline": "नई लाइन डालें",
+    "quote": "उद्धृत करें",
+    "copyLink": "लिंक पता कॉपी करें"
   },
   "usage": {
-    "checkingLabel": "tokentracker-cli की जाँच हो रही है…",
-    "installingLabel": "tokentracker-cli इंस्टॉल हो रहा है…",
-    "installingDesc": "इसमें थोड़ा समय लग सकता है। इंस्टॉल पूरा होने पर ऐप फिर से जाँच करेगा और स्थानीय सर्वर शुरू करेगा।",
-    "startingLabel": "tokentracker सर्वर शुरू हो रहा है…",
-    "guideTitle": "उपयोग आँकड़े देखने के लिए tokentracker-cli इंस्टॉल करें",
-    "guideDesc": "उपयोग आँकड़े tokentracker-cli द्वारा प्रदान किए जाते हैं। यह एक लोकल सर्वर चलाता है जो आपके AI टूल्स के token उपयोग को एकत्र कर डैशबोर्ड पर दिखाता है।",
-    "guideInstallLabel": "इंस्टॉल कमांड",
-    "guideCopy": "कॉपी करें",
-    "guideCopied": "कॉपी हो गया",
-    "guideInstallNow": "अभी इंस्टॉल करें",
-    "guideNoteHooks": "पहली बार शुरू होने पर, tokentracker सर्वर इंस्टॉल किए गए AI टूल्स में hooks लिखता है (यही इसका डेटा संग्रह तरीका है)।",
-    "guideNoteTelemetry": "इस ऐप ने इसके लिए अनाम टेलीमेट्री बंद कर दी है।",
-    "errorTitle": "tokentracker सर्वर शुरू नहीं हो सका",
-    "errorRetry": "पुनः प्रयास करें"
+    "title": "उपयोग आँकड़े",
+    "day": "दिन",
+    "week": "सप्ताह",
+    "month": "माह",
+    "total": "कुल",
+    "custom": "अवधि",
+    "from": "आरंभ",
+    "to": "अंत",
+    "all": "सभी स्रोत",
+    "source": "स्रोत",
+    "sources": "स्रोत",
+    "tokens": "कुल टोकन",
+    "estimate": "अनुमानित खर्च",
+    "chats": "चैट",
+    "chatCount": "{{n}} चैट",
+    "trend": "उपयोग रुझान",
+    "zoom": "बड़ा करें",
+    "last7": "7 दिन",
+    "last30": "30 दिन",
+    "avg30": "30 दिन औसत",
+    "chat30": "30 दिन चैट",
+    "ranking": "रैंकिंग",
+    "model": "मॉडल",
+    "modelCount": "{{n}} मॉडल",
+    "viewAll": "सभी {{n}} मॉडल देखें",
+    "clear": "फ़िल्टर हटाएँ",
+    "heat": "गतिविधि",
+    "active": "{{n}} सक्रिय दिन",
+    "since": "पहला उपयोग",
+    "low": "कम",
+    "high": "अधिक",
+    "daily": "दैनिक",
+    "projects": "प्रोजेक्ट",
+    "analysis": "विश्लेषण",
+    "project": "प्रोजेक्ट",
+    "date": "तारीख",
+    "n": "कुल",
+    "usd": "खर्च",
+    "input": "इनपुट",
+    "output": "आउटपुट",
+    "cache": "कैश",
+    "reasoning": "तर्क",
+    "avg": "दैनिक औसत",
+    "avgCost": "दैनिक खर्च",
+    "unknown": "अनुपलब्ध",
+    "empty": "इस अवधि में उपयोग नहीं",
+    "more": "और देखें",
+    "less": "समेटें",
+    "close": "बंद करें",
+    "share": "छवि साझा करें",
+    "todayUsage": "आज का उपयोग",
+    "peak": "अधिकतम",
+    "sourceMix": "स्रोत के अनुसार उपयोग",
+    "scanPlugin": "प्लगइन के लिए स्कैन करें",
+    "warm": "नारंगी",
+    "plain": "हल्का",
+    "dark": "गहरा",
+    "saveImage": "छवि सहेजें",
+    "copyImage": "छवि कॉपी करें",
+    "zoomImage": "बड़ा करें",
+    "fitImage": "पूरी छवि",
+    "copy": "सारांश कॉपी करें",
+    "copied": "कॉपी हुआ",
+    "copyError": "खुद कॉपी करें",
+    "export": "CSV निर्यात",
+    "saved": "सहेजा गया",
+    "exportError": "निर्यात विफल",
+    "theme": "थीम बदलें",
+    "wide": "चौड़ाई बदलें",
+    "details": "स्रोत",
+    "hideSync": "सिंक पैनल छिपाएँ",
+    "showSync": "सिंक पैनल दिखाएँ",
+    "refresh": "रीफ़्रेश",
+    "pause": "रोकें",
+    "resume": "जारी रखें",
+    "retry": "दोहराएँ",
+    "done": "सिंक हुआ",
+    "paused": "रुका हुआ",
+    "find": "स्थानीय लॉग खोज रहे हैं",
+    "finding": "खोज जारी",
+    "check": "जाँच जारी…",
+    "save": "गणना जारी",
+    "read": "सिंक जारी",
+    "waiting": "प्रतीक्षा",
+    "error": "आंशिक विफलता",
+    "failed": "सिंक विफल",
+    "busy": "अन्य विंडो में सिंक जारी",
+    "unreadable": "पठन विफल",
+    "files": "{{n}} फ़ाइलें",
+    "last": "अंतिम अपडेट",
+    "local": "स्थानीय",
+    "first": "पहली रिपोर्ट बन रही है",
+    "credit": "डिज़ाइन का आधार ओपन सोर्स प्रोजेक्ट",
+    "stop": "।",
+    "privacy": "सारांश में केवल कुल आँकड़े हैं। दैनिक CSV में प्रोजेक्ट नाम, पथ या संदेश नहीं हैं।",
+    "costHint": "स्थानीय USD दरों पर अनुमान है। — का अर्थ दर उपलब्ध नहीं है। बिल अलग हो सकता है।",
+    "partialCost": "न्यूनतम अनुमान: बिना स्थानीय दर वाले मॉडल शामिल नहीं हैं।",
+    "countsHint": "चैट में उपयोगकर्ता संदेश गिने जाते हैं। — अनुपलब्ध डेटा है। कैश में पढ़ना और लिखना शामिल है। आउटपुट में तर्क हो सकता है।",
+    "failureHint": "कुछ लॉग उपलब्ध नहीं हैं। आँकड़े अधूरे हो सकते हैं।",
+    "firstHint": "इतिहास स्थानीय रूप से पढ़ा जाता है। बाहर जाने पर प्रगति सहेजी जाती है।"
   },
   "mcp": {
     "title": "MCP सर्वर",
@@ -1084,6 +1784,42 @@
     "manualConfig": "मैनुअल कॉन्फ़िगरेशन",
     "addFromMarket": "MCP बाजार से जोड़ें",
     "marketComingSoon": "MCP बाजार सुविधा अभी तक लागू नहीं, जल्द आ रही है",
+    "import": {
+      "menuLabel": "GitHub Copilot से आयात करें",
+      "title": "GitHub Copilot से आयात करें",
+      "description": "इसके सर्वर आयात करने के लिए GitHub Copilot MCP कॉन्फ़िगरेशन (रूट कुंजी \"servers\") पेस्ट करें।",
+      "placeholder": "{\n  \"servers\": {\n    \"my-server\": {\n      \"command\": \"npx\",\n      \"args\": [\"-y\", \"my-mcp-server\"]\n    }\n  }\n}",
+      "previewButton": "पूर्वावलोकन",
+      "previewTitle": "आयात किए जाने वाले सर्वर",
+      "empty": "कॉन्फ़िगरेशन पेस्ट करें और पूर्वावलोकन पर क्लिक करें।",
+      "footerHint": "आयात करने से पहले सर्वर और नाम परिवर्तनों की समीक्षा करें।",
+      "renamedFrom": "{{id}} से नाम बदला गया",
+      "renameSummary": "नाम विरोध के कारण {{count}} का नाम बदला गया",
+      "confirm": "{{count}} सर्वर आयात करें"
+    },
+    "market": {
+      "title": "MCP मार्केटप्लेस",
+      "subtitle": "रजिस्ट्री स्रोत ब्राउज़ करें और इंस्टॉल करने योग्य MCP सर्वर जोड़ें।",
+      "searchPlaceholder": "सर्वर, प्रकाशक या टैग खोजें",
+      "allSources": "सभी स्रोत",
+      "refresh": "मार्केटप्लेस रीफ़्रेश करें",
+      "loading": "मार्केटप्लेस प्रविष्टियाँ लोड हो रही हैं…",
+      "empty": "कोई MCP सर्वर नहीं मिला।",
+      "selectServer": "इंस्टॉलेशन विवरण देखने के लिए कोई सर्वर चुनें।",
+      "footerHint": "सर्वर जोड़ने से पहले कमांड, URL, हेडर और एनवायरनमेंट प्लेसहोल्डर सत्यापित करें।",
+      "addServer": "सर्वर जोड़ें",
+      "official": "आधिकारिक",
+      "installable": "इंस्टॉल करने योग्य",
+      "browseOnly": "केवल ब्राउज़",
+      "repository": "रिपॉज़िटरी",
+      "docs": "दस्तावेज़",
+      "homepage": "होमपेज",
+      "installOption": "इंस्टॉल विकल्प",
+      "riskWarning": "यह विकल्प आपके कंप्यूटर पर एक कमांड चलाता है। जोड़ने से पहले इसकी समीक्षा करें।",
+      "riskWarningUnverified": "यह विकल्प एक अज्ञात कमांड चलाता है। इसे केवल तभी जोड़ें जब आप स्रोत पर भरोसा करते हों।",
+      "noInstall": "यह स्रोत केवल डिस्कवरी मेटाडेटा प्रदान करता है। इसकी रिपॉज़िटरी निर्देश जाँचने के बाद इस सर्वर को मैन्युअल रूप से जोड़ें।",
+      "configPreview": "कॉन्फ़िगरेशन पूर्वावलोकन"
+    },
     "description": "विवरण",
     "command": "कमांड",
     "url": "URL",
@@ -1165,7 +1901,7 @@
         "title": "मुख्य विशेषताएं",
         "toolExtension": {
           "label": "उपकरण विस्तार",
-          "description": "AI में फ़ाइल सिस्टम, नेटवर्क एक्सेस जैसी क्षमताएं जोड़ें"
+          "description": "Claude में फ़ाइल सिस्टम, नेटवर्क एक्सेस जैसी क्षमताएं जोड़ें"
         },
         "dataConnection": {
           "label": "डेटा कनेक्शन",
@@ -1225,11 +1961,32 @@
     "noParams": "No Parameters",
     "required": "Required",
     "optional": "Optional",
-    "refreshServer": "Refresh {{name}}"
+    "refreshServer": "Refresh {{name}}",
+    "nativeStatus": "Native Codex MCP status"
   },
   "tools": {
+    "overwriteFile": "फ़ाइल ओवरराइट करें",
+    "browserAccessHint": {
+      "title": "यह ब्राउज़र त्रुटि CC GUI के बाहर हुई",
+      "description": "एक बाहरी ब्राउज़र टूल पेज तक नहीं पहुँच सका। यह CC GUI की त्रुटि नहीं है।",
+      "report": "कृपया इसकी रिपोर्ट उस टूल के प्रदाता को करें।"
+    },
     "toolCall": "उपकरण कॉल",
     "runCommand": "कमांड चलाएं",
+    "commandRead": "{{path}} पढ़ें",
+    "commandList": "{{path}} की सूची",
+    "commandSearch": "{{path}} में {{query}} खोजें",
+    "commandApprovalReason": "स्वीकृति का कारण",
+    "patchToggleDiff": "बदलाव देखें",
+    "errorOutput": "त्रुटि का विवरण",
+    "resultUnknown": "इस टूल का अलग परिणाम उपलब्ध नहीं है",
+    "patchNoDiff": "अंतर उपलब्ध नहीं",
+    "patchKind": {
+      "add": "जोड़ा गया",
+      "delete": "हटाया गया",
+      "update": "बदला गया",
+      "move": "स्थानांतरित"
+    },
     "contextEngine": "संदर्भ इंजन",
     "task": "कार्य",
     "promptLabel": "प्रॉम्प्ट",
@@ -1250,6 +2007,7 @@
     "listFiles": "फ़ाइलें सूचीबद्ध करें",
     "findFile": "फ़ाइल खोजें",
     "todoList": "कार्य सूची",
+    "previewOnly": "केवल पूर्वावलोकन",
     "editFileTitle": "फ़ाइल संपादित करें",
     "clickToOpen": "{{filePath}} खोलने के लिए क्लिक करें",
     "refreshFileInIdea": "IDEA में फ़ाइल रीफ्रेश करें",
@@ -1257,17 +2015,39 @@
     "showDiffInIdea": "IDEA में परिवर्तन दिखाएं",
     "diffButton": "Diff",
     "editBatchTitle": "बैच फ़ाइल संपादन",
+    "editGroupProgress": "{{completed}}/{{total}} पूर्ण",
+    "editGroupAllCompleted": "सभी पूर्ण",
+    "editGroupFailed": "विफल: {{count}}",
+    "editGroupEditCount": "{{count}} संपादन",
     "searchBatchTitle": "बैच खोज",
     "editPrefix": "संपादित करें: {{fileName}}",
     "lineRange": "पंक्तियाँ {{start}}-{{end}}",
     "lineSingle": "पंक्ति {{line}}",
     "filePath": "फ़ाइल पथ:",
     "unknownTool": "अज्ञात टूल",
+    "activity": {
+      "imageUnavailable": "पूर्वावलोकन उपलब्ध नहीं है। जाँचें कि मूल इमेज अभी भी उपलब्ध है।",
+      "command": "{{count}} कमांड",
+      "search": "{{count}} खोज",
+      "read": "{{count}} रीड",
+      "write": "{{count}} लेखन",
+      "image": "{{count}} स्क्रीनशॉट",
+      "collapse": "समूह समेटें",
+      "expand": "खोलकर रखें",
+      "pinned": "खुला रखा गया",
+      "unknown": "कोई परिणाम दर्ज नहीं"
+    },
     "bashGroupBatchRun": "Batch Run Commands",
     "bashGroupBatchExecution": "Batch Execution",
     "bashGroupCompleted": "completed",
     "bashGroupAllCompleted": "All Completed",
     "bashGroupFailed": "failed",
+    "bashGroupCopyCommand": "कमांड कॉपी करें",
+    "bashGroupCopyOutput": "आउटपुट कॉपी करें",
+    "bashGroupOutput": "आउटपुट",
+    "bashGroupOutputFailed": "विफल",
+    "bashGroupRunning": "चल रहा है…",
+    "bashGroupNoOutput": "(कोई आउटपुट नहीं)",
     "reportFindings": {
       "title": "समीक्षा निष्कर्ष",
       "findingsCount_one": "{{count}} निष्कर्ष",
@@ -1299,7 +2079,28 @@
     "allCompleted": "{{completed}}/{{total}} कार्य पूर्ण",
     "stopped": "रुका हुआ"
   },
+  "subagent": {
+    "process": {
+      "title": "एजेंट प्रक्रिया",
+      "prompt": "प्रॉम्प्ट",
+      "thought": "विचार",
+      "filesRead_one": "{{count}} फ़ाइल पढ़ें",
+      "filesRead_other": "{{count}} फ़ाइलें पढ़ें",
+      "otherTools": "अन्य उपकरण",
+      "result": "परिणाम",
+      "showFullOutput": "पूरा आउटपुट देखें",
+      "loading": "एजेंट प्रक्रिया लोड हो रही है…",
+      "unavailable": "जब तक सत्र का id नहीं है, प्रक्रिया लॉग उपलब्ध नहीं है।",
+      "reportGenerated": "संरचित विश्लेषण रिपोर्ट तैयार की गई",
+      "historyTruncated": "इतिहास छोटा किया गया: {{count}} रिकॉर्ड छोड़े गए। शुरुआती कार्य और हाल की गतिविधि रखी गई है।",
+      "unitMs": "मि॰से॰",
+      "unitS": "से॰",
+      "unitTools": "उपकरण",
+      "unitTokens": "टोकन"
+    }
+  },
   "statusPanel": {
+    "reviewChanged": "दर्ज किए गए बदलाव बदल गए हैं। उन्हें पूर्ववत करने से पहले दोबारा देखें।",
     "todoTab": "योजना",
     "tasksTab": "कार्य",
     "subagentTab": "उप-एजेंट",
@@ -1314,7 +2115,7 @@
     "undoChanges": "परिवर्तन पूर्ववत करें",
     "undoConfirmTitle": "फ़ाइल परिवर्तन पूर्ववत करें",
     "undoWillDelete": "यह फ़ाइल नई बनाई गई थी। पूर्ववत करने से यह फ़ाइल हटा दी जाएगी।",
-    "undoWillRestore": "यह फ़ाइल को AI के संशोधनों से पहले की स्थिति में वापस लाएगा।",
+    "undoWillRestore": "यह फ़ाइल को Claude के संशोधनों से पहले की स्थिति में वापस लाएगा।",
     "undoCannotUndo": "यह कार्रवाई पूर्ववत नहीं की जा सकती।",
     "confirmUndo": "पूर्ववत की पुष्टि करें",
     "undoSuccess": "{{fileName}} के परिवर्तन पूर्ववत किए गए",
@@ -1377,7 +2178,7 @@
       "title": "Skills क्या हैं?",
       "overview": {
         "title": "अवलोकन",
-        "description": "Skills गतिशील रूप से लोड किए गए निर्देश सेट, स्क्रिप्ट और संसाधन फ़ोल्डर हैं जो विशिष्ट कार्यों के लिए AI के प्रदर्शन को बढ़ाते हैं। Skills AI को विशेष कार्यों को दोहराने योग्य तरीके से पूरा करना सिखाते हैं, जैसे कंपनी ब्रांड दिशानिर्देशों का उपयोग करके दस्तावेज़ बनाना, संगठन-विशिष्ट वर्कफ़्लो के अनुसार डेटा का विश्लेषण करना, या व्यक्तिगत कार्यों को स्वचालित करना।"
+        "description": "Skills गतिशील रूप से लोड किए गए निर्देश सेट, स्क्रिप्ट और संसाधन फ़ोल्डर हैं जो विशिष्ट कार्यों के लिए Claude के प्रदर्शन को बढ़ाते हैं। Skills Claude को विशेष कार्यों को दोहराने योग्य तरीके से पूरा करना सिखाते हैं, जैसे कंपनी ब्रांड दिशानिर्देशों का उपयोग करके दस्तावेज़ बनाना, संगठन-विशिष्ट वर्कफ़्लो के अनुसार डेटा का विश्लेषण करना, या व्यक्तिगत कार्यों को स्वचालित करना।"
       },
       "structure": {
         "title": "Skill संरचना",
@@ -1410,7 +2211,7 @@
         "title": "उपयोग युक्तियाँ",
         "item1": "सुनिश्चित करें कि Skill निर्देशिका में एक वैध SKILL.md फ़ाइल है",
         "item2": "Skill नामों में लोअरकेस अक्षर, संख्याएं और हाइफ़न (hyphen-case) का उपयोग करना चाहिए",
-        "item3": "लोड होने के बाद Skills स्वचालित रूप से AI सत्रों में प्रभावी हो जाते हैं",
+        "item3": "लोड होने के बाद Skills स्वचालित रूप से Claude सत्रों में प्रभावी हो जाते हैं",
         "item4": "सक्षम/अक्षम टॉगल के साथ व्यक्तिगत Skill स्थिति को नियंत्रित करें",
         "item5": "इसका उपयोग करने के लिए चैट में Skill नाम का उल्लेख करें, जैसे, \"pdf skill का उपयोग करके फॉर्म फ़ील्ड निकालें\""
       },
@@ -1471,39 +2272,28 @@
     }
   },
   "models": {
+    "gemini": {
+      "vanishedSelection": "मॉडल {{model}} अब उपलब्ध नहीं है — CLI डिफ़ॉल्ट मॉडल पर वापस लाया गया।"
+    },
     "addModel": "मॉडल जोड़ें",
+    "searchPlaceholder": "मॉडल खोजें",
+    "clearSearch": "सर्च साफ़ करें",
+    "noModelsFound": "कोई मॉडल नहीं मिला",
+    "noSearchMatches": "\"{{query}}\" से मेल खाता कोई मॉडल नहीं मिला",
+    "hiddenModelCount": "+ {{count}} और मॉडल. खोजने के लिए टाइप करें.",
+    "pinned": "पिन किए गए",
+    "pin": "पिन करें",
+    "unpin": "अनपिन करें",
+    "retiredBadge": "बंद",
+    "retiredCustomHint": "API अब यह मॉडल ID उपलब्ध नहीं कराता। आपने इसे कस्टम मॉडल के रूप में जोड़ा है, इसलिए इसे बिना बदले भेजा जाता है।",
     "claude": {
       "sonnet46": {
         "label": "Sonnet 4.6",
         "description": "Sonnet 4.6 · डिफ़ॉल्ट अनुशंसित मॉडल"
       },
-      "opus46": {
-        "label": "Opus 4.7",
-        "description": "Opus 4.7 · पिछला फ्लैगशिप मॉडल"
-      },
-      "opus46_1m": {
-        "label": "Opus 4.6",
-        "description": "Opus 4.6 · उच्च-प्रदर्शन तर्क मॉडल"
-      },
-      "haiku45": {
-        "label": "Haiku 4.5",
-        "description": "Haiku 4.5 · सबसे तेज़, त्वरित उत्तरों के लिए उपयुक्त"
-      },
-      "fable51": {
-        "label": "Fable 5.1",
-        "description": "Fable 5.1 · पिछली Fable पीढ़ी"
-      },
-      "fable5": {
-        "label": "Fable 5",
-        "description": "Fable 5 · पिछली Fable पीढ़ी"
-      },
       "sonnet5": {
         "label": "Sonnet 5",
         "description": "Sonnet 5 · डिफ़ॉल्ट अनुशंसित मॉडल"
-      },
-      "opus5": {
-        "label": "Opus 5",
-        "description": "Opus 5 · पिछली Opus पीढ़ी"
       },
       "sonnet55": {
         "label": "Sonnet 5.5",
@@ -1513,9 +2303,25 @@
         "label": "Opus 5.5",
         "description": "Opus 5.5 · नवीनतम Opus अपग्रेड"
       },
+      "opus5": {
+        "label": "Opus 5",
+        "description": "Opus 5 · पिछली Opus पीढ़ी"
+      },
+      "opus46_1m": {
+        "label": "Opus 4.6",
+        "description": "Opus 4.6 · उच्च-प्रदर्शन तर्क मॉडल"
+      },
+      "haiku45": {
+        "label": "Haiku 4.5",
+        "description": "Haiku 4.5 · सबसे तेज़, त्वरित उत्तरों के लिए उपयुक्त"
+      },
       "fable52": {
         "label": "Fable 5.2",
         "description": "Fable 5.2 · सबसे शक्तिशाली · Mythos-श्रेणी"
+      },
+      "fable51": {
+        "label": "Fable 5.1",
+        "description": "Fable 5.1 · पिछली Fable पीढ़ी"
       }
     },
     "longContext": {
@@ -1525,54 +2331,6 @@
       "tooltipDisabled": "Haiku के लिए 1M संदर्भ उपलब्ध नहीं है"
     },
     "codex": {
-      "gpt53codex": {
-        "label": "GPT-5.3-Codex",
-        "description": "नवीनतम फ्रंटियर एजेंटिक कोडिंग मॉडल, उन्नत क्षमताओं के साथ।"
-      },
-      "gpt55": {
-        "label": "GPT-5.5",
-        "description": "और अधिक सक्षम नवीनतम फ्रंटियर मॉडल।"
-      },
-      "gpt54": {
-        "label": "GPT-5.4",
-        "description": "उन्नत क्षमताओं के साथ नवीनतम फ्रंटियर मॉडल।"
-      },
-      "gpt52codex": {
-        "label": "GPT-5.2-Codex",
-        "description": "फ्रंटियर एजेंटिक कोडिंग मॉडल।"
-      },
-      "gpt51codexMax": {
-        "label": "GPT-5.1-Codex-Max",
-        "description": "Codex के लिए अनुकूलित फ्लैगशिप मॉडल, गहरी और तेज़ रीज़निंग।"
-      },
-      "gpt54mini": {
-        "label": "GPT-5.4-Mini",
-        "description": "हल्का फ्रंटियर एजेंटिक कोडिंग मॉडल।"
-      },
-      "gpt53codexSpark": {
-        "label": "GPT-5.3-Codex-Spark",
-        "description": "अत्यंत तेज़ कोडिंग मॉडल।"
-      },
-      "gpt52": {
-        "label": "GPT-5.2",
-        "description": "पेशेवर काम और लंबे समय तक चलने वाले एजेंटों के लिए अनुकूलित।"
-      },
-      "gpt51codexMini": {
-        "label": "GPT-5.1-Codex-Mini",
-        "description": "Codex के लिए अनुकूलित। सस्ता और तेज़, लेकिन कम सक्षम।"
-      },
-      "gpt56sol": {
-        "label": "GPT-5.6 Sol",
-        "description": "जटिल पेशेवर कार्यों के लिए फ्रंटियर मॉडल।"
-      },
-      "gpt56terra": {
-        "label": "GPT-5.6 Terra",
-        "description": "बुद्धिमत्ता और लागत में संतुलन वाला GPT-5.6 मॉडल।"
-      },
-      "gpt56luna": {
-        "label": "GPT-5.6 Luna",
-        "description": "लागत-संवेदनशील वर्कलोड के लिए अनुकूलित GPT-5.6 मॉडल।"
-      },
       "gpt6astra": {
         "label": "GPT-6 Astra",
         "description": "स्वायत्त कंप्यूटर उपयोग और लंबे एजेंटिक कार्यों के लिए नई पीढ़ी का फ्लैगशिप मॉडल।"
@@ -1585,19 +2343,31 @@
         "label": "GPT-6 Sol",
         "description": "जटिल पेशेवर कार्यों के लिए GPT-6 फ्रंटियर मॉडल।"
       },
+      "gpt56sol": {
+        "label": "GPT-5.6 Sol",
+        "description": "जटिल पेशेवर कार्यों के लिए फ्रंटियर मॉडल।"
+      },
+      "gpt56terra": {
+        "label": "GPT-5.6 Terra",
+        "description": "बुद्धिमत्ता और लागत में संतुलन वाला GPT-5.6 मॉडल।"
+      },
       "gpt6luna": {
         "label": "GPT-6 Luna",
         "description": "लागत-संवेदनशील वर्कलोड के लिए अनुकूलित GPT-6 मॉडल।"
       },
-      "gpt61terra": {
-        "label": "GPT-6.1 Terra",
-        "description": "बुद्धिमत्ता और लागत में संतुलन वाला GPT-6.1 मॉडल।"
+      "gpt56luna": {
+        "label": "GPT-5.6 Luna",
+        "description": "लागत-संवेदनशील वर्कलोड के लिए अनुकूलित GPT-5.6 मॉडल।"
+      },
+      "gpt55": {
+        "label": "GPT-5.5",
+        "description": "और अधिक सक्षम नवीनतम फ्रंटियर मॉडल।"
+      },
+      "gpt54": {
+        "label": "GPT-5.4",
+        "description": "उन्नत क्षमताओं के साथ नवीनतम फ्रंटियर मॉडल।"
       }
-    },
-    "searchPlaceholder": "मॉडल खोजें",
-    "noModelsFound": "कोई मॉडल नहीं मिला",
-    "hiddenModelCount": "+ {{count}} और मॉडल. खोजने के लिए टाइप करें.",
-    "cliLoadFailed": "Failed to load models. Click to retry."
+    }
   },
   "modes": {
     "default": {
@@ -1623,9 +2393,76 @@
     },
     "bypassPermissions": {
       "label": "पूर्ण स्वचालित",
+      "shortLabel": "पूर्ण",
       "tooltip": "सभी अनुमति जाँचों को बायपास करें",
-      "description": "पूरी तरह स्वचालित, सभी अनुमति जाँचों को बायपास करता है [सावधानी से उपयोग करें]",
-      "shortLabel": "पूर्ण"
+      "description": "पूरी तरह स्वचालित, सभी अनुमति जाँचों को बायपास करता है [सावधानी से उपयोग करें]"
+    },
+    "sandbox": {
+      "label": "सैंडबॉक्स मोड",
+      "shortLabel": "सैंडबॉक्स",
+      "tooltip": "सैंडबॉक्स में निष्पादन (केवल Gemini CLI)",
+      "description": "टर्मिनल प्रतिबंधों के साथ सैंडबॉक्स में चलता है (Gemini CLI)"
+    }
+  },
+  "workspaceDiff": {
+    "title": "वर्कस्पेस परिवर्तन",
+    "staged": "स्टेज किए गए",
+    "unstaged": "अनस्टेज किए गए",
+    "untracked": "अनट्रैक किए गए",
+    "noChanges": "कोई परिवर्तन नहीं मिला",
+    "binary": "बाइनरी",
+    "truncated": "वर्कस्पेस स्नैपशॉट बहुत बड़ा था, काट दिया गया",
+    "notGit": "वर्तमान डायरेक्टरी Git वर्किंग ट्री नहीं है",
+    "refresh": "रिफ्रेश",
+    "fileCount": "{{count}} फ़ाइलें",
+    "fileCount_one": "{{count}} फ़ाइल",
+    "fileCount_other": "{{count}} फ़ाइलें"
+  },
+  "codexModes": {
+    "default": {
+      "label": "Suggest (approval)",
+      "tooltip": "Codex केवल पढ़ने के लिए सैंडबॉक्स और approval_policy=on-request का उपयोग करता है। फ़ाइलों में बदलाव से पहले अनुमति माँगी जाती है। केवल पढ़ने वाले कमांड बिना पूछे चल सकते हैं और शेल से लिखने के कुछ प्रयास सीधे रोके जा सकते हैं।",
+      "description": "फ़ाइलों में बदलाव से पहले अनुमति माँगी जाती है। केवल पढ़ने वाले कमांड बिना पूछे चल सकते हैं और शेल से लिखने के कुछ प्रयास सीधे रोके जा सकते हैं।"
+    },
+    "plan": {
+      "label": "Plan Mode",
+      "tooltip": "नेटिव सहयोग प्लान मोड",
+      "description": "कार्यान्वयन से पहले नेटिव प्लान बनाता है; सैंडबॉक्स और अनुमोदन स्वतंत्र रहते हैं"
+    },
+    "acceptEdits": {
+      "label": "Auto Edit",
+      "tooltip": "Codex approval_policy=on-request – asks for approval when needed",
+      "description": "Balanced option. Allows normal editing flow while still requiring approvals when needed."
+    },
+    "auto": {
+      "label": "मेरे लिए अनुमोदित करें",
+      "shortLabel": "स्वचालित",
+      "tooltip": "Codex approvals_reviewer=auto_review – स्वचालित समीक्षक योग्य अनुरोधों को संभालता है।",
+      "description": "workspace-write सैंडबॉक्स बनाए रखता है और अस्वीकृत अनुरोधों को आगे भेजता है।"
+    },
+    "bypassPermissions": {
+      "label": "Full Auto",
+      "tooltip": "Codex approval_policy=never – runs commands and writes files without prompting (workspace sandbox still enforced).",
+      "description": "Hands-off mode. Codex executes edits and shell commands immediately."
+    }
+  },
+  "ompApprovals": {
+    "title": "OMP अनुमोदन मोड चुनें",
+    "default": {
+      "label": "डिफ़ॉल्ट",
+      "description": "पूर्ण स्वचालित, जब तक tools.approvalMode सेट न हो"
+    },
+    "alwaysAsk": {
+      "label": "पूछें",
+      "description": "संपादन और कमांड से पहले पूछता है"
+    },
+    "write": {
+      "label": "संपादन स्वतः स्वीकृत",
+      "description": "केवल कमांड से पहले पूछता है"
+    },
+    "yolo": {
+      "label": "पूर्ण स्वचालित",
+      "description": "कभी नहीं पूछता"
     }
   },
   "ompModes": {
@@ -1650,34 +2487,6 @@
       "description": "इस वार्तालाप को omp की plan भूमिका के लिए कॉन्फ़िगर किए गए मॉडल के साथ चलाता है। मॉडल ड्रॉपडाउन को ओवरराइड करता है।"
     }
   },
-  "codexModes": {
-    "default": {
-      "label": "Suggest (approval)",
-      "tooltip": "Codex approval_policy=on-request – prompts before editing files or running shell commands.",
-      "description": "Safest option. Every write or command requires your approval."
-    },
-    "plan": {
-      "label": "Plan Mode",
-      "tooltip": "Plan mode - read-only analysis",
-      "description": "Uses only read-only tools, generates plan for user approval"
-    },
-    "acceptEdits": {
-      "label": "Auto Edit",
-      "tooltip": "Codex approval_policy=on-request – asks for approval when needed",
-      "description": "Balanced option. Allows normal editing flow while still requiring approvals when needed."
-    },
-    "auto": {
-      "label": "मेरे लिए अनुमोदित करें",
-      "shortLabel": "स्वचालित",
-      "tooltip": "Codex approvals_reviewer=auto_review – स्वचालित समीक्षक योग्य अनुरोधों को संभालता है।",
-      "description": "workspace-write सैंडबॉक्स बनाए रखता है और अस्वीकृत अनुरोधों को आगे भेजता है।"
-    },
-    "bypassPermissions": {
-      "label": "Full Auto",
-      "tooltip": "Codex approval_policy=never – runs commands and writes files without prompting (workspace sandbox still enforced).",
-      "description": "Hands-off mode. Codex executes edits and shell commands immediately."
-    }
-  },
   "providers": {
     "claude": {
       "label": "Claude Code"
@@ -1685,35 +2494,23 @@
     "codex": {
       "label": "Codex"
     },
+    "minimax": {
+      "label": "MiniMax Code"
+    },
+    "zcode": {
+      "label": "ZCode"
+    },
     "gemini": {
-      "label": "Gemini Cli"
+      "label": "Antigravity CLI"
     },
     "opencode": {
       "label": "OpenCode"
-    },
-    "grok": {
-      "label": "Grok CLI"
-    },
-    "kimi": {
-      "label": "Kimi CLI"
     },
     "pi": {
       "label": "PI CLI"
     },
     "omp": {
       "label": "OMP CLI"
-    },
-    "beta": {
-      "badge": "Beta",
-      "title": "Beta Feature",
-      "message": "This feature is still in Beta. If you encounter any bugs, please report them to the author promptly."
-    },
-    "manageCli": "CLI सेटिंग्स",
-    "minimax": {
-      "label": "MiniMax Code"
-    },
-    "zcode": {
-      "label": "ZCode"
     }
   },
   "promptEnhancer": {
@@ -1728,7 +2525,18 @@
     "keepOriginal": "Keep Original",
     "enhanceFailed": "Failed to enhance prompt",
     "emptyPrompt": "Please enter a prompt first",
-    "copyEnhanced": "Copy Enhanced"
+    "copyEnhanced": "Copy Enhanced",
+    "modeLabel": "Mode",
+    "modeAuto": "Auto",
+    "modeManual": "Manual",
+    "modeUnavailable": "Unavailable",
+    "providerLabel": "CLI",
+    "providerUnresolved": "No CLI resolved",
+    "modelLabel": "Model",
+    "modelUnresolved": "Default model",
+    "openSettings": "Configure",
+    "openSettingsTooltip": "Open prompt enhancer settings",
+    "resolvingUsage": "Resolving runtime config…"
   },
   "fileContext": {
     "placeholder": "File Context",
@@ -1775,6 +2583,10 @@
     "xhigh": {
       "label": "अधिकतम",
       "description": "अधिकतम तर्क गहराई"
+    },
+    "ultra": {
+      "label": "Ultra",
+      "description": "स्वचालित कार्य प्रत्यायोजन के साथ अधिकतम तर्क"
     }
   },
   "errorBoundary": {
@@ -1812,6 +2624,16 @@
     "codexNetworkErrorChecks": "कृपया जांचें:\n1. क्या नेटवर्क कनेक्शन काम कर रहा है\n2. यदि प्रॉक्सी का उपयोग कर रहे हैं, तो कृपया प्रॉक्सी कॉन्फ़िगरेशन की पुष्टि करें\n3. क्या फ़ायरवॉल कनेक्शन को अवरुद्ध कर रहा है",
     "codexError": "Codex त्रुटि:",
     "codexErrorCheck": "कृपया नेटवर्क कनेक्शन और Codex कॉन्फ़िगरेशन जांचें",
+    "geminiAuthRequired": "Gemini CLI प्रमाणीकरण आवश्यक है:",
+    "geminiAuthCause": "- कारण: Gemini CLI (agy) लॉग इन नहीं है या क्रेडेंशियल समाप्त हो गए हैं।",
+    "geminiAuthResolution": "- समाधान: बाहरी टर्मिनल में 'agy' चलाएँ और इंटरैक्टिव Google साइन-इन प्रवाह पूरा करें।",
+    "geminiAuthNote": "- नोट: यह प्लगइन Google क्रेडेंशियल प्रबंधित नहीं करता और प्लगइन के भीतर Google लॉगिन नहीं करता।",
+    "geminiErrorDetails": "त्रुटि विवरण",
+    "geminiIdleReapStopped": "Gemini टर्न स्वतः रुक गया: Gemini CLI (agy) से {{window}} से कोई आउटपुट नहीं मिला।",
+    "geminiIdleReapCauseAlive": "- संभावित कारण: CLI प्रक्रिया जीवित थी पर चुप थी — यह संभवतः किसी इंटरैक्टिव प्रॉम्प्ट (सबसे आम रूप से प्रमाणीकरण) पर अटकी हुई थी या बैकएंड/नेटवर्क पर रुकी हुई थी।",
+    "geminiIdleReapCauseExited": "- संभावित कारण: CLI प्रक्रिया पहले ही बिना परिणाम दिए समाप्त हो चुकी थी।",
+    "geminiIdleReapWhatToDo": "- क्या करें: लॉगिन जाँचने के लिए बाहरी टर्मिनल में 'agy' चलाएँ, फिर रद्द करें और पुनः प्रयास करें; यदि टर्न वास्तव में मौन था (जैसे लंबा बिल्ड), तो सीमा बढ़ाएँ।",
+    "geminiIdleReapSetting": "- यह सीमा कॉन्फ़िगर योग्य है: Gemini प्लगइन सेटिंग्स में gemini.idleReapMinutes सेट करें (0 स्वतः रुकना अक्षम कर देता है)।",
     "codexThinkingHint": "Codex ने reasoning आइटम नहीं लौटाए। यदि आप अभी भी सोचने की प्रक्रिया नहीं देख सकते हैं, तो कृपया hide_agent_reasoning/show_raw_agent_reasoning सेटिंग्स के लिए docs/codex/docs/config.md देखें, और सुनिश्चित करें कि आपका OpenAI खाता सत्यापित हो गया है।",
     "userDeniedPermission": "उपयोगकर्ता ने {{toolName}} टूल के लिए अनुमति अस्वीकार कर दी",
     "userDidNotProvideAnswers": "उपयोगकर्ता ने उत्तर प्रदान नहीं किए",
@@ -1824,7 +2646,19 @@
     "uploadedImages": "{{count}} छवि(यां) अपलोड की गईं",
     "uploadedAttachments": "अनुलग्नक अपलोड किए गए",
     "emptyMessage": "खाली संदेश",
-    "attachment": "अनुलग्नक"
+    "attachment": "अनुलग्नक",
+    "workspaceSubstituted": "[सूचना] कार्य निर्देशिका बदल दी गई: अनुरोधित \"{{requested}}\", उपयोग की जा रही \"{{effective}}\" ({{reason}}).",
+    "workspaceReasonUnsafe": "असुरक्षित कार्य निर्देशिका",
+    "workspaceReasonPluginInternal": "प्लगइन की आंतरिक निर्देशिका",
+    "workspaceReasonMissing": "निर्देशिका मौजूद नहीं है",
+    "workspaceReasonNotADirectory": "निर्देशिका नहीं है",
+    "workspaceReasonTemporary": "अस्थायी निर्देशिका",
+    "attachmentNotDelivered": {
+      "notice": "[सूचना] अटैचमेंट वितरित नहीं हुआ: \"{{name}}\" ({{reason}}).",
+      "nonImage": "केवल छवि अटैचमेंट समर्थित हैं",
+      "tooLarge": "छवि प्रति छवि 2 MB सीमा से अधिक है",
+      "invalid": "छवि डेटा अनुपलब्ध या अपठनीय है"
+    }
   },
   "changelog": {
     "title": "नया क्या है",
@@ -1841,10 +2675,94 @@
     "copied": "कॉपी किया गया",
     "openDependencySettings": "निर्भरता प्रबंधन खोलें",
     "recommended": "अनुशंसित",
+    "updateClaudeSdk": "SDK अपडेट करें",
+    "updatingClaudeSdk": "अपडेट हो रहा है...",
+    "updateClaudeSdkSuccess": "{{version}} पर अपडेट हो गया। अपना संदेश फिर से भेजें।",
+    "updateClaudeSdkFailed": "अपडेट विफल: {{error}}",
+    "updateClaudeSdkFailedUnknown": "अपडेट विफल। विवरण के लिए निर्भरता प्रबंधन खोलें।",
+    "updateClaudeSdkTimedOut": "15 मिनट बाद भी कोई परिणाम नहीं। अपडेट की स्थिति निर्भरता प्रबंधन में देखें।",
+    "updateClaudeSdkCustomCli": "SDK {{version}} पर अपडेट हो गया, लेकिन प्लगइन आपका कस्टम Claude CLI ({{path}}) चलाता है। उसे विकल्प 2 से अपडेट करें।",
+    "updateClaudeSdkAlreadyLatest": "{{version}} पहले से ही इस प्लगइन द्वारा समर्थित सबसे नया SDK है, और इस मॉडल को नए Claude Code की ज़रूरत है। नया रिलीज़ आने पर प्लगइन अपडेट करें, या कोई दूसरा मॉडल चुनें।",
+    "codexWriterConflict": {
+      "title": "Codex वार्तालाप उपयोग में है",
+      "intro": "किसी अन्य Codex क्लाइंट या चैट विंडो के पास इस वार्तालाप में लिखने का अधिकार है।",
+      "reason": "इसका अर्थ यह नहीं कि वार्तालाप की समय सीमा समाप्त हो गई है। प्लगइन लॉक नहीं हटाता और दूसरे क्लाइंट को अपने आप बंद नहीं करता।",
+      "solutions": {
+        "releaseWriter": {
+          "title": "उपयोग कर रहे क्लाइंट में वार्तालाप मुक्त करें",
+          "step0": "इस वार्तालाप का उपयोग कर रहे Codex क्लाइंट या चैट विंडो में कार्य रोकें और वार्तालाप बंद या मुक्त करें।",
+          "step1": "उस क्लाइंट द्वारा वार्तालाप मुक्त किए जाने के बाद यहाँ लौटकर फिर भेजें। जबरन पहुँच के लिए लिखने की लॉक फ़ाइलें न हटाएँ।"
+        }
+      }
+    },
+    "codexThreadClosing": {
+      "title": "Codex वार्तालाप अभी बंद हो रहा है",
+      "intro": "Codex ने इस वार्तालाप को बंद करना पूरा नहीं किया है, इसलिए अभी इसे पुनर्स्थापित नहीं कर सकता।",
+      "reason": "बंद होने की इस स्पष्ट त्रुटि पर ही प्लगइन कार्य शुरू करने से पहले थोड़ी देर पुनः प्रयास करता है। समस्या बनी रहने पर मूल त्रुटि दिखाई देती है।",
+      "solutions": {
+        "waitForClose": {
+          "title": "पिछला वार्तालाप बंद होने की प्रतीक्षा करें",
+          "step0": "पिछले Codex क्लाइंट या चैट विंडो द्वारा वार्तालाप मुक्त किए जाने की प्रतीक्षा करें, फिर प्रयास करें।",
+          "step1": "यदि ऐसा बार-बार हो, तो पिछले क्लाइंट द्वारा मुक्त किए जाने के बाद इतिहास से वार्तालाप दोबारा खोलें।"
+        }
+      }
+    },
+    "codexThreadHistoryMissing": {
+      "title": "Codex इतिहास नहीं मिला",
+      "intro": "वर्तमान Codex परिवेश को इस वार्तालाप का मूल इतिहास नहीं मिल रहा है।",
+      "reason": "इतिहास की अलग डायरेक्टरी या अधूरी पहली शुरुआत भी इसका कारण हो सकती है। इससे इतिहास हटाए जाने की पुष्टि नहीं होती।",
+      "solutions": {
+        "checkStorage": {
+          "title": "इतिहास का मूल स्थान जाँचें",
+          "step0": "पुष्टि करें कि Codex मूल CODEX_HOME और उसी होस्ट परिवेश का उपयोग कर रहा है। स्थानीय परिवेश और WSL के अंतर पर विशेष ध्यान दें।",
+          "step1": "मूल इतिहास डायरेक्टरी या बैकअप पुनर्स्थापित करने के बाद इतिहास से वार्तालाप दोबारा खोलें।"
+        },
+        "startNewIfMissing": {
+          "title": "इतिहास वापस न मिल सके तभी नया शुरू करें",
+          "step0": "मूल इतिहास वापस पाना असंभव होने की पुष्टि पर ही नया वार्तालाप बनाएँ और आवश्यक संदर्भ फिर दें। यहाँ दिख रहे संदेश Codex का मूल संदर्भ अपने आप पुनर्स्थापित नहीं करते।"
+        }
+      }
+    },
+    "codexThreadArchived": {
+      "title": "Codex वार्तालाप संग्रहित है",
+      "intro": "Codex के अनुसार यह वार्तालाप संग्रहित है और इसे सीधे जारी नहीं किया जा सकता।",
+      "reason": "संग्रहित होने का अर्थ समय सीमा समाप्त होना नहीं है। इसे वापस पाने के लिए नया वार्तालाप बनाना आवश्यक नहीं है।",
+      "solutions": {
+        "unarchive": {
+          "title": "मूल वार्तालाप को संग्रह से निकालें",
+          "step0": "मूल Codex क्लाइंट में इसे संग्रह से निकालें या मूल त्रुटि में दिखाए गए आदेश का पालन करें।",
+          "step1": "प्लगइन की इतिहास सूची ताज़ा करें, यह वार्तालाप दोबारा खोलें और फिर भेजें।"
+        }
+      }
+    },
+    "codexThreadResumeConfiguration": {
+      "title": "Codex कॉन्फ़िगरेशन ने पुनर्स्थापन रोका",
+      "intro": "Codex अपना कॉन्फ़िगरेशन लोड नहीं कर सका या किसी आवश्यक MCP सर्वर की शुरुआत विफल हुई।",
+      "reason": "नया वार्तालाप उसी कॉन्फ़िगरेशन को ठीक नहीं करेगा। प्लगइन आवश्यक सेवाएँ अपने आप अक्षम नहीं करता।",
+      "solutions": {
+        "repairConfiguration": {
+          "title": "Codex द्वारा बताई गई कॉन्फ़िगरेशन समस्या ठीक करें",
+          "step0": "मूल त्रुटि देखकर विफल कॉन्फ़िगरेशन प्रविष्टि या आवश्यक MCP सर्वर की पहचान करें।",
+          "step1": "Codex, प्रदाता या MCP सेटिंग में संबंधित कॉन्फ़िगरेशन, क्रेडेंशियल या कनेक्शन ठीक करें, फिर वार्तालाप दोबारा खोलकर प्रयास करें।"
+        }
+      }
+    },
     "codexThreadResume": {
-      "title": "सत्र थ्रेड अब मान्य नहीं है",
-      "intro": "नया सत्र बनाने से यह समस्या हल हो जाएगी। वर्तमान सत्र का थ्रेड ID Codex सर्वर पर अब मौजूद नहीं है।",
-      "reason": "Codex कुछ समय बाद पुराने थ्रेड को हटा देता है, जिससे पिछले सत्र को फिर से शुरू करते समय यह त्रुटि हो सकती है।"
+      "title": "Codex वार्तालाप पुनर्स्थापित नहीं हुआ",
+      "intro": "Codex इस वार्तालाप को पुनर्स्थापित नहीं कर सका। कारण की अभी पुष्टि नहीं हुई है।",
+      "reason": "पुनर्स्थापन विफल होना समय सीमा समाप्त होने का प्रमाण नहीं है। प्लगइन मूल वार्तालाप सुरक्षित रखता है और चुपचाप उसे खाली वार्तालाप से नहीं बदलता।",
+      "solutions": {
+        "inspectCause": {
+          "title": "दोबारा प्रयास करने से पहले मूल त्रुटि देखें",
+          "step0": "मूल त्रुटि की समीक्षा करें और इस वार्तालाप के प्रदाता, Codex परिवेश और इतिहास डायरेक्टरी की जाँच करें।",
+          "step1": "यदि कोई उत्तर या टूल का निष्पादन दिख चुका है, तो कार्य दोहराने से बचने के लिए फिर भेजने से पहले उसका परिणाम जाँचें।"
+        },
+        "checkCli": {
+          "title": "Codex CLI संगतता जाँचें",
+          "step0": "टर्मिनल के संस्करण की तुलना प्लगइन के CLI पृष्ठ से करें। कस्टम पथ होने पर उसी प्रोग्राम को --version के साथ चलाएँ।",
+          "step1": "यदि मूल त्रुटि असमर्थित CLI या प्रोटोकॉल संस्करण बताती है, तो आधिकारिक निर्देशों से Codex अपडेट करें और CLI पहचान ताज़ा करें।"
+        }
+      }
     },
     "sdkNativeBinaryMissing": {
       "title": "SDK स्थापना अधूरी — नेटिव बाइनरी अनुपस्थित",
@@ -1863,6 +2781,40 @@
         }
       }
     },
+    "claudeCodeVersionTooOld": {
+      "title": "Claude Code SDK इस मॉडल के लिए बहुत पुराना है",
+      "intro": "प्लगइन आपके टर्मिनल के claude कमांड के बजाय अपने SDK में शामिल Claude Code चलाता है। वह शामिल संस्करण इस मॉडल के लिए ज़रूरी संस्करण से पुराना है।",
+      "reason": "SDK प्लगइन से अलग इंस्टॉल होता है, इसलिए प्लगइन या टर्मिनल के claude कमांड को अपडेट करने से SDK अपडेट नहीं होता।",
+      "solutions": {
+        "updateSdk": {
+          "title": "विकल्प 1: Claude Code SDK अपडेट करें",
+          "step0": "समर्थित नवीनतम SDK इंस्टॉल करता है। इसके बाद प्लगइन अपनी Claude प्रक्रिया फिर से शुरू करता है, इसलिए आप तुरंत संदेश दोबारा भेज सकते हैं।"
+        },
+        "updateCustomCli": {
+          "title": "विकल्प 2: अपना कस्टम Claude CLI अपडेट करें",
+          "step0": "अगर आपने \"Claude CLI पथ (ओवरराइड)\" सेट किया है, तो प्लगइन SDK के बजाय वही बाइनरी चलाता है। उसे टर्मिनल में अपडेट करें:"
+        }
+      }
+    },
+    "claudeCodeWindowsTooOld": {
+      "title": "Windows के इस संस्करण पर Claude Code शुरू नहीं हो सकता",
+      "intro": "Windows ने Claude Code को शुरू होने से रोक दिया, क्योंकि उसे ज़रूरी सिस्टम फ़ंक्शन नहीं मिला (त्रुटि 0xC0000139)। आमतौर पर इसका मतलब है कि Windows बहुत पुराना है: Claude Code 2.1.118 और उसके बाद के संस्करण ClosePseudoConsole का उपयोग करते हैं, जिसके लिए Windows 10 संस्करण 1809 या Windows Server 2019 ज़रूरी है।",
+      "reason": "Windows प्रोग्राम को लोड करते समय ही अस्वीकार कर देता है, यानी Claude Code के चलने से पहले, इसलिए मॉडल, प्रदाता या अनुमति सेटिंग बदलने से कोई मदद नहीं मिलेगी।",
+      "solutions": {
+        "updateWindows": {
+          "title": "विकल्प 1: Windows अपडेट करें",
+          "step0": "Windows 10 संस्करण 1809 या उसके बाद के संस्करण, या Windows Server 2019 या उसके बाद के संस्करण में अपडेट करें। इन संस्करणों में वह फ़ंक्शन शामिल है।"
+        },
+        "useOlderSdk": {
+          "title": "विकल्प 2: पुराने SDK पर स्विच करें",
+          "step0": "निर्भरता प्रबंधन में SDK संस्करण को v0.2.112 या उससे पहले के संस्करण पर स्विच करें। हो सकता है कि नए मॉडल उस संस्करण को स्वीकार न करें। अगर कोई मॉडल नया Claude Code माँगे, तो दूसरा मॉडल चुनें या Windows अपडेट करें, क्योंकि SDK अपडेट करने से यह त्रुटि फिर आएगी।"
+        },
+        "checkCustomCli": {
+          "title": "विकल्प 3: अपना कस्टम Claude CLI जाँचें",
+          "step0": "अगर आपने \"Claude CLI पथ (ओवरराइड)\" सेट किया है, तो प्लगइन SDK के बजाय वही बाइनरी चलाता है, इसलिए SDK बदलने से कोई असर नहीं होगा। पथ हटाएँ या उसे पुराने Claude Code पर सेट करें। अगर आपका Windows पहले से अपडेट है, तो सबसे पहले यही जाँचें।"
+        }
+      }
+    },
     "spawnEbusy": {
       "title": "spawn EBUSY — चाइल्ड प्रोसेस शुरू करने में विफल",
       "intro": "यह त्रुटि आमतौर पर असंगत Node.js संस्करण या अधूरी SDK स्थापना के कारण होती है। नीचे दिए गए दो विकल्पों को क्रम में आज़माएँ:",
@@ -1878,6 +2830,69 @@
           "step1": "2. निर्भरता प्रबंधन खोलें और नवीनतम SDK पुनः इंस्टॉल करें:"
         }
       }
+    },
+    "codexCliVersionTooOld": {
+      "title": "Codex CLI इस अनुमति मोड के लिए बहुत पुराना है",
+      "intro": "पूर्ण स्वचालित और स्वचालित अनुमोदन मोड स्वचालित समीक्षक सेटिंग का उपयोग करते हैं। यह Codex CLI उस सेटिंग को नहीं पहचानता और उसने अनुरोध अस्वीकार कर दिया, इसलिए आपका संदेश संसाधित नहीं हुआ।",
+      "reason": "प्लगइन आपकी मशीन पर मिला Codex CLI चलाता है, इसलिए प्लगइन अपडेट करने से CLI अपडेट नहीं होता। यदि अपडेट के बाद भी त्रुटि बनी रहे, तो हो सकता है कि कोई पुराना codex आपके PATH में पहले आ रहा हो।",
+      "solutions": {
+        "updateCodexCli": {
+          "title": "विकल्प 1: आधिकारिक निर्देशों के अनुसार CLI इंस्टॉल या अपडेट करें",
+          "step0": "1. आधिकारिक निर्देश खोलें और अपने रनटाइम वातावरण के अनुसार स्टैंडअलोन इंस्टॉलर, npm या Homebrew चुनें। अपडेट हमेशा मूल इंस्टॉलेशन चैनल से करें; स्टैंडअलोन इंस्टॉल पर npm uninstall न चलाएँ:",
+          "step1": "2. नए टर्मिनल में पुष्टि करें कि संस्करण बदल गया है, फिर IDE को पुनः आरंभ करें ताकि प्लगइन नया CLI उपयोग करे:"
+        },
+        "useDefaultMode": {
+          "title": "विकल्प 2: अभी के लिए अनुमति मोड बदलें",
+          "step0": "Default Mode पर जाएँ। यह स्वचालित समीक्षक का उपयोग नहीं करता, इसलिए CLI अपडेट होने तक आप काम जारी रख सकते हैं। यदि त्रुटि बनी रहे, तो विकल्प 1 के अनुसार CLI अपडेट करें।"
+        }
+      }
+    },
+    "codexCliAppServerTooOld": {
+      "title": "Codex CLI बहुत पुराना है और शुरू नहीं हो पाता",
+      "intro": "स्थानीय Codex CLI अपना संस्करण सामान्य रूप से दिखाता है, लेकिन यह इतना पुराना है कि प्लगइन द्वारा codex app-server शुरू करते समय दिए गए --listen विकल्प को नहीं पहचानता, इसलिए तुरंत बंद हो जाता है।",
+      "reason": "प्लगइन आपकी मशीन पर मिला Codex CLI चलाता है, इसलिए प्लगइन अपडेट करने से CLI अपडेट नहीं होता। यदि अपडेट के बाद भी त्रुटि बनी रहे, तो हो सकता है कि कोई पुराना codex आपके PATH में पहले आ रहा हो।",
+      "solutions": {
+        "updateCodexCli": {
+          "title": "विकल्प 1: आधिकारिक निर्देशों के अनुसार CLI इंस्टॉल या अपडेट करें",
+          "step0": "1. आधिकारिक निर्देश खोलें और अपने रनटाइम वातावरण के अनुसार स्टैंडअलोन इंस्टॉलर, npm या Homebrew चुनें। अपडेट हमेशा मूल इंस्टॉलेशन चैनल से करें; स्टैंडअलोन इंस्टॉल पर npm uninstall न चलाएँ:",
+          "step1": "2. नए टर्मिनल में पुष्टि करें कि संस्करण बदल गया है, फिर IDE को पुनः आरंभ करें ताकि प्लगइन नया CLI उपयोग करे:"
+        },
+        "pointCodexBin": {
+          "title": "विकल्प 2: प्लगइन को काम करने वाली बाइनरी पर इंगित करें",
+          "step0": "अपने PATH में सभी codex देखें (Windows पर: where codex)। अगर काम करने वाला पहले नहीं है, तो CODEX_BIN एनवायरनमेंट वेरिएबल में उसका पूरा पथ डालें और IDE रीस्टार्ट करें। प्लगइन अब बाद वाली इंस्टॉल पर भी अपने आप स्विच कर लेता है।"
+        }
+      }
+    },
+    "codexCliUnavailable": {
+      "title": "Codex CLI शुरू नहीं हो सका",
+      "intro": "Codex CLI रनटाइम जवाब देने से पहले ही बंद हो गया। ऊपर दिखाई गई त्रुटि में वह CLI पथ और उसका अपना आउटपुट दिया गया है। यह आम तौर पर Codex CLI की अधूरी इंस्टॉल का नतीजा होता है, प्लगइन की गलती नहीं।",
+      "reason": "प्लगइन आपके कंप्यूटर पर मिले Codex CLI से \"codex app-server\" शुरू करता है। आधी इंस्टॉल हुई कॉपी (जैसे प्लेटफ़ॉर्म बाइनरी के बिना ग्लोबल npm इंस्टॉल) exit code 1 के साथ बंद हो जाती है और वह पूरा टर्न भी विफल कर देती है।",
+      "solutions": {
+        "reinstallCodexCli": {
+          "title": "विकल्प 1: आधिकारिक निर्देशों के अनुसार CLI इंस्टॉल या अपडेट करें",
+          "step0": "1. आधिकारिक निर्देश खोलें और अपने रनटाइम वातावरण के अनुसार स्टैंडअलोन इंस्टॉलर, npm या Homebrew चुनें। अपडेट हमेशा मूल इंस्टॉलेशन चैनल से करें; स्टैंडअलोन इंस्टॉल पर npm uninstall न चलाएँ:",
+          "step1": "2. नए टर्मिनल में वर्शन जाँचें, प्रदाता प्रबंधन → CLI रिफ्रेश करें और फिर से भेजें:"
+        },
+        "pointCodexBin": {
+          "title": "विकल्प 2: प्लगइन को काम करने वाली बाइनरी पर इंगित करें",
+          "step0": "अपने PATH में सभी codex देखें (Windows पर: where codex)। अगर काम करने वाला पहले नहीं है, तो CODEX_BIN एनवायरनमेंट वेरिएबल में उसका पूरा पथ डालें और IDE रीस्टार्ट करें। प्लगइन अब बाद वाली इंस्टॉल पर भी अपने आप स्विच कर लेता है।"
+        }
+      }
     }
+  },
+  "codex": {
+    "plan": {
+      "title": "Codex plan",
+      "ready": "Plan ready",
+      "execute": "Execute plan",
+      "executing": "Executing…",
+      "adjust": "Continue adjusting"
+    }
+  },
+  "sessionSupplier": {
+    "label": "प्रदाता",
+    "choose": "प्रदाता चुनें",
+    "nextTurn": "अगले टर्न से लागू होगा",
+    "unavailable": "प्रदाता उपलब्ध नहीं है। फिर से कोशिश करने के लिए यह मेनू दोबारा खोलें या कोई दूसरा प्रदाता चुनें।"
   }
 }

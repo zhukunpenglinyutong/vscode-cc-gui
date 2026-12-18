@@ -1,48 +1,45 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
-import type { TFunction } from 'i18next';
+import { render, screen, fireEvent } from '@testing-library/react';
+import { describe, expect, it, vi, beforeEach } from 'vitest';
 import ChangelogDialog from './ChangelogDialog';
 
-const REPO_URL = 'https://github.com/zhukunpenglinyutong/vscode-cc-gui';
+const REPO_URL = 'https://github.com/zhukunpenglinyutong/jetbrains-cc-gui';
+const openBrowserMock = vi.fn();
 
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({
-    t: ((key: string) => key) as TFunction,
+    t: (key: string) => key,
+    i18n: { language: 'zh' },
   }),
+}));
+
+vi.mock('../utils/bridge', () => ({
+  GITHUB_REPO_URL: 'https://github.com/zhukunpenglinyutong/jetbrains-cc-gui',
+  openBrowser: (...args: unknown[]) => openBrowserMock(...args),
 }));
 
 const entries = [
   {
-    version: '1.2.3',
-    date: '2026-09-01',
-    content: { en: '- new feature', zh: '- 新功能' },
+    version: '0.5.4',
+    date: '2026-08-26',
+    content: {
+      en: '- New feature',
+      zh: '- 新功能',
+    },
   },
 ];
 
-describe('ChangelogDialog open source banner', () => {
+describe('ChangelogDialog star banner', () => {
   beforeEach(() => {
-    (window as unknown as { sendToJava?: unknown }).sendToJava = undefined;
-    (window as unknown as { vscodeBridge?: unknown }).vscodeBridge = undefined;
+    window.localStorage.clear();
+    openBrowserMock.mockClear();
   });
 
-  it('shows the open source banner with a star action', () => {
-    render(<ChangelogDialog isOpen onClose={() => undefined} entries={entries} />);
+  it('shows the banner and opens the repo when the star button is clicked', () => {
+    render(<ChangelogDialog isOpen onClose={() => {}} entries={entries} />);
 
     expect(screen.getByText('chat.openSourceBanner')).toBeTruthy();
-    const starButton = screen.getByRole('button', { name: 'chat.openSourceBannerStarAria' });
-    expect(starButton).toBeTruthy();
-    expect(starButton.textContent).toContain('chat.openSourceBannerStar');
-  });
-
-  it('opens the repository URL in the system browser when clicking star', () => {
-    const sendToJava = vi.fn();
-    (window as unknown as { sendToJava?: unknown }).sendToJava = sendToJava;
-
-    render(<ChangelogDialog isOpen onClose={() => undefined} entries={entries} />);
 
     fireEvent.click(screen.getByRole('button', { name: 'chat.openSourceBannerStarAria' }));
-
-    expect(sendToJava).toHaveBeenCalledTimes(1);
-    expect(sendToJava).toHaveBeenCalledWith(`open_browser:${REPO_URL}`);
+    expect(openBrowserMock).toHaveBeenCalledWith(REPO_URL);
   });
 });

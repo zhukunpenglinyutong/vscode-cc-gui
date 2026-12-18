@@ -1,7 +1,9 @@
 import styles from './style.module.less';
+import type { KeyboardEvent } from 'react';
 import { useTranslation } from 'react-i18next';
+import Tooltip from 'antd/es/tooltip';
 
-export type SettingsTab = 'basic' | 'providers' | 'dependencies' | 'usage' | 'permissions' | 'promptEnhancer' | 'commit' | 'mcp' | 'agents' | 'prompts' | 'skills' | 'other' | 'community';
+export type SettingsTab = 'basic' | 'providers' | 'dependencies' | 'usage' | 'permissions' | 'promptEnhancer' | 'commit' | 'mcp' | 'agents' | 'prompts' | 'skills' | 'hooks' | 'other' | 'community';
 
 interface SidebarItem {
   key: SettingsTab;
@@ -9,20 +11,29 @@ interface SidebarItem {
   labelKey: string; // Changed to i18n translation key
 }
 
-const sidebarItems: SidebarItem[] = [
-  { key: 'basic', icon: 'codicon-settings-gear', labelKey: 'settings.basic.title' },
-  { key: 'providers', icon: 'codicon-vm-connect', labelKey: 'settings.providers' },
-  { key: 'dependencies', icon: 'codicon-extensions', labelKey: 'settings.dependencies' },
-  { key: 'usage', icon: 'codicon-graph', labelKey: 'settings.usage' },
-  { key: 'mcp', icon: 'codicon-server', labelKey: 'settings.mcp' },
-  { key: 'permissions', icon: 'codicon-shield', labelKey: 'settings.permissions' },
-  { key: 'promptEnhancer', icon: 'codicon-sparkle', labelKey: 'settings.promptEnhancer.title' },
-  { key: 'commit', icon: 'codicon-git-commit', labelKey: 'settings.commit.title' },
-  { key: 'agents', icon: 'codicon-robot', labelKey: 'settings.agents' },
-  { key: 'prompts', icon: 'codicon-notebook', labelKey: 'settings.prompts' },
-  { key: 'skills', icon: 'codicon-book', labelKey: 'settings.skills' },
-  { key: 'other', icon: 'codicon-ellipsis', labelKey: 'settings.other.title' },
-  { key: 'community', icon: 'codicon-comment-discussion', labelKey: 'settings.community' },
+const sidebarGroups: { key: string; items: SidebarItem[] }[] = [
+  { key: 'connection', items: [
+    { key: 'basic', icon: 'codicon-settings-gear', labelKey: 'settings.basic.title' },
+    { key: 'providers', icon: 'codicon-vm-connect', labelKey: 'settings.providers' },
+    { key: 'dependencies', icon: 'codicon-extensions', labelKey: 'settings.dependencies' },
+    { key: 'usage', icon: 'codicon-graph', labelKey: 'settings.usage' },
+  ] },
+  { key: 'prompts', items: [
+    { key: 'prompts', icon: 'codicon-notebook', labelKey: 'settings.prompts' },
+    { key: 'promptEnhancer', icon: 'codicon-sparkle', labelKey: 'settings.promptEnhancer.title' },
+    { key: 'commit', icon: 'codicon-git-commit', labelKey: 'settings.commit.title' },
+  ] },
+  { key: 'extensions', items: [
+    { key: 'agents', icon: 'codicon-robot', labelKey: 'settings.agents' },
+    { key: 'skills', icon: 'codicon-book', labelKey: 'settings.skills' },
+    { key: 'mcp', icon: 'codicon-server', labelKey: 'settings.mcp' },
+    { key: 'hooks', icon: 'codicon-symbol-event', labelKey: 'settings.hooks.title' },
+    { key: 'permissions', icon: 'codicon-shield', labelKey: 'settings.permissions' },
+  ] },
+  { key: 'maintenance', items: [
+    { key: 'other', icon: 'codicon-ellipsis', labelKey: 'settings.other.title' },
+    { key: 'community', icon: 'codicon-comment-discussion', labelKey: 'settings.community' },
+  ] },
 ];
 
 interface SettingsSidebarProps {
@@ -30,6 +41,7 @@ interface SettingsSidebarProps {
   onTabChange: (tab: SettingsTab) => void;
   isCollapsed: boolean;
   onToggleCollapse: () => void;
+  hiddenTabs?: readonly SettingsTab[];
   disabledTabs?: SettingsTab[];
   onDisabledTabClick?: (tab: SettingsTab) => void;
 }
@@ -39,33 +51,68 @@ const SettingsSidebar = ({
   onTabChange,
   isCollapsed,
   onToggleCollapse,
+  hiddenTabs = [],
   disabledTabs = [],
   onDisabledTabClick,
 }: SettingsSidebarProps) => {
   const { t } = useTranslation();
 
+  const renderItem = (item: SidebarItem) => {
+    const label = t(item.labelKey);
+    const isDisabled = disabledTabs.includes(item.key);
+    const activateItem = () => {
+      if (isDisabled) {
+        onDisabledTabClick?.(item.key);
+        return;
+      }
+      onTabChange(item.key);
+    };
+    const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+      if (event.key !== 'Enter' && event.key !== ' ') return;
+      event.preventDefault();
+      activateItem();
+    };
+    const sidebarItem = (
+      <div
+        className={`${styles.sidebarItem} ${currentTab === item.key ? styles.active : ''} ${isDisabled ? styles.disabled : ''}`}
+        role="button"
+        aria-current={currentTab === item.key ? 'page' : undefined}
+        tabIndex={0}
+        onClick={activateItem}
+        onKeyDown={handleKeyDown}
+        aria-label={label}
+        aria-disabled={isDisabled}
+      >
+        <span className={`codicon ${item.icon}`} />
+        <span className={styles.sidebarItemText}>{label}</span>
+      </div>
+    );
+
+    return (
+      <Tooltip
+        key={item.key}
+        title={isCollapsed ? label : null}
+        trigger={['hover', 'focus']}
+        placement="right"
+        color="var(--dropdown-bg)"
+        // antd cannot parse a CSS variable and picks white text, which vanishes on the light theme's background.
+        styles={{ container: { color: 'var(--text-primary)' } }}
+        mouseEnterDelay={0.15}
+        destroyOnHidden
+      >
+        {sidebarItem}
+      </Tooltip>
+    );
+  };
+
   return (
-    <div className={`${styles.sidebar} ${isCollapsed ? styles.collapsed : ''}`}>
+    <nav aria-label={t('settings.title')} className={`${styles.sidebar} ${isCollapsed ? styles.collapsed : ''}`}>
       <div className={styles.sidebarItems}>
-        {sidebarItems.map((item) => {
-          const label = t(item.labelKey);
-          const isDisabled = disabledTabs.includes(item.key);
-          return (
-            <div
-              key={item.key}
-              className={`${styles.sidebarItem} ${currentTab === item.key ? styles.active : ''} ${isDisabled ? styles.disabled : ''}`}
-              onClick={() => {
-                if (isDisabled) {
-                  onDisabledTabClick?.(item.key);
-                  return;
-                }
-                onTabChange(item.key);
-              }}
-              title={isCollapsed ? label : ''}
-              aria-disabled={isDisabled}
-            >
-              <span className={`codicon ${item.icon}`} />
-              <span className={styles.sidebarItemText}>{label}</span>
+        {sidebarGroups.map((group) => {
+          const visible = group.items.filter(item => !hiddenTabs.includes(item.key));
+          return visible.length > 0 && (
+            <div key={group.key} className={styles.sidebarGroup}>
+              {visible.map(renderItem)}
             </div>
           );
         })}
@@ -74,12 +121,20 @@ const SettingsSidebar = ({
       {/* Collapse toggle button */}
       <div
         className={styles.sidebarToggle}
+        role="button"
+        tabIndex={0}
+        aria-expanded={!isCollapsed}
+        onKeyDown={event => {
+          if (event.key !== 'Enter' && event.key !== ' ') return;
+          event.preventDefault();
+          onToggleCollapse();
+        }}
         onClick={onToggleCollapse}
         title={isCollapsed ? t('settings.sidebar.expand') : t('settings.sidebar.collapse')}
       >
         <span className={`codicon ${isCollapsed ? 'codicon-chevron-right' : 'codicon-chevron-left'}`} />
       </div>
-    </div>
+    </nav>
   );
 };
 

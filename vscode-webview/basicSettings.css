@@ -1,0 +1,20 @@
+.ccgui-basic-error {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  padding: 8px;
+  margin-bottom: 12px;
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+  border-inline-start: 3px solid var(--vscode-errorForeground);
+}
+.ccgui-basic-error button {
+  color: var(--vscode-textLink-foreground);
+  background: none;
+  border: none;
+  cursor: pointer;
+}
+.ccgui-basic [aria-busy=true] {
+  cursor: progress;
+  opacity: 0.8;
+}

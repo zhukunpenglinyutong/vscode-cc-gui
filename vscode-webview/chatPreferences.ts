@@ -1,0 +1,44 @@
+import { notificationFields, notificationKey, type NotificationKey } from '../src/bridge/chatPreferences';
+import { showChatError } from '../webview/src/utils/chatFeedback';
+import { isRecord } from './pageState';
+
+export type Choices = Partial<Record<NotificationKey, boolean>>;
+
+export const keys = Object.keys(notificationFields).filter(notificationKey);
+
+export async function confirmChange(payload: string, error: 'retry' | 'link' = 'retry') {
+  const binding = window.__ccguiBinding;
+  const ok = await window.__ccguiRequest?.(payload).catch(() => false);
+  if (window.__ccguiBinding !== binding) return false;
+  if (!ok) showChatError(error);
+  return !!ok;
+}
+
+export function saveNotification(key: NotificationKey, enabled: boolean) {
+  return confirmChange('set_' + key + ':' + JSON.stringify({[notificationFields[key]]: enabled}));
+}
+
+export function readNotifications(update: (choices: Choices) => void, failed: () => void) {
+  const requestId = crypto.randomUUID();
+  const outstanding = new Set(keys);
+  const choices: Choices = {};
+  function receive({data}: MessageEvent<unknown>) {
+    if (!isRecord(data) || data.type !== 'chat_preference' || data.requestId !== requestId
+      || !notificationKey(data.key) || typeof data.enabled !== 'boolean' || !outstanding.delete(data.key)) return;
+    choices[data.key] = data.enabled;
+    if (!outstanding.size) {
+      cleanup();
+      update(choices);
+    }
+  }
+  function cleanup() {
+    window.removeEventListener('message', receive);
+    clearTimeout(timer);
+  }
+  const timer = setTimeout(() => { cleanup(); failed(); }, 10000);
+  window.addEventListener('message', receive);
+  for (const key of keys) {
+    void window.__ccguiRequest?.('get_' + key + ':' + JSON.stringify({requestId}));
+  }
+  return cleanup;
+}

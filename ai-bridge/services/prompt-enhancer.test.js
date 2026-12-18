@@ -3,8 +3,13 @@ import assert from 'node:assert/strict';
 
 import {
   resolvePromptEnhancerRuntimeConfig,
+  resolveAutoChatModel,
   buildFullPrompt,
   extractAppendedDelta,
+  canUseAnthropicAskPath,
+  computeMaxTokens,
+  buildEnhanceAskRequest,
+  runEnhanceAsk,
 } from './prompt-enhancer.js';
 
 test('resolvePromptEnhancerRuntimeConfig prefers Codex when auto mode has both providers available', () => {
@@ -16,10 +21,12 @@ test('resolvePromptEnhancerRuntimeConfig prefers Codex when auto mode has both p
       models: {
         claude: 'claude-sonnet-5',
         codex: 'gpt-5.5',
+        grok: 'grok',
       },
       availability: {
         claude: true,
         codex: true,
+        grok: true,
       },
     },
   });
@@ -28,28 +35,57 @@ test('resolvePromptEnhancerRuntimeConfig prefers Codex when auto mode has both p
   assert.equal(resolved.model, 'gpt-5.5');
 });
 
-test('resolvePromptEnhancerRuntimeConfig migrates a persisted retired Claude model on read', () => {
-  // A config saved while the default was the (now retired) claude-sonnet-4-6 would
-  // pin the enhancer to a dead model forever - every generation then fails with an
-  // empty response (#1693). Reading must self-heal the stored id.
+test('resolvePromptEnhancerRuntimeConfig accepts Grok when effectiveProvider is grok', () => {
   const resolved = resolvePromptEnhancerRuntimeConfig({
     promptEnhancerConfig: {
-      provider: null,
-      effectiveProvider: 'claude',
-      resolutionSource: 'auto',
+      provider: 'grok',
+      effectiveProvider: 'grok',
+      resolutionSource: 'manual',
       models: {
-        claude: 'claude-sonnet-4-6',
+        claude: 'claude-sonnet-5',
         codex: 'gpt-5.5',
+        grok: 'grok',
       },
       availability: {
         claude: true,
         codex: true,
+        grok: true,
       },
     },
   });
 
-  assert.equal(resolved.provider, 'claude');
-  assert.equal(resolved.model, 'claude-sonnet-5');
+  assert.equal(resolved.provider, 'grok');
+  assert.equal(resolved.model, 'grok');
+});
+
+test('resolvePromptEnhancerRuntimeConfig accepts Kimi / OpenCode / PI / OMP CLI providers', () => {
+  for (const provider of ['kimi', 'opencode', 'pi', 'omp']) {
+    const resolved = resolvePromptEnhancerRuntimeConfig({
+      promptEnhancerConfig: {
+        provider,
+        effectiveProvider: provider,
+        resolutionSource: 'manual',
+        models: {
+          claude: 'claude-sonnet-5',
+          codex: 'gpt-5.5',
+          kimi: 'kimi-k2',
+          opencode: 'opencode/gpt',
+          pi: 'pi-fast',
+          omp: 'omp-fast',
+        },
+        availability: {
+          claude: true,
+          codex: true,
+          kimi: true,
+          opencode: true,
+          pi: true,
+          omp: true,
+        },
+      },
+    });
+    assert.equal(resolved.provider, provider);
+    assert.ok(resolved.model);
+  }
 });
 
 test('resolvePromptEnhancerRuntimeConfig throws a strict error when manual provider is unavailable', () => {
@@ -60,7 +96,7 @@ test('resolvePromptEnhancerRuntimeConfig throws a strict error when manual provi
         effectiveProvider: null,
         resolutionSource: 'unavailable',
         models: {
-          claude: 'claude-opus-4-7',
+          claude: 'claude-opus-4-8',
           codex: 'gpt-5.4',
         },
         availability: {
@@ -73,11 +109,108 @@ test('resolvePromptEnhancerRuntimeConfig throws a strict error when manual provi
   );
 });
 
-test('resolvePromptEnhancerRuntimeConfig defaults to a live Claude model in legacy mode', () => {
-  // claude-sonnet-4-6/4-7 are retired; the fallback default must be live (#1693).
-  const resolved = resolvePromptEnhancerRuntimeConfig({});
-  assert.equal(resolved.provider, 'claude');
-  assert.equal(resolved.model, 'claude-sonnet-5');
+test('resolveAutoChatModel uses chat model in auto mode when provider matches', () => {
+  assert.equal(
+    resolveAutoChatModel({
+      provider: 'opencode',
+      configuredModel: 'opencode-default',
+      resolutionSource: 'auto',
+      chatProvider: 'opencode',
+      chatModel: 'opencode/deepseek-v4-flash-free',
+    }),
+    'opencode/deepseek-v4-flash-free'
+  );
+});
+
+test('resolveAutoChatModel keeps configured model in manual mode', () => {
+  assert.equal(
+    resolveAutoChatModel({
+      provider: 'opencode',
+      configuredModel: 'opencode-default',
+      resolutionSource: 'manual',
+      chatProvider: 'opencode',
+      chatModel: 'opencode/deepseek-v4-flash-free',
+    }),
+    'opencode-default'
+  );
+});
+
+test('resolveAutoChatModel ignores chat model when provider differs', () => {
+  assert.equal(
+    resolveAutoChatModel({
+      provider: 'claude',
+      configuredModel: 'claude-sonnet-5',
+      resolutionSource: 'auto',
+      chatProvider: 'opencode',
+      chatModel: 'opencode/deepseek-v4-flash-free',
+    }),
+    'claude-sonnet-5'
+  );
+});
+
+test('resolvePromptEnhancerRuntimeConfig auto follows chat model for OpenCode', () => {
+  const resolved = resolvePromptEnhancerRuntimeConfig({
+    promptEnhancerConfig: {
+      provider: null,
+      effectiveProvider: 'opencode',
+      resolutionSource: 'auto',
+      models: {
+        claude: 'claude-sonnet-5',
+        codex: 'gpt-5.5',
+        opencode: 'opencode-default',
+      },
+      availability: {
+        claude: true,
+        codex: true,
+        opencode: true,
+      },
+    },
+    chatProvider: 'opencode',
+    chatModel: 'opencode/deepseek-v4-flash-free',
+  });
+
+  assert.equal(resolved.provider, 'opencode');
+  assert.equal(resolved.model, 'opencode/deepseek-v4-flash-free');
+  assert.equal(resolved.resolutionSource, 'auto');
+});
+
+test('resolvePromptEnhancerRuntimeConfig manual does not follow chat model', () => {
+  const resolved = resolvePromptEnhancerRuntimeConfig({
+    promptEnhancerConfig: {
+      provider: 'opencode',
+      effectiveProvider: 'opencode',
+      resolutionSource: 'manual',
+      models: {
+        opencode: 'opencode-default',
+      },
+      availability: {
+        opencode: true,
+      },
+    },
+    chatProvider: 'opencode',
+    chatModel: 'opencode/deepseek-v4-flash-free',
+  });
+
+  assert.equal(resolved.model, 'opencode-default');
+});
+
+// ---------- canUseAnthropicAskPath / computeMaxTokens ----------
+
+test('canUseAnthropicAskPath requires api key with api_key or auth_token', () => {
+  assert.equal(canUseAnthropicAskPath({ apiKey: 'sk-x', authType: 'api_key' }), true);
+  assert.equal(canUseAnthropicAskPath({ apiKey: 'tok', authType: 'auth_token' }), true);
+  assert.equal(canUseAnthropicAskPath({ apiKey: null, authType: 'api_key' }), false);
+  assert.equal(canUseAnthropicAskPath({ apiKey: 'x', authType: 'cli_login' }), false);
+  assert.equal(canUseAnthropicAskPath({ apiKey: 'x', authType: 'api_key_helper' }), false);
+  assert.equal(canUseAnthropicAskPath(null), false);
+});
+
+test('computeMaxTokens scales with prompt length and stays within bounds', () => {
+  assert.equal(computeMaxTokens(0), 2048);
+  assert.equal(computeMaxTokens(100), 2048);
+  assert.equal(computeMaxTokens(2000), 4000);
+  assert.equal(computeMaxTokens(10000), 8192);
+  assert.equal(computeMaxTokens(-1), 2048);
 });
 
 // ---------- extractAppendedDelta ----------
@@ -251,4 +384,88 @@ test('buildFullPrompt skips current-file content preview when selection is prese
 test('buildFullPrompt appends project type when provided', () => {
   const result = buildFullPrompt('Refactor', { projectType: 'React + Vite' });
   assert.match(result, /\[Project Type\] React \+ Vite/);
+});
+
+// ---------- buildEnhanceAskRequest (#1693 follow-up) ----------
+
+test('buildEnhanceAskRequest disables thinking so reasoning models still emit text', () => {
+  const request = buildEnhanceAskRequest('deepseek-reasoner', 'Improve this prompt', null, 1024);
+  // Reasoning models default to thinking and can spend the whole token budget
+  // on `thinking` blocks, leaving the enhancement text empty.
+  assert.deepEqual(request.thinking, { type: 'disabled' });
+  assert.equal(request.model, 'deepseek-reasoner');
+  assert.equal(request.max_tokens, 1024);
+  assert.deepEqual(request.messages, [{ role: 'user', content: 'Improve this prompt' }]);
+  assert.equal('system' in request, false, 'system should be omitted when not provided');
+});
+
+test('buildEnhanceAskRequest trims and attaches a non-empty system prompt', () => {
+  const request = buildEnhanceAskRequest('m', 'p', '  be concise  ', 512);
+  assert.equal(request.system, 'be concise');
+  // Blank / non-string system prompts must not produce an empty system field.
+  assert.equal('system' in buildEnhanceAskRequest('m', 'p', '   ', 512), false);
+});
+
+// ---------- thinking setting per model (#1949) ----------
+
+test('buildEnhanceAskRequest uses between_tools for Claude Sonnet 5.5', () => {
+  const request = buildEnhanceAskRequest('claude-sonnet-5-5', 'Improve this prompt', null, 1024);
+  assert.deepEqual(request.thinking, { type: 'between_tools' });
+  assert.equal(request.max_tokens, 1024);
+});
+
+test('buildEnhanceAskRequest omits thinking and lowers effort for Claude Opus 5.5', () => {
+  const request = buildEnhanceAskRequest('claude-opus-5-5', 'Improve this prompt', null, 1024);
+  assert.equal('thinking' in request, false);
+  assert.deepEqual(request.output_config, { effort: 'low' });
+  assert.ok(request.max_tokens >= 4096);
+});
+
+// ---------- empty stream fallback (same relay quirk as #1805) ----------
+
+function fakeAskClient(streamEvents, jsonResponse) {
+  const calls = [];
+  const client = {
+    messages: {
+      create: async (request) => {
+        calls.push(request);
+        if (request.stream) {
+          return (async function* () {
+            yield* streamEvents;
+          })();
+        }
+        return jsonResponse;
+      },
+    },
+  };
+  return { client, calls };
+}
+
+test('runEnhanceAsk falls back to a non-streaming create when the stream has no text', async () => {
+  const { client, calls } = fakeAskClient(
+    [{ type: 'message_start' }, { type: 'message_stop' }],
+    { content: [{ type: 'thinking', thinking: 'hmm' }, { type: 'text', text: 'Better prompt' }] },
+  );
+  const request = buildEnhanceAskRequest('deepseek-reasoner', 'fix it', 'be concise', 512);
+
+  const text = await runEnhanceAsk(client, request);
+
+  assert.equal(text, 'Better prompt');
+  assert.equal(calls.length, 2);
+  assert.equal(calls[0].stream, true);
+  assert.equal('stream' in calls[1], false);
+  assert.equal(calls[1].system, 'be concise');
+  assert.deepEqual(calls[1].messages, request.messages);
+});
+
+test('runEnhanceAsk returns streamed text without a second request', async () => {
+  const { client, calls } = fakeAskClient(
+    [{ type: 'content_block_delta', delta: { type: 'text_delta', text: 'Streamed' } }],
+    { content: [{ type: 'text', text: 'unused' }] },
+  );
+
+  const text = await runEnhanceAsk(client, buildEnhanceAskRequest('m', 'p', null, 512));
+
+  assert.equal(text, 'Streamed');
+  assert.equal(calls.length, 1);
 });

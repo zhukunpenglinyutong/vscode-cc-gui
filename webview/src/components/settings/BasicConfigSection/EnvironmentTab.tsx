@@ -2,9 +2,10 @@ import styles from './style.module.less';
 import { useTranslation } from 'react-i18next';
 
 export interface EnvironmentTabProps {
+  environmentHint?: string;
   nodePath: string;
   onNodePathChange: (path: string) => void;
-  onSaveNodePath: (pathOverride?: string) => void;
+  onSaveNodePath: () => void;
   savingNodePath: boolean;
   nodeVersion?: string | null;
   minNodeVersion?: number;
@@ -12,6 +13,10 @@ export interface EnvironmentTabProps {
   onClaudeCliPathChange?: (path: string) => void;
   onSaveClaudeCliPath?: () => void;
   savingClaudeCliPath?: boolean;
+  claudeConfigDir?: string;
+  onClaudeConfigDirChange?: (path: string) => void;
+  onSaveClaudeConfigDir?: () => void;
+  savingClaudeConfigDir?: boolean;
   workingDirectory?: string;
   onWorkingDirectoryChange?: (dir: string) => void;
   onSaveWorkingDirectory?: () => void;
@@ -19,16 +24,21 @@ export interface EnvironmentTabProps {
 }
 
 const EnvironmentTab = ({
+  environmentHint,
   nodePath,
   onNodePathChange,
   onSaveNodePath,
   savingNodePath,
   nodeVersion,
-  minNodeVersion = 20,
+  minNodeVersion = 18,
   claudeCliPath = '',
   onClaudeCliPathChange = () => {},
   onSaveClaudeCliPath = () => {},
   savingClaudeCliPath = false,
+  claudeConfigDir = '',
+  onClaudeConfigDirChange = () => {},
+  onSaveClaudeConfigDir = () => {},
+  savingClaudeConfigDir = false,
   workingDirectory = '',
   onWorkingDirectoryChange = () => {},
   onSaveWorkingDirectory = () => {},
@@ -36,6 +46,7 @@ const EnvironmentTab = ({
 }: EnvironmentTabProps) => {
   const { t } = useTranslation();
 
+  // Parse the major version number
   const parseMajorVersion = (version: string | null | undefined): number => {
     if (!version) return 0;
     const versionStr = version.startsWith('v') ? version.substring(1) : version;
@@ -47,75 +58,28 @@ const EnvironmentTab = ({
   };
 
   const majorVersion = parseMajorVersion(nodeVersion);
-  const isVersionTooLow = Boolean(nodeVersion && majorVersion > 0 && majorVersion < minNodeVersion);
-  const isMissing = !nodePath;
-  const isBlocked = isVersionTooLow || isMissing;
+  const isVersionTooLow = nodeVersion && majorVersion > 0 && majorVersion < minNodeVersion;
 
   return (
     <div className={styles.tabContent}>
+      {environmentHint && <small className={styles.formHint}>{environmentHint}</small>}
       {/* Node.js path configuration */}
       <div className={styles.nodePathSection}>
         <div className={styles.fieldHeader}>
           <span className="codicon codicon-terminal" />
           <span className={styles.fieldLabel}>{t('settings.basic.nodePath.label')}</span>
           {nodeVersion && (
-            <span
-              className={`${styles.versionBadge} ${
-                isVersionTooLow ? styles.versionBadgeError : styles.versionBadgeOk
-              }`}
-            >
+            <span className={`${styles.versionBadge} ${isVersionTooLow ? styles.versionBadgeError : styles.versionBadgeOk}`}>
               {nodeVersion}
             </span>
           )}
         </div>
-
-        {isBlocked && (
-          <div className={styles.nodeBlockCard}>
-            <div className={styles.nodeBlockTitle}>
-              <span className="codicon codicon-error" />
-              {t('settings.basic.nodePath.blockTitle')}
-            </div>
-            <div className={styles.nodeBlockBody}>
-              {isVersionTooLow ? (
-                <>
-                  <p>
-                    {t('settings.basic.nodePath.versionTooLow', {
-                      minVersion: minNodeVersion,
-                      currentVersion: nodeVersion,
-                    })}
-                  </p>
-                  <ul className={styles.nodeBlockMeta}>
-                    <li>
-                      {t('settings.basic.nodePath.currentVersionLabel')}: <code>{nodeVersion}</code>
-                    </li>
-                    <li>
-                      {t('settings.basic.nodePath.minVersionLabel')}: <code>v{minNodeVersion}</code>
-                    </li>
-                    {nodePath && (
-                      <li>
-                        {t('settings.basic.nodePath.detectedPathLabel')}: <code>{nodePath}</code>
-                      </li>
-                    )}
-                  </ul>
-                </>
-              ) : (
-                <p>{t('settings.basic.nodePath.notFound', { minVersion: minNodeVersion })}</p>
-              )}
-              <p className={styles.nodeBlockSteps}>
-                {t('settings.basic.nodePath.howToFix', { minVersion: minNodeVersion })}
-              </p>
-              <ol className={styles.nodeBlockStepsList}>
-                <li>{t('settings.basic.nodePath.stepInstall', { minVersion: minNodeVersion })}</li>
-                <li>
-                  {t('settings.basic.nodePath.stepGetPath')}{' '}
-                  <code>{t('settings.basic.nodePath.hintCommand')}</code>
-                </li>
-                <li>{t('settings.basic.nodePath.stepPaste')}</li>
-              </ol>
-            </div>
+        {isVersionTooLow && (
+          <div className={styles.versionWarning}>
+            <span className="codicon codicon-warning" />
+            {t('settings.basic.nodePath.versionTooLow', { minVersion: minNodeVersion })}
           </div>
         )}
-
         <div className={styles.nodePathInputWrapper}>
           <input
             type="text"
@@ -126,11 +90,13 @@ const EnvironmentTab = ({
           />
           <button
             className={styles.saveBtn}
-            onClick={() => onSaveNodePath()}
+            onClick={onSaveNodePath}
             disabled={savingNodePath}
           >
             {savingNodePath && (
-              <span className="codicon codicon-loading codicon-modifier-spin" />
+              <span
+                className="codicon codicon-loading codicon-modifier-spin"
+              />
             )}
             {t('common.save')}
           </button>
@@ -138,9 +104,7 @@ const EnvironmentTab = ({
         <small className={styles.formHint}>
           <span className="codicon codicon-info" />
           <span>
-            {t('settings.basic.nodePath.hint', { minVersion: minNodeVersion })}{' '}
-            <code>{t('settings.basic.nodePath.hintCommand')}</code>{' '}
-            {t('settings.basic.nodePath.hintText', { minVersion: minNodeVersion })}
+            {t('settings.basic.nodePath.hint')} <code>{t('settings.basic.nodePath.hintCommand')}</code> {t('settings.basic.nodePath.hintText')}
           </span>
         </small>
       </div>
@@ -165,15 +129,50 @@ const EnvironmentTab = ({
             disabled={savingClaudeCliPath}
           >
             {savingClaudeCliPath && (
-              <span className="codicon codicon-loading codicon-modifier-spin" />
+              <span
+                className="codicon codicon-loading codicon-modifier-spin"
+              />
             )}
             {t('common.save')}
           </button>
         </div>
-        <small className={styles.formHint}>
+        {!environmentHint && <small className={styles.formHint}>
           <span className="codicon codicon-info" />
           <span>{t('settings.basic.claudeCliPath.hint')}</span>
-        </small>
+        </small>}
+      </div>
+
+      {/* Claude config directory */}
+      <div className={styles.nodePathSection}>
+        <div className={styles.fieldHeader}>
+          <span className="codicon codicon-folder" />
+          <span className={styles.fieldLabel}>{t('settings.basic.claudeConfigDir.label')}</span>
+        </div>
+        <div className={styles.nodePathInputWrapper}>
+          <input
+            type="text"
+            className={styles.nodePathInput}
+            placeholder={environmentHint ? 'CLAUDE_CONFIG_DIR' : t('settings.basic.claudeConfigDir.placeholder')}
+            value={claudeConfigDir}
+            onChange={(e) => onClaudeConfigDirChange(e.target.value)}
+          />
+          <button
+            className={styles.saveBtn}
+            onClick={onSaveClaudeConfigDir}
+            disabled={savingClaudeConfigDir}
+          >
+            {savingClaudeConfigDir && (
+              <span
+                className="codicon codicon-loading codicon-modifier-spin"
+              />
+            )}
+            {t('common.save')}
+          </button>
+        </div>
+        {!environmentHint && <small className={styles.formHint}>
+          <span className="codicon codicon-info" />
+          <span>{t('settings.basic.claudeConfigDir.hint')}</span>
+        </small>}
       </div>
 
       {/* Working directory configuration */}
@@ -188,23 +187,26 @@ const EnvironmentTab = ({
             className={styles.nodePathInput}
             placeholder={t('settings.basic.workingDirectory.placeholder')}
             value={workingDirectory}
+            readOnly={!!environmentHint}
             onChange={(e) => onWorkingDirectoryChange(e.target.value)}
           />
-          <button
+          {!environmentHint && <button
             className={styles.saveBtn}
             onClick={onSaveWorkingDirectory}
             disabled={savingWorkingDirectory}
           >
             {savingWorkingDirectory && (
-              <span className="codicon codicon-loading codicon-modifier-spin" />
+              <span
+                className="codicon codicon-loading codicon-modifier-spin"
+              />
             )}
             {t('common.save')}
-          </button>
+          </button>}
         </div>
-        <small className={styles.formHint}>
+        {!environmentHint && <small className={styles.formHint}>
           <span className="codicon codicon-info" />
           <span>{t('settings.basic.workingDirectory.hint')}</span>
-        </small>
+        </small>}
       </div>
     </div>
   );

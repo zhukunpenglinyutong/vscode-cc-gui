@@ -1,20 +1,22 @@
 import { useCallback, useState } from 'react';
-import type { MouseEvent } from 'react';
+import type { MouseEvent, ReactElement, ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
+import Tooltip from 'antd/es/tooltip';
 import ChangelogDialog from '../../ChangelogDialog';
 import { CHANGELOG_DATA } from '../../../version/changelog';
 import { openBrowser } from '../../../utils/bridge';
 import { copyToClipboard } from '../../../utils/copyUtils';
 import wxqImage from '../../../assets/images/wxq.png';
 import douyinImage from '../../../assets/images/douyin.png';
+import CourseBanner from '../CourseBanner';
 import styles from './style.module.less';
 
-const GITHUB_URL = 'https://github.com/zhukunpenglinyutong/vscode-cc-gui';
+const GITHUB_URL = 'https://github.com/zhukunpenglinyutong/idea-claude-code-gui';
 const X_URL = 'https://x.com/ZPeng31310';
 const ZHIHU_URL = 'https://www.zhihu.com/people/vscodeai';
 const XIAOHONGSHU_URL = 'https://www.xiaohongshu.com/user/profile/64bd7444000000001403e31e';
-const DOCS_URL = 'https://docs.mossx.ai/vscode';
-// Channel handle is non-ASCII (@昆鹏马上优化); percent-encode so the bridge can parse the URI.
+const DOCS_URL = 'https://docs.mossx.ai/jetbrains';
+// Channel handle is non-ASCII (@昆鹏马上优化); percent-encode so the JCEF bridge can parse the URI.
 const YOUTUBE_URL =
   'https://www.youtube.com/@%E6%98%86%E9%B9%8F%E9%A9%AC%E4%B8%8A%E4%BC%98%E5%8C%96';
 const DOUYIN_ID = 'nengyongai';
@@ -31,7 +33,7 @@ const ZHIHU_PATH =
 const DOUYIN_PATH =
   'M16.6 5.82s.51.5 0 0A4.28 4.28 0 0 1 15.54 3h-3.09v12.4a2.59 2.59 0 0 1-2.59 2.5c-1.42 0-2.6-1.16-2.6-2.6c0-1.72 1.66-3.01 3.37-2.48V9.66c-3.45-.46-6.47 2.22-6.47 5.64c0 3.33 2.76 5.7 5.69 5.7c3.14 0 5.69-2.55 5.69-5.7V9.01a7.35 7.35 0 0 0 4.3 1.38V7.3s-1.88.09-3.24-1.48';
 const YOUTUBE_PATH =
-  'M23.498 6.186a3.016 3.016 0 0 0-2.122-2.136C19.505 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 0 0 .502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 0 0 2.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 0 0 2.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814zM9.545 15.568V8.432L15.818 12l-6.273 3.568z';
+  'M23.498 6.186a3.016 3.016 0 0 0-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 0 0 .502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 0 0 2.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 0 0 2.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814zM9.545 15.568V8.432L15.818 12l-6.273 3.568z';
 
 const BrandIcon = ({ path }: { path: string }) => (
   <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
@@ -39,11 +41,28 @@ const BrandIcon = ({ path }: { path: string }) => (
   </svg>
 );
 
+/** Instant label for the icon-only chips, styled like the settings sidebar tooltip. */
+const ChipTip = ({ title, children }: { title: string; children: ReactElement }) => (
+  <Tooltip
+    title={title}
+    trigger={['hover', 'focus']}
+    placement="top"
+    color="var(--dropdown-bg)"
+    // antd cannot parse a CSS variable and picks white text, which vanishes on the light theme's background.
+    styles={{ container: { color: 'var(--text-primary)' } }}
+    mouseEnterDelay={0.1}
+    destroyOnHidden
+  >
+    {children}
+  </Tooltip>
+);
+
 interface CommunitySectionProps {
+  project?: { repository: string; issuesLabel: string };
   addToast: (message: string, type?: 'info' | 'success' | 'warning' | 'error') => void;
 }
 
-const CommunitySection = ({ addToast }: CommunitySectionProps) => {
+const CommunitySection = ({ addToast, project }: CommunitySectionProps) => {
   const { t } = useTranslation();
   const [showChangelog, setShowChangelog] = useState(false);
 
@@ -55,12 +74,26 @@ const CommunitySection = ({ addToast }: CommunitySectionProps) => {
     );
   }, [addToast, t]);
 
-  // VS Code webviews won't route target=_blank to the system browser — go
-  // through the openExternal bridge instead.
+  // JCEF won't route target=_blank to the system browser — go through the bridge.
   const openExternal = useCallback((event: MouseEvent<HTMLAnchorElement>, url: string) => {
     event.preventDefault();
     openBrowser(url);
   }, []);
+
+  const linkChip = (url: string, label: string, icon: ReactNode, extraClass = '') => (
+    <ChipTip title={label}>
+      <a
+        className={`${styles.socialChip} ${extraClass}`}
+        href={url}
+        target="_blank"
+        rel="noreferrer noopener"
+        onClick={(e) => openExternal(e, url)}
+        aria-label={label}
+      >
+        {icon}
+      </a>
+    </ChipTip>
+  );
 
   return (
     <div className={styles.configSection}>
@@ -79,69 +112,22 @@ const CommunitySection = ({ addToast }: CommunitySectionProps) => {
         </div>
       </div>
 
-      {/* Social links + version history */}
+      {/* Social links, then docs + version history as same-sized chips */}
       <div className={styles.socialSection}>
-        <div className={styles.socialHeader}>
-          <h3 className={styles.sectionTitle}>{t('settings.socialTitle')}</h3>
-          <div className={styles.socialHeaderActions}>
-            <a
-              className={styles.versionHistoryBtn}
-              href={DOCS_URL}
-              onClick={(e) => openExternal(e, DOCS_URL)}
-              title={t('settings.socialDocs')}
-            >
-              <span className="codicon codicon-book" />
-              {t('settings.socialDocs')}
-            </a>
-            <button
-              type="button"
-              className={styles.versionHistoryBtn}
-              onClick={() => setShowChangelog(true)}
-              title={t('settings.versionHistoryDesc')}
-            >
-              <span className="codicon codicon-history" />
-              {t('settings.versionHistory')}
-            </button>
-          </div>
-        </div>
+        <h3 className={styles.socialTitle}>{t('settings.socialTitle')}</h3>
 
         <div className={styles.socialRow}>
-          <a
-            className={styles.socialChip}
-            href={GITHUB_URL}
-            onClick={(e) => openExternal(e, GITHUB_URL)}
-            title={t('settings.socialGithub')}
-            aria-label={t('settings.socialGithub')}
-          >
-            <BrandIcon path={GITHUB_PATH} />
-          </a>
-          <a
-            className={styles.socialChip}
-            href={X_URL}
-            onClick={(e) => openExternal(e, X_URL)}
-            title={t('settings.socialX')}
-            aria-label={t('settings.socialX')}
-          >
-            <BrandIcon path={X_PATH} />
-          </a>
-          <a
-            className={`${styles.socialChip} ${styles.socialChipZhihu}`}
-            href={ZHIHU_URL}
-            onClick={(e) => openExternal(e, ZHIHU_URL)}
-            title={t('settings.socialZhihu')}
-            aria-label={t('settings.socialZhihu')}
-          >
-            <BrandIcon path={ZHIHU_PATH} />
-          </a>
-          <a
-            className={`${styles.socialChip} ${styles.socialChipXiaohongshu}`}
-            href={XIAOHONGSHU_URL}
-            onClick={(e) => openExternal(e, XIAOHONGSHU_URL)}
-            title={t('settings.socialXiaohongshu')}
-            aria-label={t('settings.socialXiaohongshu')}
-          >
-            <BrandIcon path={XIAOHONGSHU_PATH} />
-          </a>
+          {linkChip(project?.repository ?? GITHUB_URL, project ? 'CC GUI · VS Code' : t('settings.socialGithub'), <BrandIcon path={GITHUB_PATH} />)}
+          {project && linkChip(project.repository + '/issues', project.issuesLabel, <span className="codicon codicon-issues" />)}
+          {linkChip(X_URL, t('settings.socialX'), <BrandIcon path={X_PATH} />)}
+          {linkChip(ZHIHU_URL, t('settings.socialZhihu'), <BrandIcon path={ZHIHU_PATH} />, styles.socialChipZhihu)}
+          {linkChip(
+            XIAOHONGSHU_URL,
+            t('settings.socialXiaohongshu'),
+            <BrandIcon path={XIAOHONGSHU_PATH} />,
+            styles.socialChipXiaohongshu,
+          )}
+          {/* No ChipTip here: hovering already shows the QR popover with the Douyin ID. */}
           <div className={styles.douyinChip}>
             <button
               type="button"
@@ -162,16 +148,27 @@ const CommunitySection = ({ addToast }: CommunitySectionProps) => {
               <p className={styles.douyinPopoverTip}>{t('settings.douyinId')}</p>
             </div>
           </div>
-          <a
-            className={`${styles.socialChip} ${styles.socialChipYoutube}`}
-            href={YOUTUBE_URL}
-            onClick={(e) => openExternal(e, YOUTUBE_URL)}
-            title={t('settings.socialYoutube')}
-            aria-label={t('settings.socialYoutube')}
-          >
-            <BrandIcon path={YOUTUBE_PATH} />
-          </a>
+          {linkChip(YOUTUBE_URL, t('settings.socialYoutube'), <BrandIcon path={YOUTUBE_PATH} />, styles.socialChipYoutube)}
+
+          <span className={styles.socialDivider} aria-hidden="true" />
+
+          {linkChip(project ? GITHUB_URL : DOCS_URL, project ? 'CC GUI · JetBrains' : t('settings.socialDocs'),
+            <span className="codicon codicon-book" />)}
+          <ChipTip title={t('settings.versionHistory')}>
+            <button
+              type="button"
+              className={styles.socialChip}
+              onClick={() => setShowChangelog(true)}
+              aria-label={t('settings.versionHistory')}
+            >
+              <span className="codicon codicon-history" />
+            </button>
+          </ChipTip>
         </div>
+      </div>
+
+      <div className={styles.courseSection}>
+        <CourseBanner source="community" />
       </div>
 
       <ChangelogDialog

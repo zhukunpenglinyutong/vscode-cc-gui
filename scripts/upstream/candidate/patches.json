@@ -1,0 +1,466 @@
+{
+  "raw": "25c7d523a8d7352ca5e73f0e1436929015a6a1f7",
+  "patched": {
+    "webview": "f10637875b6645889e8baffd31adefaa7d7fddfd",
+    "ai-bridge": "15609eaaf8bea50846de9e338441b4c84c9aa9d1"
+  },
+  "samples": {
+    "path": "docs/opencode/samples/opencode-1.18.32",
+    "tree": "95ae8de0ae51f9bf27fb0f9dfcbca0018404b724"
+  },
+  "groups": [
+    {
+      "responsibility": "清理迁移文件的行尾空格和文件末尾空行",
+      "paths": [
+        "ai-bridge/services/claude/steer-service.test.js",
+        "ai-bridge/services/opencode/message-service.test.js",
+        "webview/src/components/AppHeader.test.tsx",
+        "webview/src/components/ProviderDialog/useProviderForm.ts",
+        "webview/src/components/settings/ProviderList/useProviderListBridge.ts",
+        "webview/src/hooks/useGrokPlanUsage.test.tsx"
+      ],
+      "tests": "git diff --check、check-patches.mjs",
+      "retireWhen": "上游文件通过 git diff --check"
+    },
+    {
+      "responsibility": "Claude 发送与上下文",
+      "paths": [
+        "ai-bridge/services/claude/attachment-service.js",
+        "ai-bridge/services/system-prompts.js"
+      ],
+      "tests": "runtime-c、runtime-c-integration",
+      "retireWhen": "上游支持 VS 已注入上下文及原始附件块"
+    },
+    {
+      "responsibility": "Claude 审批路径",
+      "paths": [
+        "ai-bridge/services/claude/permission-mode.js"
+      ],
+      "tests": "runtime-c-plan、permission-mode",
+      "retireWhen": "上游复核实际 cwd、文件类型、链接及全部工具路径"
+    },
+    {
+      "responsibility": "Claude 原生历史归属",
+      "paths": [
+        "ai-bridge/services/claude/session-service.js"
+      ],
+      "tests": "transition-ownership、history-c",
+      "retireWhen": "上游直接写入时保留可信 cwd 且日志脱敏"
+    },
+    {
+      "responsibility": "页面种子、草稿、语言与审批",
+      "paths": [
+        "webview/src/components/ChatInputBox/hooks/useAttachmentPersistence.ts",
+        "webview/src/components/PlanApprovalDialog.tsx",
+        "webview/src/contexts/draftStorage.ts",
+        "webview/src/hooks/useDialogManagement.ts",
+        "webview/src/i18n/locales/en.json",
+        "webview/src/i18n/locales/zh.json",
+        "webview/src/main.tsx",
+        "webview/src/utils/dialogStateStorage.ts"
+      ],
+      "tests": "page-protocol、preview、chat、dialog-routing、codex-interactions-d、codexModes、codex-modes-integration-d、history-recovery-e、notifications-e",
+      "retireWhen": "上游可注入 VS 页面存储、对话框令牌和本地化回执"
+    },
+    {
+      "responsibility": "输入引用、拖放和选区",
+      "paths": [
+        "webview/src/components/ChatInputBox/FileContextChip.tsx",
+        "webview/src/components/ChatInputBox/hooks/useCompletionTriggerDetection.ts",
+        "webview/src/components/ChatInputBox/hooks/useGlobalCallbacks.ts",
+        "webview/src/components/ChatInputBox/hooks/useNativeEventCapture.ts",
+        "webview/src/components/ChatInputBox/hooks/usePasteAndDrop.ts"
+      ],
+      "tests": "dropPathUtils、preview、runtime-c、codexCatalog、chatInteraction.integration",
+      "retireWhen": "上游支持 VS 资源 URI、文件解析和选区"
+    },
+    {
+      "responsibility": "请求、队列、快照和历史",
+      "paths": [
+        "webview/src/components/ChatInputBox/MessageQueue.tsx",
+        "webview/src/components/ChatInputBox/hooks/useSubmitHandler.ts",
+        "webview/src/hooks/useMessageQueue.ts",
+        "webview/src/hooks/useMessageSender.ts",
+        "webview/src/hooks/useSessionManagement.ts",
+        "webview/src/hooks/windowCallbacks/registerCallbacks.ts",
+        "webview/src/hooks/windowCallbacks/registerCallbacks/sessionCallbacks.ts",
+        "webview/src/hooks/windowCallbacks/registerCallbacks/steerCallbacks.ts",
+        "webview/src/hooks/windowCallbacks/registerCallbacks/usageModeCallbacks.ts",
+        "webview/src/useAppChatController.ts",
+        "webview/src/global.d.ts"
+      ],
+      "tests": "chat、messageQueue、stream.integration、stream-c、steer-c、history-c、codex-runtime-d、codexModes、codexHistory、longHistory、historyAnnotations、historyPages。F 复测 cliHistory、cli-runtime-history-f、cli、cliOptions、cli-models-f、cli-runtime-once-f、codex.test（工作区切换失败回执）",
+      "retireWhen": "上游支持有代次的确认、恢复、停止与插入协议"
+    },
+    {
+      "responsibility": "渠道专属能力与状态",
+      "paths": [
+        "webview/src/components/ChatInputBox/SdkStatusBar.tsx",
+        "webview/src/components/ChatInputBox/selectors/ModelConfigSelect.tsx",
+        "webview/src/hooks/providers/useClaudeProvider.ts",
+        "webview/src/hooks/providers/useModelStatePersistence.ts",
+        "webview/src/hooks/providers/useProviderSettings.ts",
+        "webview/src/hooks/useModelProviderState.ts",
+        "webview/src/hooks/useSessionSuppliers.ts"
+      ],
+      "tests": "preview、chat、preview-host、session-profile、codexModes、codexCatalog。F 复测 cli、cliOptions、cli-models-f、session-suppliers-g、sessionSuppliers、session-supplier、api-config",
+      "retireWhen": "按 D/F/G 各渠道适配进度拆掉对应开关，且上游能冻结 VS 页绑定和原生文件版本，区分 CLI 授权，并隔离守护进程继承的凭据"
+    },
+    {
+      "responsibility": "预览入口、分渠道开关和平台能力",
+      "paths": [
+        "webview/src/components/AppHeader.tsx",
+        "webview/src/components/ChatInputBox/ButtonArea.tsx",
+        "webview/src/components/ChatInputBox/ChatInputBoxHeader.tsx",
+        "webview/src/components/ChatInputBox/ContextToolsRight.tsx",
+        "webview/src/components/ChatScreen.tsx",
+        "webview/src/components/CliUpdate/useCliUpdate.ts",
+        "webview/src/components/StatusPanel/FileChangesList.tsx",
+        "webview/src/components/StatusPanel/SubagentList.tsx",
+        "webview/src/components/WelcomeScreen/WelcomeScreen.tsx",
+        "webview/src/components/history/HistoryActions.tsx",
+        "webview/src/components/history/HistoryItemActions.tsx",
+        "webview/src/components/toolBlocks/AgentGroupBlock.tsx",
+        "webview/src/components/toolBlocks/EditDiffTopBar.tsx",
+        "webview/src/components/toolBlocks/useEditToolState.ts",
+        "webview/src/components/toolBlocks/useTaskExecutionState.ts",
+        "webview/src/contexts/UIStateContext.tsx",
+        "webview/src/useAppGlobalEffects.ts"
+      ],
+      "tests": "preview、preview-host、runtime-provider、codex、codexModes、codexHistory、codexCatalog、chatInteraction.integration、interactions。F 复测 cliUpdates、cli-updates-f、session-suppliers-g、sessionSuppliers、session-supplier、api-config、settings-center-plus、usage、providerSettings",
+      "retireWhen": "E/G 恢复有权限校验及真实回执的操作，平台豁免保留，且上游能冻结 VS 页绑定和原生文件版本，区分 CLI 授权，并隔离守护进程继承的凭据"
+    },
+    {
+      "responsibility": "原生 CLI 解析与额度查询",
+      "paths": [
+        "ai-bridge/daemon.js",
+        "ai-bridge/services/codex/codex-appserver-service.js",
+        "ai-bridge/services/codex/codex-cli-probe.js",
+        "ai-bridge/services/codex/persistent-codex-service.js"
+      ],
+      "tests": "codex-cli-d、codex-catalog-integration-d、native-chat-real。F 复测 cli-runtime-acp-f、cli-runtime-agy-f、session-suppliers-g、sessionSuppliers、session-supplier、api-config",
+      "retireWhen": "上游支持 argv 探测输出和当前 CLI 登录态的只读额度查询，且上游能冻结 VS 页绑定和原生文件版本，区分 CLI 授权，并隔离守护进程继承的凭据"
+    },
+    {
+      "responsibility": "Codex 渠道菜单与重载审批",
+      "paths": [
+        "webview/src/components/AskUserQuestionDialog.tsx",
+        "webview/src/components/ChatInputBox/selectors/ProviderOptionRow.tsx",
+        "webview/src/components/ChatInputBox/selectors/ProviderSelect.tsx",
+        "webview/src/components/PermissionDialog.tsx",
+        "webview/src/hooks/windowCallbacks/registerCallbacks/permissionCallbacks.ts"
+      ],
+      "tests": "codex、chat、codex-interactions-d。F 复测 cli、cliOptions、cli-models-f",
+      "retireWhen": "上游按宿主能力隐藏渠道，并回传每次投递的令牌和序号"
+    },
+    {
+      "responsibility": "权限、工作区差异与撤销",
+      "paths": [
+        "webview/src/components/ChatInputBox/selectors/ModeSelect.tsx",
+        "webview/src/components/StatusPanel/StatusPanel.tsx",
+        "webview/src/hooks/useCodexWorkspaceDiff.ts",
+        "webview/src/hooks/useFileUndo.ts"
+      ],
+      "tests": "codexModes、codex-modes-integration-d。F 复测 cli、cliOptions、cli-models-f",
+      "retireWhen": "上游区分已选和实际权限，撤销等待 VS 会话匹配的结果"
+    },
+    {
+      "responsibility": "原生模型、技能、额度与 MCP 配置",
+      "paths": [
+        "webview/src/components/mcp/CodexMcpMenu.css",
+        "webview/src/components/mcp/CodexMcpMenu.tsx",
+        "webview/src/components/mcp/useCodexMcpConfig.ts",
+        "webview/src/hooks/providers/useCliModels.ts",
+        "webview/src/hooks/useCodexNativeCatalog.ts",
+        "webview/src/hooks/useCodexPlanUsage.ts"
+      ],
+      "tests": "codexCatalog、codex-catalog-d、codex-catalog-integration-d。F 复测 cli、cliOptions、cli-models-f",
+      "retireWhen": "上游按 VS 绑定失效目录缓存，支持受保护 TOML 更新和失败重试"
+    },
+    {
+      "responsibility": "原生历史来源、归档与子代理",
+      "paths": [
+        "webview/src/App.tsx",
+        "webview/src/components/history/HistoryItemMeta.tsx",
+        "webview/src/hooks/useHistoryLoader.ts",
+        "webview/src/types/index.ts",
+        "webview/src/utils/subagentResult.ts"
+      ],
+      "tests": "codexHistory、codex-history-d、native-history-real、history-annotations-e、repository-history-e。F 复测 cliUpdates、cli-updates-f、cliHistory、cli-runtime-history-f",
+      "retireWhen": "上游提供 VS 当前页的真实归档状态、子代理归属和空页续查"
+    },
+    {
+      "responsibility": "E1–E3 分页回执、恢复和同仓预览",
+      "paths": [
+        "webview/src/components/MessageList.tsx",
+        "webview/src/components/StartupHistoryLoadBanner.tsx",
+        "webview/src/components/history/HistoryView.tsx",
+        "webview/src/components/history/RepositoryPreview.tsx",
+        "webview/src/hooks/useHistoryDirectory.ts",
+        "webview/src/hooks/useWindowCallbacks.ts",
+        "webview/src/types/startupHistory.ts"
+      ],
+      "tests": "history-pages-e、history-recovery-e、longHistory、repositoryHistory、history-profile-e、basicSettings。F 复测 cliHistory、cli-runtime-history-f",
+      "retireWhen": "上游可绑定 VS 分页和呈现回执，区分空页恢复与活动会话，并隔离同仓只读列表"
+    },
+    {
+      "responsibility": "E4–E6 草稿、评审批注与工具分组",
+      "paths": [
+        "webview/src/components/ChatInputBox/hooks/useArtifactReviews.ts",
+        "webview/src/components/ChatInputBox/hooks/useChatInputController.ts",
+        "webview/src/hooks/queuedMessageDraft.ts",
+        "webview/src/hooks/useChatComputations.ts"
+      ],
+      "tests": "markdown-reviews-e、chatInteraction.integration、messageQueue、review",
+      "retireWhen": "上游可接收 VS 选区交接结果、保留草稿附件身份及按工具 ID 更新的分组"
+    },
+    {
+      "responsibility": "E5 显示、通知与图片通信",
+      "paths": [
+        "webview/src/utils/bridge.ts",
+        "webview/src/utils/chatFeedback.ts",
+        "webview/src/utils/chatZoomGesture.ts",
+        "webview/src/utils/chatZoomPreference.ts",
+        "webview/src/utils/fontSizePreference.ts",
+        "webview/src/utils/requestLocalImage.ts"
+      ],
+      "tests": "chat-interactions-e、notifications-e、interactions、markdownInteraction。F 复测 cliUpdates、cli-updates-f、settings-profile-g、usage-jobs-g、usage-export-g、usage、settings-center-plus、providerSettings",
+      "retireWhen": "上游提供可注入的 VS 偏好存储和图片请求、按页通知，并可关闭 JCEF 手势，且上游能处理 VS 页面归属、取消、受限小时批次、剪贴板和平台分享图"
+    },
+    {
+      "responsibility": "F1、F2、F5 常驻请求与审批归属",
+      "paths": [
+        "ai-bridge/services/gemini/persistent-agy-service.js",
+        "ai-bridge/services/grok/grok-acp-client.js",
+        "ai-bridge/services/grok/persistent-acp-service.js",
+        "ai-bridge/services/zcode/persistent-zcode-service.js"
+      ],
+      "tests": "cli-runtime-acp-f、cli-runtime-agy-f、cli-runtime-f",
+      "retireWhen": "上游按原生 turn 与请求校验迟到帧、模式与模型切换，ACP 失败时可拒绝退回 print"
+    },
+    {
+      "responsibility": "F3 原生日志与目录兼容",
+      "paths": [
+        "ai-bridge/services/gemini/stored-step-decoder.js",
+        "ai-bridge/services/opencode/models-service.js",
+        "ai-bridge/services/zcode/history-service.js"
+      ],
+      "tests": "cli-history-f、cli-routing-f、cli-runtime-history-f",
+      "retireWhen": "上游可直接导出步骤解码器、完整保留 OpenCode 标签并验证 ZCode 工作区与会话"
+    },
+    {
+      "responsibility": "F4 共享主机与单次请求",
+      "paths": [
+        "ai-bridge/channel-manager.js",
+        "ai-bridge/services/dsh/message-service.js",
+        "ai-bridge/services/dsh/supervisor.js",
+        "ai-bridge/services/omp/message-service.js"
+      ],
+      "tests": "cli-runtime-controls-f、cli-runtime-transport-f",
+      "retireWhen": "上游提供显式接收与取消，既有 DSH 预设冲突可拒绝且不自动关闭主机"
+    },
+    {
+      "responsibility": "F3 历史响应归属",
+      "paths": [
+        "webview/src/hooks/windowCallbacks/registerCallbacks/messageCallbacks.ts"
+      ],
+      "tests": "cliHistory、cli-runtime-history-f",
+      "retireWhen": "上游原生携带页面代次及列表请求号"
+    },
+    {
+      "responsibility": "F6 安装回执与说明",
+      "paths": [
+        "webview/src/components/CliUpdate/CliUpdateProvider.tsx",
+        "webview/src/components/CliUpdate/UpdateMenu.tsx"
+      ],
+      "tests": "cliUpdates、cli-updates-f",
+      "retireWhen": "上游支持 VS 的确认回执、版本变更检查与安装超时"
+    },
+    {
+      "responsibility": "F4、F5 会话选项与空闲回收",
+      "paths": [
+        "webview/src/components/ChatInputBox/selectors/ModelConfigDropdown.tsx",
+        "webview/src/components/settings/CliSection/GeminiIdleReapCard.tsx",
+        "webview/src/hooks/providers/cliState.ts",
+        "webview/src/hooks/providers/useOmpProvider.ts"
+      ],
+      "tests": "cliOptions、cli-routing-f、cli-runtime-controls-f、cli-runtime-agy-f",
+      "retireWhen": "上游提供可注入的会话选项确认与恢复接口，并可在聊天页配置空闲分钟"
+    },
+    {
+      "responsibility": "G1 会话供应商与原生登录隔离",
+      "paths": [
+        "ai-bridge/config/api-config.js",
+        "ai-bridge/config/api-config.test.js",
+        "ai-bridge/config/session-supplier.js",
+        "ai-bridge/config/session-supplier.test.js",
+        "ai-bridge/config/supplier-revision.js",
+        "ai-bridge/services/claude/persistent-query-service.js",
+        "webview/src/components/ChatInputBox/selectors/ConfigSelect.tsx",
+        "webview/src/components/ChatInputBox/selectors/RuntimeProviderSelect.tsx"
+      ],
+      "tests": "session-suppliers-g、sessionSuppliers、session-supplier、api-config",
+      "retireWhen": "上游能冻结 VS 页绑定和原生文件版本，区分 CLI 授权，并隔离守护进程继承的凭据"
+    },
+    {
+      "responsibility": "G2 配置导入和备份",
+      "paths": [
+        "webview/src/components/settings/BackupSection.tsx",
+        "webview/src/components/settings/useProviderBackup.ts"
+      ],
+      "tests": "provider-backup-g、providerBackup、providerBackupCodec、settings-center-plus、usage、providerSettings",
+      "retireWhen": "上游能用 VS 原生对话框及宿主保管的选取令牌完成仅新增恢复"
+    },
+    {
+      "responsibility": "G3 Hooks 与写入确认",
+      "paths": [
+        "webview/src/components/settings/HooksSection.tsx",
+        "webview/src/components/settings/HooksSettingsSection/HookEditorDialog.tsx",
+        "webview/src/components/settings/HooksSettingsSection/index.tsx",
+        "webview/src/components/settings/HooksSettingsSection/style.module.less",
+        "webview/src/components/settings/hooks/useHookManagement.ts"
+      ],
+      "tests": "hooks-g、hooks、HooksSettingsSection、scripts/test/settings-layout.mjs",
+      "retireWhen": "上游兼容 VS 工作区来源、确认撤销与受限声明编辑"
+    },
+    {
+      "responsibility": "G5 六源报表、分享和入口生命周期",
+      "paths": [
+        "webview/src/components/UsageStatistics/UsageStatistics.tsx",
+        "webview/src/components/UsageStatistics/data.ts",
+        "webview/src/components/UsageStatistics/report.worker.ts",
+        "webview/src/components/UsageStatistics/share/ShareSheet.tsx",
+        "webview/src/components/UsageStatistics/share/poster.ts",
+        "webview/src/components/UsageStatistics/useUsage.ts"
+      ],
+      "tests": "settings-profile-g、usage-jobs-g、usage-export-g、usage、settings-center-plus、providerSettings",
+      "retireWhen": "上游能处理 VS 页面归属、取消、受限小时批次、剪贴板和平台分享图"
+    },
+    {
+      "responsibility": "G+ 设置中心路由与无障碍导航",
+      "paths": [
+        "webview/src/components/AppSettingsOverlay.tsx",
+        "webview/src/components/settings/index.tsx",
+        "webview/src/components/settings/OtherSettingsSection/index.tsx",
+        "webview/src/components/settings/OtherSettingsSection/style.module.less",
+        "webview/src/components/settings/SettingsSidebar/index.tsx",
+        "webview/src/components/settings/SettingsTabPanels.tsx",
+        "webview/src/components/skills/SkillListItemParts.tsx"
+      ],
+      "tests": "preview、usage、settings-center-plus、advancedSettings、ecosystem、scripts/test/settings-layout.mjs",
+      "retireWhen": "上游支持 VS 页面绑定切换、按需分组与键盘导航"
+    },
+    {
+      "responsibility": "G+ 基础配置、路径及保存回执",
+      "paths": [
+        "webview/src/components/settings/BasicConfigSection/AppearanceTab.tsx",
+        "webview/src/components/settings/BasicConfigSection/BehaviorTab.tsx",
+        "webview/src/components/settings/BasicConfigSection/CodeFontSection.tsx",
+        "webview/src/components/settings/BasicConfigSection/EnvironmentTab.tsx",
+        "webview/src/components/settings/BasicConfigSection/HistoryLoadTimeoutSetting.tsx",
+        "webview/src/components/settings/BasicConfigSection/LanguageSection.tsx",
+        "webview/src/components/settings/BasicConfigSection/MarkdownReviewSettings.tsx",
+        "webview/src/components/settings/BasicConfigSection/NotificationSettingsGroup.tsx",
+        "webview/src/components/settings/BasicConfigSection/PermissionDialogTimeoutSetting.tsx",
+        "webview/src/components/settings/BasicConfigSection/ToggleSettingSection.tsx",
+        "webview/src/components/settings/BasicConfigSection/UiFontSection.tsx",
+        "webview/src/components/settings/BasicConfigSection/index.tsx",
+        "webview/src/components/settings/BasicConfigSection/style.module.less"
+      ],
+      "tests": "basic-settings-gplus、basicSettings、BasicConfigSection、interactions、scripts/test/settings-layout.mjs",
+      "retireWhen": "上游基础配置支持宿主校验、回执驱动与可选的 IDE 能力"
+    },
+    {
+      "responsibility": "G+ 窄栏供应商卡片、独立启用与编辑权限、渠道图标和本地模型管理",
+      "paths": [
+        "webview/src/components/settings/CustomModelDialog/ModelForm.tsx",
+        "webview/src/components/settings/CustomModelDialog/index.tsx",
+        "webview/src/components/settings/CustomModelDialog/style.module.less",
+        "webview/src/components/settings/CustomModelDialog/useModelForm.ts",
+        "webview/src/components/settings/ProviderList/ProviderListItem.tsx",
+        "webview/src/components/settings/ProviderList/style.module.less",
+        "webview/src/components/settings/hooks/usePluginModels.ts"
+      ],
+      "tests": "providerSettings、providerBackup、CustomModelDialog、usePluginModels、scripts/test/settings-layout.mjs",
+      "retireWhen": "上游卡片可分别禁用编辑和启用操作，展示宿主提供的安全字段，且本地模型可独立保存、保留冲突草稿并适配窄栏"
+    },
+    {
+      "responsibility": "G+ CLI 清单及模型来源",
+      "paths": [
+        "webview/src/components/CliUpdate/index.tsx",
+        "webview/src/components/settings/AiFeatureProviderModelPanel/index.tsx",
+        "webview/src/components/settings/CliSection/CliToolCard.tsx",
+        "webview/src/components/settings/CliSection/CliToolList.tsx",
+        "webview/src/components/settings/CliSection/index.tsx"
+      ],
+      "tests": "cli-routing-f、advancedSettings、cliUpdates",
+      "retireWhen": "上游支持宿主提供的渠道范围与独立更新权限"
+    },
+    {
+      "responsibility": "G+ 跨目录共享 React 类型",
+      "paths": [
+        "webview/tsconfig.json"
+      ],
+      "tests": "webview tsc、test:preview-ui、inspect-vsix",
+      "retireWhen": "上游支持仓库外层适配组件从 webview 解析同一套类型"
+    },
+    {
+      "responsibility": "G+ 社区、SDK 及 VS Code 显示语言与通知文案",
+      "paths": [
+        "webview/src/components/settings/CommunitySection/index.tsx",
+        "webview/src/components/settings/CommunitySection/style.module.less",
+        "webview/src/components/settings/CourseBanner/style.module.less",
+        "webview/src/components/settings/DependencySection/style.module.less",
+        "webview/src/i18n/locales/es.json",
+        "webview/src/i18n/locales/fr.json",
+        "webview/src/i18n/locales/hi.json",
+        "webview/src/i18n/locales/ja.json",
+        "webview/src/i18n/locales/ko.json",
+        "webview/src/i18n/locales/pt-BR.json",
+        "webview/src/i18n/locales/ru.json",
+        "webview/src/i18n/locales/zh-TW.json"
+      ],
+      "tests": "advancedSettings、ManagedSdk、basicSettings、interactions",
+      "retireWhen": "上游允许为 VS Code 注入项目与反馈链接、平台名称和通知说明，并支持窄栏展示社区和 SDK 卡片"
+    },
+    {
+      "responsibility": "Claude 运行时日志及 IDE 上下文去重",
+      "paths": [
+        "ai-bridge/services/claude/persistent-query-service.ide-context.test.mjs",
+        "ai-bridge/services/claude/runtime-lifecycle.js"
+      ],
+      "tests": "persistent-query-service.ide-context、runtime-c-integration",
+      "retireWhen": "上游不再记录会话签名且保留 VS 已提供的 IDE 上下文"
+    },
+    {
+      "responsibility": "欢迎页图标、选择器与滚动条",
+      "paths": [
+        "webview/e2e/chat-scrollbar.spec.ts",
+        "webview/e2e/welcome-picker.spec.ts",
+        "webview/src/components/BlinkingLogo/index.tsx",
+        "webview/src/styles/less/components/message.less"
+      ],
+      "tests": "welcome-picker、chat-scrollbar",
+      "retireWhen": "上游提供适合 VS 侧栏的选择器与滚动条"
+    },
+    {
+      "responsibility": "快捷菜单、进程、渠道可见性与 Codex 偏好",
+      "paths": [
+        "webview/src/components/ChatInputBox/selectors/AgentMenuItem.tsx",
+        "webview/src/components/ChatInputBox/selectors/ConfigSwitchOption.tsx",
+        "webview/src/components/ChatInputBox/selectors/NodeProcessList.tsx",
+        "webview/src/components/ChatInputBox/selectors/NodeProcessSelect.tsx",
+        "webview/src/components/ChatInputBox/selectors/NodeProcessesMenuItem.tsx",
+        "webview/src/components/ChatInputBox/selectors/OfficialDocsOption.tsx",
+        "webview/src/components/ChatInputBox/selectors/ProviderSelect.cliFooter.test.tsx",
+        "webview/src/components/ChatInputBox/styles/selectors.css",
+        "webview/src/components/settings/CliSection/CodexThreadActions.tsx",
+        "webview/src/hooks/providers/useCodexProvider.ts",
+        "webview/src/hooks/useCliProviderVisibility.ts",
+        "webview/vitest.config.ts"
+      ],
+      "tests": "chat-menu、chatMenu、codex-modes-integration-d、ProviderSelect.cliFooter",
+      "retireWhen": "上游可注入 VS 进程和工作区偏好、共用 React 实例及受支持的渠道列表"
+    }
+  ]
+}

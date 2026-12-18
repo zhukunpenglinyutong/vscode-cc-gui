@@ -1,7 +1,74 @@
 {
+  "chatPreferences": {
+    "restartConfirm": "重新啟動會中斷目前對話正在執行的工作。下次請求時會自動啟動新處理程序。要繼續嗎？",
+    "sessionProcesses": "目前對話 · {{total}} 個處理程序",
+    "showThinking": "顯示思考",
+    "thinkingHint": "僅控制思考摘要的顯示。推理強度在模型選單中設定。"
+  },
+  "startupHistory": {
+    "unloaded": "此還原工作階段的歷史訊息尚未載入。",
+    "loading": "正在載入工作階段歷史…",
+    "loaded_one": "已載入 {{count}} 則歷史訊息。",
+    "loaded_other": "已載入 {{count}} 則歷史訊息。",
+    "missing": "歷史記錄已不存在，已準備好新工作階段。",
+    "timeout": "歷史載入逾時，請點選「重試」重新載入。",
+    "cancelled": "已取消歷史載入，請點選「重試」重新載入。",
+    "failed": "歷史載入失敗，請點選「重試」重新載入。",
+    "superseded": "新的操作中斷了歷史載入，請點選「重試」重新載入。",
+    "load": "載入歷史",
+    "retry": "重試",
+    "cancel": "取消"
+  },
+  "markdownReview": {
+    "legacyContextCard": "Markdown 審閱內容",
+    "contextCard": "Markdown 審閱 · {{count}} 個項目",
+    "contextDetails": "原始碼快照與引用",
+    "settings": {
+      "submitShortcut": {
+        "label": "Markdown 註解提交快速鍵",
+        "enter": "Enter 提交，Ctrl+Enter 插入換行",
+        "ctrlEnter": "Ctrl+Enter 提交，Enter 插入換行",
+        "hint": "套用於新增與儲存註解。Shift+Enter 一律插入換行；macOS 請使用 Command。輸入法確認不會提交。"
+      },
+      "title": "Markdown 審閱（目前專案）",
+      "on": "已啟用",
+      "off": "已停用",
+      "error": "無法更新審閱偏好設定。請重新開啟設定後再試。",
+      "enabled": {
+        "label": "啟用 Markdown 預覽註解（beta）",
+        "hint": "為目前專案的 IDE 原生 Markdown 預覽加入審閱控制項。停用後互動層會立即隱藏，目前的註解會保留。啟用後，已開啟的預覽需關閉後重新開啟一次才會顯示控制項。"
+      },
+      "autoAddToChat": {
+        "label": "自動將註解加入目前聊天草稿（beta）",
+        "hint": "預設關閉。新增或編輯註解時，會將最新快照加入所選 CC GUI 聊天輸入框。傳送前請先確認草稿。完成或刪除註解時，其自動加入的草稿也會一併撤回；手動加入的註解與引用不受影響。"
+      },
+      "autoDeleteAffected": {
+        "label": "自動刪除無法再定位的註解（beta）",
+        "hint": "只要引用的開頭或結尾片段仍能定位，編輯與換行只會把註解標記為「原文已變化」，不會刪除；只有所有片段都無法定位時才會自動刪除。格式化選取可能涵蓋整個原始碼區塊。清理不代表已完成，agent 會回報未完成項目。自動加入的草稿會隨被刪除的註解一併撤回；手動加入與引用不受影響。"
+      },
+      "persist": {
+        "label": "重新啟動後保留註解與待傳送快照（beta）",
+        "hint": "預設關閉，僅在本次專案開啟期間保存。啟用後儲存至專案工作區；停用後下次 IDE 儲存會移除已保存的內容，目前的註解仍可使用。聊天訊息仍依原有方式保存。關閉狀態下，關閉專案或重新啟動 IDE 會遺失目前的註解與未傳送的草稿。"
+      },
+      "versionRequired": "Markdown 註解需要 IntelliJ IDEA 2024.3 或更新版本。"
+    },
+    "count": "{{count}} 則審閱項目",
+    "removeBatch": "從草稿移除此審閱",
+    "remove": "移除",
+    "snapshot": "此草稿為快照；之後原始碼上的註解變更不會影響它。",
+    "tooLarge": "此審閱內容過大，請先移除部分項目再傳送。",
+    "block": "原始碼區塊",
+    "source": "選取文字",
+    "quote": "引文",
+    "attached": "已定位",
+    "ambiguous": "可能位置不唯一",
+    "orphaned": "原文已變更"
+  },
   "common": {
     "ready": "就緒",
     "loading": "載入中",
+    "expand": "展開",
+    "collapse": "收起",
     "save": "儲存",
     "cancel": "取消",
     "confirm": "確定",
@@ -23,12 +90,42 @@
     "info": "資訊",
     "seconds": "秒",
     "minutes": "分",
-    "optional": "Optional",
-    "collapse": "收起",
-    "expand": "展開",
-    "gotIt": "知道了"
+    "optional": "Optional"
   },
   "chat": {
+    "planUsage": {
+      "title": "Claude 額度詳情",
+      "balanceLabel": "餘額：",
+      "balanceRemaining": "餘額：{{value}}",
+      "balanceDetail": "總額 {{total}} · 已用 {{used}}",
+      "grokTitle": "Grok 額度詳情",
+      "geminiTitle": "Antigravity 額度詳情",
+      "codexTitle": "Codex 額度詳情",
+      "seriesGemini": "Gemini",
+      "series3p": "Claude 和 GPT",
+      "staleIdle": "這是上次讀取的額度，下次使用 Grok 時會自動重新整理",
+      "loading": "正在載入用量…",
+      "unavailable": "用量無法使用",
+      "dash": "用量 —",
+      "tooltipWindow": "{{period}} · 已用 {{percent}}",
+      "tooltipReset": "重設時間：{{value}}（本地時間）",
+      "clickToSwitch": "點擊切換時間視窗",
+      "remaining": "剩餘",
+      "status": {
+        "fast": "消耗偏快",
+        "steady": "接近均速",
+        "slow": "消耗較慢",
+        "low": "額度不足",
+        "empty": "已用完",
+        "unused": "尚未使用",
+        "unknown": "速度未知",
+        "stale": "上次讀數"
+      },
+      "resetIn": "距重設 {{time}}",
+      "forecast": "依目前速度，約 {{time}}後用完，比重設早 {{early}}。",
+      "updated": "更新於 {{time}}",
+      "stale": "資料可能已過期（重新整理失敗）"
+    },
     "sendMessage": "給 {{provider}} 發送訊息",
     "createNewSession": "建立新會話",
     "confirmNewSession": "目前會話已有訊息，確定要建立新會話嗎？",
@@ -47,8 +144,50 @@
     "currentMode": "目前模式: {{mode}}",
     "currentModel": "目前模型: {{model}}",
     "removeAttachment": "移除附件",
+    "queue": {
+      "sendNow": "立即傳送（會停止目前的回覆）",
+      "sendNowLabel": "立即傳送佇列中的訊息 {{position}}",
+      "edit": "編輯排隊訊息",
+      "remove": "從佇列移除",
+      "editLabel": "編輯排隊訊息 {{position}}",
+      "removeLabel": "從佇列移除訊息 {{position}}",
+      "reorderLabel": "重新排序訊息 {{position}}",
+      "reorderHint": "拖曳可排序，聚焦後可用方向鍵調整",
+      "mergedIntoDraft": "排隊訊息已合併到目前草稿",
+      "attachmentsNotRestored": "排隊訊息的附件未能回填到草稿",
+      "editBlockedAttachments": "此訊息的附件無法回填，已保留在佇列中",
+      "steerNow": "插入目前回合",
+      "steerLabel": "將訊息 {{position}} 插入目前回合",
+      "steering": "正在插入本回合…",
+      "steered": "已插入本回合",
+      "requeueNow": "重新放回佇列",
+      "requeueConfirm": "此訊息可能已經執行過，重新放回佇列可能導致重複執行。要繼續嗎？",
+      "steer": "插入目前回合",
+      "requeue": "重新放回佇列",
+      "requeueLabel": "將訊息 {{position}} 重新放回佇列"
+    },
+    "steer": {
+      "badgeDeferred": "已開始新一輪處理",
+      "badgeUnconfirmed": "已傳送，未確認",
+      "badgeSteered": "已插入本回合",
+      "badgePending": "正在插入本回合…",
+      "undelivered": "插入的訊息未送達，已留在佇列中，方便您再次送出。",
+      "rejected": {
+        "no_active_turn": "目前沒有執行中的回合可供插入此訊息。",
+        "session_mismatch": "在插入此訊息前工作階段已切換。",
+        "runtime_closed": "在插入此訊息前 Claude 執行環境已關閉。",
+        "unsupported_cli_version": "此 Claude CLI 版本無法將訊息插入執行中的回合。",
+        "invalid_steer_id": "插入請求格式不正確，已被拒絕。",
+        "invalid_session": "工作階段尚未準備好進行此插入。",
+        "attachment_limit": "插入執行中的回合最多只能帶 10 個附件。",
+        "message_too_large": "此訊息過大，無法插入執行中的回合。",
+        "unsupported_provider": "此供應商無法將訊息插入執行中的回合。",
+        "duplicate_steer_id": "此訊息已插入執行中的回合，請勿重複操作。"
+      }
+    },
     "closePreview": "關閉預覽",
     "loadingDropdown": "載入中...",
+    "modelsLoadFailed": "模型列表載入失敗，點擊重試",
     "addAttachment": "新增附件",
     "stopGeneration": "停止生成",
     "generatingResponse": "正在生成響應",
@@ -64,6 +203,10 @@
     "noAvailableAgents": "無可用代理程式",
     "collapse": "收起",
     "expand": "展開",
+    "bridgeUnavailable": "橋接目前無法使用",
+    "workspaceMissing": "請先透過「檔案 → 開啟資料夾」開啟一個資料夾，再重試。",
+    "workspaceUntrusted": "目前的工作區未受信任。請在 VS Code 的「管理工作區信任」中檢查信任設定，再重試。",
+    "workingDirectoryUnavailable": "對話工作目錄無法使用。請確認該目錄存在且位於目前的工作區內，再重試。",
     "backToTop": "回到頂部",
     "backToBottom": "回到底部",
     "refresh": "重新整理",
@@ -83,18 +226,39 @@
     "localProject": "本地專案",
     "disabled": "已停用",
     "sdkNotInstalled": "{{provider}} SDK 尚未安裝，請先安裝 SDK 才能開始對話",
+    "codexUltraCapabilitiesLoading": "正在確認 Ultra 是否可用。模型載入完成後請重試傳送。",
+    "codexUltraCapabilitiesUnavailable": "無法確認 Ultra 是否可用。請重新載入模型或選擇其他推理強度。",
+    "sessionTransitionTakingLonger": "切換對話耗時較長。您可以再次嘗試開啟；排隊的訊息已暫停傳送。",
+    "sessionTransitionInProgress": "正在切換對話，請稍候。",
     "sdkStatusLoading": "Checking SDK status...",
+    "pasteImagePreparing": "正在準備貼上的圖片...",
+    "sdkStatusUnavailable": "無法檢查 SDK 狀態。",
+    "retrySdkStatus": "重試",
     "openSourceBanner": "本專案保證100%開源和免費（謹防盜版項目）",
+    "openSourceBannerStar": "點個 Star",
+    "openSourceBannerStarAria": "前往 GitHub 點 Star",
     "goInstallSdk": "前往安裝",
     "commandNotImplemented": "`{{command}}` 功能尚未實現。",
     "clearCommandDescription": "清除對話歷史並新建會話",
     "attachmentFile": "[附件: {{fileName}}]",
     "unknownFile": "Unknown file",
     "attachmentsUploaded": "[已上傳附件]",
+    "streamingConnected": "AI 已成功連接，正在理解問題",
     "showEarlierMessages": "顯示之前的 {{count}} 則訊息",
+    "directory": {
+      "earlier": "載入更早的對話",
+      "title": "提問目錄",
+      "search": "搜尋提問",
+      "return": "第 {{number}} 輪 · 返回最新訊息"
+    },
+    "showEarlierTurns": "顯示更早的 {{count}} 輪對話（目前已載入尚餘 {{remaining}} 輪）",
+    "loadEarlierTurns": "從磁碟載入更早的 {{count}} 輪（共 {{total}} 輪，尚餘 {{remaining}} 輪）",
+    "loadingEarlierTurns": "正在載入更早的對話...",
     "totalDuration": "本次耗時",
     "tokenUsage": "輸入 {{input}} / 輸出 {{output}}",
     "tokenUsageDetail": "本輪合計 — 輸入 {{input}} · 快取寫入 {{cacheWrite}} · 快取讀取 {{cacheRead}} · 輸出 {{output}}",
+    "tokenUsageThinking": "思考 {{thinking}}",
+    "cacheHitsWithRatio": "（快取命中 {{tokens}}，{{ratio}}）",
     "search": {
       "ariaLabel": "在對話中搜尋",
       "placeholder": "在對話中搜尋...",
@@ -108,24 +272,63 @@
       "matchCase": "區分大小寫 (Alt+C)",
       "wholeWord": "全字符合 (Alt+W)",
       "regex": "正規表達式 (Alt+R)",
-      "invalidRegex": "正規表達式無效",
-      "openTooltip": "在對話中搜尋 (Cmd/Ctrl+F)"
+      "invalidRegex": "正規表達式無效"
     },
     "compactSummary": {
+      "receivedTime": "記錄時間",
       "summarizedConversation": "已總結的對話",
       "compactSummary": "對話摘要",
       "messagesUpTo": "已總結此節點之前的 {{count}} 則訊息",
       "messagesFrom": "已總結此節點之後的 {{count}} 則訊息",
       "userContext": "補充說明：「{{context}}」",
       "expand": "展開摘要",
-      "collapse": "摺疊摘要"
+      "collapse": "摺疊摘要",
+      "nativeCompleted": "上下文已壓縮",
+      "nativeInProgress": "正在壓縮上下文",
+      "nativeFailed": "上下文壓縮失敗",
+      "nativeInterrupted": "上下文壓縮已中斷",
+      "manual": "手動",
+      "auto": "自動",
+      "timeUnknown": "時間未知",
+      "turnTime": "回合開始時間"
     },
-    "openSourceBannerStar": "點個 Star",
-    "openSourceBannerStarAria": "前往 GitHub 點 Star",
-    "cacheHitsWithRatio": "（快取命中 {{tokens}}，{{ratio}}）",
-    "planModeEnabled": "已啟用 Plan 模式",
-    "commandProviderOnly": "{{command}} 僅支援 {{provider}} 供應商",
-    "bridgeUnavailable": "通訊橋接目前不可用"
+    "codexCompactUsage": "請直接使用 /compact，無需參數",
+    "codexCompactStarted": "Codex 正在壓縮會話上下文",
+    "codexReviewUsage": "請直接使用 /review，無需參數",
+    "codexReviewStarted": "Codex 正在審查工作區變更",
+    "codexDiffUsage": "請直接使用 /diff，無需參數",
+    "codexApprovalsUsage": "請直接使用 /approvals，無需參數",
+    "codexCliOutdated": "Codex CLI {{version}} 版本較舊，部分模型和權限模式可能無法正常使用，請升級到 {{minimumVersion}} 或更高版本。",
+    "codexSandboxConflict": "Codex 自動審查不能使用 danger-full-access 沙箱，請改用 workspace-write 或請求批准模式。",
+    "continueRefiningPlan": "繼續完善此計畫：",
+    "backgroundTasksRunning": "{{count}} 個背景工作正在執行",
+    "backgroundTasksRunning_one": "{{count}} 個背景工作正在執行",
+    "backgroundTasksRunning_other": "{{count}} 個背景工作正在執行",
+    "stopBackgroundTasks": "全部停止",
+    "backgroundTasksPill": "{{count}} 個背景工作",
+    "backgroundTasksPill_one": "{{count}} 個背景工作",
+    "backgroundTasksPill_other": "{{count}} 個背景工作",
+    "backgroundTasksTitle": "背景工作",
+    "backgroundTasksActive": "{{count}} 個執行中",
+    "backgroundTasksActive_one": "{{count}} 個執行中",
+    "backgroundTasksActive_other": "{{count}} 個執行中",
+    "backgroundTasksStopAfterAnswer": "回答結束後可停止",
+    "backgroundTaskDetails": {
+      "type": "類型",
+      "taskId": "工作 ID",
+      "runId": "執行 ID",
+      "parent": "父工作",
+      "elapsed": "已執行"
+    },
+    "backgroundTaskTypes": {
+      "local_bash": "指令",
+      "local_agent": "子代理",
+      "remote_agent": "遠端代理",
+      "local_workflow": "工作流程",
+      "in_process_teammate": "隊友",
+      "monitor_mcp": "監控",
+      "other": "工作"
+    }
   },
   "settings": {
     "title": "設定",
@@ -139,8 +342,8 @@
       },
       "theme": {
         "label": "介面主題",
-        "system": "跟隨 IDE",
-        "systemDesc": "自動跟隨 IDE 主題",
+        "system": "跟隨 VS Code",
+        "systemDesc": "自動跟隨 VS Code 主題",
         "light": "亮色",
         "lightDesc": "清爽明亮，適合白天使用",
         "dark": "暗色",
@@ -148,7 +351,7 @@
       },
       "language": {
         "label": "介面語言",
-        "followIde": "跟隨 IDE",
+        "followIde": "跟隨 VS Code",
         "simplifiedChinese": "简体中文",
         "traditionalChinese": "繁體中文",
         "english": "English",
@@ -172,6 +375,11 @@
         "label": "Claude CLI 路徑（覆寫）",
         "placeholder": "例如 /usr/local/bin/claude — 留空則使用內建 SDK",
         "hint": "可選。設定後，外掛程式將啟動此二進位檔案，而非內建的 @anthropic-ai/claude-agent-sdk。儲存時會重新啟動守護程序。"
+      },
+      "claudeConfigDir": {
+        "label": "Claude 設定目錄（覆寫）",
+        "placeholder": "例如 ~/.claude-work — 留空則使用 CLAUDE_CONFIG_DIR 或 ~/.claude",
+        "hint": "選填。聊天歷史、工作階段操作與 Claude 程序會讀取此目錄，而非 ~/.claude。外掛的 settings.json 與 MCP 伺服器會跟隨此目錄；Skills 與 Hooks 頁面仍使用 ~/.claude。用量統計會將此目錄與 ~/.claude 合併計算（不按設定檔區分），執行中的統計服務會在下次同步時讀取；清除後已計入的用量仍會保留。請使用絕對路徑或 ~/…；使用 WSL 的 node 時可填寫 Linux 路徑，例如 /home/me/.claude-work，且不會使用 Windows 的 CLAUDE_CONFIG_DIR。請與同一設定檔的 Claude CLI 路徑搭配使用。儲存時常駐程序會重新啟動。"
       },
       "workingDirectory": {
         "label": "Working Directory",
@@ -211,6 +419,12 @@
         "statusFollowEditor": "目前跟隨編輯器字體：{{font}}",
         "statusCustom": "目前使用自訂程式碼字體：{{font}}"
       },
+      "sessionGitRepositoryMatching": {
+        "label": "依 Git 遠端儲存庫比對歷史工作階段",
+        "enabled": "啟用",
+        "disabled": "停用",
+        "hint": "顯示遠端主機、擁有者及儲存庫皆相同的 Codex 與 Claude Code 工作階段。無法讀取 Git 資訊時依工作目錄比對。"
+      },
       "streaming": {
         "label": "Streaming",
         "enabled": "Enabled",
@@ -223,6 +437,17 @@
         "disabled": "已停用",
         "hint": "開啟後，在專案樹選擇檔案時會自動將檔案路徑告訴 AI（注意：只傳遞檔案路徑，不傳檔案內容）。關閉後需要手動操作。"
       },
+      "loadHistoryOnStartup": {
+        "label": "啟動時載入工作階段歷史",
+        "enabled": "啟用",
+        "disabled": "停用",
+        "hint": "啟用後，還原的工作階段會自動載入歷史訊息。失敗或逾時後需手動重試。"
+      },
+      "historyLoadTimeout": {
+        "label": "歷史載入逾時",
+        "unit": "秒",
+        "hint": "自動還原與手動載入共用此逾時（5–120 秒），可在對話中重試。"
+      },
       "promptEnhancer": {
         "label": "增強提示詞",
         "modelLabel": "增強模型",
@@ -233,23 +458,91 @@
           "claude": "Claude Code",
           "codex": "Codex",
           "grok": "Grok CLI",
+          "kimi": "Kimi CLI",
+          "opencode": "OpenCode",
+          "pi": "PI CLI",
+          "omp": "OMP CLI",
+          "minimax": "MiniMax Code",
           "zcode": "ZCode"
         },
         "currentProviderAuto": "目前使用自動選擇：{{provider}}",
         "currentProviderManual": "目前使用手動選擇的 provider：{{provider}}",
-        "currentProviderUnavailable": "目前所選 provider 不可用：{{provider}}"
+        "currentProviderUnavailable": "目前所選 provider 不可用：{{provider}}",
+        "modeLabel": "使用方式",
+        "modeAuto": "自動",
+        "modeManual": "手動",
+        "autoSummary": "自動跟隨目前聊天 CLI · 現在解析為 {{provider}}",
+        "autoUnavailable": "目前沒有可用的 CLI，請切換到手動並選擇。"
+      },
+      "bashGroupCollapsed": {
+        "label": "預設收合工具摘要",
+        "hint": "適用於所有 CLI。關閉時自動展開最新一組命令、搜尋、檔案操作或截圖，下一組開始時收合上一組。保留手動展開或收合的選擇。",
+        "enabled": "已開啟",
+        "disabled": "已關閉"
+      },
+      "editGroupCollapsed": {
+        "label": "預設收起批次編輯檔案",
+        "enabled": "已開啟",
+        "disabled": "已關閉",
+        "hint": "適用於所有 CLI 的批次編輯檔案群組。開啟後預設顯示標題、編輯次數、增刪行數和執行狀態，點擊標題可展開檔案清單；關閉後預設展開。同一檔案的多次編輯會分別計數。設定立即生效，已手動展開或收起的群組維持原狀態。「預設展開差異」僅控制單項編輯的行內差異，不影響批次群組的展開狀態。"
       },
       "diffExpanded": {
         "label": "預設展開差異",
-        "enabled": "已展開",
-        "disabled": "已折疊",
+        "enabled": "已開啟",
+        "disabled": "已關閉",
         "hint": "開啟後，聊天中的程式碼差異將預設展開顯示。關閉後，差異預設摺疊，可點擊展開。"
       },
       "taskCompletionNotification": {
-        "label": "任務完成通知",
+        "label": "任務完成系統通知",
         "enabled": "已開啟",
         "disabled": "已關閉",
-        "hint": "開啟後，當 AI 任務完成時在聊天面板內顯示提示。關閉後不顯示。"
+        "hint": "開啟後，當 AI 任務完成時顯示系統通知。關閉後不顯示系統通知。"
+      },
+      "askUserQuestionNotification": {
+        "label": "提問系統通知",
+        "enabled": "已開啟",
+        "disabled": "已關閉",
+        "hint": "開啟後，當 Claude 向你提問時顯示系統通知提醒，避免錯過。關閉後不顯示通知。"
+      },
+      "detailedOutput": {
+        "label": "詳細輸出資訊",
+        "enabled": "已開啟",
+        "disabled": "已關閉",
+        "hint": "開啟後，訊息底部會在可用時顯示本輪預估費用，並在輸入 Token 中標明快取命中。Token 消耗資訊始終保持顯示。"
+      },
+      "askUserQuestionSoundNotification": {
+        "label": "提問提示音",
+        "enabled": "已開啟",
+        "disabled": "已關閉",
+        "hint": "當助理需要你回答問題或確認操作時播放提示音。"
+      },
+      "systemNotificationOnlyWhenUnfocused": {
+        "label": "僅在 VS Code 未聚焦時顯示系統通知",
+        "enabled": "已開啟",
+        "disabled": "已關閉",
+        "hint": "開啟後，僅在 VS Code 視窗未聚焦時顯示任務完成與提問系統通知。"
+      },
+      "soundNotification": {
+        "label": "任務完成提示音",
+        "enabled": "已開啟",
+        "disabled": "已關閉",
+        "hint": "開啟後，AI 完成任務時會播放提示音，方便你離開螢幕時也能知道任務已完成。",
+        "onlyWhenUnfocused": "僅在 VS Code 未聚焦時播放提示音",
+        "onlyWhenUnfocusedHint": "開啟後，僅在 VS Code 視窗未聚焦時播放任務完成與提問提示音。",
+        "selectSound": "提示音",
+        "soundDefault": "預設",
+        "soundChime": "清脆鈴聲",
+        "soundBell": "鐘聲",
+        "soundDing": "叮咚",
+        "soundSuccess": "成功音",
+        "soundCustom": "自訂...",
+        "customSound": "自訂聲音檔",
+        "customSoundPlaceholder": "選擇或輸入音訊檔路徑",
+        "customSoundHint": "支援 WAV、MP3、AIFF 格式",
+        "testSound": "測試",
+        "browse": "瀏覽",
+        "useDefault": "使用預設",
+        "customSoundSaved": "自訂提示音已儲存"
       },
       "sendShortcut": {
         "label": "發送快捷鍵",
@@ -261,13 +554,25 @@
       "permissionDialogTimeout": {
         "label": "權限與提問對話框超時時間",
         "unit": "秒",
-        "hint": "設定 AI 提問對話框和權限請求對話框的超時時間（30~3600 秒）。超時後對話框將自動關閉，AI 會繼續執行。"
+        "hint": "設定 Claude 提問對話框和權限請求對話框的超時時間（30~3600 秒）。超時後對話框將自動關閉，Claude 會繼續執行。"
+      },
+      "ideBackground": {
+        "label": "跟隨 IDEA 背景圖",
+        "enabled": "已開啟",
+        "disabled": "已關閉",
+        "hint": "在聊天區顯示 IDEA 的背景圖。未設定背景圖時使用聊天背景色。"
       },
       "chatBgColor": {
         "label": "聊天背景色",
         "custom": "自訂",
         "reset": "恢復預設",
         "hint": "自訂聊天區域的背景顏色，留空則跟隨主題預設顏色"
+      },
+      "chatBarColor": {
+        "label": "標題列與狀態列顏色",
+        "custom": "自訂",
+        "reset": "恢復預設",
+        "hint": "統一設定會話標題列與工作狀態列的主題顏色，留空則跟隨目前介面主題"
       },
       "userMsgColor": {
         "label": "使用者訊息顏色",
@@ -280,24 +585,6 @@
         "enabled": "已開啟",
         "disabled": "已關閉",
         "hint": "關閉後，在已有訊息的會話中點選新建將直接建立，不再彈出確認視窗"
-      },
-      "detailedOutput": {
-        "label": "詳細輸出資訊",
-        "enabled": "已開啟",
-        "disabled": "已關閉",
-        "hint": "開啟後，訊息底部會在可用時顯示本輪預估費用，並在輸入 Token 中標明快取命中。Token 消耗資訊始終保持顯示。"
-      },
-      "askUserQuestionNotification": {
-        "label": "詢問使用者提醒通知",
-        "enabled": "已開啟",
-        "disabled": "已關閉",
-        "hint": "開啟後，當 AI 向你提問時顯示系統通知提醒，避免錯過。關閉後不顯示通知。"
-      },
-      "chatBarColor": {
-        "label": "聊天列顏色",
-        "custom": "自訂",
-        "reset": "重設",
-        "hint": "套用至聊天頂部列與狀態列。留空則跟隨主題預設色。"
       }
     },
     "providers": "供應商管理",
@@ -314,6 +601,7 @@
       "manage": "管理模型",
       "pricing": {
         "title": "價格（美元/百萬 tokens）",
+        "optionalLabel": "非必填",
         "hint": "選填。留空某項會使用該 token 類型的預設費率。",
         "inputLabel": "輸入",
         "outputLabel": "輸出",
@@ -324,21 +612,20 @@
         "cacheWriteShort": "快取寫入",
         "cacheReadShort": "快取讀取",
         "invalidValue": "價格必須是非負數字",
-        "defaultPricing": "使用預設價格",
-        "optionalLabel": "可選"
+        "defaultPricing": "使用預設價格"
+      },
+      "contextWindow": {
+        "label": "最大上下文（K tokens）",
+        "placeholder": "例如 500",
+        "hint": "選填。請輸入整數 K 值（500 = 500,000 tokens），僅用於外掛顯示上下文用量。",
+        "invalidValue": "最大上下文必須是正整數（單位 K）",
+        "summary": "上下文：{{value}} tokens"
       },
       "configuredSectionTitle": "已設定的 Claude 模型",
       "configuredSectionDesc": "這些模型來自目前 Claude 供應商或 settings.json，已經會顯示在模型選擇器中。這裡只能修改價格。",
       "configuredEditHint": "此模型由目前 Claude 供應商或 settings.json 管理，只能在這裡修改價格。",
       "customSectionTitle": "自訂模型",
-      "editPricing": "編輯價格",
-      "contextWindow": {
-        "label": "上下文視窗（K tokens）",
-        "placeholder": "例如 200 表示 200K",
-        "hint": "選填。以千 tokens 為單位（200 = 200,000）。僅 Codex。",
-        "invalidValue": "上下文視窗必須是正整數（單位 K）",
-        "summary": "上下文：{{value}} tokens"
-      }
+      "editPricing": "編輯價格"
     },
     "dependencies": "SDK 依賴",
     "dependenciesDesc": "管理 AI SDK 依賴套件的安裝和更新",
@@ -348,8 +635,8 @@
       "installPolicyTip": "安裝遇到問題？可將報錯複製給終端CLI AI 解決",
       "claudeSdkName": "Claude Code SDK",
       "claudeSdkDescription": "Claude AI 功能所需。包含 Claude Code SDK 及相關依賴。",
-      "codexSdkName": "Codex SDK",
-      "codexSdkDescription": "Codex AI 功能所需。包含 OpenAI Codex SDK。",
+      "codexMigratedTitle": "Codex 已遷移到「供應商管理 → CLI」",
+      "codexMigratedDesc": "Codex 不再從這裡安裝 SDK，改為直接使用你電腦上已裝好的 Codex CLI（@openai/codex），聊天透過官方 app-server 執行。請在「供應商管理 → CLI」查看偵測狀態；如果還沒安裝，先在終端執行 npm install -g @openai/codex，再回到該頁點「重新偵測」。",
       "loading": "正在載入依賴狀態...",
       "install": "安裝",
       "installing": "安裝中...",
@@ -365,22 +652,11 @@
       "uninstallSuccess": "{{name}} 已解除安裝",
       "uninstallFailed": "解除安裝失敗: {{error}}",
       "updating": "更新中...",
-      "updateSuccess": "{{name}} 更新成功"
+      "updateSuccess": "{{name}} 更新成功",
+      "cliTransportBadge": "CLI · {{transport}}"
     },
     "usage": "使用統計",
     "usageDesc": "檢視您的 Token 消耗、費用統計和使用趨勢分析",
-    "socialDocs": "官方文檔",
-    "socialTitle": "關注我們",
-    "socialGithub": "GitHub 開源倉庫，歡迎 Star",
-    "socialX": "X（Twitter）@ZPeng31310",
-    "socialZhihu": "知乎 @vscodeai",
-    "socialXiaohongshu": "小紅書",
-    "socialDouyin": "抖音，滑鼠懸停掃碼關注",
-    "socialYoutube": "YouTube 頻道 @昆鹏马上优化",
-    "douyinQrAlt": "抖音二維碼",
-    "douyinId": "抖音號：nengyongai",
-    "douyinCopied": "抖音號已複製到剪貼簿",
-    "douyinCopyFailed": "複製失敗，請手動複製",
     "mcp": "MCP 伺服器",
     "mcpDesc": "配置和管理 Model Context Protocol 伺服器",
     "permissions": "權限配置",
@@ -400,7 +676,12 @@
         "providerUnavailable": "當前不可用",
         "currentProviderAuto": "當前使用自動選擇：{{provider}}",
         "currentProviderManual": "當前使用手動選擇的 provider：{{provider}}",
-        "currentProviderUnavailable": "當前所選 provider 不可用：{{provider}}"
+        "currentProviderUnavailable": "當前所選 provider 不可用：{{provider}}",
+        "modeLabel": "使用方式",
+        "modeAuto": "自動",
+        "modeManual": "手動",
+        "autoSummary": "自動跟隨目前聊天 CLI · 現在解析為 {{provider}}",
+        "autoUnavailable": "目前沒有可用的 CLI，請切換到手動並選擇。"
       },
       "prompt": {
         "label": "Additional Prompt",
@@ -449,16 +730,6 @@
           "importanceHint": "重要度越高，自動補全時越靠前"
         },
         "timeAgo": {
-          "yearsAgo_one": "{{count}} year ago",
-          "yearsAgo_other": "{{count}} years ago",
-          "monthsAgo_one": "{{count}} month ago",
-          "monthsAgo_other": "{{count}} months ago",
-          "daysAgo_one": "{{count}} day ago",
-          "daysAgo_other": "{{count}} days ago",
-          "hoursAgo_one": "{{count}} hour ago",
-          "hoursAgo_other": "{{count}} hours ago",
-          "minutesAgo_one": "{{count}} minute ago",
-          "minutesAgo_other": "{{count}} minutes ago",
           "justNow": "剛剛",
           "yearsAgo": "{{count}}年前",
           "monthsAgo": "{{count}}個月前",
@@ -472,8 +743,7 @@
         "enabled": "已開啟",
         "disabled": "已關閉",
         "hint": "開啟後，新會話首次回覆完成時將呼叫 Haiku 模型自動生成簡短標題；關閉後會話仍以使用者首條訊息顯示"
-      },
-      "loadError": "載入設定失敗"
+      }
     },
     "codexFeatureUnavailable": "Codex 暫未適配此功能，請切換到 Claude Code 使用",
     "sidebar": {
@@ -481,15 +751,70 @@
       "collapse": "Collapse Sidebar"
     },
     "community": "官方交流群",
-    "communityDesc": "掃描下方二維碼加入官方微信交流群，獲取最新資訊和技術支援",
-    "communityQrTip": "使用微信掃一掃加入交流群",
-    "communityQrAlt": "官方微信交流群二維碼",
+    "communityDesc": "用微信掃描下方公眾號二維碼，取得官方交流群的入群碼。",
+    "courseBanner": {
+      "title": "跟 CC GUI 的作者學 AI 程式設計",
+      "subtitle": "能用AI · AI 程式設計系統化課程",
+      "fromAuthor": "來自外掛作者",
+      "cta": "去看看",
+      "dismiss": "隱藏課程推薦",
+      "confirmTitle": "隱藏課程推薦？",
+      "confirmMessage": "隱藏後，供應商管理頁將不再顯示這則推薦。",
+      "confirmHint": "課程入口仍保留在「官方交流群」頁，之後想看隨時可以去那裡找到。",
+      "confirmOk": "隱藏"
+    },
+    "communityQrTip": "使用微信掃一掃",
+    "communityQrAlt": "官方交流群入口，微信公眾號二維碼",
+    "socialDocs": "官方文檔",
+    "socialTitle": "關注我們",
+    "socialGithub": "GitHub 開源倉庫，歡迎 Star",
+    "socialX": "X（Twitter）@ZPeng31310",
+    "socialZhihu": "知乎 @vscodeai",
+    "socialXiaohongshu": "小紅書",
+    "socialDouyin": "抖音，滑鼠懸停掃碼關注",
+    "socialYoutube": "YouTube 頻道 @昆鹏马上优化",
+    "douyinQrAlt": "抖音二維碼",
+    "douyinId": "抖音號：nengyongai",
+    "douyinCopied": "抖音號已複製到剪貼簿",
+    "douyinCopyFailed": "複製失敗，請手動複製",
     "sponsor": "贊助支持",
     "sponsorDesc": "如果這個項目對你有幫助，歡迎贊助支持，你的支持是我持續維護的動力！",
     "alipay": "支付寶",
     "wechatPay": "微信",
     "paypal": "PayPal",
     "provider": {
+      "backup": {
+        "exportInvalidConfig": "匯出失敗：已儲存的供應商設定未通過驗證，未產生備份檔案。",
+        "errorProvider": "請檢查第 {{index}} 筆已儲存的供應商（不含本機設定或 CLI 登入項目）。",
+        "errorField": "欄位：{{field}}。",
+        "import": "匯入",
+        "export": "匯出",
+        "importFile": "從 CC GUI 設定檔匯入",
+        "importTitle": "匯入 {{engine}} 供應商",
+        "exportTitle": "匯出 {{engine}} 供應商",
+        "scope": "僅處理目前分頁中已儲存的供應商設定（含金鑰），不包含本機 CLI 登入狀態或啟用狀態。",
+        "mergeHint": "僅匯入可信任的檔案。相同設定會略過，不同設定會新增；不覆寫、不自動啟用。名稱、備註、ID 和建立時間不參與去重。",
+        "selectFile": "選擇設定檔",
+        "passwordOptional": "匯出密碼（選填）",
+        "passwordRequired": "請輸入檔案密碼",
+        "confirmPassword": "再次輸入密碼",
+        "plaintextWarning": "我了解：不設定密碼將以明文匯出 API 金鑰，請妥善保管檔案。",
+        "passwordHint": "密碼至少 8 個字元，建議使用長且獨特的密碼。遺失密碼無法復原。",
+        "passwordShort": "密碼至少需要 8 個字元。",
+        "passwordMismatch": "兩次輸入的密碼不一致。",
+        "working": "正在處理，請稍候…",
+        "importSuccess": "匯入完成：新增 {{imported}} 筆，略過 {{skipped}} 筆重複設定。",
+        "exportSuccess": "設定已匯出。",
+        "exportPartial": "已匯出 {{exported}} 筆供應商。略過 {{skipped}} 筆未通過驗證的已儲存供應商：{{positions}}（編號不含本機設定或 CLI 登入項目）。",
+        "invalidFile": "檔案格式無效、版本不支援或包含無效設定，未匯入。",
+        "wrongEngine": "檔案類型與目前分頁不符，請切換至對應的 Claude Code / Codex 分頁。",
+        "tooLarge": "檔案或設定過大（檔案上限 8 MiB，最多 2000 筆供應商）。",
+        "empty": "沒有可處理的供應商設定。",
+        "wrongPassword": "密碼錯誤或加密檔案已損壞，未匯入。",
+        "failed": "操作失敗，請檢查檔案權限與設定後重試。",
+        "busy": "另一個匯入／匯出操作正在進行，請稍後重試。",
+        "timeout": "等待結果逾時。操作可能仍在進行，請先檢查清單或匯出檔案，再重試。"
+      },
       "currentConfig": "目前ClaudeCode配置",
       "loading": "載入中...",
       "noConfig": "暫無配置資訊",
@@ -571,7 +896,7 @@
             "proxyConfigCodeLabel": "~/.claude/settings.json",
             "proxyConfigCode": "{\n  \"env\": {\n    \"HTTP_PROXY\": \"http://127.0.0.1:7897\",\n    \"HTTPS_PROXY\": \"http://127.0.0.1:7897\"\n  }\n}",
             "issuePrefix": "如果還是不行，可以去GitHub留言排查：",
-            "issueUrl": "https://github.com/zhukunpenglinyutong/vscode-cc-gui/issues"
+            "issueUrl": "https://github.com/zhukunpenglinyutong/idea-claude-code-gui/issues"
           },
           "codex": {
             "title": "Codex 訂閱制帳號使用方式",
@@ -585,7 +910,7 @@
             "proxyConfigCodeLabel": "",
             "proxyConfigCode": "",
             "issuePrefix": "如果還是不行，可以去GitHub留言排查：",
-            "issueUrl": "https://github.com/zhukunpenglinyutong/vscode-cc-gui/issues"
+            "issueUrl": "https://github.com/zhukunpenglinyutong/idea-claude-code-gui/issues"
           }
         }
       },
@@ -622,6 +947,8 @@
         "modelMapping": "模型映射（會注入到 JSON 的 env 裡）",
         "mainModel": "主模型",
         "mainModelPlaceholder": "例如：claude-sonnet-4-6",
+        "fableModel": "Fable 預設模型",
+        "fableModelPlaceholder": "例如：claude-fable-5",
         "haikuModel": "Haiku 預設模型",
         "haikuModelPlaceholder": "例如：claude-haiku-4-5",
         "sonnetModel": "Sonnet 預設模型",
@@ -643,27 +970,24 @@
         "visualView": "Visual",
         "formatJson": "Format",
         "invalidJson": "Invalid JSON format, please switch to code view to fix",
-        "presetGroup": "Quick Presets",
-        "fableModel": "Fable 預設模型",
-        "fableModelPlaceholder": "例如：claude-fable-5"
+        "presetGroup": "Quick Presets"
       },
       "presets": {
         "custom": "Custom",
         "zhipu": "Zhipu GLM",
-        "kimi": "Kimi K2",
+        "kimi": "Kimi",
+        "kimiCoding": "Kimi Coding",
         "deepseek": "DeepSeek",
         "minimax": "MiniMax",
         "xiaomi": "Xiaomi MiMo",
         "xiaomiPlan": "Xiaomi MiMo Plan",
         "qwen": "阿里千問",
-        "openrouter": "OpenRouter",
-        "kimiCoding": "Kimi Coding",
-        "bailian": "阿里雲百煉",
-        "bailianCoding": "百煉 Coding",
+        "bailian": "Bailian",
+        "bailianCoding": "Bailian Coding",
         "longcat": "LongCat",
-        "opencodeGo": "OpenCode Go"
-      },
-      "disabled": "已停用"
+        "opencodeGo": "OpenCode Go",
+        "openrouter": "OpenRouter"
+      }
     },
     "comingSoon": "功能即將推出...",
     "permissionsComingSoon": "權限配置功能即將推出...",
@@ -680,6 +1004,9 @@
         "editTitle": "Edit Provider: {{name}}",
         "addDescription": "Configure new Codex provider, will be written to ~/.codex/ directory",
         "editDescription": "Changes will be applied immediately to ~/.codex/ directory",
+        "officialPreset": "OpenAI 官方直連",
+        "officialSectionHint": "使用您手動填寫的 OPENAI_API_KEY，並直接連接到官方端點 https://api.openai.com/v1。",
+        "presetHint": "以下預設僅包含與 Claude Code 供應商一致的第三方或代理端點。",
         "providerName": "Provider Name",
         "providerNamePlaceholder": "e.g., Codex Official",
         "configJson": "Config",
@@ -720,40 +1047,36 @@
         "envKeyInvalid": "Invalid key name (must start with letter/underscore, alphanumeric only)",
         "envKeyProtected": "Cannot set built-in variable: {{key}}",
         "envKeyDuplicate": "Duplicate key: {{key}}",
-        "envValueTooLong": "變數值過長（最大 {{max}} 字元）",
-        "officialPreset": "OpenAI 官方直連",
-        "officialSectionHint": "使用您手動填寫的憑證，並直接連接到官方端點 https://api.openai.com。",
-        "presetHint": "以下預設會把請求路由到第三方或代理供應商端點，而不是 OpenAI 官方 API。",
-        "noEnvVars": "暫無環境變數"
+        "envValueTooLong": "變數值過長（最大 {{max}} 字元）"
       }
     },
     "agent": {
-      "title": "智慧體",
+      "title": "提示詞",
       "create": "建立",
-      "createAgent": "建立智慧體",
-      "createAgentHint": "點選跳轉到智慧體設定頁面進行建立",
-      "customAgents": "自訂智慧體",
-      "noAgents": "暫無自訂智慧體",
-      "noAgentsDropdown": "暫無智慧體",
+      "createAgent": "建立提示詞",
+      "createAgentHint": "點選跳轉到提示詞設定頁面進行建立",
+      "customAgents": "自訂提示詞",
+      "noAgents": "暫無自訂提示詞",
+      "noAgentsDropdown": "暫無提示詞",
       "loadFailed": "載入失敗",
       "loading": "載入中...",
       "menu": "選單",
-      "addSuccess": "智慧體建立成功",
-      "updateSuccess": "智慧體更新成功",
-      "deleteSuccess": "智慧體刪除成功",
+      "addSuccess": "提示詞建立成功",
+      "updateSuccess": "提示詞更新成功",
+      "deleteSuccess": "提示詞刪除成功",
       "operationSuccess": "操作成功",
       "operationFailed": "操作失敗",
       "deleteConfirmTitle": "確認刪除",
-      "deleteConfirmMessage": "確定要刪除智慧體 \"{{name}}\" 嗎？此操作無法撤銷。",
-      "clearAgent": "取消選擇智慧體",
+      "deleteConfirmMessage": "確定要刪除提示詞 \"{{name}}\" 嗎？此操作無法撤銷。",
+      "clearAgent": "取消選擇提示詞",
       "dialog": {
-        "addTitle": "建立智慧體",
-        "editTitle": "編輯智慧體",
+        "addTitle": "建立提示詞",
+        "editTitle": "編輯提示詞",
         "name": "名稱",
-        "namePlaceholder": "請輸入智慧體名稱",
-        "nameRequired": "請輸入智慧體名稱",
+        "namePlaceholder": "請輸入提示詞名稱",
+        "nameRequired": "請輸入提示詞名稱",
         "prompt": "提示詞",
-        "promptPlaceholder": "請輸入智慧體的角色、語氣、工作流程、工具偏好及規則規範等。（選填）",
+        "promptPlaceholder": "請輸入提示詞的角色、語氣、工作流程、工具偏好及規則規範等。（選填）",
         "promptHint": "提示詞會在對話開始時作為系統指令傳送給AI",
         "confirmAdd": "建立",
         "saveChanges": "儲存"
@@ -793,23 +1116,77 @@
         "saveChanges": "Save"
       }
     },
-    "configure": "設定",
+    "gemini": {
+      "idleReapLabel": "自動停止無輸出的回合",
+      "idleReapHelp": "若 Gemini 回合連續此分鐘數沒有任何輸出，則自動結束——通常是 CLI 卡在互動提示或後端停止回應。設為 0 可停用自動停止。",
+      "idleReapDisabled": "已停用"
+    },
     "cli": {
-      "hint": "以下 CLI 需在系统终端自行安装并完成配置。插件只负责检测是否已安装及版本号，不会替你自动安装。请先在终端确认可正常使用，再回到此处使用。",
-      "refresh": "重新检测",
-      "retry": "重试",
-      "loading": "正在检测 CLI 安装状态…",
-      "loadFailed": "检测失败，请重试",
-      "status": {
-        "installed": "已安装",
-        "notInstalled": "未安装"
+      "hint": "請在終端機安裝和設定 CLI。透過 Homebrew 安裝的 Codex 支援一鍵更新。",
+      "update": {
+        "auto": "在聊天中提醒更新（每 6 小時檢查一次）",
+        "check": "檢查更新",
+        "available": "CLI 有新版本",
+        "how": "查看方法",
+        "skip": "略過此版本",
+        "later": "24 小時後再提醒",
+        "current": "未發現比 v{{version}} 更新的穩定版",
+        "failed": "暫時無法檢查，請稍後再試。",
+        "guide": "版本來自 npm，其他管道可能稍晚發布。請等工作結束後，依原安裝方式在終端機更新。",
+        "newRelease": "{{name}} 有新版本",
+        "now": "立即更新",
+        "after": "完成後更新",
+        "cancelQueue": "取消排程",
+        "more": "更多更新選項",
+        "details": "更新詳情",
+        "disable": "關閉更新提醒",
+        "settings": "CLI 設定",
+        "restore": "恢復提醒",
+        "queued": "已排定更新",
+        "wait": "回覆結束後自動開始",
+        "checking": "{{name}} 正在檢查",
+        "installing": "{{name}} 正在安裝",
+        "steps": {
+          "checking": "檢查安裝來源與版本",
+          "installing": "下載並安裝 Codex CLI",
+          "verifying": "驗證新版本"
+        },
+        "updateFailed": "Homebrew 未能完成更新，請重試或查看詳情。",
+        "verifying": "{{name}} 正在驗證",
+        "updated": "{{name}} 已更新",
+        "nextLaunch": "v{{version}} · 下次啟動 CLI 時生效",
+        "installFailed": "{{name}} 更新失敗",
+        "busy": "Codex 忙碌中，請稍後重試",
+        "changed": "安裝來源或版本已變更，請重新檢查",
+        "verifyFailed": "未能確認新版本，請重試或查看詳情",
+        "brewGuide": "將透過 Homebrew 更新。對話和草稿會保留，新版本在下次啟動 CLI 時生效。"
       },
-      "viewInstallGuide": "查看安装方式",
-      "howToInstall": "查看安装说明",
-      "copy": "复制",
-      "copied": "已复制到剪贴板",
-      "copyFailed": "复制失败",
+      "refresh": "Re-check",
+      "retry": "Retry",
+      "loading": "Checking CLI installation status…",
+      "loadFailed": "Detection failed. Please try again.",
+      "status": {
+        "installed": "Installed",
+        "notInstalled": "Not installed"
+      },
+      "viewInstallGuide": "Install guide",
+      "howToInstall": "Install guide",
+      "copy": "Copy",
+      "copied": "Copied to clipboard",
+      "copyFailed": "Failed to copy",
       "tools": {
+        "codex": {
+          "name": "Codex CLI",
+          "description": "識別本機已安裝的 Codex CLI。版本偵測不讀取帳號設定；聊天透過 app-server 執行。"
+        },
+        "minimax": {
+          "name": "MiniMax Code",
+          "description": "MiniMax 終端編碼智能體。需 Node.js 22.19+ / 24+（不支援 23）；命令：minimax / mcode"
+        },
+        "zcode": {
+          "name": "ZCode",
+          "description": "智譜 ZCode 桌面編碼應用（GLM 模型）"
+        },
         "grok": {
           "name": "Grok CLI",
           "description": "xAI Grok 終端編碼助手"
@@ -820,11 +1197,11 @@
         },
         "opencode": {
           "name": "OpenCode",
-          "description": "开源终端 AI 编码代理"
+          "description": "開源終端 AI 編碼代理"
         },
         "pi": {
           "name": "PI CLI",
-          "description": "极简终端编码代理，支持多提供商模型"
+          "description": "極簡終端編碼代理，支援多提供商模型"
         },
         "omp": {
           "name": "OMP CLI",
@@ -832,35 +1209,38 @@
         },
         "dsh": {
           "name": "DeepSeek Harness",
-          "description": "DeepSeek 終端智慧體宿主（常駐 dsh web）"
+          "description": "DeepSeek 終端智慧體 CLI（dsh）"
         },
-        "minimax": {
-          "name": "MiniMax Code",
-          "description": "MiniMax 終端編碼智能體。需 Node.js 22.19+ / 24+（不支援 23）；命令：minimax / mcode"
-        },
-        "zcode": {
-          "name": "ZCode",
-          "description": "智譜 ZCode 桌面編碼應用（GLM 模型）"
+        "gemini": {
+          "name": "Antigravity CLI",
+          "description": "Google Antigravity 終端程式碼智慧體 (agy)"
         }
       },
       "installDialog": {
-        "title": "安装 {{name}}",
-        "lead": "请先在系统终端中安装 {{name}}，确保命令 `{{binary}}` 可用后，再回到这里点击「重新检测」。本插件不会替你执行安装。",
-        "stepOpenTerminal": "打开系统终端（Terminal / iTerm / PowerShell 等）",
-        "stepRunCommand": "复制并运行下方安装命令",
-        "stepVerify": "安装完成后执行 `{{binary}} --version` 确认成功",
-        "stepReturn": "回到本页点击「重新检测」",
-        "primaryCommand": "推荐安装命令（macOS / Linux）",
-        "windowsCommand": "Windows（PowerShell）",
-        "altCommand": "备选安装方式",
-        "openDocs": "打开官方文档"
+        "title": "Install {{name}}",
+        "lead": "Install {{name}} in your system terminal first and make sure `{{binary}}` is available, then come back and click Re-check. This plugin will not run the installer for you.",
+        "stepOpenTerminal": "Open your system terminal (Terminal / iTerm / PowerShell, etc.)",
+        "stepRunCommand": "Copy and run the install command below",
+        "stepVerify": "After install, run `{{binary}} --version` to verify",
+        "stepReturn": "Return here and click Re-check",
+        "primaryCommand": "Recommended install command (macOS / Linux)",
+        "windowsCommand": "Windows (PowerShell)",
+        "altCommand": "Alternative install method",
+        "openDocs": "Open official docs"
       },
-      "listTitle": "本地 CLI 工具",
-      "summary": "{{installed}} / {{total}} 已安装",
-      "moreComingSoon": "即将支持更多",
-      "copyPath": "复制路径",
+      "listTitle": "本機 CLI 工具",
+      "summary": "{{installed}} / {{total}} 已安裝",
+      "moreComingSoon": "即將支援更多",
+      "copyPath": "複製路徑",
+      "visibility": {
+        "hide": "在切換選單中隱藏",
+        "show": "在切換選單中顯示"
+      },
       "dsh": {
-        "cardTitle": "DeepSeek Harness (DSH)",
+        "groupTitle": "DeepSeek Harness",
+        "cliRowTitle": "CLI 安裝",
+        "cardTitle": "本機宿主",
+        "rowHint": "啟動或接管本機 dsh web",
         "hint": "DSH 由本機一個常駐 dsh web 宿主承載所有工作階段；外掛會接管已在執行的宿主，而不會重複啟動。",
         "state": {
           "checking": "檢測中…",
@@ -873,16 +1253,172 @@
         "openWebUi": "開啟 DSH Web UI",
         "startHost": "立即啟動",
         "stopHost": "關閉（僅限外掛啟動的宿主）",
-        "stopHostShort": "關閉宿主",
-        "autoStart": "需要時自動啟動"
+        "autoStart": "需要時自動啟動",
+        "moreActions": "更多"
+      }
+    },
+    "permissionsPanel": {
+      "desired": "期望值：{{mode}}",
+      "effective": "實際值：{{mode}}",
+      "conflict": "原生策略拒絕了所請求的存取範圍。",
+      "codexSandboxTitle": "Codex Sandbox Mode",
+      "codexSandboxDesc": "Codex 預設使用 danger-full-access，可在目前使用者的權限範圍內執行命令、讀寫工作區外的檔案。若要限制寫入範圍，請選擇 workspace-write 或唯讀。",
+      "workspaceWriteTitle": "workspace-write",
+      "workspaceWriteDesc": "Read/write is limited to the workspace. System-level operations are restricted for safety.",
+      "fullAccessTitle": "danger-full-access",
+      "fullAccessDesc": "Allows higher system access, suitable for commands like adb or docker that require extra permissions.",
+      "hint": "This setting only affects Codex process sandboxing and does not change Claude Code permission behavior.",
+      "source": "Source: {{source}}",
+      "readOnlyTitle": "Read only",
+      "readOnlyDesc": "Inspect files without writing to the workspace.",
+      "suggestModeReadOnlyHint": "建議模式使用唯讀權限，修改檔案前會要求確認。切換模式時，已儲存的沙箱設定（{{mode}}）可能會改變。"
+    },
+    "hooks": {
+      "title": "Hooks 管理",
+      "description": "檢視並安全編輯 Codex 和 Claude Code Hooks。",
+      "refresh": "重新整理",
+      "provider": "提供者",
+      "scope": "範圍",
+      "all": "全部",
+      "allProviders": "所有提供者",
+      "allScopes": "所有範圍",
+      "global": "使用者級",
+      "project": "專案級",
+      "projectLocal": "專案級（本機覆寫）",
+      "search": "搜尋 Hooks",
+      "searchPlaceholder": "搜尋事件、命令或路徑",
+      "noMatches": "沒有符合篩選條件的 Hook。",
+      "toggleUnavailable": "確認各提供者的執行語意前，無法個別啟用或停用。",
+      "enabled": "已啟用",
+      "disabled": "已停用",
+      "enable": "啟用 Hook",
+      "disable": "停用 Hook",
+      "managedToggleHint": "由 CC GUI 管理的開關，保留原始設定並可還原。",
+      "nativeToggleHint": "修改 Codex 使用者級啟用偏好；執行仍受信任、功能設定與原則控制。",
+      "toggleFailed": "Hook 切換失敗",
+      "loading": "正在掃描 Hook 位置…",
+      "empty": "未發現 Hook。",
+      "valid": "格式已辨識",
+      "validationWarning": "需要檢查",
+      "matcher": "比對條件",
+      "noCommand": "未提供命令",
+      "readOnly": "唯讀",
+      "viewSource": "檢視原始檔",
+      "editSource": "編輯原始檔",
+      "sourcePreview": "Hook 原始檔預覽",
+      "sourceTab": "原始碼",
+      "detailsTab": "詳細資料",
+      "viewMode": "Hook 檢視",
+      "loadingSource": "正在載入原始檔…",
+      "sourceEditor": "Hook 原始檔編輯器",
+      "affectedFile": "受影響的檔案",
+      "backupDirectory": "備份目錄",
+      "latestBackup": "還原本次編輯工作階段的上次備份",
+      "lastModified": "最後修改時間",
+      "event": "事件",
+      "format": "格式",
+      "revision": "修訂版本",
+      "command": "命令",
+      "validationIssues": "驗證問題",
+      "providerFields": "提供者專屬欄位",
+      "noProviderFields": "無提供者專屬欄位",
+      "none": "無",
+      "reviewChanges": "檢查修改",
+      "hideChanges": "收起差異",
+      "noChanges": "沒有需要儲存的修改",
+      "technicalInfo": "技術資訊",
+      "moreActions": "更多操作",
+      "conflictTitle": "原始檔已被外部修改",
+      "conflictDescription": "重新載入外部版本，或保留草稿並同步最新修訂版本。",
+      "reloadExternal": "重新載入外部版本",
+      "keepDraft": "保留草稿並同步",
+      "discardDraft": "放棄草稿",
+      "discardChangesTitle": "放棄尚未儲存的修改？",
+      "discardChangesMessage": "關閉編輯器後將無法復原尚未儲存的修改。",
+      "backupOnSave": "儲存前會建立備份",
+      "save": "儲存",
+      "saving": "正在儲存…",
+      "restore": "還原本次編輯工作階段的上次備份",
+      "saveFailed": "儲存失敗",
+      "sourceLoadFailed": "重新讀取原始檔失敗",
+      "noPreview": "暫無預覽。",
+      "sourceNotice": "{{count}} 個 Hook 來源需要檢查；受影響項目的操作已受限。",
+      "sharedProjectWarning": "專案設定可能被提交並影響其他使用者，分享前請檢查檔案差異。",
+      "bridgeUnavailable": "與 IDE 的連線無法使用，請重新開啟設定頁。",
+      "sourceTimeout": "讀取逾時，請重新載入原始檔後再編輯。",
+      "mutationTimeout": "等待確認逾時；修改可能已儲存，請重新整理後再試。",
+      "mutationConfirmedLate": "已收到延遲的儲存確認。草稿已保留，請重新載入原始檔以同步。",
+      "issues": {
+        "COMMAND_MISSING": "缺少命令",
+        "TYPE_MISSING": "缺少類型",
+        "HOOKS_NOT_OBJECT": "hooks 必須是物件",
+        "SETTINGS_NOT_OBJECT": "設定必須是物件",
+        "INVALID_JSON": "JSON 無效",
+        "HOOK_ENTRY_NOT_OBJECT": "Hook 項目必須是物件",
+        "INVALID_TOML": "TOML 無效",
+        "CODEX_HOOKS_NOT_TABLE": "Codex hooks 必須是設定表",
+        "CODEX_HOOK_EVENT_NOT_ARRAY": "Hook 事件必須是陣列",
+        "CODEX_HOOK_ENTRY_NOT_TABLE": "Hook 項目必須是設定表",
+        "CODEX_ENABLED_INVALID": "啟用欄位無效",
+        "CODEX_MATCHER_INVALID": "比對條件無效",
+        "CODEX_COMMANDS_INVALID": "缺少有效命令或 MCP 工具",
+        "CODEX_HOOKS_FEATURE_DISABLED": "Hooks 功能已停用",
+        "READ_FAILED": "讀取失敗",
+        "CODEX_EVENT_UNSUPPORTED": "已驗證的格式不支援此事件",
+        "CODEX_HANDLER_UNSUPPORTED": "已驗證的格式不支援此處理器類型",
+        "CODEX_HOOK_FILE_FIELDS_INVALID": "Hook 檔案欄位無效",
+        "CODEX_STATE_INLINE_UNSUPPORTED": "無法安全編輯內嵌狀態，請使用狀態設定表。",
+        "LINKED_SOURCE_READ_ONLY": "連結檔案為唯讀，請直接編輯原始檔案。",
+        "HOOK_SOURCE_UNAVAILABLE": "來源檔案無法使用。"
       },
-      "visibility": {
-        "hide": "在切換選單中隱藏",
-        "show": "在切換選單中顯示"
+      "sharedToggleTitle": "確認修改共用專案設定",
+      "sharedToggleMessage": "此操作會修改共用的 .claude/settings.json，可能影響其他協作者。已停用 Hook 的復原記錄僅保存在本機。",
+      "confirmSharedToggle": "修改共用設定",
+      "sensitiveSourceWarning": "此檔案可能含有憑證及其他敏感設定。準備編輯時再點擊檢視。",
+      "revealSource": "檢視設定內容",
+      "errors": {
+        "HOOK_SHARED_CONFIRMATION_REQUIRED": "請先確認修改共用專案設定。",
+        "HOOK_CATALOG_TIMEOUT": "Hooks 重新整理逾時，請重新整理後再修改其他 Hook。",
+        "HOOK_REVISION_CONFLICT": "檔案已在此頁面之外被修改，請重新整理後重試。",
+        "HOOK_RESTORE_CONFLICT": "無法還原：檔案中該事件已不是清單。請先修正檔案再重試。",
+        "HOOK_TOGGLE_LOCKED": "此檔案正有其他修改在進行，請稍後重試。",
+        "HOOK_TOGGLE_LOCK_FAILED": "無法為本次修改鎖定檔案。",
+        "HOOK_FILE_LOCKED": "此檔案正有其他修改在進行，請稍後重試。",
+        "HOOK_NOT_FOUND": "檔案中已沒有這個 Hook，請重新整理清單。",
+        "HOOK_NOT_DISABLED": "這個 Hook 並未停用，請重新整理清單。",
+        "HOOK_ALREADY_DISABLED": "這個 Hook 已經停用，請重新整理清單。",
+        "HOOK_STATE_WRITE_FAILED": "無法儲存停用紀錄，已盡量復原對檔案的修改。",
+        "HOOK_TOGGLE_FAILED": "無法修改這個 Hook。",
+        "INVALID_HOOK_PATH": "此檔案不能在這裡修改。連結檔案和不在已知位置的檔案為唯讀。",
+        "INVALID_BACKUP_PATH": "備份檔案無法使用。",
+        "SOURCE_TOO_LARGE": "檔案超過 128 KB，無法在這裡編輯。",
+        "INVALID_REQUEST": "請求無效，請重新整理頁面後重試。",
+        "WRITE_FAILED": "檔案儲存失敗。",
+        "RESTORE_FAILED": "備份還原失敗。",
+        "UNSUPPORTED_HOOK_PROVIDER": "這類 Hook 不能在這裡修改。",
+        "UNKNOWN_ERROR": "未知錯誤。"
       }
     }
   },
   "history": {
+    "today": "今天",
+    "yesterday": "昨天",
+    "lastWeek": "近 7 天",
+    "lastMonth": "近 30 天",
+    "older": "更早",
+    "all": "全部",
+    "favorites": "收藏",
+    "recent": "最近更新",
+    "messages": "訊息最多",
+    "size": "檔案最大",
+    "filterType": "依會話類型篩選",
+    "sortGroup": "群組內排序",
+    "current": "目前",
+    "moreActions": "更多操作",
+    "copyId": "複製會話 ID",
+    "confirmDirectoryTitle": "在另一個目錄中開啟工作階段？",
+    "confirmDirectoryMessage": "指令與檔案修改將在下方目錄中執行。",
+    "executionDirectory": "執行目錄",
     "title": "歷史會話",
     "sessionDeleted": "會話已刪除",
     "confirmDelete": "確認刪除",
@@ -908,12 +1444,12 @@
     "loading": "載入歷史記錄中...",
     "loadFailed": "載入失敗",
     "noSessions": "暫無歷史會話",
-    "noSessionsDesc": "目前專案下沒有找到目前 Provider 的會話記錄",
-    "unsupportedTitle": "此 CLI 暫不支援歷史列表",
-    "unsupportedDesc": "{{provider}} 可在此面板對話，但本地歷史列表尚未接入。可切換到 Claude、Codex 或 Grok 查看對應歷史。",
+    "noSessionsDesc": "目前專案下沒有找到會話記錄",
     "totalSessions": "共 {{count}} 個會話 · {{total}} 條訊息",
+    "totalSessionsOnly": "共 {{count}} 個會話",
     "messageCount": "{{count}} 條訊息",
-    "searchPlaceholder": "搜尋會話標題...",
+    "messageCountUnknown": "訊息數未統計",
+    "searchPlaceholder": "搜尋會話標題或 ID",
     "noSearchResults": "未找到相符的會話",
     "tryOtherKeywords": "嘗試其他搜尋關鍵詞",
     "deepSearchTooltip": "Deep Search (clear cache and reload)",
@@ -922,6 +1458,16 @@
     "cancelEditButton": "取消",
     "titleTooLong": "標題過長（最多50個字元）",
     "titleUpdated": "標題已更新",
+    "regenerateTitle": "根據會話內容重新產生標題",
+    "titleRegenerated": "標題已重新產生",
+    "titleRegenerateFailed": {
+      "generic": "標題重新產生失敗",
+      "emptySession": "會話沒有可用的對話內容，無法產生標題",
+      "disabled": "AI 標題產生已在設定中關閉",
+      "sessionNotFound": "未找到會話記錄檔案",
+      "generationFailed": "標題產生失敗，請稍後再試",
+      "customTitle": "該會話已手動命名，手動標題優先於 AI 標題"
+    },
     "copySessionId": "複製會話ID用於CLI恢復",
     "sessionIdCopied": "會話ID已複製",
     "copyFailed": "複製失敗",
@@ -958,9 +1504,20 @@
       "sdk-cli": "此會話由插件通過 SDK 創建，CLI 默認不顯示。點擊「轉為CLI」可使其出現在終端 CLI 的 /resume 列表中",
       "claude-vscode": "此會話由 VS Code 插件創建，CLI 默認不顯示。點擊「轉為CLI」可使其出現在終端 CLI 的 /resume 列表中",
       "remote": "此會話由遠程 Claude Code 實例創建"
-    }
+    },
+    "loadMore": "載入更多",
+    "sessionInUse": "會話正在使用中，無法刪除。",
+    "deleteFailed": "刪除會話失敗，請重試。"
   },
   "permission": {
+    "waiting": {
+      "question": "等待你的回答",
+      "permission": "等待權限確認",
+      "plan": "等待計畫審核",
+      "queued": "排隊中：{{count}}"
+    },
+    "timedOut": "已逾時",
+    "allowSession": "本次工作階段允許",
     "dialogTitle": "權限請求",
     "allow": "允許一次",
     "allowAlways": "總是允許",
@@ -981,10 +1538,18 @@
       "readDirectory": "讀取目錄",
       "timeoutWarning": "請儘快回答，對話框將在 {{seconds}} 秒後自動關閉"
     },
-    "timeoutWarning": "請儘快回答，對話框將在 {{seconds}} 秒後自動關閉"
+    "userCancelled": "權限請求已取消",
+    "previewUnavailable": "原生檔案預覽不可用。你可以拒絕或取消該請求。",
+    "requestedPermissions": "請求的原生權限",
+    "allowWithRule": "允許並加入此命令規則",
+    "allowWithNetworkRule": "允許並加入此網路規則",
+    "codexDeliveryRetry": "Codex 沒有收到你的選擇（{{error}}），請重新選擇。",
+    "codexDeliveryFailed": "Codex 沒有收到你的選擇（{{error}}）。如果對話沒有繼續，請點擊停止後重新傳送。",
+    "codexDeliveryUnconfirmed": "Codex 尚未確認收到你的選擇（{{error}}）。它可能仍會生效，請不要重複作答；如果對話沒有繼續，請點擊停止後重新傳送。"
   },
   "askUserQuestion": {
-    "title": "AI 有一些問題想問你",
+    "ompTitle": "OMP 有一些問題想問你",
+    "title": "Claude 有一些問題想問你",
     "progress": "問題 {{current}} / {{total}}",
     "multiSelectHint": "可以選擇多個選項",
     "cancel": "取消",
@@ -997,14 +1562,20 @@
     "timeoutWarning": "請儘快回答，對話框將在 {{seconds}} 秒後自動關閉",
     "expand": "展開",
     "collapse": "收起",
-    "clickToAnswer": "點擊回答"
+    "clickToAnswer": "點擊回答",
+    "recordTitle": "Codex 提問",
+    "recordAnswer": "你的回答",
+    "recordSkipped": "已略過（未作答就關閉了）",
+    "answerNotSent": "你對 Codex 提問的回答沒有送出，因為目前開啟的是另一個對話。請回到原來的對話，把回答重新傳送一次。"
   },
   "planApproval": {
+    "sendFeedback": "提交修改意見",
+    "revise": "提出修改",
     "title": "Plan Ready for Approval",
-    "subtitle": "AI has finished planning and is ready to execute.",
+    "subtitle": "Claude has finished planning and is ready to execute.",
     "requestedPermissions": "Requested Permissions",
     "executionMode": "Execution Mode",
-    "executionModeDescription": "Select how AI should execute the plan:",
+    "executionModeDescription": "Select how Claude should execute the plan:",
     "approve": "Approve & Execute",
     "reject": "Reject",
     "toApprove": "to approve",
@@ -1030,7 +1601,11 @@
     "invalidJsonConfig": "配置 JSON 格式錯誤，請修正後再儲存",
     "providerAdded": "供應商新增成功",
     "providerUpdated": "供應商更新成功",
-    "providerDeleted": "供應商刪除成功"
+    "providerDeleted": "供應商刪除成功",
+    "codexSettingsDispatchFailed": "無法將 Codex 設定傳送到 IDE，請重新開啟對話後再試。",
+    "codexSettingsRuntimeInactive": "Codex 執行環境未啟用，請重新開啟對話後重試。",
+    "codexSettingsServiceUnavailable": "Codex 服務目前無法使用，請重新開啟對話後重試。",
+    "codexSettingsUpdateFailed": "無法確認 Codex 設定，請重新開啟對話後重試。"
   },
   "config": {
     "clickToCopy": "點選複製",
@@ -1042,6 +1617,39 @@
       "loading": "正在載入供應商...",
       "empty": "暫無可用供應商",
       "switched": "已切換到 {{provider}}"
+    },
+    "antigravityQuota": {
+      "title": "Antigravity 額度",
+      "cliMissing": "請安裝 Antigravity CLI（agy）後查看額度。",
+      "cliOutdated": "需要 Antigravity CLI {{version}} 或更新版本，請執行 agy update。",
+      "noQuota": "未傳回額度，請檢查 agy 目前登入的帳號。",
+      "timeout": "查詢額度逾時，重新開啟此面板可重試。",
+      "queryFailed": "無法取得額度，重新開啟此面板可重試。",
+      "buckets": {
+        "gemini-5h": "Gemini · 5 小時",
+        "gemini-weekly": "Gemini · 每週",
+        "gemini-argon-wtu-weekly": "Gemini Argon · 每週",
+        "3p-5h": "Claude 和 GPT · 5 小時",
+        "3p-weekly": "Claude 和 GPT · 每週"
+      }
+    },
+    "providerQuota": {
+      "loading": "正在載入配額...",
+      "unavailable": "配額不可用",
+      "lastUpdated": "更新於 {{value}}",
+      "windowRemainingPercent": "剩餘 {{percent}}%",
+      "windowRemainingPercentWithReset": "剩餘 {{percent}}% · 重置於 {{value}}",
+      "windowUsedOnly": "已用 {{used}}",
+      "windowUnavailable": "不可用"
+    },
+    "codexQuota": {
+      "title": "Codex 配額",
+      "fiveHour": "5 小時用量",
+      "weekly": "每週用量",
+      "monthly": "每月用量",
+      "periodUsage": "{{period}}用量",
+      "reset": "配額已重置。下次向 Codex 發出請求後，重新開啟選單即可查看最新用量。",
+      "apiKeyMode": "API 金鑰模式無訂閱配額"
     },
     "nodeProcesses": {
       "title": "Node 進程管理",
@@ -1086,23 +1694,119 @@
   "markdown": {
     "copyCode": "複製程式碼",
     "copyMessage": "複製訊息",
-    "copySuccess": "複製成功"
+    "copySuccess": "複製成功",
+    "quoteMessage": "引用訊息",
+    "quoteSuccess": "已引用！"
+  },
+  "contextMenu": {
+    "cut": "剪下",
+    "copy": "複製",
+    "paste": "貼上",
+    "newline": "插入換行",
+    "quote": "引用",
+    "copyLink": "複製連結位址"
   },
   "usage": {
-    "checkingLabel": "正在偵測 tokentracker-cli…",
-    "installingLabel": "正在安裝 tokentracker-cli…",
-    "installingDesc": "可能需要一點時間。安裝完成後，應用程式會自動重新偵測並啟動本機服務。",
-    "startingLabel": "正在啟動 tokentracker 服務…",
-    "guideTitle": "安裝 tokentracker-cli 以檢視使用統計",
-    "guideDesc": "使用統計由 tokentracker-cli 提供。它會在本機執行一個本地服務，彙整各 AI 工具的 token 用量，並以儀表板呈現。",
-    "guideInstallLabel": "安裝指令",
-    "guideCopy": "複製",
-    "guideCopied": "已複製",
-    "guideInstallNow": "一鍵安裝",
-    "guideNoteHooks": "首次啟動時，tokentracker 服務會向已安裝的 AI 工具寫入 hooks（這是它的資料蒐集機制）。",
-    "guideNoteTelemetry": "本應用已為其關閉匿名遥測。",
-    "errorTitle": "tokentracker 服務啟動失敗",
-    "errorRetry": "重試"
+    "title": "使用統計",
+    "day": "日",
+    "week": "週",
+    "month": "月",
+    "total": "總計",
+    "custom": "自訂",
+    "from": "開始日期",
+    "to": "結束日期",
+    "all": "全部來源",
+    "source": "來源",
+    "sources": "使用來源",
+    "tokens": "Token 總數",
+    "estimate": "預估費用",
+    "chats": "對話",
+    "chatCount": "{{n}} 次對話",
+    "trend": "使用趨勢",
+    "zoom": "展開趨勢",
+    "last7": "近 7 天",
+    "last30": "近 30 天",
+    "avg30": "30 天日均",
+    "chat30": "30 天對話",
+    "ranking": "用量排行",
+    "model": "模型",
+    "modelCount": "{{n}} 個模型",
+    "viewAll": "查看全部 {{n}} 個模型",
+    "clear": "清除來源篩選",
+    "heat": "活躍熱力圖",
+    "active": "活躍 {{n}} 天",
+    "since": "開始使用",
+    "low": "少",
+    "high": "多",
+    "daily": "每日明細",
+    "projects": "專案用量",
+    "analysis": "分析",
+    "project": "專案",
+    "date": "日期",
+    "n": "總計",
+    "usd": "費用",
+    "input": "輸入",
+    "output": "輸出",
+    "cache": "快取",
+    "reasoning": "推理",
+    "avg": "日均用量",
+    "avgCost": "日均費用",
+    "unknown": "無法取得",
+    "empty": "所選範圍內暫無用量",
+    "more": "查看更多",
+    "less": "收起",
+    "close": "關閉",
+    "share": "分享圖片",
+    "todayUsage": "今日用量",
+    "peak": "峰值",
+    "sourceMix": "來源分布",
+    "scanPlugin": "掃碼取得外掛程式",
+    "warm": "暖橙",
+    "plain": "簡白",
+    "dark": "深色",
+    "saveImage": "儲存圖片",
+    "copyImage": "複製圖片",
+    "zoomImage": "放大",
+    "fitImage": "全圖",
+    "copy": "複製摘要",
+    "copied": "已複製",
+    "copyError": "請手動選取並複製",
+    "export": "匯出 CSV",
+    "saved": "已儲存",
+    "exportError": "匯出失敗",
+    "theme": "切換主題",
+    "wide": "展開或收回統計面板",
+    "details": "來源明細",
+    "hideSync": "隱藏同步面板",
+    "showSync": "顯示同步面板",
+    "refresh": "重新同步",
+    "pause": "暫停",
+    "resume": "繼續",
+    "retry": "重試",
+    "done": "已同步",
+    "paused": "已暫停",
+    "find": "正在尋找本機記錄",
+    "finding": "尋找中",
+    "check": "檢查檔案變化…",
+    "save": "正在彙總用量",
+    "read": "正在同步",
+    "waiting": "等待中",
+    "error": "部分失敗",
+    "failed": "同步失敗",
+    "busy": "其他視窗正在同步",
+    "unreadable": "讀取失敗",
+    "files": "{{n}} 個檔案",
+    "last": "上次更新",
+    "local": "僅在本機處理",
+    "first": "正在產生首份統計",
+    "credit": "本頁設計參考了開源專案",
+    "stop": "。",
+    "privacy": "摘要只含彙總資料。CSV 包含每日用量，不含專案名稱、路徑或對話內容。",
+    "costHint": "按本機美元單價估算。缺少單價時顯示 —，實際費用以帳單為準。",
+    "partialCost": "下限值：沒有離線價格的模型未計入。",
+    "countsHint": "對話按記錄中的使用者發言計數。缺少資料時顯示 —。快取包含讀寫，未單列的推理可能包含在輸出中。",
+    "failureHint": "部分記錄無法讀取或格式不支援，統計可能不完整。",
+    "firstHint": "首次同步需要讀取歷史用量。離開頁面後會保留進度。"
   },
   "mcp": {
     "title": "MCP 伺服器",
@@ -1112,6 +1816,42 @@
     "manualConfig": "手動配置",
     "addFromMarket": "從 MCP市場 新增",
     "marketComingSoon": "MCP 市場功能暫未實現，敬請期待",
+    "import": {
+      "menuLabel": "從 GitHub Copilot 匯入",
+      "title": "從 GitHub Copilot 匯入",
+      "description": "貼上 GitHub Copilot 的 MCP 設定（根鍵「servers」）以匯入其伺服器。",
+      "placeholder": "{\n  \"servers\": {\n    \"my-server\": {\n      \"command\": \"npx\",\n      \"args\": [\"-y\", \"my-mcp-server\"]\n    }\n  }\n}",
+      "previewButton": "預覽",
+      "previewTitle": "待匯入的伺服器",
+      "empty": "貼上設定並點選預覽。",
+      "footerHint": "匯入前請檢查伺服器與重新命名情況。",
+      "renamedFrom": "從 {{id}} 重新命名",
+      "renameSummary": "因名稱衝突重新命名了 {{count}} 個",
+      "confirm": "匯入 {{count}} 個伺服器"
+    },
+    "market": {
+      "title": "MCP 市集",
+      "subtitle": "瀏覽登錄來源並新增可安裝的 MCP 伺服器。",
+      "searchPlaceholder": "搜尋伺服器、發布者或標籤",
+      "allSources": "所有來源",
+      "refresh": "重新整理市集",
+      "loading": "正在載入市集項目…",
+      "empty": "找不到 MCP 伺服器。",
+      "selectServer": "選擇一個伺服器以檢視安裝詳情。",
+      "footerHint": "在新增伺服器之前，請核實命令、URL、標頭和環境變數佔位符。",
+      "addServer": "新增伺服器",
+      "official": "官方",
+      "installable": "可安裝",
+      "browseOnly": "僅瀏覽",
+      "repository": "程式碼儲存庫",
+      "docs": "文件",
+      "homepage": "首頁",
+      "installOption": "安裝選項",
+      "riskWarning": "此選項會在你的裝置上執行命令。新增前請仔細核對。",
+      "riskWarningUnverified": "此選項會執行無法識別的命令。僅在你信任來源時才新增。",
+      "noInstall": "此來源僅提供探索中繼資料。請在檢視其儲存庫說明後手動新增此伺服器。",
+      "configPreview": "設定預覽"
+    },
     "description": "描述",
     "command": "命令",
     "url": "URL",
@@ -1193,7 +1933,7 @@
         "title": "主要特性",
         "toolExtension": {
           "label": "工具擴充",
-          "description": "為 AI 新增檔案系統、網路存取等能力"
+          "description": "為 Claude 新增檔案系統、網路存取等能力"
         },
         "dataConnection": {
           "label": "資料連接",
@@ -1253,11 +1993,32 @@
     "noParams": "No Parameters",
     "required": "Required",
     "optional": "Optional",
-    "refreshServer": "Refresh {{name}}"
+    "refreshServer": "Refresh {{name}}",
+    "nativeStatus": "原生 Codex MCP 狀態"
   },
   "tools": {
+    "overwriteFile": "覆寫檔案",
+    "browserAccessHint": {
+      "title": "此瀏覽器錯誤發生在 CC GUI 之外",
+      "description": "外部瀏覽器工具無法存取該頁面。這不是 CC GUI 的錯誤。",
+      "report": "請回報給該工具的提供者。"
+    },
     "toolCall": "工具調用",
     "runCommand": "運行命令",
+    "commandRead": "讀取 {{path}}",
+    "commandList": "列出 {{path}}",
+    "commandSearch": "在 {{path}} 中搜尋 {{query}}",
+    "commandApprovalReason": "批准理由",
+    "patchToggleDiff": "查看修改",
+    "errorOutput": "錯誤詳情",
+    "resultUnknown": "無法確定此工具的個別執行結果",
+    "patchNoDiff": "無可用差異",
+    "patchKind": {
+      "add": "新增",
+      "delete": "刪除",
+      "update": "修改",
+      "move": "移動"
+    },
     "contextEngine": "上下文引擎",
     "task": "任務",
     "promptLabel": "提示詞",
@@ -1278,6 +2039,7 @@
     "listFiles": "列出文件",
     "findFile": "查找文件",
     "todoList": "任務列表",
+    "previewOnly": "僅預演",
     "editFileTitle": "編輯文件",
     "clickToOpen": "點擊打開 {{filePath}}",
     "refreshFileInIdea": "在 IDEA 中重新整理檔案",
@@ -1285,17 +2047,39 @@
     "showDiffInIdea": "在 IDEA 中顯示變更",
     "diffButton": "Diff",
     "editBatchTitle": "批量編輯檔案",
+    "editGroupProgress": "已結束 {{completed}}/{{total}}",
+    "editGroupAllCompleted": "全部完成",
+    "editGroupFailed": "{{count}} 項失敗",
+    "editGroupEditCount": "{{count}} 次編輯",
     "searchBatchTitle": "批量搜尋",
     "editPrefix": "編輯: {{fileName}}",
     "lineRange": "第 {{start}}-{{end}} 行",
     "lineSingle": "第 {{line}} 行",
     "filePath": "檔案路徑：",
     "unknownTool": "未知工具",
+    "activity": {
+      "imageUnavailable": "無法預覽，請確認原圖是否仍可存取。",
+      "command": "{{count}} 條命令",
+      "search": "{{count}} 次搜尋",
+      "read": "{{count}} 次讀取",
+      "write": "{{count}} 次寫入",
+      "image": "{{count}} 張截圖",
+      "collapse": "收合這組",
+      "expand": "展開並保留這組",
+      "pinned": "保持展開",
+      "unknown": "未記錄結果"
+    },
     "bashGroupBatchRun": "Batch Run Commands",
     "bashGroupBatchExecution": "Batch Execution",
     "bashGroupCompleted": "completed",
     "bashGroupAllCompleted": "All Completed",
     "bashGroupFailed": "failed",
+    "bashGroupCopyCommand": "複製命令",
+    "bashGroupCopyOutput": "複製輸出",
+    "bashGroupOutput": "輸出",
+    "bashGroupOutputFailed": "執行失敗",
+    "bashGroupRunning": "執行中…",
+    "bashGroupNoOutput": "（無輸出）",
     "reportFindings": {
       "title": "審查發現",
       "findingsCount_one": "{{count}} 項發現",
@@ -1328,7 +2112,28 @@
     "stopped": "已停止",
     "progress": "已完成 {{completed}}/{{total}} 個任務"
   },
+  "subagent": {
+    "process": {
+      "title": "Agent 程序",
+      "prompt": "提示詞",
+      "thought": "思考",
+      "filesRead_one": "讀取 {{count}} 個檔案",
+      "filesRead_other": "讀取 {{count}} 個檔案",
+      "otherTools": "其他工具",
+      "result": "結果",
+      "showFullOutput": "檢視完整輸出",
+      "loading": "正在載入 Agent 程序…",
+      "unavailable": "本次工作階段未產生程序記錄（需要工作階段 ID）。",
+      "reportGenerated": "已產生結構化分析報告",
+      "historyTruncated": "歷史記錄已縮短，省略了 {{count}} 筆記錄。初始任務與最近活動仍保留。",
+      "unitMs": "毫秒",
+      "unitS": "秒",
+      "unitTools": "個工具",
+      "unitTokens": "tokens"
+    }
+  },
   "statusPanel": {
+    "reviewChanged": "已記錄的變更有更新，請重新確認後再復原。",
     "todoTab": "計畫",
     "tasksTab": "任務",
     "subagentTab": "子代理",
@@ -1343,7 +2148,7 @@
     "undoChanges": "撤銷更改",
     "undoConfirmTitle": "撤銷檔案更改",
     "undoWillDelete": "此檔案是新建立的，撤銷將刪除該檔案。",
-    "undoWillRestore": "將恢復此檔案到 AI 修改之前的狀態。",
+    "undoWillRestore": "將恢復此檔案到 Claude 修改之前的狀態。",
     "undoCannotUndo": "此操作無法撤銷。",
     "confirmUndo": "確認撤銷",
     "undoSuccess": "已撤銷 {{fileName}} 的更改",
@@ -1406,7 +2211,7 @@
       "title": "什麼是 Skills?",
       "overview": {
         "title": "概述",
-        "description": "Skills 是 AI 動態載入的指令、腳本和資源資料夾，用於提升特定任務的表現。Skills 可以教會 AI 以可重複的方式完成特定任務，例如使用公司品牌指南建立文件、按照組織特定的工作流程分析資料，或自動化個人任務。"
+        "description": "Skills 是 Claude 動態載入的指令、腳本和資源資料夾，用於提升特定任務的表現。Skills 可以教會 Claude 以可重複的方式完成特定任務，例如使用公司品牌指南建立文件、按照組織特定的工作流程分析資料，或自動化個人任務。"
       },
       "structure": {
         "title": "Skill 結構",
@@ -1439,7 +2244,7 @@
         "title": "使用提示",
         "item1": "確保 Skill 目錄包含有效的 SKILL.md 檔案",
         "item2": "Skill 名稱必須使用小寫字母、數字和連字符（hyphen-case）",
-        "item3": "Skill 載入後會在 AI 會話中自動生效",
+        "item3": "Skill 載入後會在 Claude 會話中自動生效",
         "item4": "可以透過啟用/停用開關控制單個 Skill 的狀態",
         "item5": "在聊天中提及 Skill 名稱即可使用，如：「使用 pdf skill 提取表單欄位」"
       },
@@ -1500,39 +2305,28 @@
     }
   },
   "models": {
+    "gemini": {
+      "vanishedSelection": "模型 {{model}} 已不再可用，已切換回 CLI 預設模型。"
+    },
     "addModel": "新增模型",
+    "searchPlaceholder": "搜尋模型",
+    "clearSearch": "清除搜尋",
+    "noModelsFound": "找不到模型",
+    "noSearchMatches": "沒有符合「{{query}}」的模型",
+    "hiddenModelCount": "+ 還有 {{count}} 個模型。輸入以搜尋。",
+    "pinned": "置頂",
+    "pin": "置頂",
+    "unpin": "取消置頂",
+    "retiredBadge": "已下線",
+    "retiredCustomHint": "官方 API 已不再提供此模型 ID。因為它是你新增的自訂模型，外掛會原樣送出，不做替換。",
     "claude": {
       "sonnet46": {
         "label": "Sonnet 4.6",
         "description": "Sonnet 4.6 · 預設推薦模型"
       },
-      "opus46": {
-        "label": "Opus 4.7",
-        "description": "Opus 4.7 · 上一代旗艦模型"
-      },
-      "opus46_1m": {
-        "label": "Opus 4.6",
-        "description": "Opus 4.6 · 高效能推理模型"
-      },
-      "haiku45": {
-        "label": "Haiku 4.5",
-        "description": "Haiku 4.5 · 速度最快，適合快速回覆"
-      },
-      "fable51": {
-        "label": "Fable 5.1",
-        "description": "Fable 5.1 · 保留的前代 Fable 模型"
-      },
-      "fable5": {
-        "label": "Fable 5",
-        "description": "Fable 5 · 保留的前代 Fable 模型"
-      },
       "sonnet5": {
         "label": "Sonnet 5",
         "description": "Sonnet 5 · 預設推薦模型"
-      },
-      "opus5": {
-        "label": "Opus 5",
-        "description": "Opus 5 · 保留的前代 Opus 模型"
       },
       "sonnet55": {
         "label": "Sonnet 5.5",
@@ -1542,9 +2336,25 @@
         "label": "Opus 5.5",
         "description": "Opus 5.5 · Opus 最新升級模型"
       },
+      "opus5": {
+        "label": "Opus 5",
+        "description": "Opus 5 · 保留的前代 Opus 模型"
+      },
+      "opus46_1m": {
+        "label": "Opus 4.6",
+        "description": "Opus 4.6 · 高效能推理模型"
+      },
+      "haiku45": {
+        "label": "Haiku 4.5",
+        "description": "Haiku 4.5 · 速度最快，適合快速回覆"
+      },
       "fable52": {
         "label": "Fable 5.2",
         "description": "Fable 5.2 · 最強大 · Mythos 級"
+      },
+      "fable51": {
+        "label": "Fable 5.1",
+        "description": "Fable 5.1 · 保留的前代 Fable 模型"
       }
     },
     "longContext": {
@@ -1554,54 +2364,6 @@
       "tooltipDisabled": "Haiku不支援1M上下文"
     },
     "codex": {
-      "gpt53codex": {
-        "label": "GPT-5.3-Codex",
-        "description": "最新前沿智慧編程模型，能力全面增強"
-      },
-      "gpt55": {
-        "label": "GPT-5.5",
-        "description": "最新前沿模型，能力進一步增強"
-      },
-      "gpt54": {
-        "label": "GPT-5.4",
-        "description": "最新前沿模型，能力進一步增強"
-      },
-      "gpt52codex": {
-        "label": "GPT-5.2-Codex",
-        "description": "前沿智慧編程模型"
-      },
-      "gpt51codexMax": {
-        "label": "GPT-5.1-Codex-Max",
-        "description": "針對Codex優化的旗艦模型，深度與快速推理兼備"
-      },
-      "gpt54mini": {
-        "label": "GPT-5.4-Mini",
-        "description": "更輕量的前沿智慧編程模型"
-      },
-      "gpt53codexSpark": {
-        "label": "GPT-5.3-Codex-Spark",
-        "description": "超高速編程模型"
-      },
-      "gpt52": {
-        "label": "GPT-5.2",
-        "description": "針對專業工作與長程代理任務優化"
-      },
-      "gpt51codexMini": {
-        "label": "GPT-5.1-Codex-Mini",
-        "description": "針對Codex優化。更便宜、更快，但性能較差"
-      },
-      "gpt56sol": {
-        "label": "GPT-5.6 Sol",
-        "description": "面向複雜專業工作的前沿模型"
-      },
-      "gpt56terra": {
-        "label": "GPT-5.6 Terra",
-        "description": "智慧與成本兼顧的 GPT-5.6 模型"
-      },
-      "gpt56luna": {
-        "label": "GPT-5.6 Luna",
-        "description": "針對成本敏感場景優化的 GPT-5.6 模型"
-      },
       "gpt6astra": {
         "label": "GPT-6 Astra",
         "description": "新一代旗艦模型，擅長自主電腦操作與長鏈路智慧體任務"
@@ -1614,19 +2376,31 @@
         "label": "GPT-6 Sol",
         "description": "面向複雜專業工作的 GPT-6 前沿模型"
       },
+      "gpt56sol": {
+        "label": "GPT-5.6 Sol",
+        "description": "面向複雜專業工作的前沿模型"
+      },
+      "gpt56terra": {
+        "label": "GPT-5.6 Terra",
+        "description": "智慧與成本兼顧的 GPT-5.6 模型"
+      },
       "gpt6luna": {
         "label": "GPT-6 Luna",
         "description": "針對成本敏感場景優化的 GPT-6 模型"
       },
-      "gpt61terra": {
-        "label": "GPT-6.1 Terra",
-        "description": "智慧與成本兼顧的 GPT-6.1 模型"
+      "gpt56luna": {
+        "label": "GPT-5.6 Luna",
+        "description": "針對成本敏感場景優化的 GPT-5.6 模型"
+      },
+      "gpt55": {
+        "label": "GPT-5.5",
+        "description": "最新前沿模型，能力進一步增強"
+      },
+      "gpt54": {
+        "label": "GPT-5.4",
+        "description": "最新前沿模型，能力進一步增強"
       }
-    },
-    "searchPlaceholder": "搜尋模型",
-    "noModelsFound": "找不到模型",
-    "hiddenModelCount": "+ 還有 {{count}} 個模型。輸入以搜尋。",
-    "cliLoadFailed": "Failed to load models. Click to retry."
+    }
   },
   "modelConfig": {
     "title": "模型設定",
@@ -1634,7 +2408,17 @@
     "contextDefault": "預設",
     "effort": "思考強度",
     "speed": "速度",
-    "model": "模型"
+    "preset": "預設組合",
+    "approvals": "審核",
+    "model": "模型",
+    "ultracode": {
+      "label": "Ultracode",
+      "description": "Claude 原生工作流程，自動委派子任務，保留目前推理強度。"
+    },
+    "geminiSandbox": {
+      "label": "沙盒",
+      "description": "在終端沙盒中執行 Gemini CLI 指令（--sandbox），下一輪對話生效。"
+    }
   },
   "modes": {
     "default": {
@@ -1657,6 +2441,7 @@
     },
     "auto": {
       "label": "自動審批",
+      "shortLabel": "自動",
       "tooltip": "由模型審查器自動批准或阻止操作",
       "description": "使用供應商原生審查器處理審批，同時保留安全邊界"
     },
@@ -1665,6 +2450,52 @@
       "shortLabel": "全自動",
       "tooltip": "略過所有權限檢查",
       "description": "完全自動化，略過所有權限檢查【請謹慎使用】"
+    },
+    "sandbox": {
+      "label": "沙盒模式",
+      "shortLabel": "沙盒",
+      "tooltip": "在沙盒中執行（僅 Gemini CLI）",
+      "description": "於啟用終端限制的沙盒中執行（Gemini CLI）"
+    }
+  },
+  "workspaceDiff": {
+    "title": "工作區變更",
+    "staged": "已暫存",
+    "unstaged": "未暫存",
+    "untracked": "未追蹤",
+    "noChanges": "沒有偵測到變更",
+    "binary": "二進位",
+    "truncated": "工作區快照過大，內容已被截斷",
+    "notGit": "目前目錄不是 Git 工作區",
+    "refresh": "重新整理",
+    "fileCount": "{{count}} 個檔案"
+  },
+  "codexModes": {
+    "default": {
+      "label": "Suggest (approval)",
+      "tooltip": "Codex 只讀沙箱 + approval_policy=on-request：修改檔案前會提示確認；只讀指令可直接執行，部分 Shell 寫入可能會被直接拒絕。",
+      "description": "最安全的選項。修改檔案前需要核准；只讀指令無需提示，部分 Shell 寫入可能會被直接拒絕。"
+    },
+    "plan": {
+      "label": "Plan Mode",
+      "tooltip": "原生協作規劃模式",
+      "description": "先生成原生計畫再實施；沙箱範圍和審批策略保持獨立"
+    },
+    "acceptEdits": {
+      "label": "Auto Edit",
+      "tooltip": "Codex approval_policy=on-request – asks for approval when needed",
+      "description": "Balanced option. Allows normal editing flow while still requiring approvals when needed."
+    },
+    "auto": {
+      "label": "替我審批",
+      "shortLabel": "自動",
+      "tooltip": "Codex approvals_reviewer=auto_review：由自動審查器處理可審批請求。",
+      "description": "維持 workspace-write 沙箱；審查器無法批准的請求仍會升級處理。"
+    },
+    "bypassPermissions": {
+      "label": "Full Auto",
+      "tooltip": "Codex approval_policy=never – runs commands and writes files without prompting (workspace sandbox still enforced).",
+      "description": "Hands-off mode. Codex executes edits and shell commands immediately."
     }
   },
   "ompModes": {
@@ -1689,34 +2520,6 @@
       "description": "使用為 omp 的 plan 角色設定的模型執行此對話。覆寫模型下拉選單的選擇。"
     }
   },
-  "codexModes": {
-    "default": {
-      "label": "Suggest (approval)",
-      "tooltip": "Codex approval_policy=on-request – prompts before editing files or running shell commands.",
-      "description": "Safest option. Every write or command requires your approval."
-    },
-    "plan": {
-      "label": "Plan Mode",
-      "tooltip": "Plan mode - read-only analysis",
-      "description": "Uses only read-only tools, generates plan for user approval"
-    },
-    "acceptEdits": {
-      "label": "Auto Edit",
-      "tooltip": "Codex approval_policy=on-request – asks for approval when needed",
-      "description": "Balanced option. Allows normal editing flow while still requiring approvals when needed."
-    },
-    "auto": {
-      "label": "替我審批",
-      "shortLabel": "自動",
-      "tooltip": "Codex approvals_reviewer=auto_review：由自動審查器處理可審批請求。",
-      "description": "維持 workspace-write 沙箱；審查器無法批准的請求仍會升級處理。"
-    },
-    "bypassPermissions": {
-      "label": "Full Auto",
-      "tooltip": "Codex approval_policy=never – runs commands and writes files without prompting (workspace sandbox still enforced).",
-      "description": "Hands-off mode. Codex executes edits and shell commands immediately."
-    }
-  },
   "providers": {
     "claude": {
       "label": "Claude Code"
@@ -1724,17 +2527,23 @@
     "codex": {
       "label": "Codex"
     },
-    "gemini": {
-      "label": "Gemini Cli"
-    },
-    "opencode": {
-      "label": "OpenCode"
-    },
     "grok": {
       "label": "Grok CLI"
     },
     "kimi": {
       "label": "Kimi CLI"
+    },
+    "minimax": {
+      "label": "MiniMax Code"
+    },
+    "zcode": {
+      "label": "ZCode"
+    },
+    "gemini": {
+      "label": "Antigravity CLI"
+    },
+    "opencode": {
+      "label": "OpenCode"
     },
     "pi": {
       "label": "PI CLI"
@@ -1742,21 +2551,10 @@
     "omp": {
       "label": "OMP CLI"
     },
-    "beta": {
-      "badge": "Beta",
-      "title": "Beta 功能",
-      "message": "此功能仍处于 Beta 阶段。如果遇到使用 Bug，请及时反馈给作者。"
-    },
     "dsh": {
       "label": "DeepSeek Harness"
     },
-    "manageCli": "CLI 設定管理",
-    "minimax": {
-      "label": "MiniMax Code"
-    },
-    "zcode": {
-      "label": "ZCode"
-    }
+    "manageCli": "CLI 設定管理"
   },
   "promptEnhancer": {
     "title": "Prompt Enhancer",
@@ -1770,7 +2568,18 @@
     "keepOriginal": "Keep Original",
     "enhanceFailed": "Failed to enhance prompt",
     "emptyPrompt": "Please enter a prompt first",
-    "copyEnhanced": "Copy Enhanced"
+    "copyEnhanced": "Copy Enhanced",
+    "modeLabel": "模式",
+    "modeAuto": "自動",
+    "modeManual": "手動",
+    "modeUnavailable": "不可用",
+    "providerLabel": "CLI",
+    "providerUnresolved": "未解析 CLI",
+    "modelLabel": "模型",
+    "modelUnresolved": "預設模型",
+    "openSettings": "設定",
+    "openSettingsTooltip": "開啟增強提示詞設定",
+    "resolvingUsage": "正在解析執行設定…"
   },
   "fileContext": {
     "placeholder": "檔案上下文",
@@ -1817,6 +2626,10 @@
     "xhigh": {
       "label": "最多",
       "description": "最深推理，最高精度"
+    },
+    "ultra": {
+      "label": "Ultra",
+      "description": "最高推理深度，自動委派子任務"
     }
   },
   "errorBoundary": {
@@ -1854,6 +2667,16 @@
     "codexNetworkErrorChecks": "請檢查：\n1. 網路連線是否正常\n2. 如果使用代理，請確認代理配置\n3. 防火牆是否阻止了連線",
     "codexError": "Codex 出現錯誤：",
     "codexErrorCheck": "請檢查網路連線和 Codex 配置",
+    "geminiAuthRequired": "需要 Gemini CLI 認證：",
+    "geminiAuthCause": "- 原因：Gemini CLI (agy) 未登入，或憑證已過期。",
+    "geminiAuthResolution": "- 解決方法：在外部終端執行 'agy'，完成互動式 Google 登入流程。",
+    "geminiAuthNote": "- 注意：本外掛不管理 Google 憑證，也不會在外掛內執行 Google 登入。",
+    "geminiErrorDetails": "錯誤詳情",
+    "geminiIdleReapStopped": "Gemini 回合已自動停止：Gemini CLI (agy) 已 {{window}} 沒有任何輸出。",
+    "geminiIdleReapCauseAlive": "- 可能原因：CLI 程序仍在執行但沒有輸出——很可能卡在互動式提示上（最常見的是認證），或因後端/網路問題停滯。",
+    "geminiIdleReapCauseExited": "- 可能原因：CLI 程序已經結束，未回傳結果。",
+    "geminiIdleReapWhatToDo": "- 處理方法：在外部終端執行 'agy' 檢查登入狀態，然後取消並重試；如果該回合確實需要長時間靜默（例如較長的建置），可以調高該上限。",
+    "geminiIdleReapSetting": "- 此上限可設定：在 Gemini 外掛設定中設定 gemini.idleReapMinutes（0 表示停用自動停止）。",
     "codexThinkingHint": "Codex 未返回 reasoning 項。若依然看不到思考過程，請參考 docs/codex/docs/config.md 中 hide_agent_reasoning/show_raw_agent_reasoning 的說明，並確認 OpenAI 帳號已完成驗證。",
     "userDeniedPermission": "用戶拒絕了 {{toolName}} 工具的使用權限",
     "userDidNotProvideAnswers": "用戶未提供問題答案",
@@ -1866,7 +2689,19 @@
     "uploadedImages": "已上傳 {{count}} 張圖片",
     "uploadedAttachments": "已上傳附件",
     "emptyMessage": "空訊息",
-    "attachment": "附件"
+    "attachment": "附件",
+    "workspaceSubstituted": "[提示] 工作目錄已替換：請求的目錄為 \"{{requested}}\"，實際使用 \"{{effective}}\" ({{reason}})。",
+    "workspaceReasonUnsafe": "不安全的工作目錄",
+    "workspaceReasonPluginInternal": "外掛內部目錄",
+    "workspaceReasonMissing": "目錄不存在",
+    "workspaceReasonNotADirectory": "不是目錄",
+    "workspaceReasonTemporary": "暫存目錄",
+    "attachmentNotDelivered": {
+      "notice": "[提示] 附加檔案未送達：\"{{name}}\" ({{reason}})。",
+      "nonImage": "僅支援圖片附加檔案",
+      "tooLarge": "圖片超過每張 2 MB 的限制",
+      "invalid": "圖片資料缺失或無法讀取"
+    }
   },
   "changelog": {
     "title": "版本更新",
@@ -1884,53 +2719,23 @@
       "description": "Codex 快速回應模式（會產生額外消耗）"
     }
   },
-  "error": {
-    "providerNotConfigured": "供應商未設定",
-    "providerNotConfiguredDesc": "尚未設定 AI 供應商或未授權使用本機設定，請先在供應商管理設定中完成設定後再開始對話。",
-    "goToProviderSettings": "前往設定"
-  },
-  "errorDiagnostic": {
-    "copyCommand": "複製",
-    "copied": "已複製",
-    "openDependencySettings": "開啟相依性管理",
-    "recommended": "推薦",
-    "codexThreadResume": {
-      "title": "工作階段執行緒已失效",
-      "intro": "新建工作階段即可解決此問題。目前工作階段的執行緒 ID 在 Codex 伺服器端已不存在。",
-      "reason": "Codex 服務端會在一段時間後清除舊執行緒，繼續上一次工作階段時可能觸發此錯誤。"
+  "ompApprovals": {
+    "title": "選擇 OMP 審核模式",
+    "default": {
+      "label": "預設",
+      "description": "未設定時完全自動（OMP 的 tools.approvalMode）"
     },
-    "sdkNativeBinaryMissing": {
-      "title": "SDK 安裝不完整 — 缺少 native 二進位檔",
-      "intro": "這是淘寶 npm 鏡像源的已知問題（非外掛 bug）。鏡像源未完整同步 platform 檔案。可手動按以下方案處理：",
-      "reason": "淘寶源同步完成後此問題會自動消失，無需擔心。",
-      "solutions": {
-        "switchRegistry": {
-          "title": "方案一：暫時切換官方源重新安裝",
-          "step0": "1. 在終端機執行（切換到 npm 官方源）：",
-          "step1": "2. 開啟外掛設定中的「相依性管理」，點選重新安裝：",
-          "step2": "3. 重新安裝完成後，切回淘寶源："
-        },
-        "downgrade": {
-          "title": "方案二：版本回退",
-          "step0": "在「相依性管理」中將 SDK 版本切換到 v0.2.112 或更早版本，切換後需要重新啟動 IDEA。"
-        }
-      }
+    "alwaysAsk": {
+      "label": "詢問",
+      "description": "編輯與指令執行前都會詢問"
     },
-    "spawnEbusy": {
-      "title": "spawn EBUSY — 子處理程序啟動失敗",
-      "intro": "此錯誤通常由 Node.js 版本不相容或 SDK 安裝不完整引起，按以下兩個方向排查通常可解決：",
-      "reason": "EBUSY 是 Node.js 啟動子處理程序時遇到資源忙碌的系統錯誤。常見原因：Node.js 24 相容性問題、SDK 版本過舊，或使用淘寶源安裝時同步不完整。",
-      "solutions": {
-        "checkNodeVersion": {
-          "title": "方案一：檢查 Node.js 版本",
-          "step0": "在終端機執行以下指令查看版本號。建議使用 Node 22 或目前最新 LTS 版本 — 使用者反饋 Node 24 報錯較多，請優先使用 20 或 22："
-        },
-        "reinstallLatestSdk": {
-          "title": "方案二：用 npm 官方源重新安裝最新版 SDK",
-          "step0": "1. 切換到 npm 官方源（淘寶源可能未同步最新版本，請勿使用淘寶源安裝）：",
-          "step1": "2. 開啟「相依性管理」重新安裝最新版 SDK："
-        }
-      }
+    "write": {
+      "label": "自動核准編輯",
+      "description": "僅在執行指令前詢問"
+    },
+    "yolo": {
+      "label": "完全自動",
+      "description": "從不詢問"
     }
   },
   "dshPresets": {
@@ -1958,5 +2763,235 @@
     "user": {
       "description": "安裝在 DSH 主目錄中的自訂預設"
     }
+  },
+  "error": {
+    "providerNotConfigured": "供應商未設定",
+    "providerNotConfiguredDesc": "尚未設定 AI 供應商或未授權使用本機設定，請先在供應商管理設定中完成設定後再開始對話。",
+    "goToProviderSettings": "前往設定"
+  },
+  "errorDiagnostic": {
+    "copyCommand": "複製",
+    "copied": "已複製",
+    "openDependencySettings": "開啟相依性管理",
+    "recommended": "推薦",
+    "updateClaudeSdk": "更新 SDK",
+    "updatingClaudeSdk": "更新中...",
+    "updateClaudeSdkSuccess": "已更新至 {{version}}，請重新傳送訊息。",
+    "updateClaudeSdkFailed": "更新失敗：{{error}}",
+    "updateClaudeSdkFailedUnknown": "更新失敗。請開啟相依性管理查看詳情。",
+    "updateClaudeSdkTimedOut": "15 分鐘內沒有收到結果。請到相依性管理查看更新狀態。",
+    "updateClaudeSdkCustomCli": "SDK 已更新至 {{version}}，但外掛執行的是自訂的 Claude CLI（{{path}}）。請按方案二更新它。",
+    "updateClaudeSdkAlreadyLatest": "{{version}} 已是本外掛支援的最新 SDK，而此模型需要更新的 Claude Code。請在外掛發布新版本後更新外掛，或改用其他模型。",
+    "codexWriterConflict": {
+      "title": "Codex 會話被佔用",
+      "intro": "另一個 Codex 用戶端或聊天視窗仍持有此會話的寫入權。",
+      "reason": "這不表示會話已過期。外掛不會自動刪除寫入鎖或停止其他用戶端。",
+      "solutions": {
+        "releaseWriter": {
+          "title": "在佔用會話的用戶端釋放它",
+          "step0": "在正在使用此會話的 Codex 用戶端或聊天視窗停止任務，並關閉或釋放該會話。",
+          "step1": "確認該用戶端釋放會話後，回到這裡重新傳送。請勿透過刪除寫入鎖檔案強制恢復。"
+        }
+      }
+    },
+    "codexThreadClosing": {
+      "title": "Codex 會話仍在關閉",
+      "intro": "Codex 尚未完成此會話的關閉流程，暫時無法恢復。",
+      "reason": "外掛會在任務啟動前針對這個明確的關閉狀態短暫重試；若仍未恢復，將保留原始錯誤。",
+      "solutions": {
+        "waitForClose": {
+          "title": "等待上一個會話完成關閉",
+          "step0": "等待原 Codex 用戶端或聊天視窗釋放此會話後，再次嘗試。",
+          "step1": "若反覆出現，請在原用戶端釋放會話後，從歷史清單重新開啟此會話。"
+        }
+      }
+    },
+    "codexThreadHistoryMissing": {
+      "title": "找不到 Codex 歷史記錄",
+      "intro": "目前的 Codex 執行環境找不到此會話的原生歷史記錄。",
+      "reason": "歷史目錄變更或首次初始化未完成都可能導致此錯誤，不能據此判定記錄已被刪除。",
+      "solutions": {
+        "checkStorage": {
+          "title": "檢查原歷史記錄的位置",
+          "step0": "確認 Codex 使用原來的 CODEX_HOME 與主機環境，尤其注意本機與 WSL 的差異。",
+          "step1": "恢復原歷史目錄或備份後，從歷史清單重新開啟此會話。"
+        },
+        "startNewIfMissing": {
+          "title": "僅在歷史無法找回時重新開始",
+          "step0": "只有確認原始歷史無法恢復時，才新建會話並重新提供必要的上下文。這裡顯示的聊天訊息不會自動恢復 Codex 的原生上下文。"
+        }
+      }
+    },
+    "codexThreadArchived": {
+      "title": "Codex 會話已封存",
+      "intro": "Codex 回報此會話已封存，無法直接繼續。",
+      "reason": "封存不表示執行緒過期，恢復此會話不需要另建會話。",
+      "solutions": {
+        "unarchive": {
+          "title": "取消原會話的封存",
+          "step0": "在原 Codex 用戶端取消封存，或依原始錯誤中提供的取消封存命令操作。",
+          "step1": "重新整理外掛的歷史清單，重新開啟此會話後再傳送。"
+        }
+      }
+    },
+    "codexThreadResumeConfiguration": {
+      "title": "Codex 設定阻止了會話恢復",
+      "intro": "Codex 無法載入設定，或某個必要的 MCP 服務初始化失敗。",
+      "reason": "新建會話無法修復同一份設定，外掛也不會自動停用必要的服務。",
+      "solutions": {
+        "repairConfiguration": {
+          "title": "修復 Codex 指出的設定問題",
+          "step0": "查看原始錯誤，確認失敗的設定項目或必要的 MCP 服務。",
+          "step1": "在 Codex、供應商或 MCP 設定中修復對應的設定、憑證或連線，再重新開啟會話並重試。"
+        }
+      }
+    },
+    "codexThreadResume": {
+      "title": "無法恢復 Codex 會話",
+      "intro": "Codex 恢復此會話失敗，目前尚未確認具體原因。",
+      "reason": "恢復失敗不代表會話已過期。外掛會保留原會話身分，不會靜默替換成空白會話。",
+      "solutions": {
+        "inspectCause": {
+          "title": "先查看原始錯誤再重試",
+          "step0": "查看原始錯誤，並核對此會話使用的供應商、Codex 執行環境與歷史目錄。",
+          "step1": "如果已經出現回覆或工具執行，請先確認結果再重新傳送，避免重複執行任務。"
+        },
+        "checkCli": {
+          "title": "檢查 Codex CLI 相容性",
+          "step0": "比較終端機中的版本與外掛 CLI 頁面；若設定了自訂 CLI 路徑，請對該程式執行 --version。",
+          "step1": "若原始錯誤指出 CLI 或協定版本不受支援，請依官方說明更新 Codex，然後重新整理 CLI 偵測。"
+        }
+      }
+    },
+    "sdkNativeBinaryMissing": {
+      "title": "SDK 安裝不完整 — 缺少 native 二進位檔",
+      "intro": "這是淘寶 npm 鏡像源的已知問題（非外掛 bug）。鏡像源未完整同步 platform 檔案。可手動按以下方案處理：",
+      "reason": "淘寶源同步完成後此問題會自動消失，無需擔心。",
+      "solutions": {
+        "switchRegistry": {
+          "title": "方案一：暫時切換官方源重新安裝",
+          "step0": "1. 在終端機執行（切換到 npm 官方源）：",
+          "step1": "2. 開啟外掛設定中的「相依性管理」，點選重新安裝：",
+          "step2": "3. 重新安裝完成後，切回淘寶源："
+        },
+        "downgrade": {
+          "title": "方案二：版本回退",
+          "step0": "在「相依性管理」中將 SDK 版本切換到 v0.2.112 或更早版本，切換後需要重新啟動 IDEA。"
+        }
+      }
+    },
+    "claudeCodeVersionTooOld": {
+      "title": "Claude Code SDK 版本過舊，無法使用此模型",
+      "intro": "外掛執行的是自身 SDK 內建的 Claude Code，而不是終端機中的 claude 指令。該內建版本低於此模型要求的版本。",
+      "reason": "SDK 與外掛分開安裝，因此更新外掛或終端機中的 claude 指令都不會更新 SDK。",
+      "solutions": {
+        "updateSdk": {
+          "title": "方案一：更新 Claude Code SDK",
+          "step0": "安裝支援範圍內的最新 SDK。之後外掛會重新啟動 Claude 程序，可以直接重新傳送訊息。"
+        },
+        "updateCustomCli": {
+          "title": "方案二：更新自訂的 Claude CLI",
+          "step0": "如果設定了「Claude CLI 路徑（覆寫）」，外掛會執行該程式而不是 SDK。請在終端機中更新："
+        }
+      }
+    },
+    "claudeCodeWindowsTooOld": {
+      "title": "目前的 Windows 版本無法啟動 Claude Code",
+      "intro": "Windows 阻止了 Claude Code 啟動，因為找不到它需要的系統函式（錯誤 0xC0000139）。這通常表示 Windows 版本過舊：Claude Code 2.1.118 及更新版本使用 ClosePseudoConsole，需要 Windows 10 1809 或 Windows Server 2019。",
+      "reason": "Windows 在載入程式時就拒絕了它，此時 Claude Code 還沒有執行，所以更換模型、供應商或權限設定都沒有幫助。",
+      "solutions": {
+        "updateWindows": {
+          "title": "方案一：升級 Windows",
+          "step0": "升級到 Windows 10 1809 或更新版本，或 Windows Server 2019 或更新版本。這些版本包含缺少的函式。"
+        },
+        "useOlderSdk": {
+          "title": "方案二：切換到舊版 SDK",
+          "step0": "在「相依性管理」中將 SDK 版本切換到 v0.2.112 或更早版本。較新的模型可能不接受這個舊版本。如果模型要求較新的 Claude Code，請改用其他模型或升級 Windows，因為更新 SDK 會讓這個錯誤再次出現。"
+        },
+        "checkCustomCli": {
+          "title": "方案三：檢查自訂的 Claude CLI",
+          "step0": "如果設定了「Claude CLI 路徑（覆寫）」，外掛會執行該程式而不是 SDK，切換 SDK 不會有任何效果。請清空該路徑，或改為指向舊版 Claude Code。如果 Windows 已是最新版本，請先檢查這一項。"
+        }
+      }
+    },
+    "spawnEbusy": {
+      "title": "spawn EBUSY — 子處理程序啟動失敗",
+      "intro": "此錯誤通常由 Node.js 版本不相容或 SDK 安裝不完整引起，按以下兩個方向排查通常可解決：",
+      "reason": "EBUSY 是 Node.js 啟動子處理程序時遇到資源忙碌的系統錯誤。常見原因：Node.js 24 相容性問題、SDK 版本過舊，或使用淘寶源安裝時同步不完整。",
+      "solutions": {
+        "checkNodeVersion": {
+          "title": "方案一：檢查 Node.js 版本",
+          "step0": "在終端機執行以下指令查看版本號。建議使用 Node 22 或目前最新 LTS 版本 — 使用者反饋 Node 24 報錯較多，請優先使用 20 或 22："
+        },
+        "reinstallLatestSdk": {
+          "title": "方案二：用 npm 官方源重新安裝最新版 SDK",
+          "step0": "1. 切換到 npm 官方源（淘寶源可能未同步最新版本，請勿使用淘寶源安裝）：",
+          "step1": "2. 開啟「相依性管理」重新安裝最新版 SDK："
+        }
+      }
+    },
+    "codexCliVersionTooOld": {
+      "title": "Codex CLI 版本過低，不支援目前的權限模式",
+      "intro": "全自動和自動審批模式會用到自動審查器設定。目前的 Codex CLI 不認識這個設定並拒絕了請求，所以這則訊息沒有被處理。",
+      "reason": "外掛使用本機識別到的 Codex CLI，更新外掛不會同時更新 CLI。如果更新後仍然報錯，可能是 PATH 上還有一個更舊的 codex 排在前面。",
+      "solutions": {
+        "updateCodexCli": {
+          "title": "方案一：按官方說明安裝或更新 CLI",
+          "step0": "1. 開啟官方說明，選擇適合目前執行環境的獨立安裝器、npm 或 Homebrew。更新時沿用原安裝管道，不要對獨立安裝版執行 npm 解除安裝：",
+          "step1": "2. 在新終端機中確認版本已經更新，然後重新啟動 IDE，讓外掛換用新的 CLI："
+        },
+        "useDefaultMode": {
+          "title": "方案二：暫時切換權限模式",
+          "step0": "切換到預設模式。這個模式不使用自動審查器，可以在更新 CLI 之前繼續工作。如果仍然報錯，請按方案一更新 CLI。"
+        }
+      }
+    },
+    "codexCliAppServerTooOld": {
+      "title": "Codex CLI 版本過低，無法啟動",
+      "intro": "本機的 Codex CLI 能正常輸出版本號，但版本太舊，不認得外掛啟動 codex app-server 時傳入的 --listen 參數，所以一啟動就結束了。",
+      "reason": "外掛使用本機識別到的 Codex CLI，更新外掛不會同時更新 CLI。如果更新後仍然報錯，可能是 PATH 上還有一個更舊的 codex 排在前面。",
+      "solutions": {
+        "updateCodexCli": {
+          "title": "方案一：按官方說明安裝或更新 CLI",
+          "step0": "1. 開啟官方說明，選擇適合目前執行環境的獨立安裝器、npm 或 Homebrew。更新時沿用原安裝管道，不要對獨立安裝版執行 npm 解除安裝：",
+          "step1": "2. 在新終端機中確認版本已經更新，然後重新啟動 IDE，讓外掛換用新的 CLI："
+        },
+        "pointCodexBin": {
+          "title": "方案二：讓外掛指向可用的執行檔",
+          "step0": "列出 PATH 上所有的 codex（Windows 使用 where codex）。如果可用的那個不在最前面，請把 CODEX_BIN 環境變數設為它的完整路徑，然後重新啟動 IDE。外掛現在也會自動回退到後面可用的安裝。"
+        }
+      }
+    },
+    "codexCliUnavailable": {
+      "title": "Codex CLI 無法啟動",
+      "intro": "外掛啟動的 Codex CLI 執行環境還沒回應就結束了。上方錯誤中列出了失敗的 CLI 路徑與它自己輸出的內容。這通常是 Codex CLI 安裝不完整，而不是外掛的問題。",
+      "reason": "外掛會使用本機辨識到的 Codex CLI 啟動 codex app-server。安裝到一半的副本（例如全域 npm 安裝缺少平台二進位檔）會以退出碼 1 直接結束，並讓這一輪對話一起失敗。",
+      "solutions": {
+        "reinstallCodexCli": {
+          "title": "方案一：按官方說明安裝或更新 CLI",
+          "step0": "1. 開啟官方說明，選擇適合目前執行環境的獨立安裝器、npm 或 Homebrew。更新時沿用原安裝渠道，不要對獨立安裝版執行 npm 解除安裝：",
+          "step1": "2. 在新終端機中確認 CLI 能正常輸出版本，回到供應商管理 → CLI 重新整理後再重新送出："
+        },
+        "pointCodexBin": {
+          "title": "方案二：讓外掛指向可用的執行檔",
+          "step0": "列出 PATH 上所有的 codex（Windows 使用 where codex）。如果可用的那個不在最前面，請把 CODEX_BIN 環境變數設為它的完整路徑，然後重新啟動 IDE。外掛現在也會自動回退到後面可用的安裝。"
+        }
+      }
+    }
+  },
+  "codex": {
+    "plan": {
+      "title": "Codex 計畫",
+      "ready": "計畫已就緒",
+      "execute": "執行計畫",
+      "executing": "執行中…",
+      "adjust": "繼續調整"
+    }
+  },
+  "sessionSupplier": {
+    "label": "供應商",
+    "choose": "請選擇供應商",
+    "nextTurn": "下一輪生效",
+    "unavailable": "供應商無法使用，請重新開啟選單重試或選擇其他供應商。"
   }
 }

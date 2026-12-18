@@ -1,12 +1,13 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useCliSnapshot, changeCliOption } from './providers/cliState';
+import { accessSnapshot, changeAccess, subscribeAccess } from '../../../vscode-webview/codexAccess';
 import type { TFunction } from 'i18next';
 import { sendBridgeEvent } from '../utils/bridge';
 import {
   apply1MContextSuffix,
+  GEMINI_DEFAULT_MODEL_ID,
   isValidDshPreset,
   isValidPermissionMode,
-  normalizeClaudeModelId,
-  strip1MContextSuffix,
 } from '../components/ChatInputBox/types';
 import type { PermissionMode } from '../components/ChatInputBox/types';
 import { isSpecialProviderId } from '../types/provider';
@@ -15,16 +16,32 @@ import { useCodexProvider } from './providers/useCodexProvider';
 import { useGrokProvider } from './providers/useGrokProvider';
 import { useKimiProvider } from './providers/useKimiProvider';
 import { useMiniMaxProvider } from './providers/useMiniMaxProvider';
+import { useZcodeProvider } from './providers/useZcodeProvider';
 import { useOpenCodeProvider } from './providers/useOpenCodeProvider';
 import { usePiProvider } from './providers/usePiProvider';
 import { useOmpProvider } from './providers/useOmpProvider';
-import { useDshProvider } from './providers/useDshProvider';
-import { useZcodeProvider } from './providers/useZcodeProvider';
-import { isCliOnlyProvider, normalizeCliPermissionMode, ompModeForModelId } from './providers/cliProviders';
+import { isCliOnlyProvider } from './providers/cliProviders';
 import { useOmpRoles } from './providers/useCliModels';
+import { useDshProvider } from './providers/useDshProvider';
 import { useUsageTracking } from './providers/useUsageTracking';
 import { useProviderSettings } from './providers/useProviderSettings';
-import { useModelStatePersistence } from './providers/useModelStatePersistence';
+import { readInitialTabProvider, useModelStatePersistence } from './providers/useModelStatePersistence';
+import {
+  applyCliModeSelect,
+  applyModelSelect,
+  buildThinkingUpdatePayload,
+  deriveCodexAccessScopeFromMode,
+  effectiveCodexSandboxFromSettings,
+  expectedCodexRuntimeSettings,
+  resolveProviderModel,
+  resolveProviderPermissionMode,
+  selectedModelForProvider,
+  withAlwaysThinkingEnabled,
+  type CodexApprovalPreset,
+  type CodexCollaborationMode,
+  type CodexSandboxSelection,
+  type CodexSandboxSource,
+} from './modelProviderStateHelpers';
 
 export type ViewMode = 'chat' | 'history' | 'settings';
 
@@ -34,35 +51,109 @@ export interface UseModelProviderStateOptions {
 }
 
 /**
- * Orchestrates provider/model/permission state across Claude / Codex / CLI providers.
+ * Orchestrates provider/model/permission state. Composes four single-purpose
+ * sub-hooks (Claude / Codex / usage tracking / provider settings) plus a
+ * persistence hook, then wires the cross-slice state (currentProvider +
+ * permissionMode) and the cross-provider handlers (mode/model/provider switch,
+ * long-context toggle, always-thinking toggle).
+ *
+ * The flat return shape is preserved as the public API: callers (App,
+ * ChatScreen, AppDialogs, useMessageSender) destructure individual fields.
+ *
+ * `currentProviderRef` is exposed for window callbacks registered with stable
+ * identity that must read the current provider when fired by the JCEF bridge.
+ * The ref is mirrored inside useEffect so no ref access happens during render.
  */
 export function useModelProviderState({ addToast, t }: UseModelProviderStateOptions) {
-  const [currentProvider, setCurrentProvider] = useState('claude');
+  // ── Cross-slice state owned by the orchestrator ──
+  const [currentProvider, setCurrentProvider] = useState(() => readInitialTabProvider() ?? 'claude');
   const [permissionMode, setPermissionMode] = useState<PermissionMode>('default');
+  const [codexCollaborationMode, setCodexCollaborationMode] = useState<CodexCollaborationMode>('default');
+  const [codexApprovalPreset, setCodexApprovalPreset] = useState<CodexApprovalPreset>('request');
+  const [codexSandboxSelection, setCodexSandboxSelection] = useState<CodexSandboxSelection>('workspace-write');
+  const [codexSandboxSource, setCodexSandboxSource] = useState<CodexSandboxSource>('default');
+  const [codexEffectiveSettings, setCodexEffectiveSettings] = useState<Record<string, unknown> | null>(null);
+  const [codexSettingsPending, setCodexSettingsPending] = useState(false);
+  const pendingCodexSettingsRequest = useRef<string | null>(null);
+  const submitCodexSettings = useCallback((settings: {
+    collaborationMode: CodexCollaborationMode;
+    approvalPreset: CodexApprovalPreset;
+    sandboxSelection: CodexSandboxSelection;
+    sandboxSource: CodexSandboxSource;
+    permissionMode: PermissionMode;
+  }) => {
+    const requestId = crypto.randomUUID();
+    if (window.__ccguiPageState) {
+      void changeAccess('codex_update_settings:' + JSON.stringify({ requestId, settings }),
+        () => addToast(t('toast.codexSettingsUpdateFailed'), 'error'));
+      return;
+    }
+    pendingCodexSettingsRequest.current = requestId;
+    setCodexSettingsPending(true);
+    if (sendBridgeEvent('codex_update_settings', JSON.stringify({ requestId, settings })) === false) {
+      pendingCodexSettingsRequest.current = null;
+      setCodexSettingsPending(false);
+      addToast(t('toast.codexSettingsDispatchFailed'), 'error');
+    }
+  }, [addToast, t]);
 
+  // Gemini model slot: a full catalog slug where family+effort is ONE slug
+  // ('auto' = let the CLI pick its own default).
+  const [selectedGeminiModel, setSelectedGeminiModel] = useState(GEMINI_DEFAULT_MODEL_ID);
+
+  // Gemini mode slot: the CLI natively supports default/plan/acceptEdits/auto/bypassPermissions.
+  // `--sandbox` is orthogonal to the permission mode and lives in its own toggle below.
+  const [geminiPermissionMode, setGeminiPermissionMode] = useState<PermissionMode>('default');
+  const [geminiSandbox, setGeminiSandbox] = useState(false);
+  const handleGeminiSandboxChange = useCallback((enabled: boolean) => {
+    if (window.__ccguiPageState) {
+      void changeCliOption('set_gemini_sandbox', String(enabled), () => setGeminiSandbox(enabled),
+        () => addToast(t('chat.modeLocked'), 'warning'));
+      return;
+    }
+    setGeminiSandbox(enabled);
+    sendBridgeEvent('set_gemini_sandbox', String(enabled));
+  }, [addToast, t]);
+
+  // External-facing ref so window callbacks can read the latest provider
+  // without re-binding. Mirrored in an effect (bridge callbacks fire async,
+  // after commit) so render stays free of ref writes.
   const currentProviderRef = useRef(currentProvider);
-  currentProviderRef.current = currentProvider;
+  useEffect(() => {
+    currentProviderRef.current = currentProvider;
+  }, [currentProvider]);
 
+  // A previous provider's confirmation cannot describe a newly selected runtime.
+  useEffect(() => {
+    setCodexEffectiveSettings(null);
+    pendingCodexSettingsRequest.current = null;
+    setCodexSettingsPending(false);
+  }, [currentProvider]);
+
+  // ── Provider-specific sub-hooks ──
   const claude = useClaudeProvider();
-  const codex = useCodexProvider();
+  const codexSaveFailed = useCallback(() => addToast(t('toast.codexSettingsUpdateFailed'), 'error'), [addToast, t]);
+  const codex = useCodexProvider(window.__ccguiPageState && currentProvider === 'codex' ? codexSaveFailed : undefined);
   const grok = useGrokProvider();
   const kimi = useKimiProvider();
   const miniMax = useMiniMaxProvider();
+  const zcode = useZcodeProvider();
   const openCode = useOpenCodeProvider();
   const pi = usePiProvider();
-  const omp = useOmpProvider();
+  const cliOptionFailure = useCallback(() => addToast(t('chat.modeLocked'), 'warning'), [addToast, t]);
+  const omp = useOmpProvider(cliOptionFailure);
   // Dynamic omp model roles (listModels payload; static smol/slow/plan until
   // loaded) — drive mode⇔model unification for omp.
   const ompRoles = useOmpRoles();
   const dsh = useDshProvider();
-  const zcode = useZcodeProvider();
-  const { isSdkInstalled, ...usage } = useUsageTracking();
+  const { isSdkInstalled, isSdkStatusKnown, sdkStatus, ...usage } = useUsageTracking();
   const settings = useProviderSettings({ addToast, t });
 
   const {
     selectedClaudeModel, setSelectedClaudeModel,
     claudePermissionMode, setClaudePermissionMode,
     longContextEnabled, setLongContextEnabled,
+    claudeUltracode, setClaudeUltracode,
     setClaudeSettingsAlwaysThinkingEnabled,
   } = claude;
   const {
@@ -71,6 +162,128 @@ export function useModelProviderState({ addToast, t }: UseModelProviderStateOpti
     reasoningEffort, setReasoningEffort,
     codexFastMode, setCodexFastMode,
   } = codex;
+
+  const access = useSyncExternalStore(subscribeAccess, accessSnapshot);
+  useEffect(() => {
+    if (!window.__ccguiPageState || currentProvider !== 'codex') return;
+    const { selection } = access;
+    setCodexCollaborationMode(selection.collaborationMode);
+    setCodexApprovalPreset(selection.approvalPreset);
+    setCodexSandboxSelection(selection.sandboxSelection);
+    setCodexSandboxSource(selection.sandboxSource);
+    setCodexPermissionMode(selection.permissionMode);
+    setPermissionMode(selection.permissionMode);
+  }, [currentProvider, access, setCodexPermissionMode]);
+
+  // Native settings acknowledgements only become effective after the app
+  // server emits thread/settings/updated. Keep that boundary visible to the
+  // UI so a mid-turn selection is presented as “next turn” until confirmed.
+  useEffect(() => {
+    const handleRuntimeEvent = (event: Event) => {
+      const detail = (event as CustomEvent<Record<string, unknown>>).detail;
+      if (currentProvider !== 'codex' || !detail) return;
+      const payload = detail.payload;
+      const runtimeState = payload && typeof payload === 'object'
+        ? (payload as Record<string, unknown>).state : undefined;
+      if (detail.kind === 'runtimeReset' || (detail.kind === 'runtimeStateChanged'
+        && typeof runtimeState === 'string'
+        && ['starting', 'initializing', 'draining', 'stopped', 'failed'].includes(runtimeState))) {
+        setCodexEffectiveSettings(null);
+        return;
+      }
+      if (detail.kind !== 'thread/settings/updated'
+        || (detail.rootThreadId && detail.threadId !== detail.rootThreadId)) return;
+      setCodexEffectiveSettings(payload && typeof payload === 'object' && !Array.isArray(payload)
+        ? payload as Record<string, unknown> : null);
+      const settings = payload && typeof payload === 'object' ? payload as Record<string, unknown> : {};
+      const collaboration = settings.collaborationMode as { mode?: string } | undefined;
+      const sandbox = settings.sandboxPolicy as { type?: string } | string | undefined;
+      const sandboxType = typeof sandbox === 'string' ? sandbox : sandbox?.type;
+      const expected = expectedCodexRuntimeSettings({
+        permissionMode: codexPermissionMode,
+        collaborationMode: codexCollaborationMode,
+        approvalPreset: codexApprovalPreset,
+        sandboxSelection: codexSandboxSelection,
+      });
+      const matches = collaboration?.mode === expected.collaborationMode
+        && settings.approvalPolicy === expected.approvalPolicy
+        && settings.approvalsReviewer === expected.approvalsReviewer
+        && (sandboxType === expected.sandboxPolicyType || sandboxType === expected.sandbox);
+      if (matches) pendingCodexSettingsRequest.current = null;
+      setCodexSettingsPending((pending) => pending && !matches);
+    };
+    window.addEventListener('codex-runtime-event', handleRuntimeEvent);
+    return () => window.removeEventListener('codex-runtime-event', handleRuntimeEvent);
+  }, [currentProvider, codexPermissionMode, codexApprovalPreset, codexCollaborationMode, codexSandboxSelection]);
+
+  useEffect(() => {
+    const handleSettingsResponse = (event: Event) => {
+      if (currentProvider !== 'codex') return;
+      let detail: unknown = (event as CustomEvent<unknown>).detail;
+      if (typeof detail === 'string') {
+        try { detail = JSON.parse(detail); } catch { return; }
+      }
+      if (!detail || typeof detail !== 'object' || Array.isArray(detail)) return;
+      const response = detail as Record<string, unknown>;
+      if (response.requestType === 'codex_preview_changed') {
+        addToast(t('permission.codexPreviewChanged'), 'warning');
+        return;
+      }
+      if (response.requestType !== 'codex_update_settings' || typeof response.error !== 'string'
+        || !pendingCodexSettingsRequest.current || response.requestId !== pendingCodexSettingsRequest.current) return;
+      const requested = response.requestedSettings;
+      if (!requested || typeof requested !== 'object' || Array.isArray(requested)) return;
+      const values = requested as Record<string, unknown>;
+      const expected: Record<string, string> = {
+        collaborationMode: codexCollaborationMode,
+        approvalPreset: codexApprovalPreset,
+        sandboxSelection: codexSandboxSelection,
+        permissionMode: codexPermissionMode,
+      };
+      const keys = Object.keys(expected).filter(key => Object.hasOwn(values, key));
+      // A late failure from a previous selection must not clear the current selection's pending state.
+      if (!keys.length || keys.some(key => values[key] !== expected[key])) return;
+      pendingCodexSettingsRequest.current = null;
+      setCodexSettingsPending(false);
+      const errorKey = response.error === 'Codex runtime access is inactive'
+        ? 'toast.codexSettingsRuntimeInactive'
+        : response.error === 'Codex app-server daemon is unavailable' || response.error === 'Codex bridge is unavailable'
+          ? 'toast.codexSettingsServiceUnavailable'
+          : response.error === 'Codex settings update failed' || response.error === 'Codex settings update returned no acknowledgement'
+            ? 'toast.codexSettingsUpdateFailed'
+            : null;
+      addToast(errorKey ? t(errorKey) : response.error, 'error');
+    };
+    window.addEventListener('codex-interaction-response', handleSettingsResponse);
+    return () => window.removeEventListener('codex-interaction-response', handleSettingsResponse);
+  }, [currentProvider, codexPermissionMode, codexApprovalPreset, codexCollaborationMode, codexSandboxSelection, addToast, t]);
+
+  // The permission mode is app-level state that survives a plugin reinstall,
+  // while the access scope lives in webview localStorage, which does not. When
+  // the scope was never claimed explicitly (`source === 'default'`, i.e. a wiped
+  // or pre-scope snapshot) it must track the authoritative mode instead of
+  // sitting on the safe default: otherwise the selector reads Full Auto while
+  // the app-server still runs workspace-write and denies writes outside the
+  // project. An explicit 'user'/'native'/'migrated' choice is never overridden.
+  useEffect(() => {
+    if (window.__ccguiPageState || currentProvider !== 'codex' || codexSandboxSource !== 'default') {
+      return;
+    }
+    const derived = deriveCodexAccessScopeFromMode(codexPermissionMode);
+    if (!derived) {
+      return;
+    }
+    if (derived.approvalPreset === codexApprovalPreset
+      && derived.sandboxSelection === codexSandboxSelection) {
+      return;
+    }
+    setCodexApprovalPreset(derived.approvalPreset);
+    setCodexSandboxSelection(derived.sandboxSelection);
+    submitCodexSettings({ collaborationMode: codexCollaborationMode,
+      approvalPreset: derived.approvalPreset, sandboxSelection: derived.sandboxSelection,
+      sandboxSource: codexSandboxSource, permissionMode: codexPermissionMode });
+  }, [currentProvider, codexApprovalPreset, codexPermissionMode, codexSandboxSelection, codexSandboxSource, codexCollaborationMode, submitCodexSettings]);
+
   const {
     selectedGrokModel, setSelectedGrokModel,
     grokPermissionMode, setGrokPermissionMode,
@@ -83,6 +296,10 @@ export function useModelProviderState({ addToast, t }: UseModelProviderStateOpti
     selectedMiniMaxModel, setSelectedMiniMaxModel,
     miniMaxPermissionMode, setMiniMaxPermissionMode,
   } = miniMax;
+  const {
+    selectedZcodeModel, setSelectedZcodeModel,
+    zcodePermissionMode, setZcodePermissionMode,
+  } = zcode;
   const {
     selectedOpenCodeModel, setSelectedOpenCodeModel,
     openCodePermissionMode, setOpenCodePermissionMode,
@@ -100,11 +317,24 @@ export function useModelProviderState({ addToast, t }: UseModelProviderStateOpti
     dshPermissionMode, setDshPermissionMode,
     dshPreset, setDshPreset,
   } = dsh;
-  const {
-    selectedZcodeModel, setSelectedZcodeModel,
-    zcodePermissionMode, setZcodePermissionMode,
-  } = zcode;
 
+  const cliSlots = useMemo(() => ({
+    grok: [setSelectedGrokModel, setGrokPermissionMode],
+    kimi: [setSelectedKimiModel, setKimiPermissionMode],
+    minimax: [setSelectedMiniMaxModel, setMiniMaxPermissionMode],
+    zcode: [setSelectedZcodeModel, setZcodePermissionMode],
+    opencode: [setSelectedOpenCodeModel, setOpenCodePermissionMode],
+    pi: [setSelectedPiModel, setPiPermissionMode],
+    omp: [setSelectedOmpModel, setOmpPermissionMode],
+    dsh: [setSelectedDshModel, setDshPermissionMode],
+    gemini: [setSelectedGeminiModel, setGeminiPermissionMode],
+  } satisfies Parameters<typeof useCliSnapshot>[0]), [setSelectedGrokModel, setGrokPermissionMode, setSelectedKimiModel,
+    setKimiPermissionMode, setSelectedMiniMaxModel, setMiniMaxPermissionMode, setSelectedZcodeModel,
+    setZcodePermissionMode, setSelectedOpenCodeModel, setOpenCodePermissionMode, setSelectedPiModel, setPiPermissionMode,
+    setSelectedOmpModel, setOmpPermissionMode, setSelectedDshModel, setDshPermissionMode]);
+  useCliSnapshot(cliSlots, setDshPreset);
+
+  // ── Persistence: load on mount + save on change ──
   useModelStatePersistence({
     setCurrentProvider,
     setSelectedClaudeModel,
@@ -114,24 +344,32 @@ export function useModelProviderState({ addToast, t }: UseModelProviderStateOpti
     setSelectedGrokModel,
     setSelectedKimiModel,
     setSelectedMiniMaxModel,
+    setSelectedZcodeModel,
     setSelectedOpenCodeModel,
     setSelectedPiModel,
     setSelectedOmpModel,
     setSelectedDshModel,
-    setSelectedZcodeModel,
+    setSelectedGeminiModel,
     setGrokPermissionMode,
     setKimiPermissionMode,
     setMiniMaxPermissionMode,
+    setZcodePermissionMode,
     setOpenCodePermissionMode,
     setPiPermissionMode,
     setOmpPermissionMode,
     setDshPermissionMode,
-    setZcodePermissionMode,
-    setDshPreset,
+    setGeminiPermissionMode,
     setPermissionMode,
     setLongContextEnabled,
     setReasoningEffort,
+    setClaudeUltracode,
+    setGeminiSandbox,
     setCodexFastMode,
+    setDshPreset,
+    setCodexCollaborationMode,
+    setCodexApprovalPreset,
+    setCodexSandboxSelection,
+    setCodexSandboxSource,
     currentProvider,
     selectedClaudeModel,
     selectedCodexModel,
@@ -140,173 +378,217 @@ export function useModelProviderState({ addToast, t }: UseModelProviderStateOpti
     selectedGrokModel,
     selectedKimiModel,
     selectedMiniMaxModel,
+    selectedZcodeModel,
     selectedOpenCodeModel,
     selectedPiModel,
     selectedOmpModel,
     selectedDshModel,
-    selectedZcodeModel,
+    selectedGeminiModel,
     grokPermissionMode,
     kimiPermissionMode,
     miniMaxPermissionMode,
+    zcodePermissionMode,
     openCodePermissionMode,
     piPermissionMode,
     ompPermissionMode,
     dshPermissionMode,
-    zcodePermissionMode,
-    dshPreset,
+    geminiPermissionMode,
     longContextEnabled,
     reasoningEffort,
+    claudeUltracode,
+    geminiSandbox,
     codexFastMode,
+    dshPreset,
+    codexCollaborationMode,
+    codexApprovalPreset,
+    codexSandboxSelection,
+    codexSandboxSource,
   });
 
-  const selectedModel = currentProvider === 'codex'
-    ? selectedCodexModel
-    : currentProvider === 'grok'
-      ? selectedGrokModel
-      : currentProvider === 'kimi'
-        ? selectedKimiModel
-        : currentProvider === 'minimax'
-          ? selectedMiniMaxModel
-          : currentProvider === 'opencode'
-            ? selectedOpenCodeModel
-            : currentProvider === 'pi'
-              ? selectedPiModel
-            : currentProvider === 'omp'
-              ? selectedOmpModel
-              : currentProvider === 'dsh'
-                ? selectedDshModel
-                : currentProvider === 'zcode'
-                  ? selectedZcodeModel
-                  : selectedClaudeModel;
-
+  // ── Computed values ──
+  const selectedModel = selectedModelForProvider(currentProvider, {
+    claude: selectedClaudeModel,
+    codex: selectedCodexModel,
+    grok: selectedGrokModel,
+    kimi: selectedKimiModel,
+    minimax: selectedMiniMaxModel,
+    zcode: selectedZcodeModel,
+    opencode: selectedOpenCodeModel,
+    pi: selectedPiModel,
+    omp: selectedOmpModel,
+    dsh: selectedDshModel,
+    gemini: selectedGeminiModel,
+  });
   const currentSdkInstalled = useMemo(
     () => isSdkInstalled(currentProvider),
     [isSdkInstalled, currentProvider],
   );
-
-  // Codex native auto review config is available in the verified @openai/codex-sdk 0.146.0 floor.
-  // Unknown (`undefined`, backend has not reported yet) is treated conservatively as
-  // unavailable so an 'auto' send cannot race the dependency-status response.
-  const codexSdkMeetsMinimum = usage.sdkStatus?.['codex-sdk']?.meetsMinimumVersion;
-  const codexNativeAutoReviewAvailable = codexSdkMeetsMinimum === true;
-
-  // A saved auto mode can outlive the SDK that supports it. Reset it before a
-  // send can race the dependency-status response; otherwise the selected mode
-  // would be sent to an SDK that cannot implement the native reviewer.
-  useEffect(() => {
-    if (codexSdkMeetsMinimum !== false || codexPermissionMode !== 'auto') {
-      return;
-    }
-    setCodexPermissionMode('default');
-    if (currentProvider === 'codex' && permissionMode === 'auto') {
-      setPermissionMode('default');
-      sendBridgeEvent('set_mode', 'default');
-    }
-  }, [codexPermissionMode, codexSdkMeetsMinimum, currentProvider, permissionMode, setCodexPermissionMode, setPermissionMode]);
-
+  const currentSdkStatusError = useMemo(
+    () => usage.sdkStatusError !== null && !isSdkStatusKnown(currentProvider)
+      ? usage.sdkStatusError
+      : null,
+    [currentProvider, isSdkStatusKnown, usage.sdkStatusError],
+  );
+  // Whether the installed Claude SDK meets the minimum version required for
+  // the selected feature tier. `undefined` means the backend has not reported it;
+  // callers must only act on an explicit `false` to avoid false positives.
+  // Codex no longer gates features on a TypeScript SDK version: its runtime is
+  // the CLI itself and capability decisions come from the native runtime.
+  const claudeSdkMeetsMinimum = sdkStatus?.['claude-sdk']?.meetsMinimumVersion;
   const handleModeSelect = useCallback((mode: PermissionMode) => {
+    const normalizedMode: PermissionMode = mode === 'sandbox' && currentProvider !== 'gemini'
+      ? 'default'
+      : mode;
     if (currentProvider === 'codex') {
-      const codexMode: PermissionMode = mode === 'plan'
-        || (mode === 'auto' && codexSdkMeetsMinimum === false)
-        ? 'default'
-        : mode;
-      setPermissionMode(codexMode);
-      setCodexPermissionMode(codexMode);
-      sendBridgeEvent('set_mode', codexMode);
+      // Codex exposes plan as a native collaboration mode while approval
+      // policy remains an independent setting carried by the next turn.
+      const collaborationMode: CodexCollaborationMode = normalizedMode === 'plan' ? 'plan' : 'default';
+      const approvalPreset: CodexApprovalPreset = normalizedMode === 'plan'
+          || (normalizedMode === 'default' && codexCollaborationMode === 'plan') ? codexApprovalPreset : normalizedMode === 'auto'
+        ? 'auto'
+        : normalizedMode === 'bypassPermissions' ? 'full-access' : 'request';
+      let sandboxSelection = codexSandboxSelection;
+      let sandboxSource = codexSandboxSource;
+      if (normalizedMode === 'bypassPermissions') {
+        sandboxSelection = 'danger-full-access';
+        sandboxSource = 'user';
+      } else if (codexSandboxSelection === 'danger-full-access' && codexSandboxSource !== 'native'
+        && !(normalizedMode === 'acceptEdits' && codexPermissionMode === 'acceptEdits')) {
+        // Auto review rejects a full-access sandbox, and default/plan no longer
+        // carry bypass semantics — leaving the bypass-installed full-access in
+        // place would silently run without a sandbox while the mode selector
+        // shows a safer mode. Restrict writes to the workspace; a user who truly
+        // wants full access can re-select it in Settings afterwards. A 'native'
+        // selection comes from the user's own Codex config and stays untouched.
+        sandboxSelection = 'workspace-write';
+        sandboxSource = 'user';
+      }
+      if (!window.__ccguiPageState) {
+        setPermissionMode(normalizedMode);
+        setCodexPermissionMode(normalizedMode);
+        setCodexCollaborationMode(collaborationMode);
+        setCodexApprovalPreset(approvalPreset);
+        setCodexSandboxSelection(sandboxSelection);
+        setCodexSandboxSource(sandboxSource);
+      }
+      submitCodexSettings({
+        collaborationMode,
+        approvalPreset,
+        sandboxSelection,
+        sandboxSource,
+        permissionMode: normalizedMode,
+      });
+      if (!window.__ccguiPageState) sendBridgeEvent('set_mode', normalizedMode);
       return;
     }
     if (isCliOnlyProvider(currentProvider)) {
-      const cliMode = normalizeCliPermissionMode(mode, currentProvider);
-      setPermissionMode(cliMode);
-      if (currentProvider === 'grok') setGrokPermissionMode(cliMode);
-      if (currentProvider === 'kimi') setKimiPermissionMode(cliMode);
-      if (currentProvider === 'minimax') setMiniMaxPermissionMode(cliMode);
-      if (currentProvider === 'opencode') setOpenCodePermissionMode(cliMode);
-      if (currentProvider === 'pi') setPiPermissionMode(cliMode);
-      if (currentProvider === 'dsh') setDshPermissionMode(cliMode);
-      if (currentProvider === 'zcode') setZcodePermissionMode(cliMode);
-      if (currentProvider === 'omp') {
-        setOmpPermissionMode(cliMode);
-        // The omp mode selector is a shortcut over the model value: role modes
-        // set the model to the role id, 'default' selects the CLI default.
-        const ompModel = cliMode === 'default' ? 'auto' : cliMode;
-        setSelectedOmpModel(ompModel);
-        sendBridgeEvent('set_model', ompModel);
-        // The backend's VALID_PERMISSION_MODES is a static whitelist — dynamic
-        // roles (e.g. 'designer') would be rejected there; set_model carries them.
-        if (isValidPermissionMode(cliMode)) {
-          sendBridgeEvent('set_mode', cliMode);
-        }
+      if (window.__ccguiPageState && currentProvider !== 'omp') {
+        const slots: Parameters<typeof useCliSnapshot>[0] = cliSlots;
+        void changeCliOption('set_mode', normalizedMode, () => {
+          setPermissionMode(normalizedMode);
+          slots[currentProvider]?.[1](normalizedMode);
+        }, () => addToast(t('chat.modeLocked'), 'warning'));
         return;
       }
-      sendBridgeEvent('set_mode', cliMode);
+      applyCliModeSelect(currentProvider, normalizedMode, {
+        setPermissionMode,
+        setGrokPermissionMode,
+        setKimiPermissionMode,
+        setMiniMaxPermissionMode,
+        setZcodePermissionMode,
+        setOpenCodePermissionMode,
+        setPiPermissionMode,
+        setOmpPermissionMode,
+        setDshPermissionMode,
+        setGeminiPermissionMode,
+        setSelectedOmpModel,
+      });
       return;
     }
-    setPermissionMode(mode);
-    setClaudePermissionMode(mode);
-    sendBridgeEvent('set_mode', mode);
+    if (window.__ccguiPageState) {
+      const generation = window.__ccguiBinding;
+      void window.__ccguiRequest?.('set_mode:' + normalizedMode).then(accepted => {
+        if (generation !== window.__ccguiBinding) return;
+        if (!accepted) return addToast(t('chat.modeLocked'), 'warning');
+        setPermissionMode(normalizedMode);
+        setClaudePermissionMode(normalizedMode);
+      });
+      return;
+    }
+    setPermissionMode(normalizedMode);
+    setClaudePermissionMode(normalizedMode);
+    sendBridgeEvent('set_mode', normalizedMode);
   }, [
+    addToast, t, cliSlots,
     currentProvider,
-    codexSdkMeetsMinimum,
+    codexCollaborationMode,
+    codexApprovalPreset,
+    codexPermissionMode,
+    codexSandboxSelection,
+    codexSandboxSource,
+    submitCodexSettings,
     setCodexPermissionMode,
+    setCodexCollaborationMode,
+    setCodexApprovalPreset,
+    setCodexSandboxSelection,
+    setCodexSandboxSource,
     setClaudePermissionMode,
     setGrokPermissionMode,
     setKimiPermissionMode,
     setMiniMaxPermissionMode,
+    setZcodePermissionMode,
     setOpenCodePermissionMode,
     setPiPermissionMode,
     setOmpPermissionMode,
     setSelectedOmpModel,
     setDshPermissionMode,
-    setZcodePermissionMode,
+    setGeminiPermissionMode,
   ]);
 
+  /**
+   * Settings → Permissions sandbox change. The chat state is the value every
+   * turn sends, so it must be written here too; marking the scope 'user' stops
+   * the boot reconciliation from re-deriving it from the permission mode.
+   */
+  const handleCodexSandboxSelectionChange = useCallback((mode: CodexSandboxSelection) => {
+    setCodexSandboxSelection(mode);
+    setCodexSandboxSource('user');
+    submitCodexSettings({
+      collaborationMode: codexCollaborationMode,
+      approvalPreset: codexApprovalPreset,
+      sandboxSelection: mode,
+      sandboxSource: 'user',
+      permissionMode: codexPermissionMode,
+    });
+  }, [codexCollaborationMode, codexApprovalPreset, codexPermissionMode, submitCodexSettings, setCodexSandboxSelection, setCodexSandboxSource]);
+
   const handleModelSelect = useCallback((modelId: string) => {
-    if (currentProvider === 'claude') {
-      const strippedModelId = strip1MContextSuffix(modelId);
-      const normalizedModelId = normalizeClaudeModelId(strippedModelId);
-      setSelectedClaudeModel(normalizedModelId);
-      sendBridgeEvent('set_model', apply1MContextSuffix(normalizedModelId, longContextEnabled));
-    } else if (currentProvider === 'codex') {
-      setSelectedCodexModel(modelId);
-      sendBridgeEvent('set_model', modelId);
-    } else if (currentProvider === 'grok') {
-      setSelectedGrokModel(modelId);
-      sendBridgeEvent('set_model', modelId);
-    } else if (currentProvider === 'kimi') {
-      setSelectedKimiModel(modelId);
-      sendBridgeEvent('set_model', modelId);
-    } else if (currentProvider === 'minimax') {
-      setSelectedMiniMaxModel(modelId);
-      sendBridgeEvent('set_model', modelId);
-    } else if (currentProvider === 'opencode') {
-      setSelectedOpenCodeModel(modelId);
-      sendBridgeEvent('set_model', modelId);
-    } else if (currentProvider === 'pi') {
-      setSelectedPiModel(modelId);
-      sendBridgeEvent('set_model', modelId);
-    } else if (currentProvider === 'omp') {
-      setSelectedOmpModel(modelId);
-      sendBridgeEvent('set_model', modelId);
-      // Mode⇔model unification: role models select the same-named mode,
-      // anything else ('auto' or catalog models) selects 'default'.
-      const ompMode = ompModeForModelId(modelId, ompRoles);
-      setOmpPermissionMode(ompMode);
-      setPermissionMode(ompMode);
-      // Dynamic roles are not in the backend's static mode whitelist — set_model
-      // above already carries the role; skip set_mode for them.
-      if (isValidPermissionMode(ompMode)) {
-        sendBridgeEvent('set_mode', ompMode);
-      }
-    } else if (currentProvider === 'dsh') {
-      setSelectedDshModel(modelId);
-      sendBridgeEvent('set_model', modelId);
-    } else if (currentProvider === 'zcode') {
-      setSelectedZcodeModel(modelId);
-      sendBridgeEvent('set_model', modelId);
+    if (window.__ccguiPageState && currentProvider === 'codex') {
+      void changeCliOption('set_model', modelId, () => setSelectedCodexModel(modelId), codexSaveFailed);
+      return;
     }
+    if (currentProvider === 'gemini') {
+      setSelectedGeminiModel(modelId);
+      sendBridgeEvent('set_model', modelId);
+      return;
+    }
+    applyModelSelect(currentProvider, modelId, longContextEnabled, ompRoles, {
+      setSelectedClaudeModel,
+      setSelectedCodexModel,
+      setSelectedGrokModel,
+      setSelectedKimiModel,
+      setSelectedMiniMaxModel,
+      setSelectedZcodeModel,
+      setSelectedOpenCodeModel,
+      setSelectedPiModel,
+      setSelectedOmpModel,
+      setSelectedDshModel,
+      setOmpPermissionMode,
+      setPermissionMode,
+    });
   }, [
     currentProvider,
+    codexSaveFailed,
     longContextEnabled,
     ompRoles,
     setSelectedClaudeModel,
@@ -314,84 +596,84 @@ export function useModelProviderState({ addToast, t }: UseModelProviderStateOpti
     setSelectedGrokModel,
     setSelectedKimiModel,
     setSelectedMiniMaxModel,
+    setSelectedZcodeModel,
     setSelectedOpenCodeModel,
     setSelectedPiModel,
     setSelectedOmpModel,
     setOmpPermissionMode,
     setSelectedDshModel,
-    setSelectedZcodeModel,
+    setSelectedGeminiModel,
   ]);
 
   const handleProviderSelect = useCallback((providerId: string) => {
+    pendingCodexSettingsRequest.current = null;
     setCurrentProvider(providerId);
+    // VS Code supplies the new binding's selections. Echoing the previous
+    // render's placeholder model here would overwrite the restored choice.
+    if (window.__ccguiPageState && providerId === 'codex') return;
     sendBridgeEvent('set_provider', providerId);
 
-    let modeToSet: PermissionMode = claudePermissionMode;
-    if (providerId === 'codex') {
-      // Check for 'auto' BEFORE normalizeCliPermissionMode, which coerces
-      // 'auto' → 'default' for every CLI provider — after normalization the
-      // SDK-floor check would be dead code and a saved 'auto' would be
-      // silently demoted on every provider switch.
-      modeToSet = codexPermissionMode === 'auto'
-        ? (codexSdkMeetsMinimum === false ? 'default' : 'auto')
-        : normalizeCliPermissionMode(codexPermissionMode, providerId);
-    } else if (providerId === 'grok') {
-      modeToSet = normalizeCliPermissionMode(grokPermissionMode, providerId);
-    } else if (providerId === 'kimi') {
-      modeToSet = normalizeCliPermissionMode(kimiPermissionMode, providerId);
-    } else if (providerId === 'minimax') {
-      modeToSet = normalizeCliPermissionMode(miniMaxPermissionMode, providerId);
-    } else if (providerId === 'opencode') {
-      modeToSet = normalizeCliPermissionMode(openCodePermissionMode, providerId);
-    } else if (providerId === 'pi') {
-      modeToSet = normalizeCliPermissionMode(piPermissionMode, providerId);
-    } else if (providerId === 'omp') {
-      modeToSet = normalizeCliPermissionMode(ompPermissionMode, providerId);
-    } else if (providerId === 'dsh') {
-      modeToSet = normalizeCliPermissionMode(dshPermissionMode, providerId);
-    } else if (providerId === 'zcode') {
-      modeToSet = normalizeCliPermissionMode(zcodePermissionMode, providerId);
-    }
+    const modeToSet = resolveProviderPermissionMode(providerId, {
+      claude: claudePermissionMode,
+      codex: codexPermissionMode,
+      grok: grokPermissionMode,
+      kimi: kimiPermissionMode,
+      minimax: miniMaxPermissionMode,
+      zcode: zcodePermissionMode,
+      opencode: openCodePermissionMode,
+      pi: piPermissionMode,
+      omp: ompPermissionMode,
+      dsh: dshPermissionMode,
+      gemini: geminiPermissionMode,
+    });
     setPermissionMode(modeToSet);
-    // Dynamic omp roles are not in the backend's static mode whitelist — the
+    // Dynamic omp roles are not in Java's static mode whitelist — the
     // set_model event below carries the role; skip set_mode for them.
-    if (providerId !== 'omp' || isValidPermissionMode(modeToSet)) {
+    if (!(window.__ccguiPageState && isCliOnlyProvider(providerId)) && (providerId !== 'omp' || isValidPermissionMode(modeToSet))) {
       sendBridgeEvent('set_mode', modeToSet);
     }
 
-    let newModel = apply1MContextSuffix(selectedClaudeModel, longContextEnabled);
-    if (providerId === 'codex') newModel = selectedCodexModel;
-    else if (providerId === 'grok') newModel = selectedGrokModel;
-    else if (providerId === 'kimi') newModel = selectedKimiModel;
-    else if (providerId === 'minimax') newModel = selectedMiniMaxModel;
-    else if (providerId === 'opencode') newModel = selectedOpenCodeModel;
-    else if (providerId === 'pi') newModel = selectedPiModel;
-    else if (providerId === 'omp') newModel = selectedOmpModel;
-    else if (providerId === 'dsh') newModel = selectedDshModel;
-    else if (providerId === 'zcode') newModel = selectedZcodeModel;
+    const newModel = resolveProviderModel(providerId, {
+      claude: selectedClaudeModel,
+      codex: selectedCodexModel,
+      grok: selectedGrokModel,
+      kimi: selectedKimiModel,
+      minimax: selectedMiniMaxModel,
+      zcode: selectedZcodeModel,
+      opencode: selectedOpenCodeModel,
+      pi: selectedPiModel,
+      omp: selectedOmpModel,
+      dsh: selectedDshModel,
+      gemini: selectedGeminiModel,
+    }, longContextEnabled);
     sendBridgeEvent('set_model', newModel);
+    if (providerId === 'gemini' && !window.__ccguiPageState) {
+      sendBridgeEvent('set_gemini_sandbox', String(geminiSandbox));
+    }
   }, [
     claudePermissionMode,
     codexPermissionMode,
-    codexSdkMeetsMinimum,
     grokPermissionMode,
     kimiPermissionMode,
     miniMaxPermissionMode,
+    zcodePermissionMode,
     openCodePermissionMode,
     piPermissionMode,
     ompPermissionMode,
     dshPermissionMode,
-    zcodePermissionMode,
+    geminiPermissionMode,
+    geminiSandbox,
     selectedCodexModel,
     selectedClaudeModel,
     selectedGrokModel,
     selectedKimiModel,
     selectedMiniMaxModel,
+    selectedZcodeModel,
     selectedOpenCodeModel,
     selectedPiModel,
     selectedOmpModel,
     selectedDshModel,
-    selectedZcodeModel,
+    selectedGeminiModel,
     longContextEnabled,
   ]);
 
@@ -402,12 +684,19 @@ export function useModelProviderState({ addToast, t }: UseModelProviderStateOpti
     }
   }, [currentProvider, selectedClaudeModel, setLongContextEnabled]);
 
-  // The preset rides each dsh send payload (state + persistence live here);
-  // no separate bridge event — the daemon applies it per turn via --patch.
   const handleDshPresetChange = useCallback((preset: string) => {
     if (!isValidDshPreset(preset)) return;
+    if (window.__ccguiPageState) {
+      if (currentProvider === 'dsh') {
+        void changeCliOption('set_dsh_preset', preset, () => setDshPreset(preset), cliOptionFailure);
+      }
+      return;
+    }
     setDshPreset(preset);
-  }, [setDshPreset]);
+    if (currentProvider === 'dsh') {
+      sendBridgeEvent('set_dsh_preset', preset);
+    }
+  }, [currentProvider, setDshPreset, cliOptionFailure]);
 
   const handleToggleThinking = useCallback((enabled: boolean) => {
     const config = settings.activeProviderConfig;
@@ -416,35 +705,15 @@ export function useModelProviderState({ addToast, t }: UseModelProviderStateOpti
     setClaudeSettingsAlwaysThinkingEnabled(enabled);
 
     if (!config || isSpecialProvider) {
-      settings.setActiveProviderConfig(prev => prev ? {
-        ...prev,
-        settingsConfig: {
-          ...prev.settingsConfig,
-          alwaysThinkingEnabled: enabled,
-        },
-      } : prev);
+      settings.setActiveProviderConfig(prev => withAlwaysThinkingEnabled(prev, enabled));
       sendBridgeEvent('set_thinking_enabled', JSON.stringify({ enabled }));
       addToast(enabled ? t('toast.thinkingEnabled') : t('toast.thinkingDisabled'), 'success');
       return;
     }
 
-    settings.setActiveProviderConfig(prev => prev ? {
-      ...prev,
-      settingsConfig: {
-        ...prev.settingsConfig,
-        alwaysThinkingEnabled: enabled,
-      },
-    } : null);
+    settings.setActiveProviderConfig(prev => withAlwaysThinkingEnabled(prev, enabled));
 
-    sendBridgeEvent('update_provider', JSON.stringify({
-      id: config.id,
-      updates: {
-        settingsConfig: {
-          ...(config.settingsConfig || {}),
-          alwaysThinkingEnabled: enabled,
-        },
-      },
-    }));
+    sendBridgeEvent('update_provider', buildThinkingUpdatePayload(config, enabled));
     addToast(enabled ? t('toast.thinkingEnabled') : t('toast.thinkingDisabled'), 'success');
   }, [settings, setClaudeSettingsAlwaysThinkingEnabled, addToast, t]);
 
@@ -454,20 +723,35 @@ export function useModelProviderState({ addToast, t }: UseModelProviderStateOpti
     ...grok,
     ...kimi,
     ...miniMax,
+    ...zcode,
     ...openCode,
     ...pi,
     ...omp,
     ...dsh,
-    ...zcode,
     ...usage,
     ...settings,
+    sdkStatus,
+    sdkStatusError: currentSdkStatusError,
     currentProvider, setCurrentProvider,
+    selectedGeminiModel, setSelectedGeminiModel, setGeminiPermissionMode,
+    geminiSandbox, setGeminiSandbox, handleGeminiSandboxChange,
     permissionMode, setPermissionMode,
+    codexCollaborationMode, setCodexCollaborationMode,
+    codexApprovalPreset, setCodexApprovalPreset,
+    codexSandboxSelection, setCodexSandboxSelection,
+    codexSandboxSource, setCodexSandboxSource,
+    codexEffectiveSettings,
+    codexEffectiveSandbox: effectiveCodexSandboxFromSettings(codexEffectiveSettings),
+    codexSettingsPending: window.__ccguiPageState ? access.pending : codexSettingsPending,
     selectedModel,
     currentSdkInstalled,
-    codexNativeAutoReviewAvailable,
+    claudeSdkMeetsMinimum,
+    // The Codex runtime is the CLI itself; native auto capability is decided
+    // by native constraints at send time, not by a TypeScript SDK version.
+    codexNativeAutoReviewAvailable: true,
     currentProviderRef,
     handleModeSelect,
+    handleCodexSandboxSelectionChange,
     handleModelSelect,
     handleProviderSelect,
     handleDshPresetChange,

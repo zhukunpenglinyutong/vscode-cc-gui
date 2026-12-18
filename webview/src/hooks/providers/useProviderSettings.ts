@@ -1,8 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { TFunction } from 'i18next';
 import { sendBridgeEvent } from '../../utils/bridge';
-import { writeClaudeModelMapping } from '../../utils/claudeModelMapping';
-import { setAutoOpenFileGateEnabled } from '../../utils/autoOpenFileGate';
+import { parseClaudeModelMappingEnv, writeClaudeModelMapping } from '../../utils/claudeModelMapping';
 import type { ProviderConfig } from '../../types/provider';
 import type { SelectedAgent } from '../../components/ChatInputBox/types';
 
@@ -31,19 +30,16 @@ export function useProviderSettings({ addToast, t }: UseProviderSettingsOptions)
       writeClaudeModelMapping({});
       return;
     }
-    const env = provider.settingsConfig.env as Record<string, unknown>;
-    const get = (key: string): string => (typeof env[key] === 'string' ? (env[key] as string) : '');
-    const mapping = {
-      main: get('ANTHROPIC_MODEL'),
-      haiku: get('ANTHROPIC_DEFAULT_HAIKU_MODEL'),
-      sonnet: get('ANTHROPIC_DEFAULT_SONNET_MODEL'),
-      opus: get('ANTHROPIC_DEFAULT_OPUS_MODEL'),
-    };
-    writeClaudeModelMapping(mapping);
+    writeClaudeModelMapping(parseClaudeModelMappingEnv(provider.settingsConfig.env));
   }, []);
 
   // Load previously-selected agent on mount, retrying until JCEF bridge is ready.
   useEffect(() => {
+    if (window.__ccguiPageState) {
+      const clear = () => setSelectedAgent(null);
+      window.addEventListener('ccgui-binding', clear);
+      return () => window.removeEventListener('ccgui-binding', clear);
+    }
     let retryCount = 0;
     const MAX_RETRIES = 10;
     let timeoutId: number | undefined;
@@ -67,6 +63,7 @@ export function useProviderSettings({ addToast, t }: UseProviderSettingsOptions)
 
   const handleAgentSelect = useCallback((agent: SelectedAgent | null) => {
     setSelectedAgent(agent);
+    if (window.__ccguiPageState) return;
     if (agent) {
       sendBridgeEvent('set_selected_agent', JSON.stringify({
         id: agent.id,
@@ -93,14 +90,7 @@ export function useProviderSettings({ addToast, t }: UseProviderSettingsOptions)
   }, []);
 
   const handleAutoOpenFileEnabledChange = useCallback((enabled: boolean) => {
-    // Update the bridge callback gate immediately so late add_selection_info
-    // messages cannot re-select a file while the settings round-trip is in flight.
-    setAutoOpenFileGateEnabled(enabled);
     setAutoOpenFileEnabled(enabled);
-    if (!enabled) {
-      // Optimistically clear ContextBar chip; echo path also clears as backup.
-      window.clearSelectionInfo?.();
-    }
     sendBridgeEvent('set_auto_open_file_enabled', JSON.stringify({ autoOpenFileEnabled: enabled }));
     addToast(
       enabled ? t('settings.basic.autoOpenFile.enabled') : t('settings.basic.autoOpenFile.disabled'),

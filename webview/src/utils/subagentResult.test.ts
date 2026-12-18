@@ -2,13 +2,66 @@ import { describe, expect, it } from 'vitest';
 import type { ToolResultBlock } from '../types';
 import {
   extractResultText,
+  extractAgentResultText,
   hasSubagentTranscript,
   isAsyncAgentInput,
   isSpawnAgentArgumentFailureNoise,
   parseAgentToolMeta,
+  parseInvokeSubagentChildren,
   parseSpawnAgentMeta,
   readToolUseStatus,
 } from './subagentResult';
+
+describe('extractAgentResultText', () => {
+  it('keeps launch identity out of the final-report area', () => {
+    expect(extractAgentResultText({ type: 'tool_result', tool_use_id: 'launch',
+      content: '{"task_name":"/root/review_ui"}' }, 'spawn_agent')).toBeUndefined();
+  });
+
+  it('preserves structured reports and launch failures that include task metadata', () => {
+    for (const content of ['{"task_name":"/root/review_ui","summary":"Review finished"}',
+      '{"task_name":"/root/review_ui","error":"Launch failed"}']) {
+      expect(extractAgentResultText({ type: 'tool_result', tool_use_id: 'launch', content }, 'spawn_agent')).toBe(content);
+    }
+  });
+
+  it('drops the invoke_subagent launch ack and keeps other result text', () => {
+    expect(extractAgentResultText({
+      type: 'tool_result',
+      tool_use_id: 'call-1',
+      content: 'Created the following subagents:\n  "conversationId": "019fa70f-0653-73e2-a613-1fb0a9e83a2b"',
+    }, 'invoke_subagent')).toBeUndefined();
+    expect(extractAgentResultText({
+      type: 'tool_result',
+      tool_use_id: 'call-2',
+      content: 'Created the following subagent:\n{\n  "conversationId": "e991ad7d-c577-44cc-887a-ba4748005903"\n}',
+    }, 'invoke_subagent')).toBeUndefined();
+    expect(extractAgentResultText({
+      type: 'tool_result',
+      tool_use_id: 'call-empty',
+      content: '',
+    }, 'invoke_subagent')).toBeUndefined();
+    expect(extractAgentResultText({
+      type: 'tool_result',
+      tool_use_id: 'call-1',
+      content: 'TOOL_ERROR: launch failed',
+    }, 'invoke_subagent')).toBe('TOOL_ERROR: launch failed');
+  });
+});
+
+describe('parseInvokeSubagentChildren', () => {
+  it('normalizes array and flat forms and falls back to flat fields when Subagents is an empty array', () => {
+    expect(parseInvokeSubagentChildren({
+      Subagents: [{ Role: 'Reviewer', Prompt: 'Check diff' }],
+    })).toEqual([{ label: 'Reviewer', prompt: 'Check diff' }]);
+    expect(parseInvokeSubagentChildren({
+      Subagents: [],
+      Role: 'Spec Reviewer',
+      TypeName: 'research',
+      Prompt: 'Audit spec',
+    })).toEqual([{ label: 'Spec Reviewer', prompt: 'Audit spec' }]);
+  });
+});
 
 describe('isAsyncAgentInput', () => {
   it('returns true for run_in_background: true (snake_case)', () => {
@@ -93,6 +146,13 @@ describe('readToolUseStatus', () => {
 });
 
 describe('parseSpawnAgentMeta', () => {
+  it.each(['max', 'ultra'])('retains native %s child model metadata from launch receipts', (effort) => {
+    expect(parseSpawnAgentMeta({ task_name: 'review' }, { type: 'tool_result',
+      content: `Agent started (gpt-6-astra ${effort})` })).toMatchObject({
+      agentPath: 'review', model: 'gpt-6-astra', reasoningEffort: effort,
+    });
+  });
+
   it('uses Codex task_name as the stable agent path', () => {
     expect(parseSpawnAgentMeta({
       task_name: 'audit_ui',
@@ -227,74 +287,5 @@ describe('parseAgentToolMeta', () => {
       toolUseResult: { totalTokens: NaN, totalDurationMs: Infinity, totalToolUseCount: '7' },
     });
     expect(parseAgentToolMeta(getter, 'tu_1')).toEqual({});
-  });
-});
-
-describe('parseSpawnAgentMeta', () => {
-  it('derives identity from the final task path segment without conflating it with an agent UUID', () => {
-    expect(parseSpawnAgentMeta({
-      task_name: 'audit_ui',
-      model: 'gpt-5.6-terra',
-      reasoning_effort: 'high',
-    })).toEqual({
-      agentPath: 'audit_ui',
-      identityLabel: 'audit_ui',
-      model: 'gpt-5.6-terra',
-      reasoningEffort: 'high',
-    });
-  });
-
-  it('prefers nickname and otherwise uses the final task path segment for display identity', () => {
-    expect(parseSpawnAgentMeta({ task_name: '/root/reviewer' })).toMatchObject({
-      agentPath: '/root/reviewer',
-      identityLabel: 'reviewer',
-    });
-    expect(parseSpawnAgentMeta({ task_name: '/root/reviewer', nickname: 'Hilbert' })).toMatchObject({
-      identityLabel: 'Hilbert',
-      nickname: 'Hilbert',
-    });
-  });
-
-  it('hides the description when it duplicates the opaque transport message', () => {
-    expect(parseSpawnAgentMeta({
-      task_name: 'reviewer',
-      message: 'opaque',
-      description: 'opaque',
-    }).description).toBeUndefined();
-    expect(parseSpawnAgentMeta({
-      task_name: 'reviewer',
-      message: 'opaque',
-      description: 'Review the bridge',
-    }).description).toBe('Review the bridge');
-  });
-});
-
-describe('isSpawnAgentArgumentFailureNoise', () => {
-  it('identifies empty historical calls with explicit argument parsing failures', () => {
-    expect(isSpawnAgentArgumentFailureNoise({}, {
-      type: 'tool_result',
-      content: 'failed to parse function arguments: EOF while parsing a value',
-    })).toBe(true);
-  });
-
-  it('keeps valid launches and unrelated runtime errors visible', () => {
-    const parseFailure = {
-      type: 'tool_result' as const,
-      content: 'failed to parse function arguments: missing field task_name',
-      is_error: true,
-    };
-    expect(isSpawnAgentArgumentFailureNoise({ task_name: 'reviewer' }, parseFailure)).toBe(false);
-    expect(isSpawnAgentArgumentFailureNoise({}, {
-      type: 'tool_result',
-      content: 'permission denied while starting agent',
-      is_error: true,
-    })).toBe(false);
-  });
-});
-
-describe('hasSubagentTranscript', () => {
-  it('distinguishes lightweight status from a loaded transcript', () => {
-    expect(hasSubagentTranscript({})).toBe(false);
-    expect(hasSubagentTranscript({ messages: [] })).toBe(true);
   });
 });

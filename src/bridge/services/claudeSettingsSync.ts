@@ -1,28 +1,36 @@
-/**
- * Helpers for syncing Claude provider config into ~/.claude/settings.json.
- * Extracted so the repair-only ("fill in the blanks") rules can be unit-tested.
- *
- * Repair-only contract (aligned with the JetBrains plugin's
- * ClaudeSettingsManager.repairMissingProviderFields):
- * - Only ADD provider-managed fields that are missing from settings.json;
- *   never overwrite a value the user already has. env keys are judged
- *   independently (a user-set env key is never touched).
- * - Top-level non-managed fields (hooks, permissions, custom) are preserved.
- * - Local settings / CLI login / disabled modes never touch settings.json.
- * - A provider with a missing or empty settingsConfig.env payload is skipped
- *   entirely: incomplete state must not touch settings.json, not even additively.
- */
+import { isRecord } from './codemossJsonStore.ts';
+import { ConfigError } from './configTransaction.ts';
+import { ProviderConflict } from './providerChanges.ts';
+
+/** A provider must not redirect the chat process, its home or its permission channel. */
+export function hasClaudeLaunchOverrides(env: Record<string, unknown>) {
+  return Object.keys(env).some(key =>
+    /^(PATH|HOME|USERPROFILE|CODEX_HOME|CLAUDE_CONFIG_DIR|CLAUDE_PERMISSION_DIR|NODE_.*|CLAUDE_CODE_PATH|LD_.*|DYLD_.*|BASH_ENV|ENV|GIT_.*|SHELL)$/i.test(key));
+}
+
+// An endpoint must never inherit another provider's credentials or authentication mode.
+const ROUTING_ENV = [
+  'ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN',
+  'ANTHROPIC_BASE_URL', 'ANTHROPIC_API_URL',
+  'CLAUDE_CODE_USE_BEDROCK', 'CCGUI_CLI_LOGIN_AUTHORIZED',
+];
+export const CLAUDE_MANAGED_ENV_KEYS = [
+  ...ROUTING_ENV,
+  'ANTHROPIC_MODEL', 'ANTHROPIC_SMALL_FAST_MODEL',
+  'ANTHROPIC_DEFAULT_HAIKU_MODEL', 'ANTHROPIC_DEFAULT_SONNET_MODEL',
+  'ANTHROPIC_DEFAULT_OPUS_MODEL', 'ANTHROPIC_DEFAULT_FABLE_MODEL',
+  'ANTHROPIC_DEFAULT_HAIKU_MODEL_NAME', 'ANTHROPIC_DEFAULT_SONNET_MODEL_NAME',
+  'ANTHROPIC_DEFAULT_OPUS_MODEL_NAME', 'ANTHROPIC_DEFAULT_FABLE_MODEL_NAME',
+  'CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC',
+] as const;
 
 /**
- * Provider-managed top-level fields — only these may be added by the repair
- * pass. Everything else in settings.json (hooks, permissions, mcpServers, …)
- * is user-owned and always preserved.
+ * Provider-managed top-level fields copied from settingsConfig. Everything else
+ * in settings.json (hooks, permissions, mcpServers, …) is user-owned.
  */
 export const CLAUDE_PROVIDER_MANAGED_FIELDS = [
-  'env',
   'model',
   'alwaysThinkingEnabled',
-  'codemossProviderId',
   'ccSwitchProviderId',
   'maxContextLengthTokens',
   'temperature',
@@ -30,96 +38,96 @@ export const CLAUDE_PROVIDER_MANAGED_FIELDS = [
   'topK',
 ] as const;
 
-export type ClaudeSettingsSyncDecision =
-  | { action: 'skip'; reason: string }
-  | { action: 'write'; nextSettings: Record<string, any> };
+const numericOptions = new Set([
+  'API_TIMEOUT_MS', 'CLAUDE_CODE_AUTO_COMPACT_WINDOW',
+  'CLAUDE_CODE_MAX_CONTEXT_TOKENS', 'CLAUDE_CODE_MAX_OUTPUT_TOKENS',
+]);
+const allowedEnv = new Set([...CLAUDE_MANAGED_ENV_KEYS, ...numericOptions, 'CLAUDE_CODE_EFFORT_LEVEL']);
 
-function isPlainObject(value: unknown): value is Record<string, any> {
-  return !!value && typeof value === 'object' && !Array.isArray(value);
+// Backup files may store CLI preferences as JSON numbers or flags. Keep
+// the original types in the backup and compare their CLI representation on detach.
+function cliValue(key: string, value: unknown) {
+  if (key === 'CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC') {
+    if (value === true || value === 1) return '1';
+    if (value === false || value === 0) return '0';
+  }
+  if (numericOptions.has(key) && typeof value === 'number' && Number.isSafeInteger(value) && value >= 0) return String(value);
+  return value;
 }
 
-/**
- * Decide whether / how to repair settings.json for the active Claude provider.
- * Returns skip when the mode is exempt (local settings / CLI login / disabled /
- * no active provider), when the provider carries no usable env payload, or when
- * there is nothing missing to fill in.
- */
-export function planClaudeSettingsSync(
-  currentSettings: Record<string, any> | null | undefined,
-  active: any | null | undefined,
-): ClaudeSettingsSyncDecision {
-  if (
-    !active ||
-    active.id === '__local_settings_json__' ||
-    active.id === '__cli_login__' ||
-    active.id === '__disabled__'
-  ) {
-    return { action: 'skip', reason: 'sync-exempt-mode' };
+type Settings = Record<string, unknown>;
+
+export type ClaudeSettingsSyncDecision =
+  | { action: 'skip'; reason: string }
+  | { action: 'write'; nextSettings: Settings; preserved?: string[] };
+
+function environment(settings: Settings): Settings {
+  if (settings.env === undefined) return {};
+  if (!isRecord(settings.env)) throw new ConfigError('Invalid Claude settings environment.');
+  return settings.env;
+}
+
+function removePrevious(
+  settings: Settings, env: Settings, local: readonly string[], previous?: Settings | null,
+): boolean {
+  if (!previous || !previous.id || previous.id !== settings.codemossProviderId || !isRecord(previous.settingsConfig)) {
+    return false;
   }
-
-  const settingsConfig = isPlainObject(active?.settingsConfig) ? active.settingsConfig : null;
-  const envPayload = settingsConfig && isPlainObject(settingsConfig.env)
-    ? (settingsConfig.env as Record<string, unknown>)
-    : null;
-  if (!envPayload || Object.keys(envPayload).length === 0) {
-    // Missing settingsConfig or empty env = incomplete state (e.g. a failed
-    // cc-switch read); must not touch settings.json, not even additively.
-    return { action: 'skip', reason: 'empty-env-payload' };
+  for (const [key, written] of Object.entries(environment(previous.settingsConfig))) {
+    if (!ROUTING_ENV.includes(key) && local.includes('env.' + key)) continue;
+    if (allowedEnv.has(key) && env[key] === cliValue(key, written)) delete env[key];
   }
-
-  const settings: Record<string, any> = isPlainObject(currentSettings)
-    ? { ...currentSettings }
-    : {};
-  let changed = false;
-
-  // 1. Fill in missing top-level provider-managed fields; never overwrite an
-  //    existing value (env is merged key-by-key below).
   for (const key of CLAUDE_PROVIDER_MANAGED_FIELDS) {
-    if (key === 'env') {
-      continue;
-    }
-    const value = settingsConfig![key];
-    if (value === null || value === undefined) {
-      continue;
-    }
-    if (key in settings) {
-      continue;
-    }
-    settings[key] = value;
-    changed = true;
+    if (!local.includes(key) && settings[key] === previous.settingsConfig[key]) delete settings[key];
   }
+  delete settings.codemossProviderId;
+  return true;
+}
 
-  // 2. env: add only the keys the user does not already have. An existing
-  //    non-object env is corrupt but user-owned — leave it untouched.
-  if (!('env' in settings)) {
-    settings.env = { ...envPayload };
-    changed = true;
-  } else if (isPlainObject(settings.env)) {
-    const env = { ...settings.env };
-    for (const [envKey, envValue] of Object.entries(envPayload)) {
-      if (envValue === null || envValue === undefined) {
-        continue;
-      }
-      if (envKey in env) {
-        continue;
-      }
-      env[envKey] = envValue;
-      changed = true;
+/** Detach only values still attributed to the previous provider. Never copy hooks or arbitrary env. */
+export function planClaudeSettingsSync(
+  currentSettings: Settings | null | undefined, active: Settings | null, previous?: Settings | null,
+  local: readonly string[] = [],
+): ClaudeSettingsSyncDecision {
+  const settings = { ...currentSettings };
+  const env = { ...environment(settings) };
+  const detached = removePrevious(settings, env, local, previous);
+  if (!active || active.id === '__local_settings_json__' || active.id === '__cli_login__' || active.id === '__disabled__') {
+    if (active?.id === '__cli_login__' && (env.ANTHROPIC_BASE_URL || env.ANTHROPIC_API_URL)) {
+      throw new ProviderConflict('Write conflict in Claude endpoint. Check settings.json before using CLI login.');
     }
-    settings.env = env;
+    if (!detached) return { action: 'skip', reason: 'sync-exempt-mode' };
+    return { action: 'write', nextSettings: { ...settings, env } };
   }
-
-  // 3. codemossProviderId is only set when missing — switching providers must
-  //    keep using the explicit switch path.
-  if (typeof active.id === 'string' && active.id) {
-    if (!('codemossProviderId' in settings) || settings.codemossProviderId === null) {
-      settings.codemossProviderId = active.id;
-      changed = true;
-    }
+  const config = isRecord(active.settingsConfig) ? active.settingsConfig : {};
+  const incoming = environment(config);
+  const hasRouting = ROUTING_ENV.some(key => {
+    const value = incoming[key];
+    return key !== 'CCGUI_CLI_LOGIN_AUTHORIZED' && typeof value === 'string' && value.trim();
+  });
+  if (!hasRouting) return { action: 'skip', reason: 'empty-env-payload' };
+  // Host-owned credentials must stay with their original endpoint. In particular
+  // an explicit API key does not suppress arbitrary CLI request headers.
+  const externalAuth = ROUTING_ENV.some(key => key in env)
+    || Object.entries(env).some(([key,value]) =>
+      /^(ANTHROPIC_CUSTOM_HEADERS|CLAUDE_CODE_OAUTH_TOKEN)$/i.test(key) && value !== '')
+    || env.CLAUDE_CODE_USE_VERTEX || env.CLAUDE_CODE_USE_FOUNDRY
+    || settings.apiKeyHelper;
+  if (externalAuth) {
+    throw new ProviderConflict('Write conflict in settings.json. Check local Claude credentials and endpoints before switching providers.');
   }
-
-  if (!changed) {
-    return { action: 'skip', reason: 'nothing-to-repair' };
+  const preserved: string[] = [];
+  for (const [key, option] of Object.entries(incoming)) {
+    if (!allowedEnv.has(key) || key === 'CCGUI_CLI_LOGIN_AUTHORIZED') continue;
+    const value = cliValue(key, option);
+    if (typeof value !== 'string') throw new ConfigError('Claude environment values must be strings.');
+    if (key in env) preserved.push('env.' + key);
+    else if (value.trim()) env[key] = value;
   }
-  return { action: 'write', nextSettings: settings };
+  for (const key of CLAUDE_PROVIDER_MANAGED_FIELDS) {
+    if (!(key in config)) continue;
+    if (key in settings) preserved.push(key);
+    else if (config[key] != null) settings[key] = config[key];
+  }
+  return { action: 'write', nextSettings: { ...settings, env, codemossProviderId: active.id }, preserved };
 }

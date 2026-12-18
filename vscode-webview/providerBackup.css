@@ -1,0 +1,17 @@
+.ccgui-backups {
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+  padding: 12px;
+  margin-bottom: 12px;
+  border: 1px solid var(--border-secondary);
+  border-radius: 6px;
+  background: var(--bg-secondary);
+}
+.ccgui-backups p { margin: 10px 0; }
+.ccgui-backups [role=alert] { color: var(--vscode-errorForeground); }
+.ccgui-backups .backup-commands { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
+.ccgui-backups button { background: var(--vscode-button-secondaryBackground); color: var(--vscode-button-secondaryForeground); border: 1px solid transparent; border-radius: 4px; padding: 5px 9px; cursor: pointer; }
+.ccgui-backups button:hover:not(:disabled) { border-color: var(--vscode-focusBorder); }
+.ccgui-backups button:disabled { cursor: default; opacity: .6; }
+.ccgui-backups .backup-rows { max-height: 40vh; overflow: auto; margin: 10px 0; }
+.ccgui-backups .backup-rows label { padding-block: 5px; display: flex; align-items: center; gap: 8px; }

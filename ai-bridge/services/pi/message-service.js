@@ -7,7 +7,15 @@
  *
  * CLI:
  *   pi --print --mode json "<text>"
- *      [--model <pattern>] [--session-id <id>] [--thinking <level>]
+ *      [--model <pattern>] [--thinking <level>] [--session <id>]
+ *
+ * Session continuity: resume the exact session the Java side captured from a
+ * previous turn via `--session <id>` (accepts an exact or partial session
+ * UUID; sessions live under ~/.pi/agent/sessions/<encoded-cwd>/). Older PI builds
+ * reject `--session-id` ('Unknown option'), while `--continue` would resume the
+ * cwd's *most recent* session — the wrong one whenever several conversations
+ * share a project. Without a session flag, each --print call creates a new
+ * session and the model loses prior context.
  *
  * Stream events (NDJSON):
  *   { "type":"session", "id":"..." }
@@ -21,18 +29,24 @@
  */
 
 import { homedir } from 'os';
-import { resolvePiCliPath, enrichPathWithBinDirs, commonCliBinDirs } from '../../utils/cli-path.js';
+import { resolvePiCliPath, buildCliSpawnEnv } from '../../utils/cli-path.js';
 import { runCliStreaming } from '../../utils/cli-spawn.js';
 import {
   beginStream,
   emitJsonStringMarker,
   emitSessionId,
   emitToolResultMessage,
+  createToolIds,
   emitToolUseMessage,
   emitUsage,
   isNonEmptySessionId,
   safePromptArg,
 } from '../../utils/marker-protocol.js';
+import {
+  buildReadPathPromptWithImages,
+  cleanupMaterializedImagePaths,
+  materializeImageAttachments,
+} from '../../utils/cli-image-input.js';
 import { reformatFileLineReferences } from '../../utils/file-line-references.js';
 
 const THINKING_LEVELS = new Set(['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']);
@@ -89,14 +103,17 @@ function extractToolResultText(result) {
   }
 }
 
-function buildPiArgs({ message, sessionId, model, reasoningEffort }) {
+export function buildPiArgs({ message, sessionId, model, reasoningEffort }) {
   const args = ['--print', '--mode', 'json'];
   const modelFlag = resolveModelFlag(model);
   if (modelFlag) {
     args.push('--model', modelFlag);
   }
+  // Resume the exact session from the previous turn so multi-turn stays in
+  // context. `--continue` would bind to the cwd's most recent session, which
+  // may belong to a different conversation; `--session` pins the id.
   if (isNonEmptySessionId(sessionId)) {
-    args.push('--session-id', sessionId.trim());
+    args.push('--session', sessionId.trim());
   }
   const thinkingFlag = resolveThinkingFlag(reasoningEffort);
   if (thinkingFlag) {
@@ -113,34 +130,46 @@ function buildPiArgs({ message, sessionId, model, reasoningEffort }) {
  * @param {string} cwd
  * @param {string} model
  * @param {string} [reasoningEffort] mapped to PI `--thinking` level
+ * @param {Array} [attachments] image attachments (fileName/mediaType/data)
  */
 export async function sendMessage(
   message,
   sessionId = '',
   cwd = '',
   model = '',
-  reasoningEffort = ''
+  reasoningEffort = '',
+  attachments = []
 ) {
   beginStream();
 
-  // pi/omp cannot parse `@path#L1` mentions; rewrite to `@path (lines N[-M])`.
-  const promptText = reformatFileLineReferences(message || '');
+  // PI headless has no dedicated multimodal flag; inject absolute paths and
+  // ask the agent to Read the images (best-effort, same as non-vision Claude path).
+  let promptText = message || '';
+  let imagePaths = [];
+  try {
+    imagePaths = await materializeImageAttachments(attachments);
+    if (imagePaths.length > 0) {
+      promptText = buildReadPathPromptWithImages(promptText, imagePaths);
+      logDebug('image attachments', imagePaths.length, imagePaths);
+    }
+  } catch (err) {
+    console.error('[PI] failed to materialize image attachments:', err?.message || err);
+  }
+  promptText = reformatFileLineReferences(promptText);
 
   const bin = resolvePiCliPath();
   const args = buildPiArgs({ message: promptText, sessionId, model, reasoningEffort });
-  if (isNonEmptySessionId(sessionId)) {
-    emitSessionId(sessionId.trim());
-  }
 
   logDebug('spawn', bin, args.slice(0, -1).join(' '),
     `promptLen=${String(promptText || '').length}`);
 
-  const env = { ...process.env };
   const home = process.env.HOME || process.env.USERPROFILE || homedir();
-  enrichPathWithBinDirs(env, commonCliBinDirs(home));
+  const env = buildCliSpawnEnv(bin, home);
 
   const workCwd = cwd && cwd !== 'undefined' && cwd !== 'null' ? cwd : process.cwd();
 
+  try {
+  const ids = createToolIds();
   await runCliStreaming({
     bin,
     args,
@@ -175,7 +204,7 @@ export async function sendMessage(
         }
         case 'tool_execution_start': {
           emitToolUseMessage({
-            id: typeof event.toolCallId === 'string' ? event.toolCallId : '',
+            id: ids.start(event.toolCallId, event.toolName),
             name: typeof event.toolName === 'string' ? event.toolName : '',
             input: event.args && typeof event.args === 'object' ? event.args : {},
           });
@@ -183,7 +212,7 @@ export async function sendMessage(
         }
         case 'tool_execution_end': {
           emitToolResultMessage({
-            toolUseId: typeof event.toolCallId === 'string' ? event.toolCallId : '',
+            toolUseId: ids.finish(event.toolCallId, event.toolName),
             content: extractToolResultText(event.result),
             isError: Boolean(event.isError),
           });
@@ -201,4 +230,7 @@ export async function sendMessage(
       }
     },
   });
+  } finally {
+    await cleanupMaterializedImagePaths(imagePaths);
+  }
 }

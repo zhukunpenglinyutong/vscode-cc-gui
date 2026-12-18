@@ -3,10 +3,13 @@
  * desktop-cc-gui engine/dsh/session.rs).
  *
  * Callers use the legacy spelling of every endpoint; `DshHostClient` maps it
- * onto the host's dialect. Only the payload *shapes* differ per dialect and
- * are adapted here: a modern session binds its working directory directly
- * (`session/create {cwd}`) instead of going through `workspace.create`, and
- * `session/prompt` requires a client-minted `requestId`.
+ * onto the host's dialect. The payload *shapes* differ per dialect and are
+ * adapted here, plus the one behavioral rule this module owns: a session is
+ * never created from a bare `cwd`. The host files such a session under
+ * "Ungrouped" and never adopts it by directory afterwards, so both dialects
+ * bind through the Workspace first (`workspace.create` → `session/create
+ * {workspaceId}`). `session/prompt` additionally requires a client-minted
+ * `requestId` on modern hosts.
  */
 
 import { randomUUID } from 'node:crypto';
@@ -35,12 +38,19 @@ export function threadIdForSession(sessionId) {
   return `${THREAD_PREFIX}${sessionId}`;
 }
 
+/**
+ * Bind one project directory as a Workspace and return the host's value.
+ *
+ * Both dialects expose it, and it is idempotent per canonical directory: the
+ * host resolves the path first and answers `created: false` for a directory it
+ * already owns, so binding once per turn cannot duplicate the user's workspace
+ * list.
+ *
+ * @param {object} client - negotiated host client.
+ * @param {string} path - absolute project directory.
+ * @returns {Promise<object>} the host's `{ workspace }` value.
+ */
 export async function createWorkspace(client, path) {
-  if (isModern(client)) {
-    // Modern hosts bind a session to `cwd` directly; creating a workspace per
-    // turn would litter the user's workspace list for no benefit.
-    return null;
-  }
   return client.call('workspace.create', { path: String(path || '') });
 }
 
@@ -53,41 +63,26 @@ export function workspaceIdFromCreate(value) {
 }
 
 /**
- * Extract the session membership of a workspace.create result.
- * Returns { sessionIds: Set<string>|null, archivedSessionIds: Set<string> }.
- * A null sessionIds set means the host did not report membership (fall back
- * to cwd matching, same as desktop-cc-gui).
+ * Create — or idempotently adopt — one session owned by a Workspace.
+ *
+ * `cwd` is deliberately never sent: a session created from a cwd alone has no
+ * Workspace owner on the host, so it is filed under "Ungrouped" and stays
+ * there — the host groups by explicit ownership, and only its very first
+ * startup adopts sessions by directory. The Workspace, whose path is the
+ * session's directory, is what puts the session under its project.
+ *
+ * @param {object} client - negotiated host client.
+ * @param {string} workspaceId - Workspace that must own the session.
+ * @param {string} [sessionId] - existing session to adopt into that Workspace.
+ * @returns {Promise<string>} the session id the host settled on.
+ * @throws when no Workspace id is available: an ungrouped session is a bug, not
+ *   a fallback.
  */
-export function workspaceMembership(value) {
-  const workspace = value && value.workspace;
-  if (!workspace || typeof workspace !== 'object') {
-    return { sessionIds: null, archivedSessionIds: new Set() };
+export async function createSession(client, workspaceId, sessionId) {
+  if (typeof workspaceId !== 'string' || !workspaceId) {
+    throw new Error('dsh session.create requires a workspaceId to keep the session grouped');
   }
-  const sessionIds = Array.isArray(workspace.sessionIds)
-    ? new Set(workspace.sessionIds.filter((id) => typeof id === 'string'))
-    : null;
-  const archivedSessionIds = new Set(
-    Array.isArray(workspace.archivedSessionIds)
-      ? workspace.archivedSessionIds.filter((id) => typeof id === 'string')
-      : []
-  );
-  return { sessionIds, archivedSessionIds };
-}
-
-/**
- * @param {object} client
- * @param {string} [workspaceId] legacy workspace binding ('' when unused)
- * @param {string} [sessionId] explicit session id to adopt
- * @param {string} [cwd] working directory (modern hosts bind this directly)
- */
-export async function createSession(client, workspaceId, sessionId, cwd) {
-  const payload = {};
-  if (typeof workspaceId === 'string' && workspaceId) {
-    payload.workspaceId = workspaceId;
-  }
-  if (isModern(client) && typeof cwd === 'string' && cwd) {
-    payload.cwd = cwd;
-  }
+  const payload = { workspaceId };
   if (typeof sessionId === 'string' && sessionId.trim()) {
     payload.sessionId = sessionId.trim();
   }
@@ -163,6 +158,12 @@ export async function listSessions(client) {
   return Array.isArray(value && value.items) ? value.items : [];
 }
 
+/** Base64 bytes of one stored image; the host verifies the reference. */
+export async function readImageAttachment(client, sessionId, attachment, timeoutMs) {
+  const value = await client.call('session.attachment', { sessionId, attachment }, timeoutMs);
+  return typeof value?.data === 'string' ? value.data : '';
+}
+
 /**
  * One backwards page of session history.
  *
@@ -196,7 +197,7 @@ const FOLLOW_SNAPSHOT_TIMEOUT_MS = 15_000;
  * cursor, so the snapshot is both the first window and the source of the
  * `cursor` that `session/page` needs afterwards.
  */
-function openFollowSnapshot(client, sessionId, maxMessages) {
+function openFollowSnapshot(client, sessionId, maxMessages, timeoutMs = FOLLOW_SNAPSHOT_TIMEOUT_MS) {
   return new Promise((resolve, reject) => {
     const mux = new DshRemoteMux(client.muxUrl(), { headers: client.muxHeaders() });
     let settled = false;
@@ -211,7 +212,7 @@ function openFollowSnapshot(client, sessionId, maxMessages) {
     };
     const timer = setTimeout(() => {
       finish(() => reject(new Error('dsh session/follow snapshot timed out')));
-    }, FOLLOW_SNAPSHOT_TIMEOUT_MS);
+    }, Math.min(timeoutMs, FOLLOW_SNAPSHOT_TIMEOUT_MS));
 
     mux.open('session/follow', {
       request: {
@@ -237,25 +238,32 @@ function openFollowSnapshot(client, sessionId, maxMessages) {
   });
 }
 
-async function modernHistoryPage(client, sessionId, maxMessages, beforeSeq) {
+async function modernHistoryPage(client, sessionId, maxMessages, beforeSeq, timeoutMs) {
   const key = historyCursorKey(client, sessionId);
-  const cachedCursor = historyCursors.get(key);
-  if (beforeSeq === null || beforeSeq === undefined || cachedCursor === undefined) {
-    const snapshot = await openFollowSnapshot(client, sessionId, maxMessages);
+  const newestPage = beforeSeq === null || beforeSeq === undefined;
+  const deadline = timeoutMs === undefined ? undefined : Date.now() + timeoutMs;
+  let cursor = historyCursors.get(key);
+  if (newestPage || cursor === undefined) {
+    const snapshot = await openFollowSnapshot(client, sessionId, maxMessages, timeoutMs);
     rememberHistoryCursor(key, snapshot.cursor);
-    return {
-      events: snapshot.records,
-      hasMore: snapshot.hasMore === true,
-    };
+    if (newestPage) {
+      return {
+        events: snapshot.records,
+        hasMore: snapshot.hasMore === true,
+      };
+    }
+    // Other reads evicted the cursor mid-way: still fetch the older page asked for,
+    // returning the newest one again would duplicate events.
+    cursor = snapshot.cursor;
   }
   let value;
   try {
     value = await client.call('session.page', {
       address: { kind: 'session', sessionId },
-      throughSeq: cachedCursor,
+      throughSeq: cursor,
       ...(Number.isInteger(beforeSeq) ? { beforeSeq } : {}),
       ...(Number.isInteger(maxMessages) && maxMessages > 0 ? { maxMessages } : {}),
-    });
+    }, deadline === undefined ? undefined : Math.max(1, deadline - Date.now()));
   } catch (error) {
     // A stale cursor (host restarted, session compacted) would fail every
     // later page the same way; drop it so the next read re-snapshots.
@@ -277,9 +285,9 @@ function unwrapHistoryRecord(record) {
   return record;
 }
 
-export async function history(client, sessionId, maxMessages, beforeSeq) {
+export async function history(client, sessionId, maxMessages, beforeSeq, timeoutMs) {
   if (isModern(client)) {
-    return modernHistoryPage(client, sessionId, maxMessages, beforeSeq);
+    return modernHistoryPage(client, sessionId, maxMessages, beforeSeq, timeoutMs);
   }
   const payload = { sessionId };
   if (Number.isInteger(maxMessages) && maxMessages > 0) {
@@ -288,7 +296,7 @@ export async function history(client, sessionId, maxMessages, beforeSeq) {
   if (Number.isInteger(beforeSeq)) {
     payload.beforeSeq = beforeSeq;
   }
-  return client.call('session.history', payload);
+  return client.call('session.history', payload, timeoutMs);
 }
 
 export async function archiveSession(client, sessionId) {

@@ -17,13 +17,9 @@ import type {
   SubagentStatusesResponse,
 } from '../../types';
 import { parseTaskNotification } from '../../utils/taskEventParser';
+import { receiveClaudeBackgroundTasks } from '../../utils/claudeBackgroundTasks';
 import { deepEqual } from '../../utils/deepEqual';
-import { isLatestCodexStatusRequest } from '../../utils/codexStatusRequestTracker';
-import {
-  isCurrentSubagentResponse,
-  mergeSubagentHistory,
-  toSubagentHistoryResponse,
-} from './subagentHistoryMerge';
+import { CODEX_SUBAGENT_STATUS_SETTLED_EVENT, isLatestCodexStatusRequest, isCurrentCodexSubagentTask } from '../../utils/codexStatusRequestTracker';
 import {
   setupSlashCommandsCallback,
   resetSlashCommandsState,
@@ -43,14 +39,46 @@ import { registerSessionAndSdkCallbacks } from './registerCallbacks/sessionCallb
 import { registerUsageModeCallbacks } from './registerCallbacks/usageModeCallbacks';
 import { registerPermissionCallbacks } from './registerCallbacks/permissionCallbacks';
 import { registerAgentAndSelectionCallbacks } from './registerCallbacks/agentCallbacks';
+import { registerSteerCallbacks } from './registerCallbacks/steerCallbacks';
+import { sendBridgeEvent } from '../../utils/bridge';
+import {
+  isCurrentSubagentResponse,
+  mergeSubagentHistory,
+  toSubagentHistoryResponse,
+} from './subagentHistoryMerge';
+
+const pendingSubagentHistoryChunks = new Map<string, string[]>();
+const MAX_PENDING_SUBAGENT_HISTORY_TRANSFERS = 16;
+
+function appendSubagentHistoryChunk(transferId: string, chunk: string, isFinal: string | boolean): void {
+  if (!transferId) return;
+  const chunks = pendingSubagentHistoryChunks.get(transferId) ?? [];
+  chunks.push(chunk);
+  if (isFinal === true || isFinal === 'true') {
+    pendingSubagentHistoryChunks.delete(transferId);
+    window.onSubagentHistoryLoaded?.(chunks.join(''));
+    return;
+  }
+  if (pendingSubagentHistoryChunks.size >= MAX_PENDING_SUBAGENT_HISTORY_TRANSFERS) {
+    const oldestTransferId = pendingSubagentHistoryChunks.keys().next().value;
+    if (oldestTransferId) pendingSubagentHistoryChunks.delete(oldestTransferId);
+  }
+  pendingSubagentHistoryChunks.set(transferId, chunks);
+}
 
 export function registerWindowCallbacks(
   options: UseWindowCallbacksOptions,
   tRef: MutableRefObject<UseWindowCallbacksOptions['t']>,
-): void {
+  requestHistoryRenderCommit: (refreshEpoch: number) => void,
+): () => void {
   // -------------------------------------------------------------------------
   // Session transition helpers
   // -------------------------------------------------------------------------
+
+  // The steer state machine is created below (after the reset closure needs it),
+  // so the reset reaches it through this holder. Null until registration, which
+  // keeps a reset that lands during mount harmless.
+  let steerCallbacks: ReturnType<typeof registerSteerCallbacks> | null = null;
 
   const resetTransientUiState = buildResetTransientUiState({
     clearToasts: options.clearToasts,
@@ -60,17 +88,21 @@ export function registerWindowCallbacks(
     setIsThinking: options.setIsThinking,
     setStreamingActive: options.setStreamingActive,
     isStreamingRef: options.isStreamingRef,
-    useBackendStreamingRenderRef: options.useBackendStreamingRenderRef,
     streamingMessageIndexRef: options.streamingMessageIndexRef,
     streamingContentRef: options.streamingContentRef,
     streamingThinkingRef: options.streamingThinkingRef,
     clearStreamingBlockResets: options.clearStreamingBlockResets,
+    replaySnapshotStateRef: options.replaySnapshotStateRef,
     autoExpandedThinkingKeysRef: options.autoExpandedThinkingKeysRef,
     contentUpdateTimeoutRef: options.contentUpdateTimeoutRef,
     thinkingUpdateTimeoutRef: options.thinkingUpdateTimeoutRef,
     streamingTurnIdRef: options.streamingTurnIdRef,
     clearQueuedMessages: options.clearQueuedMessages,
-    messagesContainerRef: options.messagesContainerRef,
+    setStartupHistoryLoadState: options.setStartupHistoryLoadState,
+    // Only the accepted transition path runs this reset, so a failed swap keeps
+    // its attempts for the session that is still on screen.
+    resetSteerState: () => steerCallbacks?.resetSteerState(),
+    resetSteerCapabilities: options.resetSteerCapabilities,
   });
 
   // Expose as single entry point for session transition cleanup.
@@ -82,35 +114,116 @@ export function registerWindowCallbacks(
   // Register callback groups
   // =========================================================================
 
-  registerMessageCallbacks(options, resetTransientUiState);
-  registerStreamingCallbacks(options);
+  const flushDeferredInterTurnOutput = registerMessageCallbacks(options, resetTransientUiState, requestHistoryRenderCommit);
+  const disposeStreamingReplay = registerStreamingCallbacks(options, flushDeferredInterTurnOutput);
+
+  // Steer capability probe (design §2.1): once per foreground Claude turn, on
+  // `onStreamStart`. The answer is the only source of `capabilities.steer`, so
+  // nothing is cached here and a turn with no live runtime answers false. A
+  // replay re-establishes a turn whose page was reloaded, so it probes too —
+  // the capability state died with the old page.
+  const streamStartHandler = window.onStreamStart;
+  if (streamStartHandler) {
+    window.onStreamStart = (...args) => {
+      streamStartHandler(...args);
+      if (window.__sessionTransitioning) return;
+      if (options.currentProviderRef.current !== 'claude') return;
+      // A Claude turn with a live CLI supports steer (the daemon's own gate is
+      // cancelAsyncMessage, which a live Claude SDK runtime always has). The
+      // request/response probe can be lost in the daemon-start race, so enable
+      // optimistically and let an explicit `steer:false` answer turn it off.
+      // A click against an unsupported runtime is rejected and requeued, never
+      // dropped, so a briefly stale button is safe.
+      // The VS Code daemon may wrap an older CLI. Only a positive probe
+      // for the current host turn can enable insertion.
+      options.applySteerCapabilities?.({ steer: !window.__ccguiPageState });
+      sendBridgeEvent('steerCapabilitiesRequest', '');
+    };
+  }
   registerSessionAndSdkCallbacks(options, tRef);
   registerUsageModeCallbacks(options);
-  registerPermissionCallbacks(options);
+  registerPermissionCallbacks(options, () => tRef.current);
+  const pageGeneration = (window.__codexFrontendPageGeneration ?? 0) + 1;
+  window.__codexFrontendPageGeneration = pageGeneration;
+  sendBridgeEvent('codex_runtime_frontend_ready', JSON.stringify({ pageGeneration }));
   registerAgentAndSelectionCallbacks(options);
 
-  // Drain events that arrived before React handlers were registered (first paint race).
-  // Without this, early send_error / stream_* can be buffered forever and never shown.
-  try {
-    const buffered = (window as unknown as { __preMountStreamBuffer?: Array<{ fn?: string; data?: unknown }> }).__preMountStreamBuffer;
-    if (Array.isArray(buffered) && buffered.length > 0) {
-      (window as unknown as { __preMountStreamBuffer?: unknown }).__preMountStreamBuffer = undefined;
-      for (const item of buffered) {
-        const fnName = item?.fn;
-        if (typeof fnName === 'string' && typeof (window as unknown as Record<string, unknown>)[fnName] === 'function') {
-          (window as unknown as Record<string, (data?: unknown) => void>)[fnName](item.data);
-        }
-      }
+  window.onSubagentHistoryChunk = appendSubagentHistoryChunk;
+
+  // Steer receipts and capability answers. The state machine is registered once
+  // here; its queue/sender dependencies reach it through refs because the queue
+  // hook is created after this mount. Every steer option is optional so a build
+  // without steer wiring still registers the handlers (a missing handler would
+  // make every receipt vanish at runtime).
+  if (options.steerQueueRef && options.steerSenderRef) {
+    steerCallbacks = registerSteerCallbacks({
+      addToast: options.addToast,
+      setMessages: options.setMessages,
+      currentSessionIdRef: options.currentSessionIdRef,
+      streamingTurnIdRef: options.streamingTurnIdRef,
+      captureStreamingAssistantPatch: options.captureStreamingAssistantPatch,
+      steerQueueRef: options.steerQueueRef,
+      steerSenderRef: options.steerSenderRef,
+    }, tRef);
+    if (options.steerCallbacksRef) {
+      options.steerCallbacksRef.current = steerCallbacks;
     }
-  } catch {
-    // ignore buffer drain failures
+  } else {
+    // No queue wiring (e.g. an early mount before the queue hook exists): keep
+    // the receipt reachable instead of letting it vanish at runtime.
+    window.onSteerReceipt = (json: string) => {
+      try {
+        window.dispatchEvent(new CustomEvent('steer-receipt', { detail: JSON.parse(json) }));
+      } catch {
+        // Ignore malformed receipts; the authoritative one may still arrive.
+      }
+    };
+  }
+  window.onSteerCapabilities = (json: string) => {
+    try {
+      const capabilities = JSON.parse(json) as { steer?: unknown; sessionId?: string };
+      if (options.currentProviderRef.current !== 'claude') return;
+      const sessionId = options.currentSessionIdRef.current;
+      if (sessionId && capabilities.sessionId && capabilities.sessionId !== sessionId) return;
+      options.applySteerCapabilities?.({ steer: capabilities.steer === true });
+    } catch {
+      // Ignore malformed capability answers; the probe runs again next turn.
+    }
+  };
+
+  window.onCodexWorkspaceDiff = (json: string) => {
+    try {
+      window.dispatchEvent(new CustomEvent('codex-workspace-diff', { detail: JSON.parse(json) }));
+    } catch {
+      // Ignore malformed diff snapshots; a later /diff can refresh the view.
+    }
+  };
+  if (typeof window.__pendingCodexWorkspaceDiff === 'string') {
+    const pending = window.__pendingCodexWorkspaceDiff;
+    delete window.__pendingCodexWorkspaceDiff;
+    window.onCodexWorkspaceDiff(pending);
+  }
+
+  window.onCodexNativeData = (json: string) => {
+    try {
+      const payload = JSON.parse(json);
+      window.dispatchEvent(new CustomEvent('codex-native-data', { detail: payload }));
+    } catch {
+      // Ignore malformed native catalog/history responses; callers can retry.
+    }
+  };
+  if (Array.isArray(window.__pendingCodexNativeData)) {
+    const pending = window.__pendingCodexNativeData.splice(0);
+    for (const payload of pending) {
+      window.onCodexNativeData(payload);
+    }
   }
 
   window.onSubagentHistoryLoaded = (json: string) => {
     try {
       if (!options.setSubagentHistories) return;
       const result = JSON.parse(json) as SubagentHistoryResponse;
-      // Drop late responses from a session/provider that is no longer active.
+      if (result.provider === 'codex' && !isCurrentCodexSubagentTask(result)) return;
       if (!isCurrentSubagentResponse(
         result,
         options.currentSessionIdRef.current,
@@ -136,22 +249,23 @@ export function registerWindowCallbacks(
 
   window.onSubagentStatusesLoaded = (json: string) => {
     try {
-      if (!options.setSubagentHistories) return;
       const result = JSON.parse(json) as SubagentStatusesResponse;
+      // Busy/error responses also finish an observation request. Acknowledge
+      // before filtering snapshots so a bounded poll can advance its cursor.
+      window.dispatchEvent(new CustomEvent(CODEX_SUBAGENT_STATUS_SETTLED_EVENT, { detail: result }));
+      if (!options.setSubagentHistories) return;
       if (!isCurrentSubagentResponse(
         result,
         options.currentSessionIdRef.current,
         options.currentProviderRef.current,
       ) || !Array.isArray(result.statuses)) return;
-      // Drop late/out-of-order poll responses: only the answer to the latest
-      // request the frontend sent may be merged.
-      if (!isLatestCodexStatusRequest(result.requestId)) return;
 
       options.setSubagentHistories((prev) => {
         let next = prev;
         for (const snapshot of result.statuses ?? []) {
+          if (!isCurrentCodexSubagentTask({ ...snapshot, sessionId: result.sessionId })) continue;
           const key = snapshot.toolUseId || snapshot.agentId;
-          if (!key) continue;
+          if (!key || !isLatestCodexStatusRequest(result.requestId, key)) continue;
           const existing = next[key];
           const merged = mergeSubagentHistory(
             existing,
@@ -185,8 +299,13 @@ export function registerWindowCallbacks(
   //      update the agent it was emitted for, never mislabel another.
   window.onTaskEvent = (eventJson: string) => {
     try {
+      const raw = JSON.parse(eventJson);
+      // A selected provider controls visibility, not the lifetime of Claude's
+      // work. In particular, keep the final empty snapshot while another
+      // provider is selected so old tasks cannot reappear on switching back.
+      if (receiveClaudeBackgroundTasks(raw, options.currentSessionIdRef.current)) return;
       if (!options.setTaskEvents) return;
-      const taskEvent = parseTaskNotification(JSON.parse(eventJson));
+      const taskEvent = parseTaskNotification(raw);
       if (!taskEvent) return;
       const { toolUseId } = taskEvent;
       options.setTaskEvents((prev) => {
@@ -215,6 +334,9 @@ export function registerWindowCallbacks(
     }
   };
 
+  // Codex native approvals, plan updates, and runtime state use a separate
+  // typed event channel so they never enter the legacy permission IPC.
+
   // =========================================================================
   // Slash Commands Setup
   // =========================================================================
@@ -229,7 +351,17 @@ export function registerWindowCallbacks(
   // Request Initial States
   // =========================================================================
 
-  startActiveProviderRequest();
-  startModeRequest();
-  startThinkingEnabledRequest();
+  if (!window.__ccguiPageState) {
+    startActiveProviderRequest();
+    startModeRequest();
+    startThinkingEnabledRequest();
+  }
+
+  const retireCapabilities = () => options.resetSteerCapabilities?.();
+  if (window.__ccguiPageState) window.addEventListener('ccgui-turn', retireCapabilities);
+  return () => {
+    window.removeEventListener('ccgui-turn', retireCapabilities);
+    steerCallbacks?.resetSteerState();
+    disposeStreamingReplay();
+  };
 }

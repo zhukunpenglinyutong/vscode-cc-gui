@@ -1,6 +1,11 @@
-import { useCallback } from 'react';
-import type { Attachment } from '../types.js';
+import { useCallback, useLayoutEffect, useRef } from 'react';
+import { expandQuoteTokens, restoreQuotes, snapshotQuotes } from '../utils/quoteRegistry';
+import type { Attachment, ChatInputBoxProps, ReasoningEffort } from '../types.js';
 import type { Dispatch, SetStateAction } from 'react';
+import { isCodexEffortIndependentCommand, parseCodexCommand } from '../../../hooks/codexCommandDispatcher';
+import { getCodexReasoningCapabilities, isCodexUltraCapabilityUnconfirmed } from '../../../utils/codexReasoningCapabilities';
+import { getSessionTransitionPending, getTranscriptIdentity } from '../../../utils/sessionTransitionState';
+import { REVIEW_MESSAGE_MAX_CHARS } from '../../../utils/markdownReviewLimits';
 
 interface CompletionLike {
   close: () => void;
@@ -8,27 +13,33 @@ interface CompletionLike {
 
 export interface UseSubmitHandlerOptions {
   getTextContent: () => string;
+  captureReviewSubmission?: () => { text: string; onSubmitted: () => void; isCurrent?: () => boolean };
   attachments: Attachment[];
-  isLoading: boolean;
   sdkStatusLoading: boolean;
   sdkInstalled: boolean;
   currentProvider: string;
+  selectedModel?: string;
+  reasoningEffort?: ReasoningEffort;
   clearInput: () => void;
-  /** Cancel any pending debounced input callbacks to prevent stale values from refilling the input */
-  cancelPendingInput: () => void;
   /** Invalidate text content cache to force fresh DOM read on submit */
   invalidateCache: () => void;
   externalAttachments: Attachment[] | undefined;
   setInternalAttachments: Dispatch<SetStateAction<Attachment[]>>;
-  /** Clear attachments draft from localStorage */
+  /** Clear the webview's attachment draft from sessionStorage. */
   clearAttachmentsDraft?: () => void;
+  /** Pending image reads/comparisons must finish before the draft can be submitted. */
+  hasPendingImagePastes?: () => boolean;
+  /** Successful submission closes the previous draft's clipboard replay window. */
+  invalidateImagePastes?: () => void;
   fileCompletion: CompletionLike;
   commandCompletion: CompletionLike;
   agentCompletion: CompletionLike;
   promptCompletion: CompletionLike;
   dollarCommandCompletion: CompletionLike;
   recordInputHistory: (text: string) => void;
-  onSubmit?: (content: string, attachmentsToSend?: Attachment[]) => void;
+  /** Put cleared text back when the transcript changed before the deferred handoff. */
+  restoreText?: (content: string) => void;
+  onSubmit?: ChatInputBoxProps['onSubmit'];
   onInstallSdk?: () => void;
   addToast?: (message: string, type: 'info' | 'warning' | 'error' | 'success') => void;
   t: (key: string, options?: Record<string, unknown>) => string;
@@ -44,53 +55,104 @@ export interface UseSubmitHandlerOptions {
  */
 export function useSubmitHandler({
   getTextContent,
+  captureReviewSubmission,
   attachments,
-  isLoading,
   sdkStatusLoading,
   sdkInstalled,
   currentProvider,
+  selectedModel = '',
+  reasoningEffort = 'high',
   clearInput,
-  cancelPendingInput,
   invalidateCache,
   externalAttachments,
   setInternalAttachments,
   clearAttachmentsDraft,
+  hasPendingImagePastes,
+  invalidateImagePastes,
   fileCompletion,
   commandCompletion,
   agentCompletion,
   promptCompletion,
   dollarCommandCompletion,
   recordInputHistory,
+  restoreText,
   onSubmit,
   onInstallSdk,
   addToast,
   t,
 }: UseSubmitHandlerOptions) {
+  // Input clearing is deferred, so a second press inside that window would read
+  // the same still-present text and send it twice; trip this until it fires.
+  const submittingRef = useRef(false);
+  // A turn may start between the keypress and the delayed handoff.
+  const latestSubmit = useRef(onSubmit);
+  useLayoutEffect(() => { latestSubmit.current = onSubmit; }, [onSubmit]);
+
   return useCallback(() => {
     // Force fresh DOM read to avoid stale cache (e.g., after paste)
     invalidateCache();
-    const content = getTextContent();
+    const rawInput = getTextContent();
+    // A slash command must stay at the head of the message to reach the CLI; drafts wait for the next message.
+    // Zero-width marks are invisible to the slash menu; names may be non-ASCII (/审查); a path has a second '/'.
+    const isSlashCommand = /^\/[^\s/]+(?:\s|$)/.test(rawInput.replace(/[\u200B-\u200D\uFEFF]/g, '').trimStart());
+    const reviewSubmission = isSlashCommand ? undefined : captureReviewSubmission?.();
+    const reviews = reviewSubmission?.text ?? '';
+    // Review handoffs freeze quote text before the deferred clear; ordinary messages keep
+    // the chip tokens so a queued message restores its chips when edited.
+    const input = reviews ? expandQuoteTokens(rawInput) : rawInput;
+    const content = reviews ? [reviews, input.trim() ? input : ''].filter(Boolean).join('\n\n') : input;
     const cleanContent = content.replace(/[\u200B-\u200D\uFEFF]/g, '').trim();
 
-    if (sdkStatusLoading) {
+    const command = currentProvider === 'codex' ? parseCodexCommand(cleanContent) : null;
+    // Native controls have their own backend capability/access gate. Waiting
+    // for SDK discovery here can swallow /compact during a provider switch.
+    const isCodexControl = ['compact', 'review', 'diff', 'approvals'].includes(command?.kind ?? '');
+
+    // CLI providers are already known-installed. The global npm SDK query can
+    // still be in flight; waiting on it only toasts "Checking SDK status...".
+    if (!isCodexControl && sdkStatusLoading && !sdkInstalled) {
       addToast?.(t('chat.sdkStatusLoading'), 'info');
       return;
     }
 
-    if (!sdkInstalled) {
+    if (!isCodexControl && !sdkInstalled) {
       addToast?.(
         t('chat.sdkNotInstalled', {
           provider: currentProvider === 'codex' ? 'Codex' : 'Claude Code',
-        }) +
-          ' ' +
-          t('chat.goInstallSdk'),
+        }) + (window.__ccguiPageState ? '' : ' ' + t('chat.goInstallSdk')),
         'warning'
       );
-      onInstallSdk?.();
+      if (!window.__ccguiPageState) onInstallSdk?.();
+      return;
+    }
+
+    // Preserve the whole draft instead of sending a partial attachment list and refilling it later.
+    if (hasPendingImagePastes?.()) {
+      addToast?.(t('chat.pasteImagePreparing'), 'info');
       return;
     }
 
     if (!cleanContent && attachments.length === 0) return;
+    // A session swap is not accepted until Java has stopped/released the old
+    // session. Keep the draft intact during that decision.
+    if (getSessionTransitionPending()) return;
+
+    if (!onSubmit) return;
+    if (reviews && content.length > REVIEW_MESSAGE_MAX_CHARS) {
+      addToast?.(t('markdownReview.tooLarge'), 'warning');
+      return;
+    }
+
+    if (currentProvider === 'codex' && !isCodexEffortIndependentCommand(command)
+        && isCodexUltraCapabilityUnconfirmed(selectedModel, reasoningEffort)) {
+      addToast?.(t(getCodexReasoningCapabilities().status === 'unavailable'
+        ? 'chat.codexUltraCapabilitiesUnavailable' : 'chat.codexUltraCapabilitiesLoading', {
+        defaultValue: getCodexReasoningCapabilities().status === 'unavailable'
+          ? 'Could not verify Ultra availability. Retry loading models or choose another effort.'
+          : 'Checking Ultra availability. Try sending again when model loading finishes.',
+      }), 'info');
+      return;
+    }
 
     // Close completions
     fileCompletion.close();
@@ -100,43 +162,78 @@ export function useSubmitHandler({
     dollarCommandCompletion.close();
 
     // Record input history
-    recordInputHistory(content);
+    if (!reviews || input.trim()) recordInputHistory(reviews ? input : content);
 
     const attachmentsToSend = attachments.length > 0 ? [...attachments] : undefined;
 
-    // Cancel any pending debounced input callbacks before clearing
-    // This prevents stale values from refilling the input after submit
-    cancelPendingInput();
-    clearInput();
-    if (externalAttachments === undefined) {
-      setInternalAttachments([]);
-      // Clear attachments draft from localStorage
-      clearAttachmentsDraft?.();
-    }
+    invalidateImagePastes?.();
 
-    // Call onSubmit even when loading - let parent handle queueing
+    const clearSubmittedDraft = () => {
+      clearInput();
+      if (externalAttachments === undefined) {
+        setInternalAttachments([]);
+        // Clear persisted images immediately so a remount cannot restore a submitted draft.
+        clearAttachmentsDraft?.();
+      }
+    };
+
+    // Defer clearing only for a review submission: the target check below must
+    // pass first, or a session switch would swallow the typed input and draft.
+    if (submittingRef.current) return;
+    if (window.__ccguiPageState && !reviews) {
+      // Hand over the live file tags and persist the work before clearing.
+      onSubmit(content, attachmentsToSend);
+      clearSubmittedDraft();
+      return;
+    }
+    submittingRef.current = true;
+    const transcript = getTranscriptIdentity();
+    const quotes = snapshotQuotes(content);
+    if (!reviews) clearSubmittedDraft();
     setTimeout(() => {
-      onSubmit?.(content, attachmentsToSend);
+      submittingRef.current = false;
+      // A matching clear retires this send along with the old queue; only its text
+      // returns to the input. If cleanup is still pending, keep it with the old queue.
+      if (getTranscriptIdentity() !== transcript) {
+        if (!reviews) {
+          restoreQuotes(quotes);
+          restoreText?.(content);
+        }
+        return;
+      }
+      if (reviews && reviewSubmission?.isCurrent && !reviewSubmission.isCurrent()) return;
+      const submit = latestSubmit.current ?? onSubmit;
+      if (getSessionTransitionPending()) {
+        if (!reviews) submit(content, attachmentsToSend, 'outgoing');
+        return;
+      }
+      submit(content, attachmentsToSend);
+      reviewSubmission?.onSubmitted();
+      if (reviews) clearSubmittedDraft();
     }, 10);
   }, [
     getTextContent,
+    captureReviewSubmission,
     invalidateCache,
     attachments,
-    isLoading,
     sdkStatusLoading,
     sdkInstalled,
     currentProvider,
+    selectedModel,
+    reasoningEffort,
     clearInput,
-    cancelPendingInput,
     externalAttachments,
     setInternalAttachments,
     clearAttachmentsDraft,
+    hasPendingImagePastes,
+    invalidateImagePastes,
     fileCompletion,
     commandCompletion,
     agentCompletion,
     promptCompletion,
     dollarCommandCompletion,
     recordInputHistory,
+    restoreText,
     onSubmit,
     onInstallSdk,
     addToast,

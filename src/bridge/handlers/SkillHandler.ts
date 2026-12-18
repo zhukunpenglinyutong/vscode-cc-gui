@@ -33,9 +33,7 @@ export class SkillHandler implements BridgeHandler {
   private readonly providerStore: ProviderStore;
 
   constructor(private readonly context: BridgeContext) {
-    this.providerStore = new ProviderStore(context.extensionContext, {
-      syncProviderToDisk: () => {},
-    });
+    this.providerStore = new ProviderStore(context.extensionContext);
   }
 
   async handle({ event, content, webview }: BridgeMessage): Promise<boolean> {
