@@ -52,6 +52,7 @@ it('G2 previews only names and statuses and submits selected indices with a page
   expect(view.queryByText('fixture.db')).toBeNull();
   reply(result);
   expect(view.getByText('fixture.db')).toBeTruthy();
+  expect(view.getByText(/MCP, skills, notifications and hooks/)).toBeTruthy();
   const [one, two, three] = view.getAllByRole('checkbox');
   expect(three.hasAttribute('disabled')).toBe(true);
   fireEvent.click(one);
@@ -110,6 +111,7 @@ it('keeps cc-switch on Codex and cancels a preview without leaking the selection
     reply({ ...read, fileName: 'fixture', selection: 'file-id', rows: [{ name: 'one', status: 'new' }] });
   };
   open();
+  expect(view.queryByText(/MCP, skills, notifications and hooks/)).toBeNull();
   fireEvent.click(view.getByRole('checkbox'));
   expect(view.getByText('Add').hasAttribute('disabled')).toBe(true);
   fireEvent.click(view.getByRole('button', { name: 'Cancel' }));

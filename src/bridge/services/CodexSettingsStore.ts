@@ -4,18 +4,21 @@ import { isDeepStrictEqual } from 'util';
 import { isRecord, jsonObject } from './codemossJsonStore.ts';
 import { ConfigError, commitConfig, readSnapshot, type ConfigChange } from './configTransaction.ts';
 import { mergeCodexToml } from './codexProviderToml.ts';
+import { ProviderConflict } from './providerChanges.ts';
 import { getStaticTOMLValue, parseTOML, traverseNodes } from 'toml-eslint-parser';
 import { BackupError, backupObject, boundedTree } from './providerBackupCodec.ts';
 
 type Provider = Record<string, unknown>;
 const AUTH_KEYS = ['OPENAI_API_KEY', 'tokens', 'last_refresh', 'auth_mode'] as const;
 
-function authFields(value: unknown): Provider {
+function authFields(value: unknown, role: 'previous' | 'next' = 'next'): Provider {
   if (value === undefined || value === '') return {};
   if (typeof value !== 'string') throw new ConfigError('Invalid provider auth.json.');
   if (!value.trim()) return {};
   const fields = jsonObject(value, 'provider auth.json');
   const key = fields.OPENAI_API_KEY;
+  // An incomplete import owns no local credentials, even when marked active.
+  if (role === 'previous' && (key == null || key === '') && fields.tokens == null) return {};
   if (key != null && (typeof key !== 'string' || !key.trim())) throw new ConfigError('Invalid Codex API key.');
   if (fields.tokens != null && (!isRecord(fields.tokens) || typeof fields.tokens.access_token !== 'string' || !fields.tokens.access_token.trim())) {
     throw new ConfigError('Invalid Codex tokens.');
@@ -27,14 +30,14 @@ function authFields(value: unknown): Provider {
 function mergeAuth(source: string | undefined, next: Provider, previous: Provider | null, switching: boolean): string | undefined {
   const before = source === undefined ? {} : jsonObject(source, 'auth.json');
   const merged = { ...before };
-  const old = authFields(previous?.authJson);
+  const old = authFields(previous?.authJson, 'previous');
   for (const key of AUTH_KEYS) {
     const owned = old[key] !== undefined && isDeepStrictEqual(before[key], old[key]);
     // Preserve local OAuth state alongside a new API key, but never overwrite it
     // or let an unmanaged API key follow the new route.
     const wouldMix = switching && (next[key] !== undefined || key === 'OPENAI_API_KEY');
     if (!owned && before[key] != null && (wouldMix || old[key] !== undefined)) {
-      throw new ConfigError('Write conflict in auth.json. Check local Codex credentials before switching providers.');
+      throw new ProviderConflict('Write conflict in auth.json. Check local Codex credentials before switching providers.');
     }
     if (next[key] !== undefined) merged[key] = next[key];
     else if (owned) delete merged[key];
@@ -57,6 +60,10 @@ export function codexConfigDirectory(): string {
 }
 
 export function checkedProviderToml(toml: string): unknown {
+  return checkedProviderDocument(toml).configToml;
+}
+
+export function checkedProviderDocument(toml: string) {
   if (toml.length > 256 * 1024) throw new BackupError('tooLarge');
   try {
     const ast = parseTOML(toml, { tomlVersion: '1.0' });
@@ -75,7 +82,7 @@ export function checkedProviderToml(toml: string): unknown {
     });
     const configToml = getStaticTOMLValue(ast);
     boundedTree(configToml);
-    return configToml;
+    return { configToml, entries: ast.body[0].body };
   } catch {
     throw new BackupError();
   }

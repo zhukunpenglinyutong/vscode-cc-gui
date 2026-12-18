@@ -45,6 +45,33 @@ function choose(snapshot, supplierId = 'demo') {
 }
 
 for (const provider of ['claude', 'codex']) {
+  test(provider + ' an idle new chat follows a confirmed default change but a manual selection stays pinned', async t => {
+    const { page, change, vscode } = await fixture(t, provider);
+    change(section => { section.providers.other = { ...section.providers.demo, id:'other', name:'Other' }; });
+    const p = await page(), pinned = await page();
+    const original = await menu(p);
+    assert.equal((await menu(pinned, choose(await menu(pinned), 'other'))).supplierId, 'other');
+    const settings = async (action, fields = {}) => {
+      const requestId = randomUUID();
+      await p.send('provider_settings', { engine:provider, action, requestId, ...fields });
+      return p.messages.find(msg => msg.type === 'provider_settings_result' && msg.requestId === requestId);
+    };
+    const { revision } = await settings('read');
+    vscode.window.showWarningMessage = async () => undefined;
+    assert.equal((await settings('switch', { id:'demo', revision })).status, 'cancelled');
+    assert.equal((await menu(p)).supplierId, original.supplierId);
+    vscode.window.showWarningMessage = async (_, __, ok) => ok;
+    assert.equal((await settings('switch', { id:'demo', revision })).status, 'success');
+    assert.equal((await menu(p)).supplierId, 'demo');
+    assert.equal((await menu(pinned)).supplierId, 'other');
+    assert.ok((await menu(p, choose(original, 'other'))).error);
+    assert.ok(await p.send('send_message', {text:'route'}));
+    await waitFor('first message after global switch', () => !p.active().length);
+    assert.match(JSON.parse(p.messages.findLast(m => m.name === 'updateMessages').args[0]).at(-1).content, /Demo/);
+    change(section => { section.current = 'other'; });
+    assert.equal((await menu(p)).supplierId, 'demo');
+  });
+
   test(provider + ' requires a current binding token, session, owner, authorization and unchanged catalog', async t => {
     const { page, change, unchanged, vscode } = await fixture(t, provider);
     const p = await page(), q = await page();
@@ -151,6 +178,8 @@ test('Codex refuses unauthorized local auth, MCP, invalid TOML and inherited key
     section.localConfigAuthorized = false;
     for (const [id,configToml] of Object.entries({
       mcp:'[mcp_servers.external]', invalid:'[missing', inherited:'[__proto__]\nunsafe=true',
+      orphan:'model="example"\n[model_providers.relay]\nbase_url="https://relay.invalid"',
+      empty:'   ',
     })) section.providers[id] = { ...section.providers.demo, configToml };
   });
   const snapshot = await menu(p);

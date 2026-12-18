@@ -11,6 +11,7 @@ import { checkedRoute, claudeDisplay, supplierCatalog, type SupplierRoute } from
 interface Menu {
   view: Webview;
   session: string;
+  explicit: boolean;
   token: string;
   version?: string;
   nativeVersion?: string;
@@ -85,19 +86,23 @@ export class SessionSuppliers {
       && prior.expires > Date.now();
     if (choice && (!fresh || prior.token !== choice.token || choice.session !== (sessionId || null)
       || binding.cancelTransition)) throw new Error('stale_supplier');
-    const id = choice?.id ?? (binding.supplierId || catalog.current);
+    // Reading a catalog or probing models can populate supplierId before the first send.
+    // Only an explicit choice or an existing conversation should pin that selection.
+    const followDefault = !prior?.explicit && !sessionId && !binding.resumeId && !busy && !binding.cancelTransition;
+    const id = choice?.id ?? (followDefault ? catalog.current : binding.supplierId || catalog.current);
     if (choice) checkedRoute(catalog,id);
     const display = provider === 'claude' ? claudeDisplay(catalog,id) : {};
     const toggle = choice?.thinkingEnabled;
     if (toggle !== undefined && (provider !== 'claude' || id !== binding.supplierId)) {
       throw new Error('invalid_thinking_target');
     }
-    const version = choice && toggle === undefined ? remember(before,id) : before?.snapshot.version;
+    const selecting = !!choice && toggle === undefined;
+    const version = selecting ? remember(before,id) : before?.snapshot.version;
     if (id !== binding.supplierId) binding.claudeThinking = undefined;
     if (toggle !== undefined) binding.claudeThinking = toggle;
     binding.supplierId = id;
     const token = fresh && !choice ? prior.token : randomUUID();
-    this.menus.set(binding, { token, view:page.view, session:sessionId, version:catalog.version,
+    this.menus.set(binding, { token, view:page.view, session:sessionId, explicit:selecting || !!prior?.explicit, version:catalog.version,
       nativeVersion:catalog.nativeVersion, expires:Date.now()+300000, root, bookmark:version });
     return { sessionId:sessionId || null, bindingToken:token, suppliers:catalog.suppliers, supplierId:id,
       busy, activeSupplierId:busy ? binding.activeSupplier?.supplierId : id, ...display,

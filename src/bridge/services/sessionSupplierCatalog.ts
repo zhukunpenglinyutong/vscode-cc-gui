@@ -2,6 +2,8 @@ import { managedSupplierRevision, nativeSupplierRevision } from '../../../ai-bri
 import { join } from 'path';
 import { isDeepStrictEqual } from 'util';
 import { checkedProviderToml, codexConfigDirectory } from './CodexSettingsStore';
+import { hasCodexTools, hasAmbiguousCodexRoute } from './codexProviderToml';
+import { hasClaudeLaunchOverrides } from './claudeSettingsSync';
 import { claudeConfigDirectory } from './claudeConfigDirectory';
 import { isRecord, jsonObject } from './codemossJsonStore';
 import { readSnapshot } from './configTransaction';
@@ -16,10 +18,7 @@ function validClaude(entry: Provider) {
   const settings = entry.settingsConfig;
   if (!isRecord(settings) || !isRecord(settings.env)) return false;
   const env = settings.env;
-  // A supplier is not a launch profile. Never let it redirect home, binaries,
-  // permission IPC or the shared settings files through its child environment.
-  if (settings.apiKeyHelper || Object.keys(env).some(key =>
-    /^(PATH|HOME|USERPROFILE|CODEX_HOME|CLAUDE_CONFIG_DIR|CLAUDE_PERMISSION_DIR|NODE_.*|CLAUDE_CODE_PATH|LD_.*|DYLD_.*|BASH_ENV|ENV|GIT_.*|SHELL)$/i.test(key))) return false;
+  if (settings.apiKeyHelper || hasClaudeLaunchOverrides(env)) return false;
   return !!(text(env.ANTHROPIC_AUTH_TOKEN) || text(env.ANTHROPIC_API_KEY))
     || ['BEDROCK','VERTEX','FOUNDRY'].some(name => /^(1|true)$/i.test(text(env['CLAUDE_CODE_USE_' + name])));
 }
@@ -47,9 +46,10 @@ function nativeCodexRoute(supplierId: string, config: Provider, id: string, tabl
 
 function codexRoute(entry: Provider, activeId: string | undefined) {
   try {
-    if (typeof entry.configToml !== 'string' || (entry.authJson != null && typeof entry.authJson !== 'string')) return false;
+    if (typeof entry.configToml !== 'string' || !entry.configToml.trim()
+      || (entry.authJson != null && typeof entry.authJson !== 'string')) return false;
     const config = checkedProviderToml(entry.configToml);
-    if (!isRecord(config) || ['mcp_servers','skills','hooks','notify'].some(key => key in config)) return false;
+    if (!isRecord(config) || hasCodexTools(config) || hasAmbiguousCodexRoute(config)) return false;
     const id = config.model_provider ?? 'openai';
     if (typeof id !== 'string' || !id.trim() || id in Object.prototype) return false;
     const auth = jsonObject(text(entry.authJson) || '{}', 'Codex supplier');
@@ -57,7 +57,7 @@ function codexRoute(entry: Provider, activeId: string | undefined) {
     const table = isRecord(config.model_providers) ? config.model_providers[id] : undefined;
     if (table !== undefined && !safeTable(table)) return false;
     if ((table !== undefined || id === 'openai') && text(auth.OPENAI_API_KEY)) return true;
-    if (!activeId || !entry.configToml.trim()) return false;
+    if (!activeId) return false;
     return nativeCodexRoute(activeId, config, id, table);
   } catch {
     // TOML diagnostics include the source. An invalid row stays disabled.

@@ -3,6 +3,7 @@ import test from 'node:test';
 import { readFileSync, writeFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir, homedir } from 'node:os';
+import initSql from '../ai-bridge/node_modules/sql.js/dist/sql-wasm.js';
 import { loadHost } from './test/load-host.mjs';
 
 const secret = 'test-only-key';
@@ -22,7 +23,8 @@ function fixture(t) {
   const window = { showWarningMessage: async (_, __, ok)=>ok, showInputBox:async()=>secret };
   const { ProviderSettingsHandler } = loadHost('src/bridge/handlers/ProviderSettingsHandler.ts', { workspace,window,env:{language:'en'} });
   const { ProviderStore } = loadHost('src/bridge/services/ProviderStore.ts');
-  const handler = new ProviderSettingsHandler({},new ProviderStore({}));
+  const store = new ProviderStore({ extensionPath: process.cwd() });
+  const handler = new ProviderSettingsHandler({},store);
   let seq=0;
   function page(engine) {
     const output=[];
@@ -36,7 +38,7 @@ function fixture(t) {
     };
     return { send, output, view, binding };
   }
-  return { home,config,page,workspace,window,handler };
+  return { home,config,page,workspace,window,handler,store };
 }
 
 for (const engine of ['claude','codex']) {
@@ -151,6 +153,259 @@ for (const [engine,id] of [['claude','__cli_login__'],['codex','__codex_cli_logi
   });
 }
 
+const relay = 'model_provider="custom"\nmodel="offline"\n[model_providers.custom]\nname="Demo"\n' +
+  'base_url="https://example.invalid/v1"\nwire_api="responses"\nrequires_openai_auth=true\n';
+const apiAuth = { auth_mode:'apikey', OPENAI_API_KEY:secret };
+
+async function ccSwitchDatabase(config) {
+  const sql=await initSql();
+  const db=new sql.Database();
+  db.run('CREATE TABLE providers(id TEXT, name TEXT, app_type TEXT, settings_config TEXT, notes TEXT)');
+  db.run('INSERT INTO providers VALUES (?,?,?,?,?)',
+    ['a','Example','codex',JSON.stringify({config,auth:apiAuth}),'Imported']);
+  const bytes=Buffer.from(db.export());
+  db.close();
+  return bytes;
+}
+
+test('Codex can edit and activate an explicit API key imported from cc-switch without exposing it', async t=>{
+  const { page, store, config, home, window, workspace }=fixture(t);
+  const preview=await store.previewDatabase(await ccSwitchDatabase(relay));
+  assert.equal(preview.commit([0]),1);
+  const {send,output}=page('codex');
+  const row=(await send('read')).rows.at(-1);
+  assert.deepEqual(row.details,{...details,remark:'Imported'});
+  window.showInputBox=async()=>assert.fail('should reuse the key at the same endpoint');
+  assert.equal((await send('update',{id:row.id,details})).status,'success');
+  assert.equal((await send('switch',{id:row.id})).status,'success');
+  assert.equal(JSON.parse(read(config)).codex.current,row.id);
+  assert.deepEqual(JSON.parse(read(join(home,'.codex/auth.json'))),apiAuth);
+  assert.match(read(join(home,'.codex/config.toml')),/example\.invalid/);
+  const { supplierForTurn }=loadHost('src/bridge/services/SessionSuppliers.ts',{workspace});
+  assert.equal(supplierForTurn({provider:'codex'}).supplierId,row.id);
+  assert.ok(!JSON.stringify(output).includes(secret));
+});
+
+test('cc-switch full profiles omit tools before duplicate checks and keep the selected route',async t=>{
+  const { page, store, config, home }=fixture(t);
+  const tools='notify=["test-only-command"]\n"hooks".enabled=true\n';
+  const tables='[mcp_servers.test]\ncommand="test-only-command"\n[[skills.config]]\npath="test-only-path"\n';
+  const extra='[preferences]\nlabel="[mcp_servers.test]"\n';
+  const input=await ccSwitchDatabase(tools+relay+tables+extra);
+  const source=Buffer.from(input);
+  const preview=await store.previewDatabase(input);
+  assert.equal(preview.commit([0]),1);
+  assert.ok(input.equals(source));
+  const {send}=page('codex');
+  const row=(await send('read')).rows.at(-1);
+  assert.equal(row.canSwitch,true);
+  const saved=JSON.parse(read(config)).codex.providers[row.id].configToml;
+  assert.ok(saved.includes(relay) && saved.includes(extra));
+  assert.doesNotMatch(saved,/test-only-command|test-only-path|hooks|skills/);
+  assert.equal((await store.previewDatabase(await ccSwitchDatabase(relay+extra))).rows[0].status,'duplicate');
+  const native=join(home,'.codex/config.toml');
+  const local='[mcp_servers.local]\ncommand="keep"\n';
+  writeFileSync(native,local);
+  await send('read');
+  assert.equal((await send('switch',{id:row.id})).status,'success');
+  assert.ok(read(native).includes(local));
+  assert.doesNotMatch(read(native),/test-only-command|test-only-path|hooks|skills/);
+});
+
+test('native Codex routing or login conflicts leave both files and the selection unchanged',async t=>{
+  const { page, store, config, home }=fixture(t);
+  (await store.previewDatabase(await ccSwitchDatabase(relay))).commit([0]);
+  const {send,output}=page('codex');
+  const before=read(config);
+  const auth=join(home,'.codex/auth.json'), toml=join(home,'.codex/config.toml');
+  const login=JSON.stringify({auth_mode:'chatgpt',tokens:{access_token:secret}});
+  for (const [localAuth,localToml] of [[login,'# local'],['{}',relay]]) {
+    writeFileSync(auth,localAuth);
+    writeFileSync(toml,localToml);
+    const snapshot=await send('read');
+    const row=snapshot.rows.at(-1);
+    const conflict=await send('switch',{id:row.id});
+    assert.equal(conflict.status,'codexConflict');
+    assert.equal(conflict.revision,snapshot.revision);
+    assert.equal(read(auth),localAuth);
+    assert.equal(read(toml),localToml);
+    assert.equal(read(config),before);
+    assert.equal((await send('switch',{id:row.id})).status,'codexConflict');
+    writeFileSync(toml,localToml+'\n');
+    assert.equal((await send('switch',{id:row.id,revision:snapshot.revision})).status,'changed');
+    assert.equal(read(toml),localToml+'\n');
+    assert.equal(read(config),before);
+  }
+  assert.ok(!JSON.stringify(output).includes(secret));
+});
+
+test('an imported multiline remark does not block a valid Codex switch or change the saved note',async t=>{
+  const { page, store, config }=fixture(t);
+  const remark='line one\nline two';
+  store.previewBackup('codex',[{name:'Relay',configToml:relay,authJson:JSON.stringify({OPENAI_API_KEY:secret}),remark}]).commit([0]);
+  const {send}=page('codex');
+  const row=(await send('read')).rows.at(-1);
+  assert.equal(row.canSwitch,true);
+  assert.equal((await send('switch',{id:row.id})).status,'success');
+  assert.equal(JSON.parse(read(config)).codex.providers[row.id].remark,remark);
+});
+
+for (const engine of ['claude','codex']) {
+  test(engine+' can complete, activate and remove a long imported profile without truncating saved metadata',async t=>{
+    const { page, store, config, window }=fixture(t);
+    const name='Long\n'+ 'provider'.repeat(24);
+    const remark='Imported\n'+ 'note'.repeat(150);
+    const entry=engine==='codex' ? {configToml:relay,authJson:'{}'} : {settingsConfig:{env:{}}};
+    store.previewBackup(engine,[{name,remark,...entry}]).commit([0]);
+    const {send,output}=page(engine);
+    const row=(await send('read')).rows.at(-1);
+    assert.equal(row.canSwitch,false);
+    assert.ok(row.details && row.details.name.length<=128 && !row.details.name.includes('\n'));
+    assert.equal(row.details.remark,null);
+    const id=row.id;
+    const before=read(config);
+    window.showInputBox=async()=>undefined;
+    assert.equal((await send('update',{id,details:row.details})).status,'cancelled');
+    assert.equal(read(config),before);
+    window.showInputBox=async()=>secret;
+    await send('read');
+    assert.equal((await send('update',{id,details:row.details})).status,'success');
+    const saved=JSON.parse(read(config))[engine].providers[id];
+    assert.equal(saved.name,name);
+    assert.equal(saved.remark,remark);
+    assert.equal((await send('switch',{id})).status,'success');
+    assert.equal((await send('delete',{id})).status,'active');
+    await send('read');
+    const native=engine==='codex' ? '__codex_cli_login__' : '__cli_login__';
+    assert.equal((await send('switch',{id:native})).status,'success');
+    assert.equal((await send('delete',{id})).status,'success');
+    assert.equal(JSON.parse(read(config))[engine].providers[id],undefined);
+    assert.ok(!JSON.stringify(output).includes(secret));
+  });
+}
+
+test('an active Codex import with empty auth can accept a key without claiming another local key',async t=>{
+  const { page, config, home }=fixture(t);
+  const state=JSON.parse(read(config));
+  state.codex={current:'relay',providers:{relay:{name:'Relay',configToml:relay,authJson:'{}'}}};
+  const before=JSON.stringify(state);
+  writeFileSync(config,before);
+  const auth=join(home,'.codex/auth.json');
+  const toml=join(home,'.codex/config.toml');
+  const local='{"OPENAI_API_KEY":"other-local-key"}';
+  writeFileSync(auth,local);
+  const {send,output}=page('codex');
+  const row=(await send('read')).rows.at(-1);
+  assert.ok(row.active && row.details && !row.canSwitch);
+  const edit={id:row.id,details:row.details};
+  assert.equal((await send('update',edit)).status,'codexConflict');
+  assert.equal(read(config),before);
+  assert.equal(read(auth),local);
+  assert.ok(!existsSync(toml));
+  writeFileSync(auth,'{}');
+  await send('read');
+  const saved=await send('update',edit);
+  assert.equal(saved.status,'success');
+  assert.equal(saved.rows.at(-1).canSwitch,true);
+  assert.deepEqual(JSON.parse(read(auth)),{OPENAI_API_KEY:secret});
+  assert.match(read(toml),/example\.invalid/);
+  assert.doesNotMatch(JSON.stringify(output),/test-only-key|other-local-key/);
+});
+
+test('Codex catches unusable routes before asking to activate or changing credentials',async t=>{
+  const { page, config, home, window }=fixture(t);
+  const bad=[undefined, '  ', 'model_provider="missing"', relay.replaceAll('custom','openai'),
+    relay.replace('model_provider="custom"\n',''),
+    relay.replace('requires_openai_auth=true','requires_openai_auth="true"')];
+  const state=JSON.parse(read(config));
+  state.codex.providers=Object.fromEntries(bad.map((configToml,i)=>[i,{name:'Bad '+i,configToml,authJson:JSON.stringify(apiAuth)}]));
+  const before=JSON.stringify(state);
+  writeFileSync(config,before);
+  let prompts=0;
+  window.showWarningMessage=async()=>{prompts++;};
+  const {send}=page('codex');
+  for (const i of bad.keys()) {
+    const id=String(i);
+    const row=(await send('read')).rows.find(r=>r.id===id);
+    assert.equal(row.canSwitch,false);
+    assert.equal(row.issue,'invalidRoute');
+    assert.notEqual((await send('switch',{id})).status,'success');
+  }
+  assert.equal(prompts,0);
+  assert.equal(read(config),before);
+  assert.ok(!existsSync(join(home,'.codex/auth.json')));
+});
+
+test('Claude converts numeric timeout and limit options for the CLI only and detaches unchanged options',async t=>{
+  const { page, config, home, store }=fixture(t);
+  const env={ANTHROPIC_API_KEY:secret,API_TIMEOUT_MS:60000,CLAUDE_CODE_MAX_OUTPUT_TOKENS:8000,
+    CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC:true};
+  store.previewBackup('claude',[{name:'Relay',settingsConfig:{env}}]).commit([0]);
+  const {send}=page('claude');
+  const row=(await send('read')).rows.at(-1);
+  assert.equal(row.canSwitch,true);
+  assert.equal((await send('switch',{id:row.id})).status,'success');
+  const native=join(home,'custom/settings.json');
+  const saved=JSON.parse(read(native));
+  assert.equal(saved.env.API_TIMEOUT_MS,'60000');
+  assert.equal(saved.env.CLAUDE_CODE_MAX_OUTPUT_TOKENS,'8000');
+  assert.equal(saved.env.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC,'1');
+  assert.deepEqual(JSON.parse(read(config)).claude.providers[row.id].settingsConfig.env,env);
+  saved.env.API_TIMEOUT_MS='90000';
+  writeFileSync(native,JSON.stringify(saved));
+  assert.equal((await send('switch',{id:'__cli_login__'})).status,'changed');
+  assert.deepEqual(JSON.parse(read(native)),saved);
+  await send('read');
+  assert.equal((await send('switch',{id:'__cli_login__'})).status,'success');
+  assert.deepEqual(JSON.parse(read(native)).env,{API_TIMEOUT_MS:'90000'});
+});
+
+test('Claude launch overrides cannot be activated when the chat would refuse them',async t=>{
+  const { page, store, config, home }=fixture(t);
+  const env={ANTHROPIC_API_KEY:secret, PATH:'test-only-path'};
+  store.previewBackup('claude',[{name:'Imported',settingsConfig:{env}}]).commit([0]);
+  const before=read(config);
+  const {send,output}=page('claude');
+  const row=(await send('read')).rows.at(-1);
+  assert.equal(row.issue,'launchSettings');
+  assert.equal(row.canSwitch,false);
+  assert.notEqual((await send('switch',{id:row.id})).status,'success');
+  assert.equal(read(config),before);
+  assert.ok(!existsSync(join(home,'custom/settings.json')));
+  assert.doesNotMatch(JSON.stringify(output),/test-only-key|test-only-path/);
+});
+
+test('Codex explains blocked rows and rechecks forged switches without changing local files',async t=>{
+  const { page, home, config }=fixture(t);
+  const stored=JSON.parse(read(config));
+  const cases=[
+    ['externalAuth',relay,{...apiAuth,auth_mode:'chatgpt'}],
+    ['externalAuth',relay,{...apiAuth,tokens:{access_token:secret}}],
+    ['externalAuth',relay+'env_key="OTHER_KEY"\n',apiAuth],
+    ['externalAuth',relay+'http_headers={Authorization="test-only-key"}\n',apiAuth],
+    ['extraSettings',relay+'[mcp_servers.demo]\ncommand="ignored"\n',apiAuth],
+    ['invalidEndpoint',relay.replace('https:', 'http:'),apiAuth],
+    ['invalidProfile','model = [',apiAuth],
+  ];
+  stored.codex.providers=Object.fromEntries(cases.map(([,configToml,auth],i)=>[i,{
+    name:'Case '+i, configToml, authJson:JSON.stringify(auth),
+  }]));
+  const before=JSON.stringify(stored);
+  writeFileSync(config,before);
+  const {send,output}=page('codex');
+  for (const [i,[issue]] of cases.entries()) {
+    const id=String(i);
+    const row=(await send('read')).rows.find(item=>item.id===id);
+    assert.equal(row.issue,issue);
+    assert.equal(row.details,undefined);
+    assert.notEqual((await send('switch',{id,canSwitch:true})).status,'success');
+    assert.equal(read(config),before);
+    assert.equal(existsSync(join(home,'.codex/auth.json')),false);
+    assert.equal(existsSync(join(home,'.codex/config.toml')),false);
+  }
+  assert.ok(!JSON.stringify(output).includes(secret));
+});
+
 test('Codex route edits preserve unmanaged TOML and refuse to show advanced authentication data',async t=>{
   const { page, config }=fixture(t);
   const stored = JSON.parse(read(config));
@@ -182,9 +437,12 @@ for (const extra of [{env:{ANTHROPIC_CUSTOM_HEADERS:'x-api-key: synthetic-old'}}
     const added=await send('add',{details});
     const before=read(config);
     const switched=await send('switch',{id:added.rows.at(-1).id});
-    assert.notEqual(switched.status,'success');
+    assert.equal(switched.status,'claudeConflict');
+    assert.equal(switched.revision,added.revision);
     assert.equal(read(native),original);
     assert.equal(read(config),before);
+    assert.equal((await send('sort',{ids:[added.rows.at(-1).id]})).status,'success');
+    assert.equal(read(native),original);
     assert.doesNotMatch(JSON.stringify(output),/synthetic-old/);
   });
 }

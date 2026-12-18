@@ -1,5 +1,17 @@
 import { getStaticTOMLValue, parseTOML, type AST } from 'toml-eslint-parser';
 import { ConfigError } from './configTransaction.ts';
+import { ProviderConflict } from './providerChanges.ts';
+
+export const codexToolKeys: ReadonlySet<string> = new Set(['mcp_servers', 'skills', 'notify', 'hooks']);
+
+export function hasCodexTools(config: Record<string, unknown>) {
+  return Object.keys(config).some(key => codexToolKeys.has(key));
+}
+
+// A table alone does not select its endpoint. Do not silently route its key to OpenAI.
+export function hasAmbiguousCodexRoute(config: Record<string, unknown>) {
+  return 'model_providers' in config && !config.model_provider && !config.openai_base_url;
+}
 
 const preferenceKeys = ['model', 'model_reasoning_effort', 'disable_response_storage'];
 const rootKeys = new Set([...preferenceKeys, 'model_provider', 'openai_base_url']);
@@ -61,7 +73,7 @@ function raw(doc: Document, node: AST.TOMLKeyValue): string {
 }
 
 function ensureOwnedRoute(current: Document, previous: Document, next: Document): void {
-  const conflict = () => new ConfigError('Write conflict in config.toml. Check the local Codex provider and endpoint.');
+  const conflict = () => new ProviderConflict('Write conflict in config.toml. Check the local Codex provider and endpoint.');
   // A model-only fragment can still send its new key to an inherited endpoint.
   for (const key of ['model_provider', 'openai_base_url']) {
     const existing = current.root.get(key);
@@ -136,7 +148,7 @@ function mergeRoute(current: Document, previous: Document, next: Document, edits
   edits.push({ range: [offset, offset], replacement: prefix + additions.join(newline) + newline });
 }
 
-function validateProvider(next: Document, hasCredentials: boolean): void {
+function validateProviderFields(next: Document) {
   if (![...next.root.keys()].some(k => ['model', 'model_provider', 'openai_base_url'].includes(k))) {
     throw new ConfigError('Codex provider has no model or routing fields.');
   }
@@ -156,9 +168,14 @@ function validateProvider(next: Document, hasCredentials: boolean): void {
   }
   const auth = next.fields.get('requires_openai_auth')?.value;
   if (auth && (auth.type !== 'TOMLValue' || auth.kind !== 'boolean')) throw new ConfigError('Invalid requires_openai_auth.');
+  return auth?.value;
+}
+
+function validateProvider(next: Document, hasCredentials: boolean): void {
+  const requiresAuth = validateProviderFields(next);
   const explicitAuth = next.fields.has('env_key') || next.fields.has('experimental_bearer_token');
-  const endpointNeedsKey = next.fields.has('base_url') && !explicitAuth && auth?.value !== false;
-  if (!hasCredentials && (auth?.value || endpointNeedsKey || next.root.has('openai_base_url'))) {
+  const endpointNeedsKey = next.fields.has('base_url') && !explicitAuth && requiresAuth !== false;
+  if (!hasCredentials && (requiresAuth || endpointNeedsKey || next.root.has('openai_base_url'))) {
     throw new ConfigError('Enter credentials for the selected Codex endpoint.');
   }
 }
@@ -187,7 +204,7 @@ export function mergeCodexToml(
   }
   if (additions.length) result = additions.join(newline) + newline + result;
   const merged = parse(result);
-  if (previous.id && !next.id && merged.id === previous.id) throw new ConfigError('Write conflict in Codex routing.');
+  if (previous.id && !next.id && merged.id === previous.id) throw new ProviderConflict('Write conflict in Codex routing.');
   return { content: result, preserved };
 }
 
@@ -195,6 +212,7 @@ export function mergeCodexToml(
  * arbitrary source text to a provider editor. Keep comments and extra keys. */
 export function editableCodexRoute(source: string) {
   const doc = parse(source);
+  validateProviderFields(doc);
   const model = doc.root.get('model');
   const url = doc.table ? doc.fields.get('base_url') : doc.root.get('openai_base_url');
   const text = (field?: AST.TOMLKeyValue) => {

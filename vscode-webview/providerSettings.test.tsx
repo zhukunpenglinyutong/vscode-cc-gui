@@ -100,6 +100,80 @@ it('uses the Codex local card and brand fallback, hides endpoints and preserves 
   expect(view.getByRole('button', { name: /Revoke/ })).toBeTruthy();
 });
 
+it('can edit and enable an imported provider without overwriting a multiline note', () => {
+  const { view, last, reply } = setup();
+  const details = { name: 'Imported', endpoint: '', model: '', auth: 'key', remark: null };
+  const row = { name: details.name, id: 'one', active: false, canSwitch: true, details };
+  reply({ ...last(), rows: [row] });
+  fireEvent.click(view.getByTitle('Edit'));
+  expect(view.queryByLabelText('Remark')).toBeNull();
+  expect(view.getByText(/original note/i)).toBeTruthy();
+  fireEvent.submit(view.getByRole('form'));
+  expect(last()).toMatchObject({ action: 'update', id: 'one', details });
+  reply({ ...last(), rows: [row] });
+  fireEvent.click(view.getByRole('button', { name: 'Enable' }));
+  expect(last()).toMatchObject({ action: 'switch', id: 'one', engine: 'codex' });
+  reply({ ...last(), status: 'cancelled' });
+  fireEvent.click(view.getByRole('button', { name: 'Enable' }));
+  reply({ ...last(), rows: [{ ...row, active: true }] });
+  expect(view.queryByRole('button', { name: 'Enable' })).toBeNull();
+});
+
+it('shows route and launch restrictions without blocking unrelated cards after a Claude conflict', () => {
+  const { view, last, reply } = setup();
+  const blocked = { name: 'Imported', id: 'one', active: false, canSwitch: false };
+  reply({ ...last(), rows: [{ ...blocked, issue: 'invalidRoute' }] });
+  expect(view.getByText(/model_provider/)).toBeTruthy();
+  expect(view.getByRole('button', { name: 'Enable' }).matches(':disabled')).toBe(true);
+  fireEvent.click(view.getByRole('tab', { name: /Claude/ }));
+  const details = { name: 'Other', endpoint: '', model: '', auth: 'key', remark: '' };
+  reply({ ...last(), revision: 'claude', rows: [
+    { ...blocked, issue: 'launchSettings' },
+    { name: details.name, id: 'two', active: false, canSwitch: true, details },
+  ] });
+  expect(view.getByText(/PATH/)).toBeTruthy();
+  fireEvent.click(view.getAllByRole('button', { name: 'Enable' })[1]);
+  expect(last()).toMatchObject({ action: 'switch', id: 'two', engine: 'claude' });
+  reply({ ...last(), status: 'claudeConflict' });
+  expect(view.getByRole('alert').textContent).toMatch(/settings.json/);
+  expect(view.getByText('Other')).toBeTruthy();
+  expect(view.getAllByTitle('Delete')[0].matches(':disabled')).toBe(false);
+});
+
+it('explains restrictions on each card and leaves only supported actions enabled', () => {
+  const { view, last, reply } = setup();
+  const read = last();
+  const row = { name: 'Imported', id: 'one', active: false, canSwitch: false };
+  reply({ ...read, rows: [{ ...row, issue: 'invalidEndpoint' }] });
+  expect(view.getByText(/HTTPS/)).toBeTruthy();
+  expect(view.getByRole('button', { name: 'Enable' }).hasAttribute('disabled')).toBe(true);
+  expect(view.getByTitle('Edit').hasAttribute('disabled')).toBe(true);
+  expect(view.getByTitle('Delete').hasAttribute('disabled')).toBe(false);
+  expect(last()).toEqual(read);
+  fireEvent.click(view.getByRole('button', { name: 'Refresh' }));
+  const details = { name: row.name, endpoint: '', model: '', auth: 'key', remark: '' };
+  reply({ ...last(), rows: [{ ...row, details }] });
+  expect(view.getByText(/API key/)).toBeTruthy();
+  expect(view.getByRole('button', { name: 'Enable' }).hasAttribute('disabled')).toBe(true);
+  fireEvent.click(view.getByTitle('Edit'));
+  expect(view.getByRole('form')).toBeTruthy();
+});
+
+it('keeps the confirmed rows when local Codex settings conflict or a restriction is malformed', () => {
+  const { view, last, reply } = setup();
+  const details = { name: 'Imported', endpoint: '', model: '', auth: 'key', remark: '' };
+  const row = { name: details.name, id: 'one', active: false, canSwitch: true, details };
+  reply({ ...last(), rows: [row] });
+  fireEvent.click(view.getByRole('button', { name: 'Enable' }));
+  reply({ ...last(), status: 'codexConflict' });
+  expect(view.getByRole('alert').textContent).toMatch(/current chat/);
+  expect(view.getByRole('button', { name: 'Enable' }).matches(':disabled')).toBe(false);
+  fireEvent.click(view.getByRole('button', { name: 'Refresh' }));
+  reply({ ...last(), rows: [{ ...row, name: 'Invalid', details: undefined, issue: 'externalAuth' }] });
+  expect(view.queryByText('Invalid')).toBeNull();
+  expect(view.getByText('Imported')).toBeTruthy();
+});
+
 it('manages custom models per engine with the same storage used by chat and keeps failed edits', () => {
   const { view, last, reply } = setup();
   const read = last();

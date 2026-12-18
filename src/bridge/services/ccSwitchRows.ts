@@ -1,21 +1,41 @@
 import { createRequire } from 'module';
 import { join } from 'path';
+import { getStaticTOMLValue } from 'toml-eslint-parser';
 import { isRecord } from './codemossJsonStore.ts';
+import { checkedProviderDocument } from './CodexSettingsStore.ts';
+import { codexToolKeys, hasCodexTools } from './codexProviderToml.ts';
 import { BackupError, backupLimit, backupObject } from './providerBackupCodec.ts';
+
+// CC Switch can save the entire CLI file. Exclude tool declarations from the
+// imported copy before deduplication, without interpreting comments or strings.
+function providerFragment(source: string) {
+  const { configToml, entries } = checkedProviderDocument(source);
+  if (!isRecord(configToml) || !hasCodexTools(configToml)) return source;
+  if (!['model_provider', 'model', 'openai_base_url'].some(key => key in configToml)) throw new BackupError();
+  const parts: string[] = [];
+  let offset = 0;
+  for (const entry of entries) {
+    const [root] = entry.type === 'TOMLKeyValue' ? getStaticTOMLValue(entry.key) : entry.resolvedKey;
+    if (typeof root !== 'string' || !codexToolKeys.has(root)) continue;
+    parts.push(source.slice(offset, entry.range[0]));
+    offset = entry.range[1];
+  }
+  return parts.join('') + source.slice(offset);
+}
 
 function readRow(value: unknown) {
   if (!isRecord(value) || typeof value.settings_config !== 'string' || typeof value.id !== 'string') return null;
-  let settings;
-  try { settings = backupObject(value.settings_config); }
-  catch (error) {
+  try {
+    const settings = backupObject(value.settings_config);
+    if (!settings.config || typeof settings.config !== 'string' || (settings.auth != null && !isRecord(settings.auth))) {
+      return null;
+    }
+    return { id: value.id, name: value.name || value.id, configToml: providerFragment(settings.config),
+      authJson: JSON.stringify(settings.auth ?? {}), remark: value.notes, websiteUrl: value.website_url };
+  } catch (error) {
     if (error instanceof BackupError) return null;
     throw error;
   }
-  if (!settings.config || typeof settings.config !== 'string' || (settings.auth != null && !isRecord(settings.auth))) {
-    return null;
-  }
-  return { id: value.id, name: value.name || value.id, configToml: settings.config,
-    authJson: JSON.stringify(settings.auth ?? {}), remark: value.notes, websiteUrl: value.website_url };
 }
 
 interface Database {

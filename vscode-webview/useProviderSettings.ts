@@ -6,11 +6,13 @@ import { isRecord } from './pageState';
 
 export interface Details {
   name: string;
-  remark: string;
+  remark: string | null;
   endpoint: string;
   model: string;
   auth: 'key' | 'token';
 }
+
+const issues = ['externalAuth', 'extraSettings', 'invalidEndpoint', 'invalidProfile', 'invalidRoute', 'launchSettings'] as const;
 
 interface Row {
   id: string;
@@ -18,6 +20,8 @@ interface Row {
   active: boolean;
   native?: true;
   details?: Details;
+  canSwitch?: boolean;
+  issue?: typeof issues[number];
 }
 
 type Command = { action: 'read' }
@@ -28,15 +32,19 @@ type Command = { action: 'read' }
 function validRow(value: unknown, engine: Engine): value is Row {
   if (!isRecord(value) || typeof value.id !== 'string' || !value.id || typeof value.name !== 'string'
     || typeof value.active !== 'boolean' || (value.native !== undefined && value.native !== true)) return false;
-  const { details } = value;
+  const { details, issue, canSwitch } = value;
   if (value.native) {
-    return details === undefined && (engine === 'codex'
+    return details === undefined && issue === undefined && canSwitch === undefined && (engine === 'codex'
       ? value.id === SPECIAL_PROVIDER_IDS.CODEX_CLI_LOGIN
       : value.id === SPECIAL_PROVIDER_IDS.CLI_LOGIN || value.id === SPECIAL_PROVIDER_IDS.LOCAL_SETTINGS);
   }
   if (isSpecialProviderId(value.id)) return false;
-  return details === undefined || isRecord(details) && ['name', 'remark', 'model', 'endpoint'].every(
-    key => typeof details[key] === 'string') && (details.auth === 'key' || details.auth === 'token');
+  if (canSwitch !== undefined && typeof canSwitch !== 'boolean') return false;
+  if (issue !== undefined && (details !== undefined || !issues.some(reason => reason === issue))) return false;
+  if (canSwitch && !details) return false;
+  return details === undefined || isRecord(details) && ['name', 'model', 'endpoint'].every(
+    key => typeof details[key] === 'string') && (details.remark === null || typeof details.remark === 'string')
+    && (details.auth === 'key' || details.auth === 'token');
 }
 
 interface Draft {
@@ -94,7 +102,7 @@ export function useProviderSettings(engine: Engine) {
       if (data.status !== 'success' || typeof data.revision !== 'string'
         || !Array.isArray(data.rows) || !data.rows.every((row: unknown) => validRow(row, engine))) {
         const reason = typeof data.status === 'string' ? data.status : 'failed';
-        if (!['active', 'invalid', 'cancelled'].includes(reason)) setRevision('');
+        setRevision(previous => reason !== 'success' && data.revision === previous ? previous : '');
         // The shared drag hook retains a provisional order until its input changes.
         if (current.action === 'sort') setRows(rows => [...rows]);
         setError(reason);

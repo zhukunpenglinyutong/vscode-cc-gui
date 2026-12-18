@@ -28,7 +28,15 @@ function useLabels() {
       case 'active': return label(reason, '请先启用其他供应商，再删除此项。', 'Activate another provider before deleting this one.');
       case 'changed': return label(reason, '配置已变化或存在未保存的编辑。处理后刷新列表。', 'Configuration changed or is unsaved. Review it and refresh.');
       case 'timeout': return label(reason, '请求超时，请刷新列表确认状态。', 'Request timed out. Refresh to check its status.');
-      case 'complex': return label(reason, '此配置使用高级或外部认证。请在来源工具中管理。', 'Manage this advanced or external configuration in its original tool.');
+      case 'externalAuth': return label(reason, '包含外部认证或自定义请求参数，请在来源工具中管理。', 'Manage external authentication or custom request options in the original tool.');
+      case 'extraSettings': return label(reason, '包含工具配置。请从 CC Switch 重新导入，或单独添加 API 供应商。', 'Includes tool settings. Reimport from CC Switch or add a separate API provider.');
+      case 'codexConflict': return label(reason, '本机 Codex 已有其他工具管理的服务地址或登录信息，未覆盖。请使用本地配置，或在聊天区只切换当前会话。', 'Local Codex routing or credentials are managed separately and were preserved. Use local settings or switch only the current chat.');
+      case 'claudeConflict': return label(reason, '本机 Claude 的服务地址或登录信息存在冲突，已保留原设置。请检查 settings.json，或只切换当前会话。', 'Local Claude routing or credentials conflict. Your settings were preserved. Check settings.json or switch only the current chat.');
+      case 'invalidRoute': return label(reason, '请检查 Codex 的 model_provider 和对应的服务地址，修正后重新导入，或单独添加供应商。', 'Check the Codex model_provider and its endpoint, then reimport or add a separate provider.');
+      case 'launchSettings': return label(reason, '包含 PATH 等影响进程启动的环境变量，请移除后重新导入。', 'Remove process environment overrides such as PATH and reimport.');
+      case 'invalidEndpoint': return label(reason, '请在来源工具中改用 HTTPS 或本机 HTTP 地址，去掉凭据和查询参数后重新导入。', 'Reimport with an HTTPS or local HTTP URL without credentials or query parameters.');
+      case 'invalidProfile': return label(reason, '配置格式不受支持，请检查来源配置后重新导入。', 'Unsupported configuration. Check the original settings and import again.');
+      case 'missingKey': return label(reason, '请点击编辑，保存时补充 API 密钥。', 'Edit and save this provider to enter an API key.');
       default: return label('failed', '操作失败，请检查配置文件、访问权限并刷新。', 'Check the configuration, file permissions and refresh.');
     }
   }
@@ -66,9 +74,10 @@ function Editor({ engine, profile }: { engine: Engine; profile: Profile }) {
         <option value="key">ANTHROPIC_API_KEY</option>
       </select>
     </label>}
-    <label>{label('remark', '备注', 'Remark')}
+    {details.remark === null ? <small>{label('preserveRemark', '导入的备注无法在此编辑，保存时会保留原文。',
+      'This imported note cannot be edited here. Saving will keep the original note.')}</small> : <label>{label('remark', '备注', 'Remark')}
       <input maxLength={512} value={details.remark} onChange={e => edit({ remark: e.target.value })} />
-    </label>
+    </label>}
     {id && <label><input type="checkbox" checked={rotate} onChange={e => setDraft({ ...draft, rotate: e.target.checked })} />
       {label('rotate', '更换密钥', 'Replace API key')}</label>}
     <small>{label('key', '仅支持 HTTPS 或本机 HTTP。新增、更换地址或认证方式时，VS Code 会单独询问密钥。密钥保存在本机配置文件中。',
@@ -105,18 +114,19 @@ function ProviderCards({ engine, profile, disabled }: { engine: Engine; profile:
       : engine === 'codex'
         ? label('codexLocal', '使用本机 Codex 配置和登录信息。取消授权不会退出 CLI。', 'Use local Codex configuration and credentials. Revocation does not sign you out of the CLI.')
         : label('cli', '使用本机 CLI 的已有登录。撤销插件授权不会退出 CLI。', 'Use your existing local CLI login. Revocation does not sign you out of the CLI.')}</p>}
-    {regular.map(({ id, name, active, details }) => {
-      const edit = () => {
-        if (!details) return setError('complex');
+    {regular.map(({ id, name, active, details, canSwitch = !!details, issue }) => {
+      const edit = details ? () => {
         setError('');
         setDraft({ details, id, rotate: false, revision });
-      };
+      } : undefined;
+      const remark = issue ? error(issue) : !details ? error('invalidProfile')
+        : canSwitch ? details.remark ?? '' : error('missingKey');
       return <ProviderListItem key={id} {...drag}
         brand={{ providerId: engine, baseUrl: details?.endpoint, modelId: details?.model }}
-        provider={{ id, name, isActive: active, remark: details ? details.remark : error('complex') }}
+        provider={{ id, name, isActive: active, remark }}
         isDragging={drag.draggedId === id} isDragOver={drag.dragOverId === id}
         onEdit={edit} onConvert={edit}
-        onSwitch={() => details ? send({ action: 'switch', id }) : setError('complex')}
+        onSwitch={canSwitch ? () => send({ action: 'switch', id }) : undefined}
         onDelete={() => send({ action: 'delete', id })} />;
     })}
   </fieldset>;
@@ -138,6 +148,9 @@ function Providers({ engine }: { engine: Engine }) {
     <PluginModels engine={engine} />
     <ProviderToolbar engine={engine} disabled={disabled} canAdd={!!revision}
       onRefresh={() => send({ action: 'read' })} onAdd={add} transfer={transfer} />
+    {preview?.request.database && <p className="ccgui-provider-help">{label('ccSwitchScope',
+      '从 CC Switch 导入供应商时，将跳过 MCP、技能、通知和钩子设置。',
+      'CC Switch imports skip MCP, skills, notifications and hooks.')}</p>}
     <BackupSection key={preview?.request.requestId} transfer={transfer} />
     {busy && <p role="status">{label('busy', '正在处理，请留意 VS Code 确认窗口…', 'Working… Check for VS Code prompts.')}</p>}
     {profile.error && <p role="alert">{error(profile.error)}</p>}

@@ -36,10 +36,10 @@ interface ProviderListItemProps {
   brand?: Pick<ProviderModelIconProps, 'baseUrl' | 'modelId' | 'providerId'>;
   isDragging: boolean;
   isDragOver: boolean;
-  onSwitch: (id: string) => void;
-  onEdit: (provider: ProviderConfig) => void;
+  onSwitch?: (id: string) => void;
+  onEdit?: (provider: ProviderConfig) => void;
   onDelete: (provider: ProviderConfig) => void;
-  onConvert: (provider: ProviderConfig) => void;
+  onConvert?: (provider: ProviderConfig) => void;
   handlePointerDown: (e: React.PointerEvent, id: string, previewElement?: HTMLElement | null) => void;
   handleDragStart: (e: React.DragEvent, id: string) => void;
   handleDragOver: (e: React.DragEvent, id: string) => void;
@@ -123,7 +123,8 @@ export default function ProviderListItem({
         ) : (
           <button
             className={styles.useButton}
-            onClick={() => onSwitch(provider.id)}
+            disabled={!onSwitch}
+            onClick={() => onSwitch?.(provider.id)}
           >
             <span className="codicon codicon-play" />
             {t('settings.provider.enable')}
@@ -135,7 +136,7 @@ export default function ProviderListItem({
         <div className={styles.actionButtons}>
           {!provider.isLocalProvider && (
             <>
-              {provider.source === 'cc-switch' && (
+              {provider.source === 'cc-switch' && onConvert && (
                 <button
                   className={styles.iconBtn}
                   onClick={(e) => {
@@ -149,7 +150,8 @@ export default function ProviderListItem({
               )}
               <button
                 className={styles.iconBtn}
-                onClick={() => onEdit(provider)}
+                disabled={!onEdit}
+                onClick={() => onEdit?.(provider)}
                 title={t('common.edit')}
               >
                 <span className="codicon codicon-edit" />

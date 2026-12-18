@@ -761,8 +761,11 @@ export class BridgeServer {
         if (usage !== undefined) return incoming.reply?.(await usage);
         if (incoming.event === 'get_session_suppliers' || incoming.event === 'set_session_supplier') {
           const busy = !!binding.followUpId || this._sessions.ids(binding, true).length > 0;
+          const previous = binding.supplierId;
           const ok = ProviderHandler.session(incoming,binding,this.suppliers,busy);
-          if (ok && incoming.event === 'set_session_supplier' && binding.provider === 'codex') this._native?.supplierChanged(binding);
+          if (ok && binding.provider === 'codex' && (incoming.event === 'set_session_supplier' || previous !== binding.supplierId)) {
+            this._native?.supplierChanged(binding);
+          }
           return incoming.reply?.(ok);
         }
         const updates = this._cliUpdates ??= new CliUpdateHandler(this.context, this._sessions, owner => !!this._native?.busy(owner));

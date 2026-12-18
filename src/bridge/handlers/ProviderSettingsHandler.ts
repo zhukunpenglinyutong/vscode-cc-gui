@@ -95,9 +95,13 @@ export class ProviderSettingsHandler {
     } catch (error) {
       if (this.pages.get(view) !== page) return false;
       this.release(view);
-      const status = error instanceof EditorError ? error.message : 'failed';
-      if (old && ['invalid', 'active', 'cancelled'].includes(status)) this.pages.set(view, old);
-      await respond(status);
+      const conflict = error instanceof Error && 'code' in error && error.code === 'PROVIDER_CONFLICT';
+      const status = error instanceof EditorError ? error.message : conflict ? engine + 'Conflict' : 'failed';
+      // These operations stopped before writing. A later request still rechecks the disk stamp.
+      if (old?.revision && data.action !== 'read' && (conflict || ['invalid', 'active', 'cancelled'].includes(status))) {
+        this.pages.set(view, old);
+        await respond(status, { revision: old.revision });
+      } else await respond(status);
       return false;
     }
   }

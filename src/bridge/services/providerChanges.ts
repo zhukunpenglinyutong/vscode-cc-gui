@@ -6,6 +6,10 @@ export const CLAUDE_CLI = '__cli_login__';
 export const CODEX_CLI = '__codex_cli_login__';
 const BUILTINS = [CLAUDE_LOCAL, CLAUDE_CLI, CODEX_CLI, '__disabled__'];
 
+export class ProviderConflict extends ConfigError {
+  readonly code = 'PROVIDER_CONFLICT';
+}
+
 export type ProviderKind = 'claude' | 'codex';
 export type Provider = Record<string, unknown>;
 export interface ProviderSection {
