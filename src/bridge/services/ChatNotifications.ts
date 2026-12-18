@@ -77,10 +77,14 @@ export function notifyChat(raw: vscode.Webview, kind: Notice) {
     });
   }
   if (sound && (!focused || !notificationEnabled(state, 'sound_only_when_unfocused'))) {
-    const config = state.get<unknown>('ccg.soundConfig');
-    const options = isRecord(config) ? config : {};
-    playChatSound(JSON.stringify({soundId:options.selectedSound, path:options.customSoundPath}));
+    playChatSound(configuredSound(state));
   }
+}
+
+export function configuredSound(state: vscode.Memento) {
+  const config = state.get<unknown>('ccg.soundConfig');
+  const options = isRecord(config) ? config : {};
+  return JSON.stringify({soundId:options.selectedSound, path:options.customSoundPath});
 }
 
 const macSounds = new Map([['default','Ping'], ['chime','Glass'], ['bell','Tink'], ['ding','Pop'], ['success','Hero']]);
@@ -89,20 +93,25 @@ export function playChatSound(content: string) {
   const data = requestObject(content);
   const sound = typeof data?.soundId === 'string' ? data.soundId : 'default';
   const custom = sound === 'custom' && typeof data?.path === 'string' ? data.path : '';
-  if (sound === 'custom' && (!isAbsolute(custom) || custom.includes('\0'))) return;
   const options = { windowsHide: true, timeout: 10000 };
   const done = (error: Error | null) => {
     if (error) void vscode.window.showWarningMessage('CC GUI · Cannot play the selected sound. Check your audio settings.');
   };
+  if (sound === 'custom' && (!isAbsolute(custom) || custom.includes('\0'))) return done(new Error('invalid_sound'));
   if (process.platform === 'darwin') {
     const builtin = '/System/Library/Sounds/' + (macSounds.get(sound) ?? 'Ping') + '.aiff';
     execFile('/usr/bin/afplay', [custom || builtin], options, done);
   } else if (process.platform === 'linux') {
     execFile('paplay', [custom || '/usr/share/sounds/freedesktop/stereo/complete.oga'], options, done);
   } else if (process.platform === 'win32') {
-    // Pass the filename as data, never splice a user setting into script text.
-    const command = custom ? '(New-Object Media.SoundPlayer $env:CCGUI_SOUND_FILE).PlaySync()'
-      : '[System.Media.SystemSounds]::Asterisk.Play()';
+    // SystemSounds.Play is asynchronous and the short-lived shell can exit before audio starts.
+    const command = [
+      "$ErrorActionPreference = 'Stop'",
+      '$file = $env:CCGUI_SOUND_FILE',
+      'if (!$file) { $file = Join-Path $env:SystemRoot "Media\\Windows Notify System Generic.wav" }',
+      'if (!$env:CCGUI_SOUND_FILE -and !(Test-Path -LiteralPath $file)) { $file = Join-Path $env:SystemRoot "Media\\Windows Notify.wav" }',
+      '(New-Object System.Media.SoundPlayer $file).PlaySync()',
+    ].join('; ');
     execFile('powershell.exe', ['-NoProfile','-NonInteractive','-Command',command],
       { ...options, env: { ...process.env, CCGUI_SOUND_FILE: custom } }, done);
   }

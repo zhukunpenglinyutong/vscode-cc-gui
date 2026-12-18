@@ -40,6 +40,7 @@ export function previewRoute(message: BridgeMessage, binding: ChatBinding, cli: 
   if (event === 'get_cli_status') return trustedClaudeDirectory(binding.workspace, binding.cwd, vscode.workspace.isTrusted)
     ? 'dispatch' : false;
   if (chatPreferenceEvents.includes(event)) return confirmed ? 'dispatch' : false;
+  if (event === 'test_sound') return confirmed && !content ? 'dispatch' : false;
   if (event === 'preview_local_image' || event === 'open_browser_external') return 'dispatch';
   if (binding.provider === 'codex') {
     if (event === 'set_provider') return content === 'codex';
