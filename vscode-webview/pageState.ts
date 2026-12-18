@@ -7,6 +7,7 @@ declare global {
     __ccguiBinding?: number;
     __ccguiUltracodeSupported?: boolean;
     __ccguiRequest?: (payload: string) => Promise<boolean>;
+    __ccguiRequestResult?: (payload: string) => Promise<{ success: boolean; code?: string }>;
     onDropPathsResolved?: (json: string) => void;
   }
 }

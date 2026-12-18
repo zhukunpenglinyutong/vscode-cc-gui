@@ -2,11 +2,18 @@ import * as vscode from 'vscode';
 import * as path from 'path';
 import * as fs from 'fs';
 import { webviewHtml } from './bridge/webviewHtml';
-import { registerChatSurface } from './bridge/services/ChatNotifications';
+import { offerChatRecovery, registerChatSurface } from './bridge/services/ChatNotifications';
 import { chatDisplay } from './bridge/services/ChatPreferences';
 import { BridgeServer } from './bridge';
 import type { SessionTemplate } from './sessionTemplate';
 import { clampTitle, resolveTabTitle } from './panelHelpers';
+
+interface TabOptions {
+  template?: SessionTemplate;
+  source?: vscode.Webview;
+  state?: unknown;
+  reopen?: boolean;
+}
 
 export class CcGuiPanel implements vscode.WebviewViewProvider {
   /** Primary/secondary sidebar webviews (left Activity Bar + right Secondary Side Bar). */
@@ -37,44 +44,49 @@ export class CcGuiPanel implements vscode.WebviewViewProvider {
     const previous = this._sidebarDisposables.get(webviewView);
     previous?.forEach((disposable) => disposable.dispose());
 
-    this._configureWebview(webviewView.webview);
-    const disposables = this._bindWebview(webviewView.webview);
-    webviewView.webview.html = this._getHtml(webviewView.webview, undefined, context?.state);
+    const { webview } = webviewView;
+    this._configureWebview(webview);
+    const disposables = this._bindWebview(webview);
+    webview.html = this._getHtml(webview, undefined, context?.state);
     disposables.push(
-      registerChatSurface(webviewView.webview, this.context.globalState, {
-        current: () => this.bridge.capturePage(webviewView.webview),
+      registerChatSurface(webview, this.context.globalState, {
+        current: () => this.bridge.capturePage(webview),
         show: () => webviewView.show(false),
         label: () => webviewView.viewType === 'ccGui.secondaryView' ? 'CC GUI · Secondary Side Bar' : 'CC GUI · Primary Side Bar',
       }),
       webviewView.onDidChangeVisibility(() => {
         if (webviewView.visible) {
-          this._activateWebview(webviewView.webview);
-        } else this.bridge.hideWebview(webviewView.webview);
+          this._activateWebview(webview);
+        } else this.bridge.hideWebview(webview);
       }),
       webviewView.onDidDispose(() => {
-        this._disposeSidebarView(webviewView);
+        this._disposeSidebarView(webviewView, webview);
       })
     );
 
     this._sidebarViews.add(webviewView);
     this._sidebarDisposables.set(webviewView, disposables);
-    this._activateWebview(webviewView.webview);
+    this._activateWebview(webview);
   }
 
-  private _disposeSidebarView(webviewView: vscode.WebviewView): void {
+  private _disposeSidebarView(webviewView: vscode.WebviewView, webview: vscode.Webview): void {
     const disposables = this._sidebarDisposables.get(webviewView);
     disposables?.forEach((disposable) => disposable.dispose());
     this._sidebarDisposables.delete(webviewView);
     this._sidebarViews.delete(webviewView);
-    this.bridge.unregisterWebview(webviewView.webview);
+    this._unregister(webview);
+  }
 
-    if (this._activeWebview === webviewView.webview) {
+  private _unregister(webview: vscode.Webview) {
+    const interrupted = this.bridge.unregisterWebview(webview);
+    if (this._activeWebview === webview) {
       this._activeWebview = this._visibleSidebarWebview();
       this._activePanel = undefined;
       if (this._activeWebview) {
         this.bridge.setWebview(this._activeWebview);
       }
     }
+    return interrupted;
   }
 
   private _visibleSidebarWebview(): vscode.Webview | undefined {
@@ -91,7 +103,7 @@ export class CcGuiPanel implements vscode.WebviewViewProvider {
       this._sidePanel.reveal(column === vscode.ViewColumn.One ? vscode.ViewColumn.Beside : column, false);
       return;
     }
-    this._sidePanel = this._createChatTab(vscode.ViewColumn.Beside, this._activeWebview);
+    this._sidePanel = this._createTab({ source: this._activeWebview }, undefined, vscode.ViewColumn.Beside);
   }
 
   openChatTab(title?: string, template?: SessionTemplate, source = this._activeWebview): void {
@@ -99,40 +111,38 @@ export class CcGuiPanel implements vscode.WebviewViewProvider {
       void vscode.window.showWarningMessage('Choose a Claude template for this preview.');
       return;
     }
-    const viewColumn = this._activePanel?.viewColumn ?? vscode.ViewColumn.Active;
-    this._createChatTab(viewColumn, source, title, template);
+    this._createTab({ template, source }, title);
   }
 
-  private _createChatTab(
-    viewColumn: vscode.ViewColumn, source?: vscode.Webview, title?: string, template?: SessionTemplate
-  ): vscode.WebviewPanel {
+  private _createTab(options: TabOptions, title?: string,
+    viewColumn = this._activePanel?.viewColumn ?? vscode.ViewColumn.Active) {
     const panel = vscode.window.createWebviewPanel(
       'ccGui.chatTab',
       this._tabTitle(title),
       { viewColumn, preserveFocus: false },
       { ...this._webviewOptions(), retainContextWhenHidden: true }
     );
-    this._bindTab(panel, { template, source });
+    this._bindTab(panel, options);
     return panel;
   }
 
-  private _bindTab(panel: vscode.WebviewPanel, { template, state, source }: {
-    template?: SessionTemplate; state?: unknown; source?: vscode.Webview;
-  }) {
+  private _bindTab(panel: vscode.WebviewPanel, { template, state, source, reopen }: TabOptions) {
     panel.iconPath = vscode.Uri.joinPath(this.context.extensionUri, 'media', 'icon-small.svg');
+    // VS Code invalidates panel getters before firing onDidDispose.
+    const { webview } = panel;
     const initialTitle = panel.title;
-    this.bridge.registerWebview(panel.webview, template, title => { panel.title = clampTitle(title || initialTitle); }, source);
-    const messageDisposables = this._bindWebview(panel.webview, panel);
-    messageDisposables.push(registerChatSurface(panel.webview, this.context.globalState, {
-      current: () => this.bridge.capturePage(panel.webview),
+    this.bridge.registerWebview(webview, template, title => { panel.title = clampTitle(title || initialTitle); }, source);
+    const messageDisposables = this._bindWebview(webview, panel);
+    messageDisposables.push(registerChatSurface(webview, this.context.globalState, {
+      current: () => this.bridge.capturePage(webview),
       show: () => panel.reveal(panel.viewColumn, false),
       label: () => panel.title,
     }));
-    panel.webview.html = this._getHtml(panel.webview, template, state);
+    webview.html = this._getHtml(webview, template, state, reopen);
     const viewStateDisposable = panel.onDidChangeViewState((event) => {
-      if (!event.webviewPanel.visible) this.bridge.hideWebview(panel.webview);
+      if (!event.webviewPanel.visible) this.bridge.hideWebview(webview);
       if (event.webviewPanel.active) {
-        this._activateWebview(panel.webview, panel);
+        this._activateWebview(webview, panel);
       }
     });
     const disposeDisposable = panel.onDidDispose(() => {
@@ -140,17 +150,16 @@ export class CcGuiPanel implements vscode.WebviewViewProvider {
       messageDisposables.forEach((disposable) => disposable.dispose());
       viewStateDisposable.dispose();
       disposeDisposable.dispose();
-      this.bridge.unregisterWebview(panel.webview);
-      if (this._activeWebview === panel.webview) {
-        this._activeWebview = this._visibleSidebarWebview();
-        this._activePanel = undefined;
-        if (this._activeWebview) {
-          this.bridge.setWebview(this._activeWebview);
-        }
-      }
+      const interrupted = this._unregister(webview);
+      if (interrupted) void offerChatRecovery(interrupted, this.bridge.getLanguageConfig().language, () => {
+        const state = this.bridge.reopenChat(interrupted);
+        if (!state) return false;
+        if (state !== 'revealed') this._createTab({ state, reopen: true });
+        return true;
+      });
     });
 
-    this._activateWebview(panel.webview, panel);
+    this._activateWebview(webview, panel);
   }
 
   async renameActiveChatTab(): Promise<void> {
@@ -222,9 +231,9 @@ export class CcGuiPanel implements vscode.WebviewViewProvider {
     return resolveTabTitle(title, this._tabCounter);
   }
 
-  private _getHtml(webview: vscode.Webview, template?: SessionTemplate, state?: unknown): string {
+  private _getHtml(webview: vscode.Webview, template?: SessionTemplate, state?: unknown, reopen = false): string {
     const panelId = this.bridge.registerWebview(webview, template);
-    if (state && !template) this.bridge.restorePage(webview, state);
+    if (state && !template) this.bridge.restorePage(webview, state, reopen);
     const indexPath = path.join(this.context.extensionPath, 'webview', 'dist', 'index.html');
     if (!fs.existsSync(indexPath)) {
       return this._getLoadingHtml();

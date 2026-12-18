@@ -9,6 +9,153 @@ export async function codexPage(bridge) {
   assert.equal(page.binding().provider, 'codex');
   return page;
 }
+
+function editorHost(t) {
+  const { bridge, vscode, commands } = activatePreview(t, process.env.CCGUI_PACKAGED);
+  vscode.workspace.isTrusted = true;
+  vscode.env.language = 'zh-cn';
+  const saved = new Map(), tabs = [], notices = [];
+  bridge.context.workspaceState = { get: key => saved.get(key), update: async (key, value) => saved.set(key, value) };
+  vscode.window.showWarningMessage = (text, ...actions) => new Promise(resolve => {
+    notices.push({ text, actions, answer: resolve });
+  });
+  const subscribe = () => ({ dispose() {} });
+  vscode.window.createWebviewPanel = (_, title) => {
+    const page = openPage(bridge);
+    const webview = Object.assign(page.binding().webview, {
+      onDidReceiveMessage: subscribe, asWebviewUri: () => 'https://test.invalid', cspSource: 'https://test.invalid',
+    });
+    let dispose, closed = false;
+    const tab = { ...page, revealed: false, close() { closed = true; dispose(); } };
+    tabs.push(tab);
+    return {
+      title, onDidChangeViewState: subscribe,
+      reveal() { tab.revealed = true; },
+      onDidDispose(listener) { dispose = listener; return subscribe(); },
+      get webview() {
+        if (closed) throw new Error('Webview is disposed');
+        return webview;
+      },
+    };
+  };
+  commands.get('ccGui.newSession')();
+  return { bridge, tabs, notices, saved, newTab: commands.get('ccGui.newSession') };
+}
+
+async function runningEditor(t) {
+  const host = editorHost(t);
+  const [page] = host.tabs;
+  await page.reload();
+  assert.ok(await page.send('create_new_session', { provider: 'codex', transitionToken: 'choose' }));
+  assert.ok(await page.send('send_message', { text: 'saved before close' }));
+  await waitFor('persisted turn', () => !page.active().length);
+  assert.ok(await page.send('send_message', { text: 'hold unfinished' }));
+  await waitFor('partial reply', () => JSON.stringify(page.messages).includes('等待停止'));
+  return { ...host, page, owner: page.binding() };
+}
+
+test('closing a running editor releases its writer so history can continue in another tab', async t => {
+  const { page, owner, bridge, notices, tabs } = await runningEditor(t);
+  const other = await codexPage(bridge);
+  assert.ok(await other.send('load_history_data', 'codex'));
+  assert.ok(await other.send('load_session', { sessionId: owner.sessionId, provider: 'codex', transitionToken: 'read' }));
+  const selection = other.binding().supplierId;
+  assert.equal(await other.send('send_message', { text: 'blocked' }), false);
+  assert.equal(other.binding().supplierId, selection);
+  assert.equal(other.messages.findLast(m => m.type === 'bridge_result').code, 'codex_other_writer');
+  assert.equal(other.messages.some(m => m.name === 'addToast'), false);
+  assert.equal(await page.send('send_message', { text: 'too soon' }), false);
+  assert.equal(page.messages.findLast(m => m.type === 'bridge_result').code, 'codex_busy');
+  const request = page.active()[0];
+  page.close();
+  assert.equal(page.binding(), undefined);
+  assert.equal(bridge._daemons.pid(owner), undefined);
+  assert.deepEqual(bridge._sessions.ids(owner), []);
+  notices[0].answer(undefined);
+  assert.ok(await other.send('send_message', { text: '继续' }));
+  bridge._codex.packet(owner, { id: request, done: true, success: false });
+  await waitFor('resumed turn', () => !other.active().length);
+  assert.equal(other.binding().sessionId, owner.sessionId);
+  assert.match(JSON.stringify(other.messages.findLast(m => m.name === 'updateMessages')), /继续/);
+  assert.equal(tabs.length, 1);
+});
+
+test('reopen restores just the bookmarked Codex history without replaying an interrupted turn', async t => {
+  const { page, owner, notices, tabs } = await runningEditor(t);
+  assert.ok(await page.send('set_load_history_on_startup', { loadHistoryOnStartup: false }));
+  page.close();
+  const [notice] = notices;
+  assert.match(notice.text, /Codex/);
+  assert.doesNotMatch(notice.text, /hold unfinished|saved before close/);
+  assert.deepEqual(notice.actions, ['重新打开会话']);
+  notice.answer(notice.actions[0]);
+  await waitFor('replacement tab', () => tabs.length === 2);
+  const reopened = tabs[1];
+  await reopened.reload();
+  assert.equal(JSON.parse(reopened.messages.findLast(m => m.name === 'updateStartupHistoryLoadState').args[0]).status, 'loading');
+  await waitFor('same history', () => reopened.binding().sessionId === owner.sessionId);
+  assert.match(JSON.stringify(reopened.messages.findLast(m => m.name === 'updateMessages')), /saved before close/);
+  assert.deepEqual(reopened.active(), []);
+  assert.ok(await reopened.send('send_message', { text: '继续' }));
+  await waitFor('done', () => !reopened.active().length);
+  reopened.close();
+  assert.equal(notices.length, 1, 'idle close is silent');
+});
+
+test('an early continuation cannot cancel an explicit reopen or start a fresh thread', async t => {
+  const { page, owner, bridge, notices, tabs } = await runningEditor(t);
+  page.close();
+  notices[0].answer(notices[0].actions[0]);
+  await waitFor('new editor', () => tabs.length === 2);
+  const next = tabs[1];
+  const history = bridge._historyService;
+  const read = history.readCodexPreview.bind(history);
+  let fail;
+  history.readCodexPreview = () => new Promise(resolve => { fail = resolve; });
+  await next.reload();
+  assert.equal(await next.send('send_message', { text: 'too soon' }), false);
+  assert.equal(next.messages.findLast(m => m.type === 'bridge_result').code, 'history_not_ready');
+  fail(undefined);
+  await waitFor('retryable error', () => !next.binding().cancelTransition);
+  assert.equal(await next.send('send_message', { text: 'still too soon' }), false);
+  assert.equal(next.binding().resumeId, owner.sessionId);
+  assert.equal(next.binding().sessionId, '');
+  assert.equal(bridge._daemons.pid(next.binding()), undefined);
+  history.readCodexPreview = read;
+  assert.ok(await next.send('load_restored_history'));
+  assert.equal(next.binding().sessionId, owner.sessionId);
+  assert.deepEqual(next.active(), []);
+});
+
+test('a delayed reopen cannot follow a replaced bookmark into a different conversation', async t => {
+  const { page, owner, notices, saved, tabs } = await runningEditor(t);
+  page.close();
+  const key = 'ccg.resume.' + owner.panelId;
+  saved.set(key, { ...saved.get(key), id: 'codex-demo' });
+  notices[0].answer(notices[0].actions[0]);
+  await waitFor('recovery warning', () => notices.length === 2);
+  assert.equal(notices[1].actions.length, 0);
+  assert.equal(tabs.length, 1);
+});
+
+test('a delayed reopen reveals an existing editor without replacing its active turn', async t => {
+  const { page, owner, notices, tabs, newTab } = await runningEditor(t);
+  page.close();
+  newTab();
+  const next = tabs[1];
+  await next.reload();
+  assert.ok(await next.send('create_new_session', { provider: 'codex', transitionToken: 'choose' }));
+  assert.ok(await next.send('load_history_data', 'codex'));
+  assert.ok(await next.send('load_session', { sessionId: owner.sessionId, provider: 'codex', transitionToken: 'read' }));
+  assert.ok(await next.send('send_message', { text: 'hold resumed' }));
+  const [turn] = next.active();
+  notices[0].answer(notices[0].actions[0]);
+  await waitFor('existing tab', () => next.revealed);
+  assert.equal(tabs.length, 2);
+  assert.deepEqual(next.active(), [turn]);
+  assert.ok(await next.send('codex_abort_turn'));
+});
+
 test('native turn survives reload, rejects a second writer, stops only its turn and resumes', async t => {
   const { bridge, vscode, children } = activatePreview(t, process.env.CCGUI_PACKAGED);
   vscode.workspace.isTrusted = true;
@@ -21,6 +168,7 @@ test('native turn survives reload, rejects a second writer, stops only its turn 
   const q = await codexPage(bridge);
   q.binding().sessionId = id;
   assert.equal(await q.send('send_message', {text:'wrong writer'}), false);
+  assert.equal(q.messages.findLast(m => m.type === 'bridge_result').code, 'codex_other_writer');
   assert.equal(await p.send('codex_release_thread'), false);
   assert.equal(await p.send('create_new_session', {provider:'claude'}), false);
   assert.equal(children.length,1);

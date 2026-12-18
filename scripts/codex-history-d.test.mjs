@@ -185,6 +185,7 @@ test('preview history routes through the daemon, native pages, scoped counts, re
   const original = page.binding();
   assert.equal(original.codexArchived, true);
   assert.equal(await page.send('send_message', { text: 'change' }), false);
+  assert.equal(page.messages.findLast(m => m.type === 'bridge_result').code, 'codex_archived');
   assert.equal(await page.send('codex_preconnect'), false);
   assert.equal(await page.load('other', 'foreign'), false);
   assert.equal(page.binding(), original);
@@ -218,6 +219,7 @@ test('a second preview page can inspect an occupied native thread without claimi
   assert.equal(await q.load(threadId, 'read-owned'), true);
   assert.match(JSON.stringify(q.last('updateMessages')), /keep this prompt/);
   assert.equal(await q.send('send_message', { text: 'blocked' }), false);
+  assert.equal(q.messages.findLast(m => m.type === 'bridge_result').code, 'codex_other_writer');
   assert.equal(await p.send('codex_release_thread'), true);
   assert.equal(await q.send('send_message', { text: 'resume' }), true);
   await waitFor('resumed native thread', () => !q.active().length);

@@ -1,6 +1,7 @@
 import { Providers, attachment, sent } from './testPage';
 import { renderHook, act } from '@testing-library/react';
 import { useTranslation } from 'react-i18next';
+import i18n from '../webview/src/i18n/config';
 import { useAppChatController } from '../webview/src/useAppChatController';
 import { useModelProviderState } from '../webview/src/hooks/useModelProviderState';
 import { useUIState } from '../webview/src/contexts/UIStateContext';
@@ -39,6 +40,30 @@ it('waits for send acknowledgement, preserves rejected attachments through reloa
   await act(async () => reload.result.current.controller.handleSendQueuedMessage?.(first.id));
   expect(sent).toHaveBeenCalledTimes(2);
   expect(reload.result.current.controller.messageQueue).toHaveLength(0);
+});
+
+it.each([
+  ['codex_other_writer', 'chat.codexThreadInUse'],
+  ['codex_busy', 'chat.codexThreadBusy'],
+  ['codex_archived', 'chat.codexThreadArchived'],
+  ['history_not_ready', 'chat.historyNotReady'],
+  [undefined, 'chat.bridgeUnavailable'],
+] as const)('keeps a rejected continuation for manual retry and shows only the matching error (%s)', async (code, key) => {
+  window.__INITIAL_TAB_PROVIDER__ = 'codex';
+  const request = vi.fn().mockResolvedValue({ success: false, code });
+  window.__ccguiRequestResult = request;
+  try {
+    const page = mount();
+    await act(async () => {});
+    await act(async () => page.result.current.controller.handleSubmit('继续', [attachment]));
+    expect(request).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('send_message_with_attachments:'));
+    expect(page.result.current.messages.messages).toHaveLength(0);
+    expect(page.result.current.messages.loading).toBe(false);
+    expect(page.result.current.controller.messageQueue).toMatchObject([{ manual: true, content: '继续', attachments: [attachment] }]);
+    expect(page.result.current.ui.toasts).toMatchObject([{ type: 'error', message: i18n.t(key) }]);
+  } finally {
+    delete window.__ccguiRequestResult;
+  }
 });
 
 it('keeps the original question until the matching close and de-duplicates decisions', async () => {

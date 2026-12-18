@@ -6,7 +6,7 @@ import { ProviderSettingsHandler } from './bridge/handlers/ProviderSettingsHandl
 import { ProviderBackupHandler } from './bridge/handlers/ProviderBackupHandler';
 import { HooksHandler } from './bridge/handlers/HooksHandler';
 import { MarkdownReviews } from './bridge/services/MarkdownReviews';
-import { notifyChat, playChatSound } from './bridge/services/ChatNotifications';
+import { notifyChat, playChatSound, revealChat } from './bridge/services/ChatNotifications';
 import * as vscode from 'vscode';
 import * as path from 'path';
 import * as fs from 'fs';
@@ -620,7 +620,7 @@ export class BridgeServer {
     return binding.panelId;
   }
 
-  restorePage(webview: vscode.Webview, state: unknown) {
+  restorePage(webview: vscode.Webview, state: unknown, reopen = false) {
     const binding = this._sessions.get(webview);
     if (!this._preview || !binding || binding.sessionId || binding.generation !== 1) return;
     const item = this.recovery.bookmark(binding, state);
@@ -628,6 +628,7 @@ export class BridgeServer {
     const page = binding.provider === item.provider ? binding
       : this._sessions.replace(binding, item.provider, { initialProvider:true });
     page.resumeId = item.id;
+    page.explicitResume = reopen;
     void this.recovery.remember(page);
     return item.provider;
   }
@@ -637,11 +638,26 @@ export class BridgeServer {
     if (binding) this._localUsage?.pause(binding.page.view);
   }
 
-  unregisterWebview(webview: vscode.Webview): void {
+  unregisterWebview(webview: vscode.Webview) {
     const binding = this._sessions.get(webview);
+    const interrupted = binding && this._preview ? this._sessions.interruptedChat(binding) : undefined;
     if (binding) this._release(binding);
     this._sessions.close(webview);
     if (this._webview === webview) this._webview = undefined;
+    return interrupted;
+  }
+
+  reopenChat(closed: Pick<ChatBinding, 'panelId' | 'sessionId' | 'provider'>) {
+    const workspace = this._workspacePath;
+    const { effectiveWorkingDir: cwd } = this._settingsStore.getWorkingDirectoryPayload(workspace);
+    const state = { ccguiPanel: closed.panelId };
+    const item = this.recovery.bookmark({ workspace, cwd }, state);
+    if (!item || item.provider !== closed.provider || item.id !== closed.sessionId) return;
+    for (const binding of this._sessions.pages) {
+      if (binding.workspace === workspace && binding.cwd === cwd && binding.provider === item.provider
+        && binding.sessionId === item.id && revealChat(binding.webview, binding.page.view)) return 'revealed';
+    }
+    return state;
   }
 
   private _release(binding: ChatBinding) {
@@ -764,6 +780,8 @@ export class BridgeServer {
         if (incoming.event === 'cancel_restored_history') return incoming.reply?.(this.recovery.cancel(binding,incoming.content));
         if (incoming.event === 'load_restored_history') return incoming.reply?.(await this._resume(binding));
         if (isSend(incoming.event) && binding.resumeId) {
+          // A continuation submitted during an explicit reopen must never start a different thread.
+          if (binding.explicitResume) return incoming.reply?.(false, 'history_not_ready');
           this.recovery.supersede(binding);
         }
         const review = this.reviews.handle(incoming, binding);
@@ -779,7 +797,10 @@ export class BridgeServer {
             return incoming.reply?.(!!trusted && await this._codexHistory.handle(incoming, binding));
           }
           const action = this._codex.handle(incoming, binding);
-          if (action !== undefined) return incoming.reply?.(await action);
+          if (action !== undefined) {
+            const result = await action;
+            return typeof result === 'string' ? incoming.reply?.(false, result) : incoming.reply?.(result);
+          }
         }
         const result = previewRoute(incoming, binding, this._settingsStore.getClaudeCliPath(),
           !!binding.followUpId || this._sessions.ids(binding, true).length > 0);
@@ -909,6 +930,7 @@ export class BridgeServer {
     if (config) freezeClaudeConfig(binding,config);
     binding.sessionId = id;
     binding.resumeId = undefined;
+    binding.explicitResume = undefined;
     this._displayHistory(binding,snapshot,true,undefined,true);
     return true;
   }

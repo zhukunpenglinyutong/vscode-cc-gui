@@ -4,6 +4,7 @@ import * as vscode from 'vscode';
 import { notificationEnabled } from './ChatPreferences';
 import { requestObject } from './chatRequest';
 import { isRecord } from './fileUndoPlan';
+import type { ChatBinding } from './ChatSessions';
 
 interface Surface {
   current(): vscode.Webview | undefined;
@@ -28,6 +29,25 @@ export function revealChat(raw: vscode.Webview, expected: vscode.Webview) {
   if (!target || target.current() !== expected) return false;
   target.show();
   return true;
+}
+
+export async function offerChatRecovery(
+  closed: Pick<ChatBinding, 'sessionId' | 'provider'>, language: string, reopen: () => boolean,
+) {
+  if (closed.provider !== 'codex') return;
+  const zh = language.startsWith('zh');
+  const notice = zh ? '标签页已关闭，Codex 任务可能已中断。请先检查进度，再决定是否继续。'
+    : 'Closing the tab may have interrupted Codex. Check progress before continuing.';
+  if (!closed.sessionId) {
+    void vscode.window.showWarningMessage(notice);
+    return;
+  }
+  const action = zh ? '重新打开会话' : 'Reopen chat';
+  const choice = await vscode.window.showWarningMessage(notice, action);
+  if (choice === action && !reopen()) {
+    void vscode.window.showWarningMessage(zh ? '无法恢复此会话。请在原工作区的历史记录中重新打开。'
+      : 'Could not restore this chat. Reopen it from history in the original workspace.');
+  }
 }
 
 type Notice = 'question' | 'approval' | 'complete';

@@ -151,14 +151,14 @@ export const pageBootstrap = `
           else vscode.postMessage(message);
           return true;
         }
-        function settle(id, accepted) {
+        function settle(id, success, code) {
           const entry = pending.get(id);
           if (!entry) return;
           pending.delete(id);
           clearTimeout(entry.timeout);
-          entry.resolve(accepted);
+          entry.resolve({ success, code: typeof code === 'string' ? code : undefined });
         }
-        window.__ccguiRequest = payload => new Promise(resolve => {
+        window.__ccguiRequestResult = payload => new Promise(resolve => {
           const id = String(++sequence);
           const timeout = setTimeout(() => settle(id, false), 30000);
           pending.set(id, { resolve, timeout });
@@ -166,6 +166,7 @@ export const pageBootstrap = `
             if (!send(payload, id)) settle(id, false);
           } catch { settle(id, false); }
         });
+        window.__ccguiRequest = payload => window.__ccguiRequestResult(payload).then(result => result.success);
         window.sendToJava = payload => send(payload);
         window.addEventListener('pagehide', () => {
           closed = true;
@@ -281,7 +282,7 @@ export const pageBootstrap = `
               revision = msg.nextRevision;
               turnId = undefined;
             }
-            settle(msg.requestId, msg.success === true);
+            settle(msg.requestId, msg.success === true, msg.code);
             return;
           }
           if (msg.type === 'history_title') {

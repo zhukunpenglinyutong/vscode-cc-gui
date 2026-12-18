@@ -9,6 +9,7 @@ export interface ChatBinding {
   readonly page: PageChannel;
   turns?: import('./HistoryTurns').HistoryTurns;
   resumeId?: string;
+  explicitResume?: boolean;
   history?: 'committed' | 'rendered';
   readonly panelId: string;
   readonly webview: Webview;
@@ -167,6 +168,15 @@ export class ChatSessions {
       if (request.binding === binding && (!chatOnly || request.chat)) ids.push(id);
     }
     return ids;
+  }
+
+  interruptedChat(binding: ChatBinding) {
+    for (const { binding: owner, phase, chat } of this.requests.values()) {
+      if (owner === binding && chat && (phase === 'pending' || phase === 'running')) {
+        const { panelId, sessionId, provider } = binding;
+        return { panelId, sessionId, provider };
+      }
+    }
   }
 
   claim(request: Request, id: string) {

@@ -115,6 +115,14 @@ test('installed panel bootstrap preserves raw arguments, queues initialization a
   assert.equal(sent.at(-1).payload, 'send_message:一:二\n三');
   message({ type: 'bridge_result', requestId: sent.at(-1).requestId, success: true });
   assert.equal(await pending, true);
+  const refused = window.__ccguiRequestResult('send_message:continue');
+  const requestId = sent.at(-1).requestId;
+  message({ type: 'bridge_result', requestId: '123456', success: false, code: 'codex_archived' });
+  message({ type: 'bridge_result', requestId, success: false, code: 'codex_other_writer' });
+  message({ type: 'bridge_result', requestId, success: true });
+  const result = await refused;
+  assert.equal(result.success, false);
+  assert.equal(result.code, 'codex_other_writer');
   const change = window.__ccguiRequest('create_new_session:{}');
   message({ type: 'bridge_result', requestId: sent.at(-1).requestId, success: true, nextRevision: 4 });
   assert.equal(await change, true);
@@ -145,7 +153,11 @@ function mountedPanels() {
       onDidChangeViewState() { return subscription; },
       receive: message => receive(message),
       show(visible) { view.visible = visible; visibility(); },
-      close: () => dispose(),
+      close() {
+        // VS Code marks the panel disposed before invoking onDidDispose.
+        Object.defineProperty(view, 'webview', { get() { throw new Error('Webview is disposed'); } });
+        dispose();
+      },
       ready(epoch = 1) {
         receive({ type: 'page_open', epoch });
         receive({ type: 'bridge', epoch, payload: 'frontend_ready' });
@@ -190,6 +202,10 @@ test('the active command target skips hidden sidebars after editor disposal and 
   assert.equal(bridge._sessions.get(main.webview), binding);
   await bridge.insertIntoChat('main');
   assert.equal(main.inserts().length, 1);
+  main.close();
+  await bridge.insertIntoChat('back to secondary');
+  assert.equal(secondary.inserts().length, 2);
+  assert.equal(bridge.capturePage(binding.webview), undefined);
 });
 
 test('a delayed editor title prompt cannot rename a replacement session', async () => {

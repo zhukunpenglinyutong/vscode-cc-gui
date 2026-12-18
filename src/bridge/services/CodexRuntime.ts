@@ -26,6 +26,7 @@ import { isValidSessionId } from './historyEntrypoint';
 type Data = Record<string, unknown>;
 export type CodexCall = (binding: ChatBinding, method: string, params?: Data) => Promise<unknown>;
 type Outcome = boolean | 'cancelled';
+type SendDecision = boolean | 'codex_archived' | 'codex_busy' | 'codex_other_writer';
 
 interface Operation {
   id: string;
@@ -176,7 +177,7 @@ export class CodexRuntime {
   private reserve(binding: ChatBinding) {
     const thread = binding.sessionId;
     if (!thread) return true;
-    if (this.ownedElsewhere(binding, thread)) return warn(binding, 'Codex thread busy. Release it in the other tab first.');
+    if (this.ownedElsewhere(binding, thread)) return false;
     this.writers.set(thread, binding);
     return true;
   }
@@ -296,16 +297,22 @@ export class CodexRuntime {
       fileTags: params.fileTags, contextBarFile: params.contextBarFile,
       clientMessageId: params.clientMessageId, reasoningEffort: effort || undefined, skills,
       serviceTier: params.codexFastMode === 'fast' ? 'fast' : '', ...options };
-    return new Promise<boolean>(resolve => {
+    return new Promise<SendDecision>(resolve => {
       void this.run(binding, 'codex.send', input, resolve).then(() => resolve(false));
     });
   }
 
-  async run(binding: ChatBinding, method: string, params: Data, accepted?: (ok: boolean) => void): Promise<Outcome> {
+  async run(binding: ChatBinding, method: string, params: Data, accepted?: (result: SendDecision) => void): Promise<Outcome> {
     if (codexUpgradeRunning()) return warn(binding, 'Codex is updating. Retry after installation finishes.');
-    if (binding.provider !== 'codex' || this.sessions.get(binding.webview) !== binding || binding.cancelTransition
-      || this.busy(binding) || this.sessions.hasWriter(binding) || binding.codexArchived) {
-      return warn(binding, 'Codex thread is busy or read-only. Check the original tab.');
+    if (binding.provider !== 'codex' || this.sessions.get(binding.webview) !== binding) return false;
+    if (binding.codexArchived || binding.cancelTransition || this.busy(binding)) {
+      accepted?.(binding.codexArchived ? 'codex_archived' : 'codex_busy');
+      return false;
+    }
+    // Reject before supplierForTurn records a selection on the inspecting tab.
+    if (this.sessions.hasWriter(binding) || this.ownedElsewhere(binding, binding.sessionId)) {
+      accepted?.('codex_other_writer');
+      return false;
     }
     try { Object.assign(params,supplierForTurn(binding)); }
     catch { return warn(binding, 'Supplier unavailable. Select a configured supplier and retry.'); }

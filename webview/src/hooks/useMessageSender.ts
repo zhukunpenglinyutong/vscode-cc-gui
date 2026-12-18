@@ -51,6 +51,16 @@ function createContextUsageRequestId(): string {
   return `context-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
+function sendFailure(t: TFunction, code?: string) {
+  switch (code) {
+    case 'codex_other_writer': return t('chat.codexThreadInUse');
+    case 'codex_busy': return t('chat.codexThreadBusy');
+    case 'codex_archived': return t('chat.codexThreadArchived');
+    case 'history_not_ready': return t('chat.historyNotReady');
+    default: return t('chat.bridgeUnavailable', { defaultValue: 'Bridge is not available right now' });
+  }
+}
+
 function shouldSendReasoningEffort(provider: string, model: string): boolean {
   // Gemini never carries a separate effort value: the tier is baked into the
   // full model slug and some catalog slugs reject a dedicated effort flag.
@@ -481,7 +491,8 @@ export function useMessageSender({
       });
       if (window.__ccguiPageState) {
         const name = hasAttachments ? 'send_message_with_attachments' : 'send_message';
-        return window.__ccguiRequest?.(name + ':' + payload) ?? false;
+        const request = window.__ccguiRequestResult ?? window.__ccguiRequest;
+        return request?.(name + ':' + payload) ?? false;
       }
       // Catalog refreshes can change a route's capability without changing its id.
       // Re-sync at send time so restored or queued messages cannot use stale 1M state.
@@ -614,7 +625,7 @@ export function useMessageSender({
       turnMode,
       clientMessageId,
     );
-    const refuse = () => {
+    const refuse = (code?: string) => {
       clearPendingStreamStart();
       setLoading(false);
       setLoadingStartTime(null);
@@ -622,7 +633,7 @@ export function useMessageSender({
       // The queue/draft still owns refused work; remove only this speculative
       // bubble so retrying it cannot produce a duplicate user message.
       setMessages(prev => prev.filter(message => message !== userMessage));
-      addToast(t('chat.bridgeUnavailable', { defaultValue: 'Bridge is not available right now' }), 'error');
+      addToast(sendFailure(t, code), 'error');
     };
     if (!sent) {
       refuse();
@@ -636,10 +647,11 @@ export function useMessageSender({
       pending.current = clientMessageId;
       if (!queued) savePageState({ handoff: row });
       const generation = window.__ccguiBinding;
-      void sent.catch(() => false).then(accepted => {
+      void sent.catch(() => false).then(receipt => {
         if (generation !== window.__ccguiBinding || pending.current !== clientMessageId) return;
         pending.current = null;
-        if (!accepted) refuse();
+        const accepted = typeof receipt === 'boolean' ? receipt : receipt.success;
+        if (!accepted) refuse(typeof receipt === 'boolean' ? undefined : receipt.code);
         if (queued) return onQueueReceipt?.(clientMessageId, accepted);
         if (!accepted) onRefused?.(row);
         savePageState({ handoff: null });

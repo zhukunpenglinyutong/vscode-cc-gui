@@ -20,7 +20,9 @@ const preferences = new Map([
   ['session_git_repository_matching_enabled', 'sessionGitRepositoryMatchingEnabled'],
 ]);
 
-function scope(binding: ChatBinding, provider: RuntimeProviderId) {
+type Location = Pick<ChatBinding, 'workspace' | 'cwd' | 'dshEndpoint'>;
+
+function scope(binding: Location, provider: RuntimeProviderId) {
   const root = provider === 'claude' ? claudeConfigDirectory()
     : provider === 'codex' ? process.env.CODEX_HOME
     : provider === 'dsh' ? binding.dshEndpoint ?? dshEndpoint() : cliHistoryRoot(provider);
@@ -60,7 +62,7 @@ export class HistoryRecovery {
   }
 
   /** A serialized panel holds a lookup key only. Never resume an ID, path or provider supplied by the page. */
-  bookmark(binding: ChatBinding, state: unknown) {
+  bookmark(binding: Location, state: unknown) {
     if (!isRecord(state) || typeof state.ccguiPanel !== 'string' || !/^[a-f0-9-]{36}$/.test(state.ccguiPanel)) return;
     const item = this.context.workspaceState?.get<unknown>(key(state.ccguiPanel));
     if (!isRecord(item) || (typeof item.provider !== 'string' || !isRuntimeProvider(item.provider))
@@ -93,7 +95,7 @@ export class HistoryRecovery {
 
   ready(binding: ChatBinding) {
     if (!binding.resumeId) return false;
-    if (this.options.loadHistoryOnStartup) return true;
+    if (binding.explicitResume || this.options.loadHistoryOnStartup) return true;
     this.jobs.set(binding,{ requestId:randomUUID(),generation:++this.sequence,startup:true,messageCount:0 });
     this.publish(binding,'unloaded');
     return false;
