@@ -1,8 +1,8 @@
 {
   "raw": "25c7d523a8d7352ca5e73f0e1436929015a6a1f7",
   "patched": {
-    "webview": "59cdbf5843d4a0518167821a6221418c24176b98",
-    "ai-bridge": "2b9e38fa75ee4e0f03968ca60cea7543af97bacd"
+    "webview": "35cfa30bc26946979bfaff7d07128574be9eb3f6",
+    "ai-bridge": "7c0140e6460fc0db9edcd6b9a3881f1ff5bec146"
   },
   "samples": {
     "path": "docs/opencode/samples/opencode-1.18.32",
@@ -136,10 +136,11 @@
         "ai-bridge/daemon.js",
         "ai-bridge/services/codex/codex-appserver-service.js",
         "ai-bridge/services/codex/codex-cli-probe.js",
+        "ai-bridge/services/codex/codex-cli-version.js",
         "ai-bridge/services/codex/persistent-codex-service.js"
       ],
       "tests": "codex-cli-d、codex-windows-probe、codex-catalog-integration-d、native-chat-real。F 复测 cli-runtime-acp-f、cli-runtime-agy-f、session-suppliers-g、sessionSuppliers、session-supplier、api-config",
-      "retireWhen": "上游支持 argv 探测输出和当前 CLI 登录态的只读额度查询，且上游能冻结 VS 页绑定和原生文件版本，区分 CLI 授权，并隔离守护进程继承的凭据"
+      "retireWhen": "上游支持按最低兼容版本选择 CLI、保留显式路径、输出 argv 和只读额度查询，且上游能冻结 VS 页绑定和原生文件版本，区分 CLI 授权，并隔离守护进程继承的凭据"
     },
     {
       "responsibility": "Codex 渠道菜单与重载审批",
@@ -392,10 +393,11 @@
         "webview/src/components/settings/AiFeatureProviderModelPanel/index.tsx",
         "webview/src/components/settings/CliSection/CliToolCard.tsx",
         "webview/src/components/settings/CliSection/CliToolList.tsx",
-        "webview/src/components/settings/CliSection/index.tsx"
+        "webview/src/components/settings/CliSection/index.tsx",
+        "webview/src/types/cliTool.ts"
       ],
-      "tests": "cli-routing-f、advancedSettings、cliUpdates",
-      "retireWhen": "上游支持宿主提供的渠道范围与独立更新权限"
+      "tests": "cli-routing-f、advancedSettings、cliUpdates、cliStatus",
+      "retireWhen": "上游支持宿主提供的渠道范围、独立更新权限和 CLI 版本过低或启动失败的状态"
     },
     {
       "responsibility": "G+ 跨目录共享 React 类型",

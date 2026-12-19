@@ -47,6 +47,9 @@ it.each([
   ['codex_busy', 'chat.codexThreadBusy'],
   ['codex_archived', 'chat.codexThreadArchived'],
   ['history_not_ready', 'chat.historyNotReady'],
+  ['codex_cli_unavailable', null],
+  ['codex_unconfirmed', null],
+  ['rejected', 'chat.bridgeUnavailable'],
   [undefined, 'chat.bridgeUnavailable'],
 ] as const)('keeps a rejected continuation for manual retry and shows only the matching error (%s)', async (code, key) => {
   window.__INITIAL_TAB_PROVIDER__ = 'codex';
@@ -60,7 +63,8 @@ it.each([
     expect(page.result.current.messages.messages).toHaveLength(0);
     expect(page.result.current.messages.loading).toBe(false);
     expect(page.result.current.controller.messageQueue).toMatchObject([{ manual: true, content: '继续', attachments: [attachment] }]);
-    expect(page.result.current.ui.toasts).toMatchObject([{ type: 'error', message: i18n.t(key) }]);
+    if (key === null) expect(page.result.current.ui.toasts).toHaveLength(0);
+    else expect(page.result.current.ui.toasts).toMatchObject([{ type: 'error', message: i18n.t(key) }]);
   } finally {
     delete window.__ccguiRequestResult;
   }

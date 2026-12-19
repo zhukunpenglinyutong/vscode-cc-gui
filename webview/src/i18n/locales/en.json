@@ -953,7 +953,9 @@
       "tools": {
         "codex": {
           "name": "Codex CLI",
-          "description": "Detect the installed Codex CLI. Version probing reads no account configuration; chat uses app-server."
+          "description": "Detect the installed Codex CLI. Version probing reads no account configuration; chat uses app-server.",
+          "old": "Update to {{version}} or later and re-check.",
+          "failed": "Cannot start Codex CLI. Check Node.js, CODEX_BIN and executable permissions."
         },
         "minimax": {
           "name": "MiniMax Code",

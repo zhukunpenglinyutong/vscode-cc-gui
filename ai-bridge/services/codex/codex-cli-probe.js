@@ -12,54 +12,71 @@ import { join } from 'node:path';
 import { buildCliSpawnEnv, resolveCliSpawn } from '../../utils/cli-path.js';
 import { getCodemossDir, isMainEntryModule } from '../../utils/path-utils.js';
 import { resolveCodexCli } from './codex-cli-resolver.js';
+import { CODEX_PROBE_TIMEOUT_MS, parseCodexVersion } from './codex-cli-version.js';
 
 const VERSION_TIMEOUT_MS = 5_000;
-// A half-installed npm launcher can still be executable; only real version output proves Codex can start.
-const VERSION_LINE = /^[ \t]*codex-cli[ \t]+\S+[ \t]*$/m;
 
 const resolveLikeTheDaemon = () => resolveCodexCli({
   depsRoot: join(getCodemossDir(), 'dependencies', 'codex-sdk', 'node_modules'),
   nodePath: process.execPath,
 });
 
-function readCodexVersion([file, ...args]) {
+function readCodexVersion([file, ...args], remaining) {
   try {
     // Windows npm shims require the same launch rules as app-server.
     const launch = resolveCliSpawn(file, [...args, '--version'], {
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'ignore'],
-      timeout: VERSION_TIMEOUT_MS,
+      timeout: Math.min(VERSION_TIMEOUT_MS, remaining),
       env: buildCliSpawnEnv(file),
     });
     return execFileSync(launch.file, launch.args, launch.options);
   } catch {
+    // A broken launcher must not prevent trying the remaining candidates.
     return null;
   }
 }
 
-/**
- * @param {object} [deps] test hooks
- * @param {() => {candidates?: {command: string[]}[]}} [deps.resolve]
- * @param {(command: string[]) => string|null} [deps.readVersion]
- * @returns {{path: string, versionLine: string}|null}
- */
-export function probeCodexCli({ resolve = resolveLikeTheDaemon, readVersion = readCodexVersion } = {}) {
-  for (const candidate of resolve().candidates ?? []) {
-    const match = VERSION_LINE.exec(readVersion(candidate.command) ?? '');
-    if (match) {
-      return { path: candidate.command.at(-1), versionLine: match[0].trim() };
+function selectCommand(candidates, readVersion, deadline) {
+  // An explicit override is the resolver's sole candidate. In automatic
+  // discovery an older install must not mask a usable one later on PATH.
+  let outdated;
+  for (const { command } of candidates) {
+    const remaining = Math.ceil(deadline - performance.now());
+    if (remaining <= 0) break;
+    const output = readVersion(command, remaining);
+    for (const line of output?.split(/\r?\n/) ?? []) {
+      const versionLine = line.trim();
+      const version = parseCodexVersion(versionLine);
+      if (!version) continue;
+      if (version.status === 'ready') return { command, versionLine };
+      outdated ??= { command, versionLine };
+      break;
     }
   }
-  return null;
+  return outdated;
+}
+
+/**
+ * @param {object} [deps]
+ * @param {() => {candidates?: {command: string[]}[]}} [deps.resolve]
+ * @param {(command: string[], remaining: number) => string|null} [deps.readVersion]
+ * @param {boolean} [deps.json] Keep the selected argv for the VS Code host.
+ */
+export function probeCodexCli({ resolve = resolveLikeTheDaemon, readVersion = readCodexVersion, json = false } = {}) {
+  // Leave time for Node startup and the reply, even if later candidates hang.
+  const deadline = performance.now() + CODEX_PROBE_TIMEOUT_MS - 1_000;
+  const { candidates = [] } = resolve();
+  const found = selectCommand(candidates, readVersion, deadline);
+  if (json) return found ?? (candidates.length ? { failed: true, command: candidates[0].command } : null);
+  return found ? { path: found.command.at(-1), versionLine: found.versionLine } : null;
 }
 
 if (isMainEntryModule(import.meta.url)) {
-  const plan = resolveLikeTheDaemon();
-  const found = probeCodexCli({ resolve: () => plan });
-  if (process.argv.includes('--json')) {
-    const command = plan.candidates?.find(entry => entry.command.at(-1) === found?.path)?.command;
-    process.stdout.write(JSON.stringify(found ? { command, versionLine: found.versionLine }
-      : plan.candidates?.length ? { failed: true } : null));
+  const json = process.argv.includes('--json');
+  const found = probeCodexCli({ json });
+  if (json) {
+    process.stdout.write(JSON.stringify(found));
   } else {
     if (found) {
       process.stdout.write(`${found.path}\n${found.versionLine}\n`);

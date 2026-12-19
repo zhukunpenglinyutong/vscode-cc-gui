@@ -6,7 +6,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import * as vscode from 'vscode';
-import { probeCodex, cliErrors, type CodexProbe } from '../../codexCliIntegrity';
+import { probeCodex, codexCliMessage, type CodexProbe } from '../../codexCliIntegrity';
 import { callWindowArgs, callWindowFunction } from '../handlers/helpers';
 import type { BridgeMessage } from '../types';
 import { isSend, type ChatBinding, type ChatSessions } from './ChatSessions';
@@ -26,7 +26,8 @@ import { isValidSessionId } from './historyEntrypoint';
 type Data = Record<string, unknown>;
 export type CodexCall = (binding: ChatBinding, method: string, params?: Data) => Promise<unknown>;
 type Outcome = boolean | 'cancelled';
-type SendDecision = boolean | 'codex_archived' | 'codex_busy' | 'codex_other_writer';
+type SendDecision = boolean | 'codex_archived' | 'codex_busy' | 'codex_other_writer'
+  | 'codex_cli_unavailable' | 'codex_unconfirmed';
 
 interface Operation {
   id: string;
@@ -35,7 +36,7 @@ interface Operation {
   operationId?: string;
   turnId?: string;
   temporary?: string;
-  accepted?: (ok: boolean) => void;
+  accepted?: (result: SendDecision) => void;
   complete: (result: Outcome) => void;
   timeout?: ReturnType<typeof setTimeout>;
 }
@@ -55,8 +56,6 @@ function warn(binding: ChatBinding, message: string) {
   callWindowArgs(binding.page.view, 'addToast', [message, 'error']);
   return false;
 }
-
-const failure = 'Codex did not confirm completion. Check the thread before sending again.';
 
 // The UI already receives item snapshots from the transcript. Forward only
 // fields consumed by native controls, never settings bodies or CLI diagnostics.
@@ -129,12 +128,16 @@ export class CodexRuntime {
   }
 
   private async launch(binding: ChatBinding, state: Runtime) {
-    const cli = await (state.probe ??= probeCodex(this.extension, this.node()));
+    const probe = state.probe ??= probeCodex(this.extension, this.node());
+    const cli = await probe;
     if (this.sessions.get(binding.webview) !== binding || this.runtimes.get(binding) !== state) return;
     if (cli.status !== 'ready') {
-      state.probe = undefined;
-      warn(binding, cliErrors[cli.status]);
-      return;
+      // A catalog read and a send can share one probe. Report it only once.
+      if (state.probe === probe) {
+        state.probe = undefined;
+        warn(binding, codexCliMessage(cli, vscode.env.language));
+      }
+      return 'codex_cli_unavailable';
     }
     const cwd = trustedClaudeDirectory(binding.workspace, binding.cwd, vscode.workspace.isTrusted);
     if (!cwd) return;
@@ -152,7 +155,8 @@ export class CodexRuntime {
     if (route && !control && route.supplierId !== (state.active ? binding.activeSupplier?.supplierId : binding.supplierId || undefined)) {
       throw new Error('supplier_changed');
     }
-    if (codexUpgradeRunning() || !launch || (state.releasing && method !== 'codex.releaseThread')) throw new Error('runtime_unavailable');
+    if (codexUpgradeRunning() || !launch || launch === 'codex_cli_unavailable'
+      || (state.releasing && method !== 'codex.releaseThread')) throw new Error('runtime_unavailable');
     const id = randomUUID();
     return new Promise((resolve, reject) => {
       const complete = (packet?: DaemonPacket) => {
@@ -316,6 +320,7 @@ export class CodexRuntime {
     }
     try { Object.assign(params,supplierForTurn(binding)); }
     catch { return warn(binding, 'Supplier unavailable. Select a configured supplier and retry.'); }
+    const heldWriter = this.writers.get(binding.sessionId) === binding;
     if (!this.reserve(binding)) return false;
     const state = this.state(binding);
     const id = randomUUID();
@@ -332,7 +337,11 @@ export class CodexRuntime {
     try {
       const launch = await this.launch(binding, state);
       if (!operation || state.active !== operation) return false;
-      if (!launch || request.phase === 'stopping') this.finish(binding, state, false);
+      if (launch === 'codex_cli_unavailable') {
+        // No daemon received the prompt. Drop only this attempt's reservation.
+        if (!heldWriter && this.writers.get(request.sessionId) === binding) this.writers.delete(request.sessionId);
+        this.finish(binding, state, launch);
+      } else if (!launch || request.phase === 'stopping') this.finish(binding, state, false);
       else {
         if (operation.prompt) this.prepare(params, operation);
         const payload = { ...params, ...launch, threadId: binding.sessionId || undefined };
@@ -381,7 +390,7 @@ export class CodexRuntime {
     });
   }
 
-  private finish(binding: ChatBinding, state: Runtime, result: Outcome) {
+  private finish(binding: ChatBinding, state: Runtime, result: Outcome | 'codex_cli_unavailable') {
     const op = state.active;
     if (!op) return;
     if (binding.activeSupplier?.supplierId !== binding.supplierId) this.catalog.invalidate(binding);
@@ -392,8 +401,11 @@ export class CodexRuntime {
       try { rmSync(op.temporary, { recursive:true, force:true }); }
       catch { warn(binding, 'Could not remove temporary Codex attachments.'); }
     }
-    if (result === false) warn(binding, failure);
-    this.transcript(binding).finish(result === false ? failure : undefined);
+    const failure = result === false ? (vscode.env.language.startsWith('zh')
+      ? 'Codex 未确认本次请求是否完成。请先检查会话记录，避免重复发送。'
+      : 'Codex did not confirm completion. Check the thread before sending again.') : undefined;
+    if (failure) warn(binding, failure);
+    this.transcript(binding).finish(failure);
     binding.status = 'Idle';
     binding.page.endTurn();
     binding.page.view.postMessage({type:'turn_changed', turnId:undefined});
@@ -402,8 +414,13 @@ export class CodexRuntime {
       notifyChat(binding.webview, 'complete');
     }
     this.sessions.finish(op.id);
-    op.accepted?.(false);
-    op.complete(result);
+    if (result === 'codex_cli_unavailable') {
+      op.accepted?.(result);
+      op.complete(false);
+    } else {
+      op.accepted?.(result === false ? 'codex_unconfirmed' : false);
+      op.complete(result);
+    }
     this.pool.idle(binding);
   }
 

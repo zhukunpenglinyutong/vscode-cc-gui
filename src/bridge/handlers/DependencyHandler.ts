@@ -3,7 +3,7 @@ import * as path from 'path';
 import * as cp from 'child_process';
 import { homedir } from 'os';
 import * as vscode from 'vscode';
-import { probeCodex, cliErrors } from '../../codexCliIntegrity';
+import { CODEX_MIN, codexInstalled, probeCodex, codexCliMessage } from '../../codexCliIntegrity';
 import { NodeDetector } from '../../nodeDetector';
 import {
   MIN_NODE_MAJOR_VERSION,
@@ -88,8 +88,9 @@ export class DependencyHandler implements BridgeHandler {
     const ctx = this.context.extensionContext;
     const result = await probeCodex(ctx.extensionPath, NodeDetector.find(ctx));
     return { id: 'codex-cli', name: 'Codex CLI', installedVersion: result.version ?? '',
-      status: result.status === 'ready' ? 'installed' : 'not_installed',
-      errorMessage: result.status === 'ready' ? undefined : cliErrors[result.status] };
+      status: codexInstalled(result) ? 'installed' : 'not_installed', installPath: result.command?.at(-1),
+      meetsMinimumVersion: result.status === 'ready', minimumVersion: CODEX_MIN,
+      errorMessage: result.status === 'ready' ? undefined : codexCliMessage(result, vscode.env?.language) };
   }
 
   private sendDependencyStatus(webview: vscode.Webview, cli?: object): void {

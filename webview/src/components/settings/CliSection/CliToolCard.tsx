@@ -42,8 +42,11 @@ const CliToolCard = ({
   const [expanded, setExpanded] = useState(false);
   const detailsId = useId();
   const installed = status?.installed === true;
-  const path = installed ? status?.path : undefined;
+  const issue = tool.id === 'codex' ? status?.error : undefined;
+  const path = installed || issue === 'failed' ? status?.path : undefined;
   const description = t(tool.descriptionKey);
+  const warning = issue === 'old' ? t('settings.cli.tools.codex.old', { version: status?.minimumVersion })
+    : issue === 'failed' ? t('settings.cli.tools.codex.failed') : undefined;
 
   return (
     <div
@@ -69,6 +72,9 @@ const CliToolCard = ({
           onOpenInstall={onOpenInstall}
         />
       </div>
+      {warning && <div className={styles.cliDetails} role="status">
+        <p className={styles.cliDetailsText}><span className="codicon codicon-warning" aria-hidden="true" /> {warning}</p>
+      </div>}
       <CliCardDetails id={detailsId} expanded={expanded} description={description} path={path}>
         {extraDetails}
         {installed && allowUpdate && <CliUpdateControl key={status?.version} tool={tool} />}

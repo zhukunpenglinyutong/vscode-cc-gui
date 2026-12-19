@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useId, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { SPECIAL_PROVIDER_IDS } from '../webview/src/types/provider';
 import BackupSection from '../webview/src/components/settings/BackupSection';
@@ -47,6 +47,7 @@ type Profile = ReturnType<typeof useProviderSettings>;
 
 function Editor({ engine, profile }: { engine: Engine; profile: Profile }) {
   const { label, t } = useLabels();
+  const rotateHint = useId();
   const { draft, setDraft, send, busy, revision } = profile;
   if (!draft) return null;
   const { id, details, rotate } = draft;
@@ -78,8 +79,13 @@ function Editor({ engine, profile }: { engine: Engine; profile: Profile }) {
       'This imported note cannot be edited here. Saving will keep the original note.')}</small> : <label>{label('remark', '备注', 'Remark')}
       <input maxLength={512} value={details.remark} onChange={e => edit({ remark: e.target.value })} />
     </label>}
-    {id && <label><input type="checkbox" checked={rotate} onChange={e => setDraft({ ...draft, rotate: e.target.checked })} />
-      {label('rotate', '更换密钥', 'Replace API key')}</label>}
+    {id && <>
+      <label><input type="checkbox" checked={rotate} aria-describedby={rotateHint}
+        onChange={e => setDraft({ ...draft, rotate: e.target.checked })} />
+        {label('rotate', '更换密钥', 'Replace API key')}</label>
+      <small id={rotateHint}>{label('rotateHint', '勾选后点击「保存」并确认，再在 VS Code 的密码框中输入新密钥。',
+        'Check this box, click Save and confirm. Enter the new key in the VS Code password prompt.')}</small>
+    </>}
     <small>{label('key', '仅支持 HTTPS 或本机 HTTP。新增、更换地址或认证方式时，VS Code 会单独询问密钥。密钥保存在本机配置文件中。',
       'Use HTTPS or local HTTP. VS Code asks for a key separately for new providers and changes to the endpoint or authentication. Keys are stored in local configuration files.')}</small>
     {stale && <strong role="alert">{label('stale', '此草稿对应旧配置，请核实后取消并重新编辑。', 'This draft refers to an older version. Review it, cancel and edit again.')}</strong>}

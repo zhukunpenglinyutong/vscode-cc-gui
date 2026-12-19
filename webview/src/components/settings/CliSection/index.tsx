@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { isRecord } from '../../../../../vscode-webview/pageState';
 import { copyToClipboard } from '../../../utils/copyUtils';
 import { openBrowserExternal } from '../../../utils/bridge';
 import { AutoCheckChoice, CliUpdateNotice } from '../../CliUpdate';
@@ -13,7 +14,6 @@ import {
   type CliStatusMap,
   type CliToolDefinition,
   type CliToolId,
-  type CliToolStatus,
 } from '../../../types/cliTool';
 import styles from './style.module.less';
 
@@ -31,24 +31,26 @@ const sendToJava = (message: string) => {
   }
 };
 
-const isCliToolStatus = (value: unknown): value is CliToolStatus => {
-  if (!value || typeof value !== 'object') return false;
-  const obj = value as Record<string, unknown>;
-  return typeof obj.id === 'string' && typeof obj.installed === 'boolean';
-};
-
 const parseCliStatusPayload = (json: string): CliStatusMap | null => {
   try {
-    const parsed = JSON.parse(json) as Record<string, unknown>;
-    if (!parsed || typeof parsed !== 'object' || typeof parsed.error === 'string') {
-      return null;
-    }
+    const parsed: unknown = JSON.parse(json);
+    if (!isRecord(parsed) || typeof parsed.error === 'string') return null;
     const map: CliStatusMap = {};
     for (const def of CLI_TOOL_DEFINITIONS) {
       const entry = parsed[def.id];
-      if (isCliToolStatus(entry)) {
-        map[def.id] = entry;
+      if (entry === undefined) continue;
+      if (!isRecord(entry) || entry.id !== def.id || typeof entry.installed !== 'boolean') return null;
+      const { name, installed, version, minimumVersion, path, error } = entry;
+      if ((version !== undefined && typeof version !== 'string') || (path !== undefined && typeof path !== 'string')
+        || (error !== undefined && typeof error !== 'string')
+        || (minimumVersion !== undefined && typeof minimumVersion !== 'string')) return null;
+      if (def.id === 'codex' && error !== undefined) {
+        if (error === 'old') {
+          if (!installed || !version || !minimumVersion || !/^\d+\.\d+\.\d+$/.test(minimumVersion)) return null;
+        } else if (installed || (error !== 'failed' && error !== 'missing')) return null;
       }
+      map[def.id] = { id: def.id, binaryName: def.binaryName, name: typeof name === 'string' ? name : def.binaryName,
+        installed, version, minimumVersion, path, error };
     }
     return map;
   } catch {
@@ -67,61 +69,68 @@ const CliSection = ({ addToast, activeProvider }: CliSectionProps) => {
   const hiddenProviders = useHiddenCliProviders();
   const controller = useUpdateController();
   const updatedVersion = controller?.job?.version;
-
-  useEffect(() => {
-    if (updatedVersion) {
-      setStatusMap(previous => previous.codex
-        ? { ...previous, codex: { ...previous.codex, version: updatedVersion } } : previous);
-    }
-  }, [updatedVersion, loading]);
+  const refreshAfterUpdate = useRef(false);
 
   useEffect(() => {
     addToastRef.current = addToast;
   }, [addToast]);
 
   const clearStatusTimeout = useCallback(() => {
-    if (statusTimeoutRef.current) {
+    if (statusTimeoutRef.current !== null) {
       clearTimeout(statusTimeoutRef.current);
       statusTimeoutRef.current = null;
     }
+  }, []);
+
+  const failStatus = useCallback(() => {
+    statusTimeoutRef.current = null;
+    setStatusMap({});
+    setStatusError(true);
+    setLoading(false);
   }, []);
 
   const requestStatus = useCallback(() => {
     clearStatusTimeout();
     setLoading(true);
     setStatusError(false);
+    statusTimeoutRef.current = setTimeout(failStatus, CLI_STATUS_TIMEOUT_MS);
     sendToJava(activeProvider ? 'get_cli_status:catalog' : 'get_cli_status:');
-    statusTimeoutRef.current = setTimeout(() => {
-      statusTimeoutRef.current = null;
-      setStatusError(true);
-      setLoading(false);
-    }, CLI_STATUS_TIMEOUT_MS);
-  }, [activeProvider, clearStatusTimeout]);
+  }, [activeProvider, clearStatusTimeout, failStatus]);
 
   useEffect(() => {
     const previous = window.updateCliStatus;
-    window.updateCliStatus = (json: string) => {
+    const receive = (json: string) => {
+      if (window.updateCliStatus !== receive || statusTimeoutRef.current === null) return;
       clearStatusTimeout();
       const parsed = parseCliStatusPayload(json);
       // A payload that parses but matches no known tool means the shape is
       // unknown — treat it as an error, not "everything not installed".
-      if (!parsed || Object.keys(parsed).length === 0) {
-        setStatusError(true);
-        setLoading(false);
-        return;
-      }
+      if (!parsed || Object.keys(parsed).length === 0) return failStatus();
       setStatusMap(parsed);
       setStatusError(false);
       setLoading(false);
     };
 
+    window.updateCliStatus = receive;
     requestStatus();
 
     return () => {
-      window.updateCliStatus = previous;
+      if (window.updateCliStatus === receive) window.updateCliStatus = previous;
       clearStatusTimeout();
     };
-  }, [requestStatus, clearStatusTimeout]);
+  }, [requestStatus, clearStatusTimeout, failStatus]);
+
+  // An upgrade can change the selected launcher as well as its version. Wait for
+  // any pre-upgrade read to settle before asking the host for a new catalog.
+  useEffect(() => {
+    if (updatedVersion) refreshAfterUpdate.current = true;
+  }, [updatedVersion]);
+
+  useEffect(() => {
+    if (loading || !refreshAfterUpdate.current) return;
+    refreshAfterUpdate.current = false;
+    requestStatus();
+  }, [loading, requestStatus, updatedVersion]);
 
   const handleCopy = useCallback(async (text: string) => {
     const ok = await copyToClipboard(text);

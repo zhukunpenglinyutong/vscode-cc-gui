@@ -1,9 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
-import { rmSync, writeFileSync } from 'node:fs';
+import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { bridgeFixture } from './test/bridge-fixture.mjs';
 import { repairProfile } from './test/repair-profile.mjs';
+import { loadHost } from './test/load-host.mjs';
 
 async function setupCli(t, seed = false) {
   const { root, env } = repairProfile();
@@ -198,4 +199,59 @@ test('G8 complete catalog includes the native Codex probe without changing F1', 
   assert.equal(status.codex.installed,true);
   assert.equal(status.codex.version,'0.151.0');
   assert.equal(status.grok.installed,true);
+});
+
+test('Codex catalog distinguishes missing, outdated and unstartable installations without changing settings', async t => {
+  const { send, messages, root } = await setupCli(t);
+  const config = join(root, 'home', '.codemoss', 'config.json');
+  const before = readFileSync(config);
+  const cli = join(root, 'home', 'codex');
+  process.env.CODEX_BIN = cli;
+  async function inspect() {
+    assert.equal(await send('get_cli_status', 'catalog'), true);
+    return JSON.parse(messages.findLast(row => row.name === 'updateCliStatus').args[0]).codex;
+  }
+  const missing = await inspect();
+  assert.equal(missing.installed, false);
+  assert.equal(missing.error, 'missing');
+  writeFileSync(cli, '#!/bin/sh\necho "codex-cli 0.142.3"\n', { mode: 0o700 });
+  const old = await inspect();
+  assert.equal(old.installed, true);
+  assert.equal(old.version, '0.142.3');
+  assert.equal(old.path, cli);
+  assert.equal(old.error, 'old');
+  assert.equal(old.minimumVersion, '0.146.0');
+  writeFileSync(cli, '#!/bin/sh\necho private-diagnostic >&2\nexit 1\n');
+  const failed = await inspect();
+  assert.equal(failed.installed, false);
+  assert.equal(failed.error, 'failed');
+  assert.equal(failed.path, cli);
+  assert.doesNotMatch(JSON.stringify(failed), /private-diagnostic/);
+  assert.deepEqual(readFileSync(config), before);
+});
+
+test('an older CLI scan cannot overwrite a later refresh on the same page', async t => {
+  const { workspace, root } = await setupCli(t);
+  const replies = [], scans = [];
+  const webview = { postMessage: data => replies.push(data) };
+  const { CliStatusHandler } = loadHost('src/bridge/handlers/CliStatusHandler.ts', { workspace }, {
+    child_process: { execFile(_file, args, _options, callback) {
+      if (args[1] !== '--json') return callback(null, '{"reason":"not_found"}');
+      scans.push(version => callback(null, JSON.stringify({
+        command: [join(root, 'home', 'codex')], versionLine: 'codex-cli ' + version,
+      })));
+    } },
+  });
+  const handler = new CliStatusHandler({ extensionContext: { extensionPath: process.cwd() } });
+  const scan = (view = webview) => handler.handle({ event: 'get_cli_status', content: 'catalog', webview: view });
+  const other = [];
+  const first = scan(), second = scan(), separate = scan({ postMessage: data => other.push(data) });
+  scans[1]('0.179.0');
+  await second;
+  scans[0]('0.142.3');
+  await first;
+  scans[2]('0.153.0');
+  await separate;
+  assert.deepEqual(replies.map(row => JSON.parse(row.args[0]).codex.version), ['0.179.0']);
+  assert.deepEqual(other.map(row => JSON.parse(row.args[0]).codex.version), ['0.153.0']);
 });

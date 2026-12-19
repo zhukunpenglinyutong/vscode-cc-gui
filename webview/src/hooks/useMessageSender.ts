@@ -53,6 +53,9 @@ function createContextUsageRequestId(): string {
 
 function sendFailure(t: TFunction, code?: string) {
   switch (code) {
+    // The host has already reported the CLI issue or uncertain delivery.
+    case 'codex_cli_unavailable':
+    case 'codex_unconfirmed': return;
     case 'codex_other_writer': return t('chat.codexThreadInUse');
     case 'codex_busy': return t('chat.codexThreadBusy');
     case 'codex_archived': return t('chat.codexThreadArchived');
@@ -633,7 +636,8 @@ export function useMessageSender({
       // The queue/draft still owns refused work; remove only this speculative
       // bubble so retrying it cannot produce a duplicate user message.
       setMessages(prev => prev.filter(message => message !== userMessage));
-      addToast(sendFailure(t, code), 'error');
+      const message = sendFailure(t, code);
+      if (message) addToast(message, 'error');
     };
     if (!sent) {
       refuse();
