@@ -63,7 +63,6 @@ export interface AskUserQuestionRequest {
   dialogToken?: string;
   /** Opaque key for a native Codex server request. */
   codexInteractionKey?: string;
-  deliverySequence?: number;
   /** Native method retained for typed response routing. */
   codexMethod?: string;
   /** Native MCP elicitation metadata used to build the typed response union. */

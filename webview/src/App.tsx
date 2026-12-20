@@ -14,6 +14,7 @@ import { AppSettingsOverlay } from './components/AppSettingsOverlay';
 import { AppChatArea } from './components/AppChatArea';
 import { RequestJournalProvider } from './components/RequestJournal';
 import { AppDialogMounts } from './components/AppDialogMounts';
+import SideQuestionPanel from './components/SideQuestionPanel';
 import { useUIState } from './contexts/UIStateContext';
 import { DEFAULT_PERMISSION_DIALOG_TIMEOUT_SECONDS } from './utils/permissionDialogTimeout';
 import { createApplyHistoryModel } from './applyHistoryModel';
@@ -87,7 +88,7 @@ const App = () => {
     startupHistoryLoadState,
     chatInputRef, messagesContainerRef, messagesEndRef, inputAreaRef, isAutoScrollingRef, isUserAtBottomRef,
     fileUndo, handleKeepAll,
-    handleSubmit, interruptSession, messageQueue, dequeueMessage, handleEditQueuedMessage, reorderMessageQueue,
+    handleSubmit, interruptSession, messageQueue, queueRecovery, dequeueMessage, handleEditQueuedMessage, reorderMessageQueue,
     requeueMessageQueue,
     canSteer, handleSteerFromQueue,
     handleSendQueuedMessage,
@@ -117,10 +118,7 @@ const App = () => {
       <ModelConfigTogglesContext.Provider value={modelConfigTogglesCtxValue}>
       <RequestJournalProvider>
       <ToastContainer messages={toasts} onDismiss={dismissToast} />
-      <CliUpdateProvider provider={model.currentProvider} sessionId={sessionIdCtxValue.currentSessionId}
-        busy={cliUpdateBusy} chat={currentView === 'chat'}>
       <AppHeader
-        currentProvider={model.currentProvider}
         sessionTitle={sessionTitle}
         onNewSession={createNewSession}
         onUpdateHistoryTitle={updateHistoryTitle}
@@ -129,6 +127,8 @@ const App = () => {
         canRegenerateTitle={model.currentProvider === 'claude'}
       />
 
+      <CliUpdateProvider provider={model.currentProvider} sessionId={sessionIdCtxValue.currentSessionId}
+        busy={cliUpdateBusy} chat={currentView === 'chat'}>
       {currentView === 'settings' ? (
         <AppSettingsOverlay
           currentProvider={model.currentProvider}
@@ -215,6 +215,7 @@ const App = () => {
           onAutoOpenFileEnabledChange={model.handleAutoOpenFileEnabledChange}
           onLongContextChange={model.handleLongContextChange}
           messageQueue={messageQueue}
+          queueRecovery={queueRecovery}
           onRemoveFromQueue={dequeueMessage}
           onSendFromQueue={handleSendQueuedMessage}
           onEditFromQueue={handleEditQueuedMessage}
@@ -259,6 +260,12 @@ const App = () => {
         permissionDialogTimeoutSeconds={permissionDialogTimeoutSeconds}
         onModeSelect={model.handleModeSelect}
       />
+      {currentView !== 'settings' ? (
+        <SideQuestionPanel
+          selectedModel={model.selectedModel}
+          longContextEnabled={model.longContextEnabled}
+        />
+      ) : null}
       </RequestJournalProvider>
       </ModelConfigTogglesContext.Provider>
     </SubagentStateContext.Provider>

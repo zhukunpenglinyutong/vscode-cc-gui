@@ -188,7 +188,6 @@ function buildMcpQuestionRequest(
     deadlineMs: typeof params.deadlineAt === 'number' ? params.deadlineAt : undefined,
     dialogToken: event.dialogToken,
     codexInteractionKey: event.interactionKey,
-    deliverySequence: event.deliverySequence,
     codexMethod: method,
     codexElicitation: {
       mode: mode === 'form' || mode === 'url' || mode === 'userVerification' ? mode : 'unsupported',
@@ -338,12 +337,6 @@ export function registerPermissionCallbacks(options: PermissionCallbacks, getTra
           : params.form && typeof params.form === 'object'
             ? [params.form]
             : [];
-        if (window.__ccguiPageState && (!questions.length || questions.some(q => !asRecord(q)))) {
-          sendBridgeEvent('codex_interaction_error', JSON.stringify({
-            interactionKey: event.interactionKey, dialogToken, deliverySequence: event.deliverySequence,
-          }));
-          return;
-        }
         openAskUserQuestionDialog({
           requestId: event.interactionKey,
           toolName: method,
@@ -353,7 +346,6 @@ export function registerPermissionCallbacks(options: PermissionCallbacks, getTra
           deadlineMs: deadlineAt,
           dialogToken,
           codexInteractionKey: event.interactionKey,
-          deliverySequence: event.deliverySequence,
           codexMethod: method,
         });
         acknowledgeCodexDelivery('show');
@@ -367,7 +359,6 @@ export function registerPermissionCallbacks(options: PermissionCallbacks, getTra
         deadlineMs: deadlineAt,
         dialogToken,
         codexInteractionKey: event.interactionKey,
-        deliverySequence: event.deliverySequence,
         codexMethod: method,
         provider: 'codex',
       });

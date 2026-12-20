@@ -5,7 +5,6 @@ import {
   isValidOmpApprovalMode,
   type OmpApprovalMode,
 } from '../../components/ChatInputBox/types';
-import { changeCliOption } from './cliState';
 import { sendBridgeEvent } from '../../utils/bridge';
 import { useCliProviderState } from './useCliProviderState';
 
@@ -18,7 +17,7 @@ import { useCliProviderState } from './useCliProviderState';
  * forgot it would start at "Default", which leaves approvals to OMP's own
  * setting: full auto unless the user changed it.
  */
-export function useOmpProvider(onFailure?: () => void) {
+export function useOmpProvider() {
   const state = useCliProviderState(OMP_DEFAULT_MODEL_ID);
   const [ompApprovalMode, setOmpApprovalMode] = useState<OmpApprovalMode>(OMP_APPROVAL_DEFAULT);
 
@@ -38,13 +37,9 @@ export function useOmpProvider(onFailure?: () => void) {
 
   const handleOmpApprovalModeChange = useCallback((mode: OmpApprovalMode) => {
     if (!isValidOmpApprovalMode(mode)) return;
-    if (window.__ccguiPageState) {
-      void changeCliOption('set_omp_approval_mode', mode, () => setOmpApprovalMode(mode), () => onFailure?.());
-      return;
-    }
     setOmpApprovalMode(mode);
     sendBridgeEvent('set_omp_approval_mode', mode);
-  }, [onFailure]);
+  }, []);
 
   return {
     selectedOmpModel: state.selectedModel,

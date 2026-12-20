@@ -29,6 +29,7 @@ import {
   thinkingEnabled,
 } from './message-service.js';
 import { compareSemver, parseSemver } from './agy-binary-verifier.js';
+import { applyAgyNoAutoUpdate } from './agy-env.js';
 import {
   beginStream,
   emitJsonStringMarker,
@@ -267,7 +268,9 @@ export function createAgyAcpTurnHandler({
 
     if (kind === 'usage_update') {
       const { used, size } = update;
-      if (Number.isSafeInteger(used) && used >= 0 && Number.isSafeInteger(size) && size > 0) {
+      // Ignore pre-turn used === 0 initialization placeholders so they neither flash 0%
+      // occupancy nor suppress the stored SQLite usage fallback at turn end.
+      if (Number.isSafeInteger(used) && used > 0 && Number.isSafeInteger(size) && size > 0) {
         hasContextUsage = true;
         emitContextUsage({ used, size });
       }
@@ -380,7 +383,7 @@ export function createAgyAcpTurnHandler({
 // =============================================================================
 
 async function supportsAcp(bin, cwd, signal) {
-  const env = { ...process.env };
+  const env = applyAgyNoAutoUpdate(process.env);
   enrichPathWithBinDirs(env, commonCliBinDirs(env.HOME || env.USERPROFILE || homedir()));
   const invocation = resolveCliSpawn(bin, ['--version'], { cwd, env, signal, timeout: 3000, windowsHide: true });
   try {
@@ -433,7 +436,7 @@ async function acquireRuntime(params, { clientFactory = null, signal } = {}) {
     bin,
     extraArgs: modeSpec.spawnArgs,
     cwd: workCwd,
-    env: process.env,
+    env: applyAgyNoAutoUpdate(process.env),
     onStderr: (chunk) => {
       const text = String(chunk || '').trim();
       if (text) console.error('[GEMINI-ACP]', text.slice(0, 400));
@@ -491,9 +494,6 @@ async function acquireRuntime(params, { clientFactory = null, signal } = {}) {
   } catch (err) {
     await client.close({ graceful: false }).catch(() => {});
     signal?.throwIfAborted();
-    // VS Code may only use print when the verified version predates ACP.
-    // Never retry a failed sandbox transition by issuing a different command.
-    if (process.env.CCGUI_VSCODE_CLI === '1') throw err;
     console.error('[GEMINI-DAEMON] ACP initialization failed:', err?.message || err);
     return null;
   } finally {
@@ -518,7 +518,6 @@ export async function sendMessagePersistent(
   params = {},
   { clientFactory = null, requestPermission = null, signal, sendPrint = sendPrintMessage } = {},
 ) {
-  const vscode = process.env.CCGUI_VSCODE_CLI === '1';
   const message = params.message;
   if (typeof message !== 'string' || !message.trim()) {
     const text = 'Gemini send failed: the message is empty. Type a message and try again.';
@@ -570,7 +569,6 @@ export async function sendMessagePersistent(
     const sandbox = resolveSandboxFlag(params);
     const showThinking = thinkingEnabled(params.thinking);
     const wantedSessionId = normalizeConversationId(params.sessionId);
-    if (vscode && params.sessionId && !wantedSessionId) throw new Error('Invalid Antigravity conversation id.');
     const wantedModel = normalizeGeminiModelId(params.model);
 
     const runtimeParams = { ...params, cwd: workCwd, sandbox };
@@ -592,16 +590,11 @@ export async function sendMessagePersistent(
     runtime.lastUsedAt = Date.now();
     signal?.addEventListener('abort', interrupt, { once: true });
 
-    // VS Code uses MESSAGE_START as the send receipt. Wait until the
-    // requested model and permission mode have both been accepted.
-    if (!vscode) {
-      beginStream();
-      streamStarted = true;
-    }
+    beginStream();
+    streamStarted = true;
     const requestedRaw = normalizeSentinelPath(params.requestedCwd || params.cwd);
     const requested = requestedRaw ? resolve(workCwd, requestedRaw) : '';
     if (requested && normalizePathForComparison(workCwd) !== normalizePathForComparison(requested)) {
-      if (vscode) throw new Error('Antigravity working directory changed.');
       const reason = classifyWorkspaceSubstitutionReason(requested);
       emitJsonStringMarker(
         '[CONTENT_DELTA]',
@@ -610,7 +603,6 @@ export async function sendMessagePersistent(
     }
 
     for (const { name, reason } of collectAttachmentRejections(params.attachments)) {
-      if (vscode) throw new Error('Unsupported Antigravity attachment.');
       console.error(`[gemini-acp] attachment not delivered: ${name} (${reason})`);
       emitJsonStringMarker(
         '[CONTENT_DELTA]',
@@ -626,9 +618,6 @@ export async function sendMessagePersistent(
     });
     signal?.throwIfAborted();
     sessionId = sessionInfo.sessionId;
-    if (vscode && (!normalizeConversationId(sessionId) || (wantedSessionId && sessionId !== wantedSessionId))) {
-      throw new Error('Antigravity session does not match the requested conversation.');
-    }
     runtime.sessionId = sessionId;
     emitSessionId(sessionId);
 
@@ -639,7 +628,6 @@ export async function sendMessagePersistent(
         runtime.pinnedModel = true;
       } catch (err) {
         signal?.throwIfAborted();
-        if (vscode) throw err;
         console.error(`[gemini-acp] session/set_model(${wantedModel}) failed: ${err?.message || err}`);
         const current = runtime.client.currentModelId;
         emitJsonStringMarker(
@@ -752,10 +740,6 @@ export async function sendMessagePersistent(
     armSilenceTimer();
 
     signal?.throwIfAborted();
-    if (vscode) {
-      beginStream();
-      streamStarted = true;
-    }
     promptStarted = true;
     runtime.live.approval = {
       sessionId, controller: approvalController, requestPermission, executionScope: params.executionScope,
@@ -809,7 +793,7 @@ export async function sendMessagePersistent(
     if (streamStarted) emitSendError(formatted, 'gemini');
 
     // Dispose broken runtime so next turn starts fresh.
-    if (runtime && (!runtime.client?.alive || err?.isIdleReap || (vscode && !promptStarted))) {
+    if (runtime && (!runtime.client?.alive || err?.isIdleReap)) {
       await disposeRuntime(runtime).catch(() => {});
     }
     return { outcome: 'error', error: formatted };

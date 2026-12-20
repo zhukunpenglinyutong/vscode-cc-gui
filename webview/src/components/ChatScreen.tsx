@@ -1,4 +1,4 @@
-import { readPageState, savePageState } from '../../../vscode-webview/pageState';
+import { QueueRecoveryNotice } from './QueueRecoveryNotice';
 import { type RefObject, useCallback, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ChatInputBox } from './ChatInputBox';
@@ -135,6 +135,7 @@ export interface ChatScreenProps {
 
   // Message queue
   messageQueue: MessageQueueValue;
+  queueRecovery?: ReturnType<typeof useMessageQueue>['recovery'];
   onRemoveFromQueue: (id: string) => void;
   onSendFromQueue?: (id: string) => void;
   /** Edit queued message: dequeue it and restore its draft into the input */
@@ -188,7 +189,7 @@ export const ChatScreen = ({
   onModeSelect, onModelSelect, onAgentSelect, onReasoningChange, onCodexFastModeChange, onDshPresetChange, onOmpApprovalModeChange, onToggleThinking,
   onStreamingEnabledChange,
   onAutoOpenFileEnabledChange, onLongContextChange,
-  messageQueue, onRemoveFromQueue, onSendFromQueue, onEditFromQueue, onReorderQueue, onRequeue, onSteer,
+  messageQueue, queueRecovery, onRemoveFromQueue, onSendFromQueue, onEditFromQueue, onReorderQueue, onRequeue, onSteer,
   canSteer = false,
   codexPlan = null, codexPlanExecutionPending = false,
   codexCompactionPending = false,
@@ -213,20 +214,6 @@ export const ChatScreen = ({
   const sessionSuppliers = useSessionSuppliers(currentProvider,
     loading || streamingActive || codexTurnActive || codexPlanExecutionPending || codexCompactionPending || claudeFollowUpActive);
   const sessionThinking = sessionSuppliers.thinkingSettings;
-  const codexDisplay = !!window.__ccguiPageState && currentProvider === 'codex';
-  const [showThinking, setShowThinking] = useState(() => readPageState().showThinking !== false);
-  useLayoutEffect(() => {
-    const restore = () => setShowThinking(readPageState().showThinking !== false);
-    window.addEventListener('ccgui-binding', restore);
-    return () => window.removeEventListener('ccgui-binding', restore);
-  }, []);
-  const toggleDisplay = useCallback((enabled: boolean) => {
-    savePageState({ showThinking: enabled });
-    setShowThinking(enabled);
-  }, []);
-  const displayedBlocks = useMemo(() => !codexDisplay || showThinking ? getContentBlocks
-    : (message: ClaudeMessage) => getContentBlocks(message).filter(block => block.type !== 'thinking'),
-  [codexDisplay, showThinking, getContentBlocks]);
   const [turns, setTurns] = useState<TurnWindow>({ startIndexes: [], hiddenTurns: 0 });
   const directory = useHistoryDirectory(currentProvider, currentSessionId, turns.page);
   const returnToLatest = useCallback(() => {
@@ -266,7 +253,7 @@ export const ChatScreen = ({
     () => messages.reduce((count, message) => count + (message.type === 'error' ? 1 : 0), 0),
     [messages],
   );
-  const handleSubmit = useCallback<ChatScreenProps['onSubmit']>((content, attachments, target) => {
+  const handleSubmit = useCallback<ChatScreenProps['onSubmit']>((content, attachments, metadata, target) => {
     if (shouldToggleCodexPet(currentProvider, content, attachments?.length ?? 0)) {
       togglePet();
       setDraftInput('');
@@ -276,7 +263,7 @@ export const ChatScreen = ({
       );
       return;
     }
-    onSubmit(content, attachments, target);
+    onSubmit(content, attachments, metadata, target);
   }, [addToast, currentProvider, onSubmit, petEnabled, setDraftInput, t, togglePet]);
 
   // Signal that the search hook can listen to for re-scanning. Combines
@@ -380,7 +367,7 @@ export const ChatScreen = ({
                   waitingLabel={codexCompactionPending ? t('chat.compactSummary.nativeInProgress') : undefined}
                   t={t}
                   getMessageText={getMessageText}
-                  getContentBlocks={displayedBlocks}
+                  getContentBlocks={getContentBlocks}
                   findToolResult={findToolResult}
                   extractMarkdownContent={extractMarkdownContent}
                   messagesEndRef={messagesEndRef}
@@ -392,8 +379,8 @@ export const ChatScreen = ({
                       provider={currentProvider} sessionId={currentSessionId}
                       ordinal={directory.selectedIndex + 1} onReturn={returnToLatest} />
                   )}
-                  onNavigateToProviderSettings={window.__ccguiPageState ? undefined : onNavigateToProviderSettings}
-                  onNavigateToDependencySettings={window.__ccguiPageState ? undefined : handleNavigateToDependencySettings}
+                  onNavigateToProviderSettings={onNavigateToProviderSettings}
+                  onNavigateToDependencySettings={handleNavigateToDependencySettings}
                   currentProvider={currentProvider}
                   currentSessionId={currentSessionId}
                 />
@@ -463,7 +450,7 @@ export const ChatScreen = ({
             usageUsedTokens={usageUsedTokens}
             usageMaxTokens={usageMaxTokens}
             showUsage={true}
-            alwaysThinkingEnabled={codexDisplay ? showThinking : sessionThinking?.enabled ?? activeProviderConfig?.settingsConfig?.alwaysThinkingEnabled ?? claudeSettingsAlwaysThinkingEnabled}
+            alwaysThinkingEnabled={sessionThinking?.enabled ?? activeProviderConfig?.settingsConfig?.alwaysThinkingEnabled ?? claudeSettingsAlwaysThinkingEnabled}
             placeholder={sendShortcut === 'cmdEnter' ? t('chat.inputPlaceholderCmdEnter') : t('chat.inputPlaceholderEnter')}
             sdkInstalled={currentSdkInstalled}
             sdkStatusLoading={sdkStatusLoading}
@@ -490,7 +477,7 @@ export const ChatScreen = ({
             onCodexFastModeChange={onCodexFastModeChange}
             onDshPresetChange={onDshPresetChange}
             onOmpApprovalModeChange={onOmpApprovalModeChange}
-            onToggleThinking={codexDisplay ? toggleDisplay : currentProvider === 'claude' ? sessionThinking?.onChange ?? (() => {}) : onToggleThinking}
+            onToggleThinking={currentProvider === 'claude' ? sessionThinking?.onChange ?? (() => {}) : onToggleThinking}
             streamingEnabled={streamingEnabledSetting}
             onStreamingEnabledChange={onStreamingEnabledChange}
             sendShortcut={sendShortcut}
@@ -524,6 +511,9 @@ export const ChatScreen = ({
             }}
             addToast={addToast}
             messageQueue={messageQueue}
+            queueNotice={queueRecovery && (
+              <QueueRecoveryNotice key={`${currentProvider}:${currentSessionId}`} recovery={queueRecovery} queue={messageQueue} />
+            )}
             onRemoveFromQueue={onRemoveFromQueue}
             onSendFromQueue={onSendFromQueue}
             onEditFromQueue={onEditFromQueue}

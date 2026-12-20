@@ -1,5 +1,4 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
-import { isRecord } from '../../../../vscode-webview/pageState';
 import { CLI_TOOL_DEFINITIONS, type CliToolId } from '../../types/cliTool';
 import { sendBridgeEvent } from '../../utils/bridge';
 import { type CliUpdate, useAutoChecks, useCliUpdate } from './useCliUpdate';
@@ -16,8 +15,8 @@ export const commands: Partial<Record<CliToolId, string | null>> = {
 };
 
 export const phases = ['checking', 'installing', 'verifying'] as const;
-// Includes confirmation, active turns in other panels and a second catalog check after download.
-export const INSTALL_DEADLINE_MS = 22 * 60_000;
+// Above the IDE's worst case: catalog refresh and info (40 s), download (10 min) and swap (5 min), plus probes.
+export const INSTALL_DEADLINE_MS = 20 * 60_000;
 type Phase = typeof phases[number];
 interface Step {
   phase: Phase;
@@ -69,18 +68,15 @@ function useController({ provider, sessionId, busy, chat }: Props) {
     }
     function receive(json: string) {
       try {
-        const reply: unknown = JSON.parse(json);
-        if (!isRecord(reply) || pending.current !== clear || reply.id !== 'codex' || reply.requestId !== requestId) return;
+        const reply = JSON.parse(json);
+        if (pending.current !== clear || reply.id !== 'codex' || reply.requestId !== requestId) return;
         if (reply.status === 'installing' || reply.status === 'verifying') {
-          if (phases.indexOf(reply.status) <= phases.indexOf(steps.at(-1)?.phase ?? 'checking')) return;
+          if (phases.indexOf(reply.status) <= phases.indexOf(steps.at(-1)!.phase)) return;
           steps = [...steps, { phase: reply.status, started: Date.now() }];
           setJob({ offer, status: reply.status, steps });
-        } else if (reply.status === 'updated' && reply.version === latestVersion) {
+        } else if (reply.status === 'updated' && typeof reply.version === 'string') {
           finish('updated', reply.version);
-        } else if (reply.status === 'cancelled') {
-          clear();
-          setJob(undefined);
-        } else if (reply.status === 'failed' || reply.status === 'busy' || reply.status === 'changed') {
+        } else if (['failed', 'busy', 'changed'].includes(reply.status)) {
           finish(reply.status);
         }
       } catch {
@@ -91,26 +87,12 @@ function useController({ provider, sessionId, busy, chat }: Props) {
     setJob({ offer, status: 'checking', steps });
     window.onCliUpdateInstall = receive;
     const { currentVersion, latestVersion } = offer;
-    const payload = JSON.stringify({ id: 'codex', requestId, currentVersion, latestVersion });
-    if (window.__ccguiPageState) {
-      void window.__ccguiRequest?.('install_cli_update:' + payload).catch(() => false).then(accepted => {
-        if (!accepted && pending.current === clear) finish('changed');
-      });
-      if (!window.__ccguiRequest) finish('failed');
-    } else if (!sendBridgeEvent('install_cli_update', payload)) finish('failed');
+    if (!sendBridgeEvent('install_cli_update', JSON.stringify({ id: 'codex', requestId, currentVersion, latestVersion }))) {
+      finish('failed');
+    }
   }, []);
 
-  useEffect(() => {
-    function retire() {
-      pending.current?.();
-      setJob(undefined);
-    }
-    window.addEventListener('ccgui-binding', retire);
-    return () => {
-      window.removeEventListener('ccgui-binding', retire);
-      pending.current?.();
-    };
-  }, []);
+  useEffect(() => () => pending.current?.(), []);
 
   // Keep the queue across settings navigation, never across session/provider changes or reloads.
   useEffect(() => {

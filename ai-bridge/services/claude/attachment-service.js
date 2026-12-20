@@ -151,10 +151,6 @@ export async function buildContentBlocks(attachments, message) {
         type: 'image',
         source: { type: 'base64', media_type: mt, data: a.data }
       });
-    } else if (a.vscodeContent === 'pdf' && mt === 'application/pdf') {
-      contentBlocks.push({ type: 'document', source: { type: 'base64', media_type: mt, data: a.data } });
-    } else if (a.vscodeContent === 'utf8') {
-      contentBlocks.push({ type: 'text', text: `[Attachment: ${a.fileName}]\n${Buffer.from(a.data, 'base64').toString('utf8')}` });
     } else {
       const name = a.fileName || 'Attachment';
       contentBlocks.push({ type: 'text', text: `[Attachment: ${name}]` });

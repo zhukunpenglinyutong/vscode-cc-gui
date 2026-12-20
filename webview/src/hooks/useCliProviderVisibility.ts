@@ -1,5 +1,4 @@
 import { useEffect, useState } from 'react';
-import { AVAILABLE_PROVIDERS } from '../components/ChatInputBox/types';
 import {
   getHiddenCliProviderIds,
   subscribeCliProviderVisibility,
@@ -21,12 +20,4 @@ export function useHiddenCliProviders(): ReadonlySet<string> {
   );
 
   return hiddenIds;
-}
-
-/** Both switchers must offer only the providers supported by this host. */
-export function useVisibleProviders() {
-  const hidden = useHiddenCliProviders();
-  return AVAILABLE_PROVIDERS.filter(({ id }) => !hidden.has(id) && (
-    !window.__ccguiPageState || id === 'claude' || id === 'codex' || !!window.__ccguiCliModes?.[id]
-  ));
 }

@@ -1,20 +1,24 @@
-import { isRecord, savePageState } from '../../../vscode-webview/pageState';
-import { useCallback, useEffect, useRef, useMemo, useSyncExternalStore, type RefObject } from 'react';
+import { useCallback, useMemo, useSyncExternalStore, type RefObject } from 'react';
 import type { MessageDispatchResult, QueuedMessage } from './useMessageQueue';
+import { hasNativeSideQuestionCommand } from '../components/ChatInputBox/providers/slashCommandProvider';
 import { getSessionTransitionPending } from '../utils/sessionTransitionState';
 import { selectedCodexSkillInputs } from '../components/ChatInputBox/providers/dollarCommandProvider';
 import type { TFunction } from 'i18next';
 import { sendBridgeEvent } from '../utils/bridge';
+import {
+  parseSideQuestionCommand,
+  submitSideQuestion,
+} from '../utils/sideQuestion';
 import { clearPendingStreamStart, markPendingStreamStart } from '../utils/streamLifecycle';
 import type { ClaudeContentBlock, ClaudeMessage } from '../types';
 import {
   OMP_APPROVAL_DEFAULT,
   apply1MContextSuffix,
 } from '../components/ChatInputBox/types';
-import { claudeModelAllowsEffort, getAvailableReasoningLevels, resolveCurrentReasoningLevel } from '../components/ChatInputBox/reasoningUtils';
+import { getAvailableReasoningLevels, reasoningEffortPayload, resolveCurrentReasoningLevel } from '../components/ChatInputBox/reasoningUtils';
 import type { Attachment, ChatInputBoxHandle, OmpApprovalMode, PermissionMode, ReasoningEffort, SelectedAgent, CodexFastMode } from '../components/ChatInputBox/types';
-import { expandQuoteTokens, restoreQuotes, snapshotQuotes } from '../components/ChatInputBox/utils/quoteRegistry';
-import { encodeReviewMessage, parseReviewMessage } from '../utils/markdownReviewMessage';
+import { isOversizedReview, messageText } from '../utils/claudeMessageText';
+import { expandQuoteTokens, restoreQuotes } from '../components/ChatInputBox/utils/quoteRegistry';
 import type { ViewMode } from './useModelProviderState';
 import { codexRequiresManualFileReview } from './modelProviderStateHelpers';
 import { parseCodexCommand } from './codexCommandDispatcher';
@@ -24,6 +28,7 @@ import {
   isCodexUltraCapabilityUnconfirmed,
   subscribeCodexReasoningCapabilities,
 } from '../utils/codexReasoningCapabilities';
+import { getClaudeModelMappingPending, subscribeClaudeModelMappingPending } from '../utils/claudeModelMapping';
 
 /**
  * Command sets for local handling (shared with App.tsx to avoid duplication)
@@ -37,6 +42,8 @@ export const CODEX_REVIEW_COMMANDS = new Set(['/review']);
 
 // Hoisted regex to avoid creating new RegExp on every call
 const WHITESPACE_REGEX = /\s+/;
+// Mirrors SessionHandler.MAX_STEER_TEXT_CHARS. Ordinary turns have a separate limit.
+const MAX_STEER_TEXT_CHARS = 200_000;
 
 /** Whether `/context` is answered by the plugin itself. OMP has a `/context` of its own. */
 export function isLocalContextCommand(text: string, provider: string): boolean {
@@ -49,31 +56,6 @@ function createContextUsageRequestId(): string {
     return crypto.randomUUID();
   }
   return `context-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
-}
-
-function sendFailure(t: TFunction, code?: string) {
-  switch (code) {
-    // The host has already reported the CLI issue or uncertain delivery.
-    case 'codex_cli_unavailable':
-    case 'codex_unconfirmed': return;
-    case 'codex_other_writer': return t('chat.codexThreadInUse');
-    case 'codex_busy': return t('chat.codexThreadBusy');
-    case 'codex_archived': return t('chat.codexThreadArchived');
-    case 'history_not_ready': return t('chat.historyNotReady');
-    default: return t('chat.bridgeUnavailable', { defaultValue: 'Bridge is not available right now' });
-  }
-}
-
-function shouldSendReasoningEffort(provider: string, model: string): boolean {
-  // Gemini never carries a separate effort value: the tier is baked into the
-  // full model slug and some catalog slugs reject a dedicated effort flag.
-  if (provider === 'gemini') {
-    return false;
-  }
-  if (provider !== 'claude') {
-    return true;
-  }
-  return claudeModelAllowsEffort(model);
 }
 
 /**
@@ -89,11 +71,6 @@ export interface SteerMessageOptions {
 }
 
 export interface UseMessageSenderOptions {
-  sessionId?: string | null;
-  contextBarFile?: string;
-  streaming?: boolean;
-  onRefused?: (row: QueuedMessage) => void;
-  onQueueReceipt?: (id: string, accepted: boolean) => void;
   t: TFunction;
   addToast: (message: string, type?: 'info' | 'success' | 'warning' | 'error') => void;
   currentProvider: string;
@@ -137,7 +114,6 @@ export interface UseMessageSenderOptions {
  * Handles message building, validation, and sending to the backend.
  */
 export function useMessageSender({
-  sessionId, contextBarFile, streaming, onRefused, onQueueReceipt,
   t,
   addToast,
   currentProvider,
@@ -176,23 +152,17 @@ export function useMessageSender({
   codexTurnActive = false,
   codexCompactionPending = false,
 }: UseMessageSenderOptions) {
-  const pending = useRef<string | null>(null);
-  useEffect(() => {
-    const invalidate = () => { pending.current = null; };
-    window.addEventListener('ccgui-binding', invalidate);
-    return () => {
-      window.removeEventListener('ccgui-binding', invalidate);
-      invalidate();
-    };
-  }, []);
   // Retry a blocked message when switching to Suggest removes an auto-review conflict.
   const codexApprovalPreset = codexRequiresManualFileReview(permissionMode) ? 'request' : savedCodexPreset;
   // Queued messages stay queued while a restored Ultra choice is unconfirmed.
   const codexCapabilities = useSyncExternalStore(subscribeCodexReasoningCapabilities, getCodexReasoningCapabilities);
-  const reasoningCapabilitiesUnconfirmed = currentProvider === 'codex' && reasoningEffort === 'ultra'
-    && codexCapabilities.status !== 'ready' && !codexCapabilities.effortsByModel.get(selectedModel)?.includes('ultra');
-  // Unconfirmed Ultra is already a queue gate. Refreshing its catalog does
-  // not restore a refused bridge handoff, even if the snapshot is new.
+  const claudeMappingPending = useSyncExternalStore(subscribeClaudeModelMappingPending, getClaudeModelMappingPending);
+  const claudeCapabilitiesPending = currentProvider === 'claude' && claudeMappingPending;
+  const reasoningCapabilitiesUnconfirmed = (currentProvider === 'codex' && reasoningEffort === 'ultra'
+    && codexCapabilities.status !== 'ready' && !codexCapabilities.effortsByModel.get(selectedModel)?.includes('ultra'))
+    || claudeCapabilitiesPending;
+  // Pending capabilities pause the queue. A refresh must not retry an
+  // unrelated refusal (e.g. a missing SDK or a refused bridge handoff).
   const queueRetryKey = useMemo(() => ({}), [currentProvider, selectedModel,
     reasoningEffort, sdkStatusLoading, currentSdkInstalled, codexApprovalPreset, codexSandboxSelection]);
   /**
@@ -231,38 +201,13 @@ export function useMessageSender({
         || (currentProvider === 'codex' && !parsed.hasArguments))) {
       if (handleModeSelect) {
         handleModeSelect('plan');
-        if (currentProvider !== 'codex' || !window.__ccguiPageState) {
-          addToast(t('chat.planModeEnabled', { defaultValue: 'Plan mode enabled' }), 'info');
-        }
+        addToast(t('chat.planModeEnabled', { defaultValue: 'Plan mode enabled' }), 'info');
       }
       return true;
     }
 
     return false;
   }, [setCurrentView, handleModeSelect, currentProvider, addToast, t]);
-
-  const reviewRequest = useRef<string | null>(null);
-  useEffect(() => {
-    if (currentProvider !== 'codex' || !window.__ccguiPageState) return;
-    const reset = () => { reviewRequest.current = null; };
-    const finishReview = (event: Event) => {
-      if (!(event instanceof CustomEvent) || !reviewRequest.current) return;
-      let result: unknown = event.detail;
-      if (typeof result === 'string') {
-        try { result = JSON.parse(result); } catch { return; }
-      }
-      if (!isRecord(result) || result.requestType !== 'codex_review' || result.requestId !== reviewRequest.current) return;
-      reset();
-      if (result.outcome === 'cancelled') addToast(t('chat.requestInterrupted'), 'info');
-      else if (!result.success) addToast(t('chat.codexReviewFailed'), 'error');
-    };
-    window.addEventListener('codex-interaction-response', finishReview);
-    window.addEventListener('ccgui-binding', reset);
-    return () => {
-      window.removeEventListener('codex-interaction-response', finishReview);
-      window.removeEventListener('ccgui-binding', reset);
-    };
-  }, [currentProvider, sessionId, t, addToast]);
 
   const checkCodexControlCommand = useCallback((text: string): MessageDispatchResult | null => {
     if (currentProvider !== 'codex') return null;
@@ -280,13 +225,10 @@ export function useMessageSender({
         addToast(t('chat.codexReviewUsage', { defaultValue: 'Use /review without arguments' }), 'info');
         return 'handled';
       }
-      reviewRequest.current = window.__ccguiPageState ? crypto.randomUUID() : null;
-      if (sendBridgeEvent('codex_review', JSON.stringify(reviewRequest.current
-        ? { requestId: reviewRequest.current, threadId: sessionId } : {}))) {
-        if (!window.__ccguiPageState) addToast(t('chat.codexReviewStarted', { defaultValue: 'Codex is reviewing the workspace' }), 'info');
+      if (sendBridgeEvent('codex_review', JSON.stringify({}))) {
+        addToast(t('chat.codexReviewStarted', { defaultValue: 'Codex is reviewing the workspace' }), 'info');
         return 'started';
       } else {
-        reviewRequest.current = null;
         addToast(t('chat.bridgeUnavailable', { defaultValue: 'Bridge is not available right now' }), 'error');
         return 'refused';
       }
@@ -307,15 +249,12 @@ export function useMessageSender({
         addToast(t('chat.codexApprovalsUsage', { defaultValue: 'Use /approvals without arguments' }), 'info');
         return 'handled';
       }
-      if (window.__ccguiPageState) window.dispatchEvent(new Event('ccgui-approvals'));
-      else {
-        setSettingsInitialTab('permissions');
-        setCurrentView('settings');
-      }
+      setSettingsInitialTab('permissions');
+      setCurrentView('settings');
       return 'handled';
     }
     return null;
-  }, [currentProvider, addToast, t, setSettingsInitialTab, setCurrentView, startCodexCompaction, sessionId]);
+  }, [currentProvider, addToast, t, setSettingsInitialTab, setCurrentView, startCodexCompaction]);
 
   /**
    * Check for context usage command (/context)
@@ -355,6 +294,47 @@ export function useMessageSender({
     }
     return true;
   }, [currentProvider, selectedModel, longContextEnabled, addToast, t, openContextUsageDialog, closeContextUsageDialog]);
+
+  /**
+   * Check for side question command (/btw)
+   * Opens the floating side-question panel without touching the main
+   * conversation transcript or loading state.
+   */
+  const checkSideQuestionCommand = useCallback((text: string, attachments?: Attachment[]): boolean => {
+    // Expand inline quote chips before parsing: the side-question payload is
+    // plain text, so a quote token would otherwise leave only its id behind.
+    const parsed = parseSideQuestionCommand(
+      expandQuoteTokens(text).replace(/[\u200B-\u200D\uFEFF]/g, '').trim(),
+    );
+    if (!parsed) return false;
+    if (currentProvider !== 'claude') {
+      if (hasNativeSideQuestionCommand()) return false;
+      addToast(t('chat.commandProviderOnly', {
+        command: '/btw',
+        provider: 'Claude',
+        defaultValue: '/btw is only available for Claude provider',
+      }), 'warning');
+      return true;
+    }
+    if (Array.isArray(attachments) && attachments.length > 0) {
+      addToast(t('chat.sideQuestionAttachmentsUnsupported', {
+        defaultValue: '/btw side questions only support text. Remove the attachment to ask a side question.',
+      }), 'warning');
+      return true;
+    }
+    if (!parsed.question) {
+      addToast(t('chat.sideQuestionUsage', { defaultValue: 'Usage: /btw <your question>' }), 'info');
+      return true;
+    }
+    const sent = submitSideQuestion(
+      parsed.question,
+      apply1MContextSuffix(selectedModel, longContextEnabled ?? false),
+    );
+    if (!sent) {
+      addToast(t('chat.bridgeUnavailable', { defaultValue: 'Bridge is not available right now' }), 'error');
+    }
+    return true;
+  }, [currentProvider, selectedModel, longContextEnabled, addToast, t]);
 
   /**
    * Check for unimplemented slash commands (OMP implements /plugins itself)
@@ -453,9 +433,7 @@ export function useMessageSender({
         ? reasoningEffort
         : resolveCurrentReasoningLevel(reasoningEffort,
           getAvailableReasoningLevels(currentProvider, selectedModel, undefined, codexEfforts))?.id;
-    const reasoningEffortPayload = shouldSendReasoningEffort(currentProvider, selectedModel)
-      ? { reasoningEffort: effectiveEffort }
-      : {};
+    const effortPayload = reasoningEffortPayload(currentProvider, selectedModel, effectiveEffort);
     // A reloaded page can still display the initial HTML value before Java
     // replays its settings. Omit the switch so that send uses the current tab value.
     const awaitingTabRecovery = window.__CCGUI_RECOVERY_RELOAD__ === true
@@ -470,14 +448,8 @@ export function useMessageSender({
         agent: agentInfo,
         fileTags: fileTagsInfo,
         permissionMode: effectivePermissionMode,
-        ...(window.__ccguiPageState ? {
-          provider: currentProvider, sessionId, contextBarFile, streaming,
-          model: currentProvider === 'claude'
-            ? apply1MContextSuffix(selectedModel, longContextEnabled ?? false)
-            : selectedModel,
-        } : {}),
         clientMessageId,
-        ...reasoningEffortPayload,
+        ...effortPayload,
         ...(currentProvider === 'claude' ? { claudeUltracode } : {}),
         ...(currentProvider === 'gemini' && !awaitingTabRecovery ? { geminiSandbox } : {}),
         ...(currentProvider === 'dsh' ? { dshPreset: dshPreset || '' } : {}),
@@ -492,11 +464,6 @@ export function useMessageSender({
           },
         } : {}),
       });
-      if (window.__ccguiPageState) {
-        const name = hasAttachments ? 'send_message_with_attachments' : 'send_message';
-        const request = window.__ccguiRequestResult ?? window.__ccguiRequest;
-        return request?.(name + ':' + payload) ?? false;
-      }
       // Catalog refreshes can change a route's capability without changing its id.
       // Re-sync at send time so restored or queued messages cannot use stale 1M state.
       if (currentProvider === 'claude' && selectedModel.startsWith('ccs-claude-')) {
@@ -507,7 +474,7 @@ export function useMessageSender({
       // Losing attachments changes the user's task; never retry it as text-only work.
       return false;
     }
-  }, [sessionId, contextBarFile, streaming, claudeUltracode, savedCodexPreset, codexCollaborationMode, codexFastMode, codexNativeAutoReviewAvailable,
+  }, [claudeUltracode, savedCodexPreset, codexCollaborationMode, codexFastMode, codexNativeAutoReviewAvailable,
     codexSandboxSelection, currentProvider, dshPreset, geminiSandbox, ompApprovalMode, selectedModel, reasoningEffort, longContextEnabled]);
 
   /**
@@ -516,14 +483,16 @@ export function useMessageSender({
   const executeMessage = useCallback((
     content: string,
     attachments?: Attachment[],
+    fileReferences?: Record<string, string>,
     permissionModeOverride?: PermissionMode,
-    queued?: QueuedMessage,
   ): MessageDispatchResult => {
     if (getSessionTransitionPending()) return 'blocked';
     // Expand inline quote chips (tokens) into their full Markdown blockquotes.
-    const review = parseReviewMessage(content);
-    const text = review ? encodeReviewMessage(review.batches, expandQuoteTokens(review.userText))
-      : expandQuoteTokens(content).replace(/[\u200B-\u200D\uFEFF]/g, '').trim();
+    const text = messageText(content, currentProvider === 'claude' ? fileReferences : undefined);
+    if (isOversizedReview(text)) {
+      addToast(t('markdownReview.tooLarge'), 'warning');
+      return 'blocked';
+    }
     const hasAttachments = Array.isArray(attachments) && attachments.length > 0;
 
     if (!text && !hasAttachments) return 'handled';
@@ -535,6 +504,12 @@ export function useMessageSender({
           ? 'Could not verify Ultra availability. Retry loading models or choose another effort.'
           : 'Checking Ultra availability. Try sending again when model loading finishes.',
       }), 'info');
+      return 'blocked';
+    }
+
+    // Read the live state: a queued or edited draft can be dispatched after
+    // the render that captured `claudeCapabilitiesPending` went stale.
+    if (currentProvider === 'claude' && getClaudeModelMappingPending()) {
       return 'blocked';
     }
 
@@ -567,8 +542,6 @@ export function useMessageSender({
       return 'blocked';
     }
 
-    if (window.__ccguiPageState && pending.current) return 'refused';
-    const clientMessageId = queued?.id ?? createContextUsageRequestId();
     // Build user message content blocks
     const userContentBlocks = buildUserContentBlocks(text, attachments);
     if (userContentBlocks.length === 0) return 'handled';
@@ -579,7 +552,7 @@ export function useMessageSender({
       content: text || '',
       timestamp: new Date().toISOString(),
       isOptimistic: true,
-      raw: { clientMessageId, message: { content: userContentBlocks } },
+      raw: { clientMessageId: createContextUsageRequestId(), message: { content: userContentBlocks } },
     };
     window.__resetActiveInterTurnId?.();
     setMessages((prev) => [...prev, userMessage]);
@@ -591,7 +564,7 @@ export function useMessageSender({
     // (or an error snapshot) arrives, late backend cleanup echoes from a just
     // interrupted turn must not reset the loading state (see streamLifecycle.ts).
     markPendingStreamStart(currentProvider === 'codex'
-      ? clientMessageId : undefined);
+      ? (userMessage.raw as { clientMessageId: string }).clientMessageId : undefined);
 
     // Scroll to bottom
     userPausedRef.current = false;
@@ -603,7 +576,7 @@ export function useMessageSender({
     });
 
     // Sync provider setting
-    const providerSynced = !!window.__ccguiPageState || sendBridgeEvent('set_provider', currentProvider);
+    const providerSynced = sendBridgeEvent('set_provider', currentProvider);
 
     // Build agent info
     const agentInfo = selectedAgent ? {
@@ -612,23 +585,20 @@ export function useMessageSender({
       prompt: selectedAgent.prompt,
     } : null;
 
-    // Extract file tag info
-    const fileTags = queued ? queued.fileTags ?? [] : chatInputRef.current?.getFileTags() ?? [];
-    const fileTagsInfo = fileTags.length > 0 ? fileTags.map(tag => ({
-      displayPath: tag.displayPath,
-      absolutePath: tag.absolutePath,
-    })) : null;
+    const fileTags = fileReferences === undefined
+      ? (chatInputRef.current?.getFileTags() ?? []).map(({ displayPath, absolutePath }) => ({ displayPath, absolutePath }))
+      : Object.entries(fileReferences).map(([displayPath, absolutePath]) => ({ displayPath, absolutePath }));
 
     // Send message to backend
     const sent = providerSynced && sendMessageToBackend(
       text,
       attachments,
       agentInfo,
-      fileTagsInfo,
+      fileTags.length ? fileTags : null,
       turnMode,
-      clientMessageId,
+      (userMessage.raw as { clientMessageId: string }).clientMessageId,
     );
-    const refuse = (code?: string) => {
+    if (!sent) {
       clearPendingStreamStart();
       setLoading(false);
       setLoadingStartTime(null);
@@ -636,31 +606,8 @@ export function useMessageSender({
       // The queue/draft still owns refused work; remove only this speculative
       // bubble so retrying it cannot produce a duplicate user message.
       setMessages(prev => prev.filter(message => message !== userMessage));
-      const message = sendFailure(t, code);
-      if (message) addToast(message, 'error');
-    };
-    if (!sent) {
-      refuse();
+      addToast(t('chat.bridgeUnavailable', { defaultValue: 'Bridge is not available right now' }), 'error');
       return 'refused';
-    }
-    if (typeof sent !== 'boolean') {
-      // The queue retains its own row until the host accepts. Only a direct
-      // submission needs a separate recovery copy while the composer clears.
-      const row = queued ?? { id: clientMessageId, content, quotes: snapshotQuotes(content),
-        attachments, fileTags, queuedAt: Date.now() };
-      pending.current = clientMessageId;
-      if (!queued) savePageState({ handoff: row });
-      const generation = window.__ccguiBinding;
-      void sent.catch(() => false).then(receipt => {
-        if (generation !== window.__ccguiBinding || pending.current !== clientMessageId) return;
-        pending.current = null;
-        const accepted = typeof receipt === 'boolean' ? receipt : receipt.success;
-        if (!accepted) refuse(typeof receipt === 'boolean' ? undefined : receipt.code);
-        if (queued) return onQueueReceipt?.(clientMessageId, accepted);
-        if (!accepted) onRefused?.(row);
-        savePageState({ handoff: null });
-      });
-      if (queued) return 'pending';
     }
     return 'started';
   }, [
@@ -676,7 +623,7 @@ export function useMessageSender({
     codexSandboxSelection,
     selectedAgent,
     buildUserContentBlocks,
-    sendMessageToBackend, onRefused, onQueueReceipt,
+    sendMessageToBackend,
     addToast,
     t,
   ]);
@@ -703,9 +650,11 @@ export function useMessageSender({
     // tokens are expanded or the quote text becomes an empty string (R2-4).
     restoreQuotes(item.quotes);
     // Same text construction as executeMessage (see above).
-    const review = parseReviewMessage(item.content);
-    const text = review ? encodeReviewMessage(review.batches, expandQuoteTokens(review.userText))
-      : expandQuoteTokens(item.content).replace(/[\u200B-\u200D\uFEFF]/g, '').trim();
+    const text = messageText(item.content, item.fileReferences);
+    if (text.length > MAX_STEER_TEXT_CHARS) {
+      addToast(t('chat.steer.rejected.message_too_large'), 'warning');
+      return 'blocked';
+    }
     const attachments = item.attachments;
     const hasAttachments = Array.isArray(attachments) && attachments.length > 0;
 
@@ -739,7 +688,7 @@ export function useMessageSender({
   /**
    * Handle message submission (from ChatInputBox)
    */
-  const handleSubmit = useCallback((content: string, attachments?: Attachment[], queued?: QueuedMessage): MessageDispatchResult => {
+  const handleSubmit = useCallback((content: string, attachments?: Attachment[], fileReferences?: Record<string, string>): MessageDispatchResult => {
     // Native commands such as /review bypass executeMessage, so guard their
     // dispatch too while Java is deciding whether a session swap can commit.
     if (getSessionTransitionPending()) return 'blocked';
@@ -760,7 +709,7 @@ export function useMessageSender({
       const body = parsedCommand.body;
       if (body && handleModeSelect) {
         handleModeSelect('plan');
-        return executeMessage(body, attachments, 'plan', queued);
+        return executeMessage(body, attachments, fileReferences, 'plan');
       }
       return 'blocked';
     }
@@ -768,7 +717,7 @@ export function useMessageSender({
     if (currentProvider === 'codex' && parsedCommand?.kind === 'init') {
       const initPrompt = 'Inspect this repository and create or update AGENTS.md with concise instructions for working in it.'
         + (parsedCommand.body ? `\n\nAdditional instructions: ${parsedCommand.body}` : '');
-      return executeMessage(initPrompt, attachments, undefined, queued);
+      return executeMessage(initPrompt, attachments, fileReferences);
     }
 
     const controlResult = checkCodexControlCommand(text);
@@ -777,21 +726,20 @@ export function useMessageSender({
     // Check context usage command (/context)
     if (checkContextCommand(text)) return 'handled';
 
+    // Check side question command (/btw)
+    if (checkSideQuestionCommand(text, attachments)) return 'handled';
+
     // Check for unimplemented commands
     if (checkUnimplementedCommand(text)) return 'handled';
 
     // Execute message
-    return executeMessage(content, attachments, undefined, queued);
-  }, [checkNewSessionCommand, checkLocalCommand, checkContextCommand, checkCodexControlCommand, checkUnimplementedCommand, executeMessage, currentProvider, handleModeSelect]);
+    return executeMessage(content, attachments, fileReferences);
+  }, [checkNewSessionCommand, checkLocalCommand, checkContextCommand, checkSideQuestionCommand, checkCodexControlCommand, checkUnimplementedCommand, executeMessage, currentProvider, handleModeSelect]);
 
   /**
    * Interrupt the current session
    */
   const interruptSession = useCallback(() => {
-    if (window.__ccguiPageState) {
-      // A successful postMessage only means the host received the request.
-      return window.__ccguiRequest?.(currentProvider === 'codex' ? 'codex_abort_turn:' : 'interrupt_session:').catch(() => false) ?? Promise.resolve(false);
-    }
     if (!sendBridgeEvent('interrupt_session')) {
       addToast(t('chat.bridgeUnavailable', { defaultValue: 'Bridge is not available right now' }), 'error');
       return false;
@@ -805,7 +753,7 @@ export function useMessageSender({
       isStreamingRef.current = false;
     }
     return true;
-  }, [addToast, t, currentProvider, codexTurnActive, codexCompactionPending, setLoading, setLoadingStartTime, setStreamingActive, isStreamingRef]);
+  }, [addToast, t, codexTurnActive, codexCompactionPending, setLoading, setLoadingStartTime, setStreamingActive, isStreamingRef]);
 
   return {
     handleSubmit,

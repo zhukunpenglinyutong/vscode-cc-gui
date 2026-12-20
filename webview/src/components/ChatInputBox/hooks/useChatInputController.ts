@@ -1,4 +1,6 @@
-import { useCallback, useContext, useEffect, useEffectEvent, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react';
+import { getTranscriptIdentity, subscribeTranscript } from '../../../utils/sessionTransitionState';
+import { LINE_SUFFIX, registerFileAlias } from '../utils/fileReferences';
 import type { TFunction } from 'i18next';
 import type {
   Attachment,
@@ -132,23 +134,18 @@ export function useChatInputController({
   useEffect(() => {
     const next = sessionCtx?.currentSessionId ?? null;
     // null -> first assigned ID is the same conversation, not a session reset.
-    if (reviewSessionRef.current !== null && reviewSessionRef.current !== next) artifactReviews.reset();
+    if (reviewSessionRef.current !== null && reviewSessionRef.current !== next) {
+      pathMappingRef.current.clear();
+      artifactReviews.reset();
+    }
     reviewSessionRef.current = next;
   }, [sessionCtx?.currentSessionId, artifactReviews.reset]);
   const clearInternalAttachments = useCallback(() => {
     setInternalAttachments([]);
     clearAttachmentsDraft?.();
   }, [setInternalAttachments, clearAttachmentsDraft]);
-  // Assigning the first native ID must not cancel a paste in the next draft.
-  // Only VS binding replacement retires attachments on this platform.
-  const attachmentSessionId = window.__ccguiPageState ? null : sessionCtx?.currentSessionId ?? null;
-  useEffect(() => {
-    if (!window.__ccguiPageState || externalAttachments !== undefined) return;
-    window.addEventListener('ccgui-binding', clearInternalAttachments);
-    return () => window.removeEventListener('ccgui-binding', clearInternalAttachments);
-  }, [clearInternalAttachments, externalAttachments]);
   useResetAttachmentsOnSessionChange({
-    currentSessionId: attachmentSessionId,
+    currentSessionId: sessionCtx?.currentSessionId ?? null,
     isControlled: externalAttachments !== undefined,
     clearInternalAttachments,
   });
@@ -198,6 +195,17 @@ export function useChatInputController({
     onOpenPromptSettings,
   });
 
+  // An accepted history load can replace a chat before it ever gets an ID.
+  // First ID assignment in the same transcript must keep the draft aliases.
+  useLayoutEffect(() => {
+    let identity = getTranscriptIdentity();
+    return subscribeTranscript(() => {
+      if (identity === getTranscriptIdentity()) return;
+      identity = getTranscriptIdentity();
+      pathMappingRef.current.clear();
+    });
+  }, [pathMappingRef]);
+
   // Tooltip hook
   const { tooltip, handleMouseOver, handleMouseLeave } = useTooltip({
     containerRef: editableRef,
@@ -209,7 +217,6 @@ export function useChatInputController({
   // Paste ownership and readiness must be available to every submit entry point.
   const {
     handlePaste,
-    addDraftFiles,
     handleDragOver,
     handleDrop,
     isPreparingImages,
@@ -223,7 +230,7 @@ export function useChatInputController({
     renderFileTags: renderTagsNowIfSafe,
     setHasContent,
     setInternalAttachments,
-    currentSessionId: attachmentSessionId,
+    currentSessionId: sessionCtx?.currentSessionId ?? null,
     onInput: notifyInput,
     closeAllCompletions,
     handleInput,
@@ -245,6 +252,7 @@ export function useChatInputController({
 
   const handleSubmit = useSubmitHandler({
     getTextContent,
+    extractFileTags,
     captureReviewSubmission: artifactReviews.captureSubmission,
     invalidateCache,
     attachments,
@@ -321,6 +329,15 @@ export function useChatInputController({
     canApplyAttachments: canApplyDraftAttachments,
     hasPendingImagePastes,
     renderTags: renderTagsNowIfSafe,
+    restoreFileReferences: references => {
+      // Existing chips already carry their own targets. Later selections must
+      // not turn plain text in an older draft into new file references.
+      pathMappingRef.current.clear();
+      for (const [display, absolute] of Object.entries(references)) {
+        registerFileAlias(pathMappingRef.current, display, absolute);
+        registerFileAlias(pathMappingRef.current, display.replace(LINE_SUFFIX, ''), absolute);
+      }
+    },
     inlineCompletion,
     handleInput,
     ctxMenu,
@@ -450,7 +467,7 @@ export function useChatInputController({
   return {
     artifactReviews,
     attachments,
-    handleAddAttachment: window.__ccguiPageState && externalAttachments === undefined ? addDraftFiles : handleAddAttachment,
+    handleAddAttachment,
     handleRemoveAttachment,
     showOpenSourceBanner,
     handleDismissOpenSourceBanner,

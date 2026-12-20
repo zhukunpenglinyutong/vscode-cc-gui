@@ -1,4 +1,3 @@
-import { recoverQueue } from '../../../../../vscode-webview/queueRecovery';
 /**
  * steerCallbacks.ts
  *
@@ -24,10 +23,11 @@ import type { Dispatch, MutableRefObject, SetStateAction } from 'react';
 import type { TFunction } from 'i18next';
 import type { ClaudeMessage, ClaudeRawMessage } from '../../../types';
 import type { MessageDispatchResult, QueuedMessage } from '../../useMessageQueue';
+import { messageText } from '../../../utils/claudeMessageText';
+import { restoreQuotes } from '../../../components/ChatInputBox/utils/quoteRegistry';
 import { captureSteerBoundary } from '../../../utils/steerTranscript';
 import { findStreamingAssistantIndex } from '../../../utils/turnScope';
 import { getSessionTransitionPending } from '../../../utils/sessionTransitionState';
-import { expandQuoteTokens } from '../../../components/ChatInputBox/utils/quoteRegistry';
 
 /** A steer the CLI never confirms is settled as delivered after this long. */
 export const STEER_TTL_MS = 60_000;
@@ -43,7 +43,7 @@ export interface SteerQueueApi {
   /** Read a row without removing it. */
   peekQueuedMessage: (id: string) => QueuedMessage | undefined;
   /** Row is injected into the live turn and waits for a receipt. */
-  markSteering: (id: string, steerId?: string, sessionId?: string) => void;
+  markSteering: (id: string) => void;
   /** Row is delivered (fold or TTL backstop); it never auto-sends. */
   markSteered: (id: string) => void;
   /** Row was authoritatively not delivered; it never auto-sends. */
@@ -160,13 +160,14 @@ function createAttemptId(): string {
  *
  * The bubble must show what the user will actually see in the transcript:
  * `item.content` still carries quote TOKENS, so the chip placeholder would be
- * rendered instead of the quoted text. The sender already restores the quote
- * registry before expanding, so the bubble expands the same way (review round
- * 2, item 6). Image attachments are emitted as real image blocks, otherwise
+ * rendered instead of the quoted text. The bubble is built before the sender,
+ * so it must restore the queue's quote snapshot too.
+ * Image attachments are emitted as real image blocks, otherwise
  * `raw.steerAttachments` is stored but never rendered.
  */
 function buildSteerBubble(item: QueuedMessage, steerId: string): ClaudeMessage {
-  const content = expandQuoteTokens(item.content);
+  restoreQuotes(item.quotes);
+  const content = messageText(item.content, item.fileReferences);
   const imageBlocks = (item.attachments ?? [])
     .filter(attachment => typeof attachment.data === 'string' && attachment.data.length > 0
       && (attachment.mediaType ?? '').startsWith('image/'))
@@ -330,10 +331,7 @@ export function registerSteerCallbacks(
     attempt.status = 'steered';
     attempt.removedBySteer = !keepRow;
     disarm(attempt);
-    if (!keepRow) {
-      if (window.__ccguiPageState) options.steerQueueRef.current?.markSteeredFailed(attempt.rowId);
-      else options.steerQueueRef.current?.markSteered(attempt.rowId);
-    }
+    if (!keepRow) options.steerQueueRef.current?.markSteered(attempt.rowId);
     // The optimistic bubble must not keep saying "inserting into this turn…"
     // after a TTL / turn-end backstop settled the row. But this backstop is NOT
     // a delivery confirmation: the CLI may never have taken the message, so the
@@ -353,22 +351,6 @@ export function registerSteerCallbacks(
       settleAttemptAsSteered(attempt);
     }, STEER_TTL_MS);
   };
-
-  // The host replays receipts and transcript rows independently after reload.
-  // Rehydrate only the queue side. A missing receipt never authorizes a resend.
-  for (const item of recoverQueue()) {
-    // A retryable row with its wire id still attached was unconfirmed.
-    // A later fold retires that row even after a second Webview mount.
-    const waiting = item.status === 'steering';
-    if (!item.steerId || (!waiting && item.status !== 'steered-failed')) continue;
-    const attempt: SteerAttempt = {
-      steerId: item.steerId, rowId: item.id, sessionId: item.steerSession ?? '',
-      turnId: -1, timer: null, backup: item, status: waiting ? 'steering' : 'steered',
-      deliveryConfirmed: false, removedBySteer: false,
-    };
-    attempts.set(item.steerId, attempt);
-    if (waiting) armTtl(attempt);
-  }
 
   const handleSteerFromQueue = (id: string): MessageDispatchResult => {
     const queue = options.steerQueueRef.current;
@@ -396,8 +378,7 @@ export function registerSteerCallbacks(
     attempts.set(steerId, attempt);
     trimAttempts();
 
-    if (window.__ccguiPageState) queue.markSteering(id, steerId, sessionId);
-    else queue.markSteering(id);
+    queue.markSteering(id);
     const bubble = buildSteerBubble(item, steerId);
     options.setMessages(prev => [...prev, { ...bubble, steerBoundary: captureSteerBoundary(prev) }]);
 

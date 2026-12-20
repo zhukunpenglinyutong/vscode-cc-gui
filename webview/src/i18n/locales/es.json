@@ -89,6 +89,24 @@
     "optional": "Optional"
   },
   "chat": {
+    "queueRecovery": {
+      "label": "Recuperación de la cola",
+      "retrying": "Reintentando la copia…",
+      "paused": "En pausa · {{count}} en cola",
+      "review": "Por revisar · {{count}}",
+      "error": "Los cambios de la cola no se han guardado en la copia de seguridad",
+      "retry": "Reintentar copia",
+      "available": "Sin enviar · {{count}}",
+      "restore": "Restaurar en la cola",
+      "discard": "Descartar copia",
+      "discardConfirm": "¿Descartar todos los mensajes de la copia, incluidos los que están pendientes de revisión? Esta acción no se puede deshacer.",
+      "removeConfirm": "¿Quitar este mensaje de la copia? Esta acción no se puede deshacer.",
+      "resume": "Reanudar envío",
+      "uncertain": "Envío sin confirmar. Revisa el historial antes de volver a enviar",
+      "damaged": "Adjunto no disponible. Se ha conservado la copia de seguridad",
+      "requeue": "Volver a poner en cola",
+      "remove": "Quitar"
+    },
     "sendMessage": "Enviar mensaje a {{provider}}",
     "createNewSession": "Crear nueva sesión",
     "confirmNewSession": "La sesión actual tiene mensajes, ¿estás seguro de que quieres crear una nueva sesión?",
@@ -187,6 +205,8 @@
     "disabled": "Deshabilitado",
     "sdkNotInstalled": "{{provider}} SDK no está instalado. Instala el SDK para comenzar a chatear.",
     "codexUltraCapabilitiesLoading": "Comprobando la disponibilidad de Ultra. Vuelve a enviar cuando termine de cargar el modelo.",
+    "claudeCapabilitiesLoading": "Mensaje en cola. Se enviará automáticamente cuando se cargue la configuración del modelo.",
+    "claudeCapabilitiesFailed": "No se pudo cargar la configuración del modelo. Tu mensaje sigue en la cola.",
     "codexUltraCapabilitiesUnavailable": "No se pudo verificar la disponibilidad de Ultra. Vuelve a cargar los modelos o elige otro nivel de esfuerzo.",
     "sessionTransitionTakingLonger": "El cambio de sesión está tardando más de lo esperado. Puedes intentar abrirla de nuevo; los mensajes en cola están pausados.",
     "sessionTransitionInProgress": "Ya hay un cambio de sesión en curso. Espera un momento.",
@@ -341,8 +361,8 @@
       },
       "theme": {
         "label": "Tema de interfaz",
-        "system": "Seguir VS Code",
-        "systemDesc": "Seguir automáticamente el tema de VS Code",
+        "system": "Seguir IDE",
+        "systemDesc": "Seguir automáticamente el tema del IDE",
         "light": "Claro",
         "lightDesc": "Fresco y brillante, adecuado para uso diurno",
         "dark": "Oscuro",
@@ -350,7 +370,7 @@
       },
       "language": {
         "label": "Idioma de interfaz",
-        "followIde": "Seguir VS Code",
+        "followIde": "Seguir IDE",
         "simplifiedChinese": "简体中文",
         "traditionalChinese": "繁體中文",
         "english": "English",
@@ -495,21 +515,21 @@
         "label": "Sonido de alerta por pregunta",
         "enabled": "Activado",
         "disabled": "Desactivado",
-        "hint": "Reproducir un sonido cuando el asistente solicite una respuesta o aprobación."
+        "hint": "Cuando está activado, reproduce el sonido de alerta configurado cuando Claude te hace una pregunta. Usa la selección de sonido y las reglas de foco de abajo."
       },
       "systemNotificationOnlyWhenUnfocused": {
-        "label": "Mostrar notificaciones del sistema solo cuando VS Code no tenga el foco",
+        "label": "Mostrar notificaciones del sistema solo cuando el IDE no tenga el foco",
         "enabled": "Activado",
         "disabled": "Desactivado",
-        "hint": "Cuando está activado, las notificaciones del sistema por tarea completada y pregunta solo se muestran cuando VS Code no tiene el foco."
+        "hint": "Cuando está activado, las notificaciones del sistema por tarea completada y pregunta solo se muestran cuando el IDE no tiene el foco."
       },
       "soundNotification": {
         "label": "Sonido de alerta por tarea completada",
         "enabled": "Activado",
         "disabled": "Desactivado",
         "hint": "Cuando está activado, se reproduce un sonido de notificación cuando la IA completa una tarea, para que lo sepas aunque estés lejos de la pantalla.",
-        "onlyWhenUnfocused": "Reproducir sonidos de alerta solo cuando VS Code no tenga el foco",
-        "onlyWhenUnfocusedHint": "Cuando está activado, los sonidos de alerta por tarea completada y pregunta solo se reproducen cuando VS Code no tiene el foco.",
+        "onlyWhenUnfocused": "Reproducir sonidos de alerta solo cuando el IDE no tenga el foco",
+        "onlyWhenUnfocusedHint": "Cuando está activado, los sonidos de alerta por tarea completada y pregunta solo se reproducen cuando el IDE no tiene el foco.",
         "selectSound": "Sonido de notificación",
         "soundDefault": "Predeterminado",
         "soundChime": "Campanilla",
@@ -1216,7 +1236,7 @@
     },
     "permissionsPanel": {
       "codexSandboxTitle": "Codex Sandbox Mode",
-      "codexSandboxDesc": "Codex usa danger-full-access de forma predeterminada. Puede ejecutar comandos y leer o escribir archivos fuera del espacio de trabajo con los permisos de tu cuenta. Elige workspace-write o read-only para limitar la escritura.",
+      "codexSandboxDesc": "Control system access boundaries when Codex executes commands. Defaults to the safer workspace-write (read/write within the workspace only). Switch to danger-full-access for system-level commands such as adb or docker.",
       "workspaceWriteTitle": "workspace-write",
       "workspaceWriteDesc": "Read/write is limited to the workspace. System-level operations are restricted for safety.",
       "fullAccessTitle": "danger-full-access",

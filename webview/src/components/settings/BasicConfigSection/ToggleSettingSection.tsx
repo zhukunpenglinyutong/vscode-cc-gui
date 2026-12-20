@@ -35,7 +35,7 @@ export function ToggleSettingSection({
           type="checkbox"
           className={styles.toggleInput}
           checked={checked}
-          aria-label={ariaLabel ?? (window.__ccguiPageState ? label : undefined)}
+          aria-label={ariaLabel}
           disabled={disabled}
           onChange={(e) => onChange(e.target.checked)}
         />

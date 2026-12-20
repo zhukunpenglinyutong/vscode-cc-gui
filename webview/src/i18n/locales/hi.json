@@ -89,6 +89,24 @@
     "optional": "Optional"
   },
   "chat": {
+    "queueRecovery": {
+      "label": "कतार की बहाली",
+      "retrying": "बैकअप फिर से लिया जा रहा है…",
+      "paused": "रुका हुआ · {{count}} कतार में",
+      "review": "जाँच बाकी · {{count}}",
+      "error": "कतार में हुए बदलावों का बैकअप नहीं लिया गया है",
+      "retry": "बैकअप फिर से लें",
+      "available": "न भेजे गए संदेश · {{count}}",
+      "restore": "कतार में बहाल करें",
+      "discard": "बैकअप हटाएँ",
+      "discardConfirm": "क्या बैकअप के सभी संदेश हटाएँ, जिनकी जाँच अभी बाकी है वे भी? इन्हें वापस नहीं लाया जा सकेगा।",
+      "removeConfirm": "क्या इस संदेश को बैकअप से हटाएँ? इसे वापस नहीं लाया जा सकेगा।",
+      "resume": "भेजना जारी रखें",
+      "uncertain": "भेजे जाने की पुष्टि नहीं हुई। दोबारा भेजने से पहले इतिहास देखें",
+      "damaged": "अटैचमेंट उपलब्ध नहीं है। बैकअप सुरक्षित है",
+      "requeue": "फिर से कतार में डालें",
+      "remove": "हटाएँ"
+    },
     "sendMessage": "{{provider}} को संदेश भेजें",
     "createNewSession": "नया सत्र बनाएं",
     "confirmNewSession": "वर्तमान सत्र में संदेश हैं, क्या आप नया सत्र बनाना चाहते हैं?",
@@ -187,6 +205,8 @@
     "disabled": "अक्षम",
     "sdkNotInstalled": "{{provider}} SDK इंस्टॉल नहीं है। चैट शुरू करने के लिए कृपया SDK इंस्टॉल करें।",
     "codexUltraCapabilitiesLoading": "Ultra की उपलब्धता जाँची जा रही है। मॉडल लोड होने के बाद फिर से भेजें।",
+    "claudeCapabilitiesLoading": "संदेश कतार में है। मॉडल की सेटिंग लोड होने पर यह अपने आप भेज दिया जाएगा।",
+    "claudeCapabilitiesFailed": "मॉडल की सेटिंग लोड नहीं हो सकी। आपका संदेश अभी भी कतार में है।",
     "codexUltraCapabilitiesUnavailable": "Ultra की उपलब्धता की पुष्टि नहीं हो सकी। मॉडल दोबारा लोड करें या दूसरा प्रयास स्तर चुनें।",
     "sessionTransitionTakingLonger": "सत्र बदलने में अपेक्षा से अधिक समय लग रहा है। आप इसे फिर से खोलने का प्रयास कर सकते हैं; कतार के संदेश रुके हुए हैं।",
     "sessionTransitionInProgress": "सत्र बदलना पहले से जारी है। कृपया कुछ क्षण प्रतीक्षा करें।",
@@ -341,8 +361,8 @@
       },
       "theme": {
         "label": "इंटरफ़ेस थीम",
-        "system": "VS Code का अनुसरण करें",
-        "systemDesc": "VS Code की थीम का अनुसरण करें",
+        "system": "Follow IDE",
+        "systemDesc": "Automatically follow IDE theme",
         "light": "लाइट",
         "lightDesc": "ताज़ा और उज्ज्वल, दिन के उपयोग के लिए उपयुक्त",
         "dark": "डार्क",
@@ -350,7 +370,7 @@
       },
       "language": {
         "label": "इंटरफ़ेस भाषा",
-        "followIde": "VS Code का अनुसरण करें",
+        "followIde": "IDE का अनुसरण करें",
         "simplifiedChinese": "简体中文",
         "traditionalChinese": "繁體中文",
         "english": "English",
@@ -495,21 +515,21 @@
         "label": "प्रश्न चेतावनी ध्वनि",
         "enabled": "सक्षम",
         "disabled": "अक्षम",
-        "hint": "जब सहायक उत्तर या अनुमति मांगे, तो ध्वनि बजाएं।"
+        "hint": "सक्षम होने पर, Claude द्वारा प्रश्न पूछने पर कॉन्फ़िगर की गई चेतावनी ध्वनि चलती है। नीचे दिए गए ध्वनि चयन और फोकस नियमों का उपयोग करता है."
       },
       "systemNotificationOnlyWhenUnfocused": {
-        "label": "सिस्टम सूचनाएं केवल तब दिखाएं जब VS Code फोकस में न हो",
+        "label": "सिस्टम सूचनाएं केवल तब दिखाएं जब IDE फोकस में न हो",
         "enabled": "सक्षम",
         "disabled": "अक्षम",
-        "hint": "सक्षम होने पर, कार्य पूर्ण और प्रश्न सिस्टम सूचनाएं केवल तब दिखती हैं जब VS Code फोकस में न हो।"
+        "hint": "सक्षम होने पर, कार्य पूर्ण और प्रश्न सिस्टम सूचनाएं केवल तब दिखती हैं जब IDE फोकस में न हो।"
       },
       "soundNotification": {
         "label": "कार्य पूर्ण चेतावनी ध्वनि",
         "enabled": "सक्षम",
         "disabled": "अक्षम",
         "hint": "सक्षम होने पर, AI कार्य पूरा होने पर सूचना ध्वनि चलेगी, ताकि स्क्रीन से दूर होने पर भी आपको पता चल सके।",
-        "onlyWhenUnfocused": "चेतावनी ध्वनियां केवल तब चलाएं जब VS Code फोकस में न हो",
-        "onlyWhenUnfocusedHint": "सक्षम होने पर, कार्य पूर्ण और प्रश्न चेतावनी ध्वनियां केवल तब चलती हैं जब VS Code फोकस में न हो।",
+        "onlyWhenUnfocused": "चेतावनी ध्वनियां केवल तब चलाएं जब IDE फोकस में न हो",
+        "onlyWhenUnfocusedHint": "सक्षम होने पर, कार्य पूर्ण और प्रश्न चेतावनी ध्वनियां केवल तब चलती हैं जब IDE फोकस में न हो।",
         "selectSound": "सूचना ध्वनि",
         "soundDefault": "डिफ़ॉल्ट",
         "soundChime": "चाइम",
@@ -1216,7 +1236,7 @@
     },
     "permissionsPanel": {
       "codexSandboxTitle": "Codex Sandbox Mode",
-      "codexSandboxDesc": "Codex डिफ़ॉल्ट रूप से danger-full-access का उपयोग करता है। यह आपके खाते की अनुमतियों के साथ कमांड चला सकता है और कार्यक्षेत्र के बाहर भी फ़ाइलें पढ़ और लिख सकता है। लिखने की अनुमति सीमित करने के लिए workspace-write या read-only चुनें।",
+      "codexSandboxDesc": "Control system access boundaries when Codex executes commands. Defaults to the safer workspace-write (read/write within the workspace only). Switch to danger-full-access for system-level commands such as adb or docker.",
       "workspaceWriteTitle": "workspace-write",
       "workspaceWriteDesc": "Read/write is limited to the workspace. System-level operations are restricted for safety.",
       "fullAccessTitle": "danger-full-access",

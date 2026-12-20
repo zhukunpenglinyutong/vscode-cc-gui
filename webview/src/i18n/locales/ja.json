@@ -87,6 +87,24 @@
     "optional": "Optional"
   },
   "chat": {
+    "queueRecovery": {
+      "label": "キューの復元",
+      "retrying": "バックアップを再試行中…",
+      "paused": "一時停止中 · 送信待ち {{count}} 件",
+      "review": "要確認 {{count}} 件",
+      "error": "キューの変更はまだバックアップされていません",
+      "retry": "バックアップを再試行",
+      "available": "未送信 {{count}} 件",
+      "restore": "キューに復元",
+      "discard": "バックアップを破棄",
+      "discardConfirm": "確認待ちのメッセージを含むすべてのバックアップを破棄しますか？この操作は元に戻せません。",
+      "removeConfirm": "このメッセージをバックアップから削除しますか？この操作は元に戻せません。",
+      "resume": "送信を再開",
+      "uncertain": "送信状態が不明です。再送信する前に履歴を確認してください",
+      "damaged": "添付ファイルを利用できません。バックアップは保持されています",
+      "requeue": "キューに戻す",
+      "remove": "削除"
+    },
     "sendMessage": "{{provider}}にメッセージを送信",
     "createNewSession": "新規セッションを作成",
     "confirmNewSession": "現在のセッションにメッセージがあります。新規セッションを作成してもよろしいですか?",
@@ -185,6 +203,8 @@
     "disabled": "無効",
     "sdkNotInstalled": "{{provider}} SDKがインストールされていません。チャットを開始するにはSDKをインストールしてください。",
     "codexUltraCapabilitiesLoading": "Ultra が利用可能か確認中です。モデルの読み込みが完了したら、もう一度送信してください。",
+    "claudeCapabilitiesLoading": "メッセージをキューに追加しました。モデル設定の読み込み後に自動送信します。",
+    "claudeCapabilitiesFailed": "モデル設定を読み込めませんでした。メッセージはキューに残っています。",
     "codexUltraCapabilitiesUnavailable": "Ultra の利用可否を確認できませんでした。モデルを再読み込みするか、別の推論レベルを選択してください。",
     "sessionTransitionTakingLonger": "セッションの切り替えに時間がかかっています。もう一度開くことができます。待機中のメッセージの送信は一時停止しています。",
     "sessionTransitionInProgress": "セッションの切り替え中です。しばらくお待ちください。",
@@ -339,8 +359,8 @@
       },
       "theme": {
         "label": "テーマ",
-        "system": "VS Code のテーマに従う",
-        "systemDesc": "VS Code のテーマに自動的に従う",
+        "system": "IDE のテーマに従う",
+        "systemDesc": "IDE のテーマに自動的に従う",
         "light": "ライト",
         "lightDesc": "爽やかで明るい、昼間の使用に適しています",
         "dark": "ダーク",
@@ -348,7 +368,7 @@
       },
       "language": {
         "label": "言語",
-        "followIde": "VS Code に従う",
+        "followIde": "IDE に従う",
         "simplifiedChinese": "简体中文",
         "traditionalChinese": "繁體中文",
         "english": "English",
@@ -493,21 +513,21 @@
         "label": "質問アラート音",
         "enabled": "有効",
         "disabled": "無効",
-        "hint": "アシスタントが回答や承認を求めたときに通知音を鳴らします。"
+        "hint": "有効にすると、Claude が質問した時に設定済みのアラート音を再生します。下のサウンド選択とフォーカス規則を使用します。"
       },
       "systemNotificationOnlyWhenUnfocused": {
-        "label": "VS Code がフォーカスされていない時だけシステム通知を表示",
+        "label": "IDE がフォーカスされていない時だけシステム通知を表示",
         "enabled": "有効",
         "disabled": "無効",
-        "hint": "有効にすると、タスク完了と質問のシステム通知は VS Code がフォーカスされていない時だけ表示されます。"
+        "hint": "有効にすると、タスク完了と質問のシステム通知は IDE がフォーカスされていない時だけ表示されます。"
       },
       "soundNotification": {
         "label": "タスク完了アラート音",
         "enabled": "有効",
         "disabled": "無効",
         "hint": "有効にすると、AI タスクが完了した時に通知音を再生します。画面から離れていても完了に気づけます。",
-        "onlyWhenUnfocused": "VS Code がフォーカスされていない時だけアラート音を再生",
-        "onlyWhenUnfocusedHint": "有効にすると、タスク完了と質問のアラート音は VS Code がフォーカスされていない時だけ再生されます。",
+        "onlyWhenUnfocused": "IDE がフォーカスされていない時だけアラート音を再生",
+        "onlyWhenUnfocusedHint": "有効にすると、タスク完了と質問のアラート音は IDE がフォーカスされていない時だけ再生されます。",
         "selectSound": "通知音",
         "soundDefault": "デフォルト",
         "soundChime": "チャイム",
@@ -1209,7 +1229,7 @@
     },
     "permissionsPanel": {
       "codexSandboxTitle": "Codex Sandbox Mode",
-      "codexSandboxDesc": "Codex の既定値は danger-full-access です。現在のユーザーの権限でコマンドを実行し、ワークスペース外のファイルも読み書きできます。書き込みを制限するには workspace-write または読み取り専用を選択してください。",
+      "codexSandboxDesc": "Control system access boundaries when Codex executes commands. Defaults to the safer workspace-write (read/write within the workspace only). Switch to danger-full-access for system-level commands such as adb or docker.",
       "workspaceWriteTitle": "workspace-write",
       "workspaceWriteDesc": "Read/write is limited to the workspace. System-level operations are restricted for safety.",
       "fullAccessTitle": "danger-full-access",

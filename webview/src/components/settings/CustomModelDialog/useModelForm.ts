@@ -20,7 +20,7 @@ import {
 interface UseModelFormParams {
   isOpen: boolean;
   models: CodexCustomModel[];
-  onModelsChange: (models: CodexCustomModel[]) => boolean | void;
+  onModelsChange: (models: CodexCustomModel[]) => void;
   onConfiguredModelPricingChange?: (modelId: string, pricing?: ModelPricing) => void;
   contextWindowEnabled: boolean;
   initialAddMode: boolean;
@@ -195,7 +195,8 @@ export function useModelForm({
       return;
     }
 
-    if (onModelsChange([...models, buildModelFromForm()]) !== false) resetForm();
+    onModelsChange([...models, buildModelFromForm()]);
+    resetForm();
   }, [models, onModelsChange, buildModelFromForm, resetForm, validateForm]);
 
   const handleSaveEdit = useCallback(() => {
@@ -203,7 +204,8 @@ export function useModelForm({
 
     const updatedModel = buildModelFromForm();
     const updatedModels = models.map(m => (m.id === editingModel.id ? updatedModel : m));
-    if (onModelsChange(updatedModels) !== false) resetForm();
+    onModelsChange(updatedModels);
+    resetForm();
   }, [models, editingModel, onModelsChange, buildModelFromForm, resetForm, validateForm]);
 
   const handleSaveConfiguredPricing = useCallback(() => {
