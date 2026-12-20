@@ -1,7 +1,6 @@
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { readFileSync, writeFileSync } from 'node:fs';
-import { loadChangelog } from './extract-changelog.mjs';
 
 const root = fileURLToPath(new URL('../webview/', import.meta.url));
 const require = createRequire(root + 'package.json');
@@ -36,7 +35,6 @@ if (!process.argv.includes('--prepare')) {
           + '<title>CC GUI · Claude Preview</title></head><body><div id="app"></div>'
           + '<script type="module" src="/src/main.tsx"></script></body></html>',
       },
-      load: loadChangelog,
       transform(code, id) {
         if (id.endsWith('/src/utils/bridge.ts')) {
           return code.replace('https://github.com/zhukunpenglinyutong/jetbrains-cc-gui', repository.url);

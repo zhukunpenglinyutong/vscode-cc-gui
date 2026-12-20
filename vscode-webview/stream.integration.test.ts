@@ -83,6 +83,17 @@ it('renders a fast terminal once and places an accepted steer between deltas via
     await waitFor(() => expect(window.__dependencyStatusState).toBe('ready'));
     await checkFastTerminal(host);
     await checkSteer(host);
+    await waitFor(() => expect(host.events).toContain('queue_recovery'));
+    await waitFor(() => expect(document.querySelector('.stop-button')).toBeNull());
+    await submit('/btw question outside the transcript');
+    await waitFor(() => expect(host.writes.at(-1)?.method).toBe('claude.askSideQuestion'));
+    const ask = host.writes.at(-1);
+    if (!ask) throw new Error('Missing side question');
+    expect(ask.params.question).toBe('question outside the transcript');
+    expect(ask.params.sessionId).toBe('synthetic');
+    await act(async () => { host.reply(ask.id, { response:'private answer' }); });
+    await waitFor(() => expect(document.querySelector('.side-question-answer')?.textContent).toContain('private answer'));
+    expect(host.writes.filter(p => p.params.text)).toHaveLength(2);
   } finally {
     act(() => root.mock.results[0]?.value.unmount());
     root.mockRestore();

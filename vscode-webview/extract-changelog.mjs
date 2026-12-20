@@ -134,7 +134,3 @@ function cleanContent(text) {
 
 export const changelog = parseChangelog(content);
 if (!changelog.length) throw new Error('Cannot parse VS Code CHANGELOG.md');
-
-export function loadChangelog(id) {
-  if (id.endsWith('/src/version/changelog.ts')) return 'export const CHANGELOG_DATA = ' + JSON.stringify(changelog);
-}

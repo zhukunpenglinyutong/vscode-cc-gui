@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { activatePreview, openPage, waitFor } from './test/runtime-c-host.mjs';
 
 export async function codexPage(bridge) {
@@ -222,6 +223,50 @@ test('stale generations, wrong channels and delayed terminals cannot end a later
   assert.ok(await other.send('interrupt_session'));
 });
 
+test('CLI probe failures report only the cause and release the thread for a manual retry', async t => {
+  const { bridge, vscode, children, env } = activatePreview(t, process.env.CCGUI_PACKAGED);
+  vscode.workspace.isTrusted = true;
+  const p = await codexPage(bridge);
+  const q = await codexPage(bridge);
+  const thread = 'codex-demo';
+  p.binding().sessionId = thread;
+  const prompt = { text: 'keep this draft', clientMessageId: 'retry-after-probe' };
+  const cli = readFileSync(env.CODEX_BIN);
+  for (const [version, error, language = 'en'] of [
+    ['codex-cli 0.142.3', /0\.142\.3.*0\.146\.0.*路径/, 'zh-cn'],
+    ['unrecognized', /Cannot start Codex CLI/], [null, /Codex CLI not found/],
+  ]) {
+    vscode.env.language = language;
+    if (version) writeFileSync(env.CODEX_BIN, '#!/bin/sh\necho ' + version + '\n');
+    else process.env.CODEX_BIN = env.CODEX_BIN + '-missing';
+    const before = p.messages.length;
+    const [catalog, sent] = await Promise.all([
+      p.send('codex_native_list_models', { requestId: 'models' }),
+      p.send('send_message', prompt),
+    ]);
+    assert.equal(catalog, true);
+    assert.equal(sent, false);
+    const messages = p.messages.slice(before);
+    const warnings = messages.filter(m => m.name === 'addToast');
+    assert.equal(warnings.length, 1);
+    assert.match(warnings[0].args[0], error);
+    assert.equal(messages.find(m => m.type === 'bridge_result' && !m.success).code, 'codex_cli_unavailable');
+    assert.equal(messages.some(m => m.name === 'updateMessages'), false);
+    assert.equal(p.binding().sessionId, thread);
+    assert.equal(p.binding().status, 'Idle');
+    assert.deepEqual(p.active(), []);
+    assert.equal(bridge._codex.ownedElsewhere(q.binding(), thread), false);
+    assert.equal(children.length, 0);
+  }
+  process.env.CODEX_BIN = env.CODEX_BIN;
+  writeFileSync(env.CODEX_BIN, cli);
+  assert.ok(await p.send('send_message', prompt));
+  await waitFor('manual retry', () => !p.active().length);
+  assert.equal(children.length, 1);
+  assert.equal(p.binding().sessionId, thread);
+  assert.equal(bridge._codex.ownedElsewhere(q.binding(), thread), true);
+});
+
 test('lost native process keeps an unacknowledged prompt available without replaying it', async t => {
   const {bridge,vscode,children} = activatePreview(t, process.env.CCGUI_PACKAGED);
   vscode.workspace.isTrusted = true;
@@ -230,6 +275,8 @@ test('lost native process keeps an unacknowledged prompt available without repla
   await waitFor('child',()=>children.length === 1);
   children[0].kill('SIGKILL');
   assert.equal(await send,false);
+  assert.equal(p.messages.findLast(m => m.type === 'bridge_result').code, 'codex_unconfirmed');
+  assert.match(p.messages.findLast(m => m.name === 'addToast').args[0], /did not confirm completion/);
   await p.reload();
   assert.equal(p.active().length,0);
   assert.equal(children.length,1);
@@ -241,7 +288,6 @@ test('lost native process keeps an unacknowledged prompt available without repla
 test('Codex native input includes workspace references and selection once, omitting foreign data', async t => {
   const { bridge, vscode, root } = activatePreview(t, process.env.CCGUI_PACKAGED);
   const { join } = await import('node:path');
-  const { writeFileSync } = await import('node:fs');
   vscode.workspace.isTrusted = true;
   const p = await codexPage(bridge);
   const outside = join(root, 'Q', 'foreign.js');

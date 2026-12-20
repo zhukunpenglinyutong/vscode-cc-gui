@@ -20,8 +20,7 @@ export class DiffHandler implements BridgeHandler {
         return true;
       case 'show_editable_diff':
         // Edit panel "diff" button: compare before/after AI change (not Apply/Reject dialog).
-        await this.diffService.showFileChangeDiff(content, webview);
-        return true;
+        return this.diffService.showFileChangeDiff(content, webview);
       case 'show_interactive_diff':
         await this.diffService.showInteractiveDiff(content, webview);
         return true;

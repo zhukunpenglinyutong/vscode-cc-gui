@@ -10,7 +10,12 @@ const read = name => readFileSync(new URL(name, import.meta.url), 'utf8');
 const { candidate, local } = JSON.parse(read('source.json'));
 
 test('the extension, lockfile and displayed changelog follow the upstream release', () => {
-  const parts = /^v?(\d+\.\d+)(\.\d+)?$/.exec(candidate.tag);
+  const parts = /^v?(\d+\.\d+)(\.\d+)?$/.exec(candidate.tag ?? candidate.version);
+  if (candidate.tag === null) {
+    assert.ok(Number.isSafeInteger(candidate.pullRequest) && candidate.pullRequest > 0);
+    assert.match(candidate.baseRelease.sha, /^[a-f0-9]{40}$/);
+    assert.ok(candidate.baseRelease.tag);
+  }
   assert.ok(parts, 'Review the version mapping for a nonstandard upstream tag');
   assert.equal(manifest.version, parts[1] + (parts[2] ?? '.0'));
   assert.equal(lock.version, manifest.version);

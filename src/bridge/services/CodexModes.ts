@@ -186,8 +186,8 @@ export class CodexModes {
     if (event === 'set_model' || event === 'set_reasoning_effort') {
       return !!trusted && this.preferences.select(binding, message, event === 'set_model' ? 'model' : 'effort');
     }
+    if (editEvents.has(event)) return !!trusted && this.edits.handle(message, binding);
     const data = requestObject(content) ?? {};
-    if (editEvents.has(event)) return !!trusted && this.edits.handle(message, binding, data);
     const state = this.get(binding);
     if (event === 'codex_read_workspace_diff') {
       const sessionId = binding.sessionId;

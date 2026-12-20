@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import manifest from '../package.json' with { type: 'json' };
 import { loadHost } from './test/load-host.mjs';
 import { bridgeFixture } from './test/bridge-fixture.mjs';
-import { activatePreview } from './test/runtime-c-host.mjs';
+import { activatePreview, openPage } from './test/runtime-c-host.mjs';
 
 const titleCommand = manifest.contributes.menus['editor/title'].find(item => item.group === 'navigation@100').command;
 
@@ -23,7 +23,7 @@ test('the editor opens CC GUI with a color icon independent of the sidebar masks
 });
 
 function editorHost(t, version = '1.106.0') {
-  const { bridge, vscode, commands } = activatePreview(t);
+  const { bridge, vscode, commands, providers } = activatePreview(t);
   const tabs = [], focused = [];
   const subscribe = () => ({ dispose() {} });
   vscode.version = version;
@@ -35,13 +35,41 @@ function editorHost(t, version = '1.106.0') {
         asWebviewUri: () => 'https://test.invalid', cspSource: 'https://test.invalid',
         postMessage() {}, onDidReceiveMessage: subscribe,
       },
-      onDidChangeViewState: subscribe, onDidDispose: subscribe,
+      onDidChangeViewState: subscribe, onDidDispose: callback => { tab.close = callback; return subscribe(); },
     };
     tabs.push(tab);
     return tab;
   };
-  return { bridge, vscode, commands, tabs, focused, openBeside: commands.get(titleCommand) };
+  return { bridge, vscode, commands, providers, tabs, focused, openBeside: commands.get(titleCommand) };
 }
+
+test('new tabs from the secondary sidebar share an adjacent group and release it on close', async t => {
+  const { bridge, vscode, providers, tabs } = editorHost(t);
+  vscode.ViewColumn.Beside = -2;
+  const page = openPage(bridge, {provider:'codex'});
+  const webview = page.binding().webview;
+  const subscribe = () => ({dispose() {}});
+  Object.assign(webview, { asWebviewUri:() => 'https://test.invalid', cspSource:'https://test.invalid',
+    onDidReceiveMessage:subscribe });
+  const viewType = 'ccGui.secondaryView';
+  providers.get(viewType).resolveWebviewView({ viewType, webview, visible:true,
+    onDidChangeVisibility:subscribe, onDidDispose:subscribe });
+  await page.reload();
+  assert.ok(await page.send('create_new_tab'));
+  assert.equal(tabs[0].placement.viewColumn, vscode.ViewColumn.Beside);
+  assert.equal(bridge._sessions.get(tabs[0].webview).provider, 'codex');
+  tabs[0].viewColumn = 3;
+  await page.send('create_new_tab');
+  assert.equal(tabs[1].placement.viewColumn, 3);
+  tabs[1].viewColumn = 3;
+  tabs[0].close();
+  await page.send('create_new_tab');
+  assert.equal(tabs[2].placement.viewColumn, 3);
+  tabs[1].close();
+  tabs[2].close();
+  await page.send('create_new_tab');
+  assert.equal(tabs[3].placement.viewColumn, vscode.ViewColumn.Beside);
+});
 
 test('the editor title focuses the secondary sidebar without opening another editor tab', async t => {
   const { bridge, vscode, commands, tabs, focused, openBeside } = editorHost(t);

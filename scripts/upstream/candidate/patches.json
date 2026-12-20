@@ -1,8 +1,8 @@
 {
-  "raw": "25c7d523a8d7352ca5e73f0e1436929015a6a1f7",
+  "raw": "9ad053975a7dbe808d42431073d52c480d3cf134",
   "patched": {
-    "webview": "f10637875b6645889e8baffd31adefaa7d7fddfd",
-    "ai-bridge": "15609eaaf8bea50846de9e338441b4c84c9aa9d1"
+    "webview": "3c5f90f609db297bd77e9fdfc72e264b15ec44b4",
+    "ai-bridge": "3ac47ac22d7175458cc261b1e21b4b6765622425"
   },
   "samples": {
     "path": "docs/opencode/samples/opencode-1.18.32",
@@ -136,10 +136,11 @@
         "ai-bridge/daemon.js",
         "ai-bridge/services/codex/codex-appserver-service.js",
         "ai-bridge/services/codex/codex-cli-probe.js",
+        "ai-bridge/services/codex/codex-cli-version.js",
         "ai-bridge/services/codex/persistent-codex-service.js"
       ],
-      "tests": "codex-cli-d、codex-catalog-integration-d、native-chat-real。F 复测 cli-runtime-acp-f、cli-runtime-agy-f、session-suppliers-g、sessionSuppliers、session-supplier、api-config",
-      "retireWhen": "上游支持 argv 探测输出和当前 CLI 登录态的只读额度查询，且上游能冻结 VS 页绑定和原生文件版本，区分 CLI 授权，并隔离守护进程继承的凭据"
+      "tests": "codex-cli-d、codex-windows-probe、codex-catalog-integration-d、native-chat-real。F 复测 cli-runtime-acp-f、cli-runtime-agy-f、session-suppliers-g、sessionSuppliers、session-supplier、api-config",
+      "retireWhen": "上游支持按最低兼容版本选择 CLI、保留显式路径、输出 argv 和只读额度查询，且上游能冻结 VS 页绑定和原生文件版本，区分 CLI 授权，并隔离守护进程继承的凭据"
     },
     {
       "responsibility": "Codex 渠道菜单与重载审批",
@@ -159,9 +160,10 @@
         "webview/src/components/ChatInputBox/selectors/ModeSelect.tsx",
         "webview/src/components/StatusPanel/StatusPanel.tsx",
         "webview/src/hooks/useCodexWorkspaceDiff.ts",
-        "webview/src/hooks/useFileUndo.ts"
+        "webview/src/hooks/useFileUndo.ts",
+        "webview/src/utils/sessionFileLedger.ts"
       ],
-      "tests": "codexModes、codex-modes-integration-d。F 复测 cli、cliOptions、cli-models-f",
+      "tests": "codexModes、codex-modes-integration-d、file-review、fileReview。F 复测 cli、cliOptions、cli-models-f",
       "retireWhen": "上游区分已选和实际权限，撤销等待 VS 会话匹配的结果"
     },
     {
@@ -391,10 +393,11 @@
         "webview/src/components/settings/AiFeatureProviderModelPanel/index.tsx",
         "webview/src/components/settings/CliSection/CliToolCard.tsx",
         "webview/src/components/settings/CliSection/CliToolList.tsx",
-        "webview/src/components/settings/CliSection/index.tsx"
+        "webview/src/components/settings/CliSection/index.tsx",
+        "webview/src/types/cliTool.ts"
       ],
-      "tests": "cli-routing-f、advancedSettings、cliUpdates",
-      "retireWhen": "上游支持宿主提供的渠道范围与独立更新权限"
+      "tests": "cli-routing-f、advancedSettings、cliUpdates、cliStatus",
+      "retireWhen": "上游支持宿主提供的渠道范围、独立更新权限和 CLI 版本过低或启动失败的状态"
     },
     {
       "responsibility": "G+ 跨目录共享 React 类型",
@@ -461,6 +464,25 @@
       ],
       "tests": "chat-menu、chatMenu、codex-modes-integration-d、ProviderSelect.cliFooter",
       "retireWhen": "上游可注入 VS 进程和工作区偏好、共用 React 实例及受支持的渠道列表"
+    },
+    {
+      "responsibility": "队列备份按 VS 页面和会话隔离，校验回执，保留需手动确认的发送状态",
+      "paths": [
+        "webview/src/hooks/queueRecoveryBridge.ts",
+        "webview/src/hooks/useMessageQueue.recovery.test.ts",
+        "webview/src/hooks/useQueueRecovery.ts"
+      ],
+      "tests": "chat-071、queueRecovery、useMessageQueue.recovery、messageQueue",
+      "retireWhen": "上游支持 VS 发送回执、未绑定页面和队列草稿校验"
+    },
+    {
+      "responsibility": "更新日志按需加载 VS 双语版本，用打包模块的资源 URI 定位历史文件",
+      "paths": [
+        "webview/scripts/changelogPages.ts",
+        "webview/vite.config.ts"
+      ],
+      "tests": "ChangelogDialog、preview、desktop-ui",
+      "retireWhen": "共享构建支持注入发行记录并能在 VS Webview 内直接解析历史资源"
     }
   ]
 }

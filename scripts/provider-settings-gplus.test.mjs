@@ -116,6 +116,34 @@ test('cancel, unmount, trust loss and unsafe endpoints preserve both shared and 
   assert.equal(read(config),before);
 });
 
+test('Codex key replacement requires confirmation and keeps the active key on cancellation', async t=>{
+  const { home, config, page, window }=fixture(t);
+  const { send, output }=page('codex');
+  await send('read');
+  const id=(await send('add',{details})).rows.at(-1).id;
+  assert.equal((await send('switch',{id})).status,'success');
+  const auth=join(home,'.codex/auth.json');
+  const update=rotate=>send('update',{id,details,rotate});
+  const prompts=[];
+  let answer;
+  window.showWarningMessage=async (_,__,confirm)=>{ prompts.push('confirm'); return confirm; };
+  window.showInputBox=async options=>{ prompts.push(options.password ? 'password' : 'plain'); return answer; };
+
+  assert.equal((await update(false)).status,'success');
+  assert.deepEqual(prompts,['confirm']);
+  assert.ok(JSON.parse(read(auth)).OPENAI_API_KEY===secret);
+  const sharedBefore=read(config), authBefore=read(auth);
+  assert.equal((await update(true)).status,'cancelled');
+  assert.ok(read(config)===sharedBefore && read(auth)===authBefore);
+
+  answer='replacement-test-key';
+  assert.equal((await update(true)).status,'success');
+  assert.deepEqual(prompts,['confirm','confirm','password','confirm','password']);
+  assert.ok(JSON.parse(read(auth)).OPENAI_API_KEY===answer);
+  assert.ok(read(config).includes(answer) && !read(config).includes(secret));
+  assert.ok(!JSON.stringify(output).includes(secret) && !JSON.stringify(output).includes(answer));
+});
+
 test('changing the endpoint must obtain fresh credentials and stale approvals cannot replay',async t=>{
   const { page,config,window }=fixture(t);
   const p=page('claude');

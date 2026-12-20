@@ -35,6 +35,15 @@ async function exercise(page) {
   const inputs = await Promise.all([a,b].map(frame => frame.locator('.input-editable').boundingBox()));
   assert.ok(secondary && inputs.some(box => box && box.x >= secondary.x
     && box.x + box.width <= secondary.x + secondary.width), 'Expected a chat input in the Secondary Side Bar');
+  // Exercise VS Code resource URLs and CSP using the actual installed bundles.
+  await a.locator('.version-tag').click();
+  const dialog = a.locator('.changelog-dialog');
+  await dialog.locator('.changelog-content').first().waitFor();
+  const version = await dialog.locator('.changelog-version-badge').innerText();
+  await dialog.locator('.changelog-footer .changelog-nav-btn').last().click();
+  await dialog.locator('.changelog-content').first().waitFor();
+  assert.notEqual(await dialog.locator('.changelog-version-badge').innerText(), version);
+  await dialog.locator('.changelog-close-btn').click();
   const draft = a.locator('.input-editable');
   await draft.fill('offline draft');
   await send(b,'quick');

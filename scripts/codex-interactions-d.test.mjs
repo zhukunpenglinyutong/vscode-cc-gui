@@ -76,6 +76,50 @@ test('an approval that arrives while the replacement page boots is replayed unti
   assert.ok(await p.send('codex_abort_turn', {}, 2));
 });
 
+test('Auto Edit ignores replay of a resolved command but still presents new approvals', async t => {
+  const { bridge, vscode } = activatePreview(t, process.env.CCGUI_PACKAGED);
+  vscode.workspace.isTrusted = true;
+  const p = openPage(bridge, { provider:'codex' });
+  await p.reload();
+  assert.ok(await p.send('send_message', { text:'hold', permissionMode:'acceptEdits' }));
+  const binding = p.binding();
+  const runtime = bridge._codex;
+  const state = runtime.runtimes.get(binding);
+  await waitFor('native turn id', () => state.active.turnId);
+  const threadId = binding.sessionId, turnId = state.active.turnId;
+  const packet = (kind, payload) => runtime.packet(binding, { event:'codex_event', details:{
+    provider:'codex', channelId:binding.panelId, sessionEpoch:state.epoch, runtimeGeneration:state.generation,
+    threadId, turnId, itemId:'cmd', kind, payload,
+  } });
+  const ask = rpcId => packet('interactionRequested', { method:'item/commandExecution/requestApproval', rpcId,
+    params:{ threadId, turnId, itemId:'cmd', command:'echo example' } });
+  packet('commandExecutionUpdated', { item:{ id:'cmd', command:'echo example' } });
+  assert.equal(delivered(p).length, 0);
+  ask(15);
+  ask(15);
+  assert.equal(delivered(p).length, 1);
+  packet('interactionResolved', { requestId:15 });
+  const close = p.messages.filter(m => m.name === 'onCodexRuntimeEvent')
+    .map(m => JSON.parse(m.args[0])).find(e => e.resolved);
+  assert.ok(await p.send('codex_interaction_delivery_ack', { interactionKey:close.interactionKey,
+    dialogToken:close.dialogToken, deliverySequence:close.deliverySequence, phase:'close' }));
+  ask(15);
+  assert.equal(delivered(p).length, 1);
+  ask(16);
+  assert.equal(delivered(p).length, 2);
+  assert.notEqual(delivered(p)[1].interactionKey, close.interactionKey);
+  assert.equal(delivered(p)[1].payload.params.command, 'echo example');
+  const { interactionKey, dialogToken, deliverySequence } = delivered(p)[1];
+  const offline = t.mock.method(bridge._daemons, 'write', () => false);
+  assert.equal(await p.send('codex_interaction_response', { interactionKey, dialogToken, deliverySequence,
+    result:{ decision:'decline' } }), false);
+  offline.mock.restore();
+  ask(16);
+  assert.equal(delivered(p).length, 3, 'an unconfirmed response must not suppress a native retry');
+  assert.notEqual(delivered(p)[2].interactionKey, interactionKey);
+  assert.ok(await p.send('codex_abort_turn'));
+});
+
 test('child approval requires verified ancestry and cannot take over the root turn', async t => {
   const { bridge, vscode } = activatePreview(t, process.env.CCGUI_PACKAGED);
   vscode.workspace.isTrusted = true;

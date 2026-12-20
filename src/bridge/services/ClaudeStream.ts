@@ -12,7 +12,8 @@ interface Effects {
   write: WriteControl;
   control: DaemonPool['control'];
   idle(binding: ChatBinding): void;
-  measure(id: string, value: TurnMeasurement): void;
+  measure(id: string, value: TurnMeasurement, notify:boolean): void;
+  context(binding: ChatBinding, used:number, max?:number): void;
   observe(binding: ChatBinding, id: string, message: unknown): void;
   quota(info: unknown): void;
   suppressNotification(id: string): void;
@@ -24,6 +25,7 @@ interface Conversation {
   pending?: { id: string; prompt: ReturnType<typeof userRow> };
   active?: string;
   usage?: TurnMeasurement;
+  context?: { used:number; size?:number };
   stopping?: string;
 }
 
@@ -80,6 +82,7 @@ export class ClaudeStream {
     if (active) callback(binding, 'onStreamStart', 'replay', transcript.baseline(), sequence, active);
     if (transcript.length) this.snapshot(binding, transcript, sequence);
     state.steer.restore();
+    if (state.context) this.effects.context(binding, state.context.used, state.context.size);
     if (binding.followUpId) this.reportFollowUp(binding, state);
   }
 
@@ -99,6 +102,7 @@ export class ClaudeStream {
     state.pending = undefined;
     state.active = id;
     state.usage = undefined;
+    state.context = undefined;
     this.snapshot(binding, state.transcript);
     callback(binding, 'onStreamStart', 'live', '', undefined, id);
   }
@@ -137,7 +141,7 @@ export class ClaudeStream {
     const value = mergeMeasurement(state.usage, usage, cost);
     if (value) {
       state.usage = value;
-      this.effects.measure(id, value);
+      this.effects.measure(id, value, !state.context);
     }
   }
 
@@ -146,7 +150,9 @@ export class ClaudeStream {
     const { transcript } = state;
     const compact = compactRow(raw);
     if (compact) {
-      if (transcript.compact(compact)) this.snapshot(binding, transcript);
+      const action = transcript.compact(compact);
+      if (action === 'cut') callback(binding, 'onCompactionBoundary');
+      if (action) this.snapshot(binding, transcript);
       return;
     }
     if (raw.type === 'assistant' || raw.type === 'user') {
@@ -193,6 +199,16 @@ export class ClaudeStream {
         callback(binding, 'onBlockReset');
         break;
       case '[STREAM_HEARTBEAT]': callback(binding, 'onStreamingHeartbeat'); break;
+      case '[CONTEXT_USAGE]': {
+        const data = parse(payload);
+        if (binding.provider !== 'gemini' || !isRecord(data) || typeof data.used !== 'number'
+          || !Number.isSafeInteger(data.used) || data.used <= 0) break;
+        const size = typeof data.size === 'number' && Number.isSafeInteger(data.size) && data.size > 0 ? data.size : undefined;
+        state.context = { used:data.used, size };
+        state.transcript.context(data.used, size);
+        this.effects.context(binding, data.used, size);
+        break;
+      }
       case '[USAGE]': this.measure(state, id, parse(payload)); break;
       case '[MESSAGE]': this.message(binding, state, id, parse(payload)); break;
     }

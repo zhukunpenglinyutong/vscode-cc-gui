@@ -65,12 +65,14 @@ const CliToolList = ({
   }
 
   const isInstalled = (tool: CliToolDefinition) => statusMap[tool.id]?.installed === true;
+  const failed = (tool: CliToolDefinition) => tool.id === 'codex' && statusMap.codex?.error === 'failed';
   const installedTools = CLI_TOOL_DEFINITIONS.filter(isInstalled);
-  const missingTools = CLI_TOOL_DEFINITIONS.filter((tool) => !isInstalled(tool));
+  const failedTools = CLI_TOOL_DEFINITIONS.filter(failed);
+  const missingTools = CLI_TOOL_DEFINITIONS.filter((tool) => !isInstalled(tool) && !failed(tool));
 
   const extraDetails = (tool: CliToolDefinition) => {
     if (!isInstalled(tool) || (activeProvider && activeProvider !== tool.id)) return null;
-    if (tool.id === 'codex' && activeProvider === 'codex') return <CodexThreadActions />;
+    if (tool.id === 'codex' && activeProvider === 'codex' && !statusMap.codex?.error) return <CodexThreadActions />;
     if (tool.id === 'gemini') return <GeminiIdleReapCard />;
     return null;
   };
@@ -98,6 +100,12 @@ const CliToolList = ({
             {`${t('settings.cli.status.installed')} · ${installedTools.length}`}
           </h5>
           <div className={styles.cliGroup}>{installedTools.map(renderTool)}</div>
+        </section>
+      ) : null}
+      {failedTools.length > 0 ? (
+        <section data-testid="cli-failed-group">
+          <h5 className={styles.groupLabel}>{t('settings.cli.loadFailed')}</h5>
+          <div className={styles.cliGroup}>{failedTools.map(renderTool)}</div>
         </section>
       ) : null}
       {missingTools.length > 0 ? (

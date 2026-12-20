@@ -1,7 +1,6 @@
 import { Providers, attachment } from './testPage';
 import { render, renderHook, act, fireEvent, waitFor } from '@testing-library/react';
 import { version } from '../package.json';
-import { candidate } from '../scripts/upstream/candidate/source.json';
 import SubagentList from '../webview/src/components/StatusPanel/SubagentList';
 import EditDiffTopBar from '../webview/src/components/toolBlocks/EditDiffTopBar';
 import App from '../webview/src/App';
@@ -15,7 +14,7 @@ it('opens the bilingual VS Code release notes from the numeric welcome badge', a
   await act(async () => {});
   const badge = view.container.querySelector('.version-tag');
   if (!badge) throw new Error('Missing welcome version');
-  expect(badge.textContent).toBe(candidate.tag.slice(1));
+  expect(badge.textContent).toBe(version.replace(/^(\d+\.\d+)\.0$/, '$1'));
   expect(view.container.querySelector('.changelog-dialog')).toBeNull();
   fireEvent.click(badge);
   expect(view.container.querySelector('.changelog-version-badge')?.textContent).toBe('v' + version);

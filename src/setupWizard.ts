@@ -1,7 +1,7 @@
 import * as cp from 'child_process';
 import * as path from 'path';
 import * as vscode from 'vscode';
-import { probeCodex, cliErrors } from './codexCliIntegrity';
+import { probeCodex, codexCliMessage } from './codexCliIntegrity';
 import { NodeDetector } from './nodeDetector';
 import {
   SETUP_COMPLETED_KEY,
@@ -48,7 +48,7 @@ export class SetupWizardService {
     const sdks = snapshotSdks();
     const summary = summarizeWizardSnapshot({ node, sdks });
     const cli = await probeCodex(this.context.extensionPath, node.path);
-    const codex = cli.status === 'ready' ? 'Codex CLI ' + cli.version : cliErrors[cli.status];
+    const codex = codexCliMessage(cli, vscode.env.language);
     const message = `CC GUI setup wizard.\n${codex}\n\n${summary}`;
     const choice = await vscode.window.showInformationMessage(
       message,

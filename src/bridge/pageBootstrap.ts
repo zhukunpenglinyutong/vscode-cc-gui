@@ -47,6 +47,9 @@ export const callbackNames = [
   'onRewindResult',
   'onSdkLoaded',
   'onSessionSuppliers',
+  'onCompactionBoundary',
+  'onUsageUpdate',
+  'onSideQuestionResult',
   'onHookResult',
   'onSelectedAgentChanged',
   'onSelectedAgentReceived',
@@ -291,6 +294,10 @@ export const pageBootstrap = `
           }
           if (msg.type === 'history_window' || msg.type === 'history_part') {
             window.dispatchEvent(new CustomEvent('ccgui-history', { detail: msg }));
+            return;
+          }
+          if (msg.type === 'queue-recovery-response') {
+            window.dispatchEvent(new CustomEvent(msg.type, { detail: msg.detail }));
             return;
           }
           if (msg.type === 'callback') {

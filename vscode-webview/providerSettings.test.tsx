@@ -100,6 +100,25 @@ it('uses the Codex local card and brand fallback, hides endpoints and preserves 
   expect(view.getByRole('button', { name: /Revoke/ })).toBeTruthy();
 });
 
+it('explains how to replace a Codex key and waits for Save before requesting the native prompt', () => {
+  const { view, last, reply } = setup();
+  const details = { name: 'Existing', endpoint: 'https://example.test', model: '', auth: 'key', remark: '' };
+  const read = last();
+  reply({ ...read, rows: [{ name: details.name, id: 'one', active: true, details }] });
+  fireEvent.click(view.getByTitle('Edit'));
+  const checkbox = view.getByRole('checkbox', {
+    name: 'Replace API key', description: /Save.*confirm.*VS Code.*password/i, checked: false,
+  });
+  fireEvent.click(checkbox);
+  expect(last()).toEqual(read);
+  expect(view.container.querySelector('input[type="password"]')).toBeNull();
+  fireEvent.click(view.getByRole('button', { name: 'Save' }));
+  expect(last()).toMatchObject({ action: 'update', id: 'one', engine: 'codex', rotate: true, details });
+  reply({ ...last(), status: 'cancelled' });
+  expect(view.getByRole('checkbox', { checked: true })).toBe(checkbox);
+  expect(view.getByDisplayValue(details.name)).toBeTruthy();
+});
+
 it('can edit and enable an imported provider without overwriting a multiline note', () => {
   const { view, last, reply } = setup();
   const details = { name: 'Imported', endpoint: '', model: '', auth: 'key', remark: null };
@@ -109,7 +128,7 @@ it('can edit and enable an imported provider without overwriting a multiline not
   expect(view.queryByLabelText('Remark')).toBeNull();
   expect(view.getByText(/original note/i)).toBeTruthy();
   fireEvent.submit(view.getByRole('form'));
-  expect(last()).toMatchObject({ action: 'update', id: 'one', details });
+  expect(last()).toMatchObject({ action: 'update', id: 'one', rotate: false, details });
   reply({ ...last(), rows: [row] });
   fireEvent.click(view.getByRole('button', { name: 'Enable' }));
   expect(last()).toMatchObject({ action: 'switch', id: 'one', engine: 'codex' });

@@ -10,5 +10,5 @@
       "*": ["../webview/node_modules/*"]
     }
   },
-  "include": ["*.ts", "*.tsx", "../webview/src/global.d.ts", "../webview/src/vite-env.d.ts"]
+  "include": ["*.ts", "*.tsx", "../webview/src/global.d.ts", "../webview/src/vite-env.d.ts", "../webview/src/version/changelogPages.d.ts"]
 }

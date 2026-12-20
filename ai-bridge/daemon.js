@@ -42,6 +42,7 @@ import {
   validateClaudeStopTarget,
   resetRuntimePersistent,
   getContextUsagePersistent,
+  askSideQuestionPersistent,
   getSnapshot as getClaudeRuntimeSnapshot,
   setPermissionModePersistent,
   steerPersistent,
@@ -726,6 +727,7 @@ async function runDaemonMain() {
   // for stdout interception. Heartbeats/status are safe to run concurrently.
   let commandQueue = Promise.resolve();
   const queuedClaudeSends = new Set();
+  const sideQuestions = new Map();
   const geminiSends = new Map();
   const cliSends = new Map();
   const cancelGeminiSends = () => {
@@ -1179,6 +1181,33 @@ async function runDaemonMain() {
           code: error?.code,
           error: error?.message || String(error),
         }));
+      return;
+    }
+
+    // Side questions (/btw) bypass the long-operation FIFO: they must be
+    // answerable while the main turn is still streaming, and they never touch
+    // the active request identity. The answer travels in the done envelope.
+    if (request.method === 'claude.cancelSideQuestion') {
+      sideQuestions.get(request.params?.sideQuestionId)?.abort();
+      writeRawLine({ id: request.id || '0', done: true, success: true });
+      return;
+    }
+    if (request.method === 'claude.askSideQuestion') {
+      const askId = request.id || '0';
+      const key = request.params?.sideQuestionId || askId;
+      const controller = new AbortController();
+      sideQuestions.set(key, controller);
+      Promise.resolve()
+        .then(() => askSideQuestionPersistent(request.params || {}, controller))
+        .then((result) => writeRawLine({ id: askId, done: true, success: true, result }))
+        .catch((error) => writeRawLine({
+          id: askId,
+          done: true,
+          success: false,
+          error: error?.message || String(error),
+          ...(typeof error?.code === 'string' ? { code: error.code } : {}),
+        }))
+        .finally(() => sideQuestions.delete(key));
       return;
     }
 

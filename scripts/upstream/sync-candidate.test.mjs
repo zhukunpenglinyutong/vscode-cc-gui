@@ -79,6 +79,12 @@ test('a second release replays the imported candidate even when acceptance is on
   assert.deepEqual(JSON.parse(readFileSync(join(blocked,'inventory.json'))).moved,['v2']);
   assert.equal(readFileSync(join(vs,'webview/widget'),'utf8'),'adapted\n');
   assert.deepEqual(JSON.parse(readFileSync(join(vs,'candidate/source.json'))),source);
+  write('candidate/source.json',{...source,candidate:{tag:null,sha:base,baseRelease:{tag:'v1',sha:verified}}});
+  const pr = join(root,'pull-request');
+  run(pr);
+  assert.deepEqual(JSON.parse(readFileSync(join(pr,'inventory.json'))).queue,inventory.queue);
+  write('previous.json',{v1:base});
+  assert.throws(() => run(join(root,'retag'),'previous.json'),/changed, missing or diverged/);
 });
 
 test('a clean index handles host-only changes, idempotent patch export and conflicts without writing to either repo', t => {

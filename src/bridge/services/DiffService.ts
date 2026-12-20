@@ -59,9 +59,9 @@ export class DiffService {
   }
 
   /** Use immutable documents on both sides, including for stale or unverified edits. */
-  async showFileChangeDiff(content: string, webview?: vscode.Webview): Promise<void> {
+  async showFileChangeDiff(content: string, webview?: vscode.Webview): Promise<boolean> {
     const data = this.safeJson<unknown>(content, null);
-    if (!isRecord(data) || typeof data.filePath !== 'string') return;
+    if (!isRecord(data) || typeof data.filePath !== 'string' || !data.filePath.trim()) return false;
     try {
       const baseDir = this.getBaseDir(webview);
       const filePath = resolveUndoTarget(data.filePath, baseDir);
@@ -85,7 +85,7 @@ export class DiffService {
           if (head === null && !snippets.trim()) {
             await vscode.window.showTextDocument(this.snapshot(name, current));
             vscode.window.showWarningMessage('No previous text available. Showing a read-only snapshot.');
-            return;
+            return true;
           }
         }
       }
@@ -93,8 +93,10 @@ export class DiffService {
         'vscode.diff', this.snapshot(name, before), this.snapshot(name, current),
         name + ' (' + label + ' ↔ Current)',
       );
+      return true;
     } catch {
       vscode.window.showWarningMessage('Cannot display this diff. Check that the file is in the workspace.');
+      return false;
     }
   }
 

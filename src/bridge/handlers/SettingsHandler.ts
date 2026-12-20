@@ -1,6 +1,7 @@
 import * as vscode from 'vscode';
 import { chatPreferenceEvents } from '../chatPreferences';
 import { ChatPreferences } from '../services/ChatPreferences';
+import { configuredSound } from '../services/ChatNotifications';
 import { getCliToolDefinition, isRuntimeProvider } from '../../cli/cliTools';
 import { BridgeContext, BridgeHandler, BridgeMessage } from '../types';
 import { SettingsStore } from '../services/SettingsStore';
@@ -340,7 +341,7 @@ export class SettingsHandler implements BridgeHandler {
         postJson(webview, 'update_sound_notification_config', await this.store.patchSoundConfig({ customSoundPath: parseJson<any>(content, {}).path ?? content }));
         return true;
       case 'test_sound':
-        this.context.callbacks.playSound(content);
+        this.context.callbacks.playSound(content || configuredSound(this.context.extensionContext.globalState));
         return true;
       case 'browse_sound_file':
         await this.pickSoundFile(webview);

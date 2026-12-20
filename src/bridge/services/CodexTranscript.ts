@@ -1,6 +1,7 @@
 import type { ChatBinding } from './ChatSessions';
 import { callWindowArgs } from '../handlers/helpers';
 import { userRow } from './ClaudeStreamTranscript';
+import { mergeMeasurement } from './UsageStatisticsService';
 import { isRecord } from './fileUndoPlan';
 
 type Data = Record<string, unknown>;
@@ -11,6 +12,8 @@ export class CodexTranscript {
   private rows: Data[] = [];
   private readonly items = new Map<string, number>();
   private active?: string;
+  private measurements?: { id:string; usage?:Data; turnUsage?:Data };
+  private lastAssistant?: Data;
   private bufferedFrom?: number;
   private timer?: ReturnType<typeof setTimeout>;
 
@@ -36,6 +39,7 @@ export class CodexTranscript {
     if (this.binding.sessionId) this.post('setSessionId', this.binding.sessionId);
     if (this.active) this.post('onStreamStart', 'replay', '', undefined, this.active);
     this.snapshot();
+    this.reportContext();
   }
 
   has(id: unknown) {
@@ -45,11 +49,14 @@ export class CodexTranscript {
   start(id: string, prompt?: Data) {
     if (this.active) return;
     this.active = id;
+    this.lastAssistant = undefined;
+    if (this.measurements?.id !== id) this.measurements = undefined;
     this.items.clear();
     if (prompt) this.rows.push(userRow(prompt));
     this.bufferedFrom = prompt?.streaming === false ? this.rows.length : undefined;
     this.snapshot();
     this.post('onStreamStart', 'live', '', undefined, id);
+    this.reportContext();
   }
 
   private snapshot(sequence = this.sequence()) {
@@ -63,13 +70,53 @@ export class CodexTranscript {
     this.timer = undefined;
   }
 
-  line(line: string, thread: string, turn?: string) {
-    if (!this.active || !line.startsWith('[MESSAGE] ')) return;
+  private reportContext() {
+    const snapshot = this.measurements?.usage;
+    if (!snapshot) return;
+    const { input_tokens:used, model_context_window:max } = snapshot;
+    if (typeof used === 'number' && typeof max === 'number' && max > 0) {
+      callWindowArgs(this.binding.page.view, 'onUsageUpdate',
+        [JSON.stringify({ usedTokens:used, maxTokens:max, percentage:used * 100 / max })]);
+    }
+  }
+
+  private attachUsage() {
+    if (!this.measurements || !this.lastAssistant) return;
+    const { usage, turnUsage } = this.measurements;
+    if (usage) this.lastAssistant.usage = usage;
+    if (turnUsage) this.lastAssistant.turnUsage = turnUsage;
+  }
+
+  // A token_count may precede turnStarted. Only the operation that received
+  // it can consume it. A result is a turn total, never a context snapshot.
+  private usage(raw: Data, id: string) {
+    const info = isRecord(raw.payload) && raw.payload.type === 'token_count' && isRecord(raw.payload.info)
+      ? raw.payload.info : undefined;
+    const usage = mergeMeasurement(undefined, info ? info.last_token_usage : raw.usage);
+    if (!usage || (!info && raw.type !== 'result')) return;
+    if (this.measurements?.id !== id) this.measurements = { id };
+    const counters = { input_tokens:usage.inputTokens, output_tokens:usage.outputTokens,
+      cache_read_input_tokens:usage.cacheRead, cache_creation_input_tokens:usage.cacheWrite };
+    if (info) {
+      const max = info.model_context_window;
+      this.measurements.usage = { ...counters, ...(typeof max === 'number' && Number.isSafeInteger(max)
+        && max > 0 && { model_context_window:max }) };
+    } else this.measurements.turnUsage = counters;
+    if (this.active === id) {
+      this.attachUsage();
+      if (info) this.reportContext();
+    }
+  }
+
+  line(line: string, thread: string, turn?: string, operation = this.active) {
+    if (!operation || (this.active && operation !== this.active) || !line.startsWith('[MESSAGE] ')) return;
     let raw: unknown;
     try { raw = JSON.parse(line.slice(10)); } catch { return; }
-    if (!isRecord(raw) || !isRecord(raw.message) || !Array.isArray(raw.message.content)) return;
+    if (!isRecord(raw) || (raw.session_id && raw.session_id !== thread)
+      || (raw.codexThreadId && raw.codexThreadId !== thread) || (raw.codexTurnId && raw.codexTurnId !== turn)) return;
+    if (raw.type === 'result' || raw.type === 'event_msg') return this.usage(raw, operation);
+    if (!this.active || !isRecord(raw.message) || !Array.isArray(raw.message.content)) return;
     if (raw.type !== 'assistant' && raw.type !== 'user' && raw.type !== 'system') return;
-    if (raw.codexThreadId && raw.codexThreadId !== thread || raw.codexTurnId && raw.codexTurnId !== turn) return;
     const blocks = raw.message.content.filter(isRecord);
     if (raw.type === 'user' && !blocks.some(b => b.type === 'tool_result') && !raw.isCompactSummary) return;
     const key = raw.codexItemId ?? raw.uuid ?? blocks[0]?.id;
@@ -80,6 +127,14 @@ export class CodexTranscript {
     const content = blocks.map(b => typeof b.text === 'string' ? b.text : '').join('');
     this.items.set(key, position);
     this.rows[position] = { type: raw.type, content, raw, timestamp: prior?.timestamp ?? new Date().toISOString() };
+    if (raw.type === 'assistant' && !raw.isCompactSummary && (!prior || this.lastAssistant === prior.raw)) {
+      if (this.lastAssistant) {
+        delete this.lastAssistant.usage;
+        delete this.lastAssistant.turnUsage;
+      }
+      this.lastAssistant = raw;
+      this.attachUsage();
+    }
     // Keep approvals live, but defer the transcript until the native turn finishes.
     if (this.bufferedFrom !== undefined) return;
     this.timer ??= setTimeout(() => this.snapshot(), 32);

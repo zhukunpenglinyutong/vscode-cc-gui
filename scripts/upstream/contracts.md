@@ -12,9 +12,9 @@
 | 替代 | provider_settings、provider_backup | provider-settings-gplus、provider-backup-g | `add_codex_provider`、`add_provider`、`delete_codex_provider`、`delete_provider`、`get_active_codex_provider`、`get_active_provider`、`get_codex_providers`、`get_current_codex_config`、`get_providers`、`open_file_chooser_for_cc_switch`、`preview_cc_switch_import`、`revoke_codex_local_config_authorization`、`save_imported_providers`、`sort_codex_providers`、`sort_providers`、`switch_codex_provider`、`switch_provider`、`update_codex_provider`、`update_provider` |
 | 替代 | ecosystem_settings，批量导入、工具探测和市场延期 | ecosystem-plus | `add_agent`、`add_codex_mcp_server`、`add_mcp_server`、`add_prompt`、`delete_agent`、`delete_codex_mcp_server`、`delete_mcp_server`、`delete_prompt`、`delete_skill`、`enhance_prompt`、`export_agents`、`export_prompts`、`get_agents`、`get_all_skills`、`get_codex_mcp_server_status`、`get_codex_mcp_server_tools`、`get_codex_mcp_servers`、`get_commit_prompt`、`get_mcp_marketplace_sources`、`get_mcp_server_status`、`get_mcp_server_tools`、`get_mcp_servers`、`get_project_commit_prompt`、`get_prompts`、`get_selected_agent`、`import_agents_file`、`import_prompts_file`、`import_skill`、`open_skill`、`parse_copilot_mcp_config`、`save_imported_agents`、`save_imported_prompts`、`search_mcp_marketplace`、`set_commit_prompt`、`set_project_commit_prompt`、`set_selected_agent`、`toggle_codex_mcp_server`、`toggle_mcp_server`、`toggle_skill`、`update_agent`、`update_codex_mcp_server`、`update_mcp_server`、`update_prompt` |
 | 替代 | chat_process、managed_sdk，旧安装协议停用 | chat-menu、managed-sdk-gplus | `check_dependency_updates`、`get_dependency_versions`、`get_node_processes`、`install_dependency`、`kill_all_orphans`、`kill_node_process`、`restart_node_daemon`、`uninstall_dependency`、`update_dependency` |
-| 替代 | basic_settings、advanced_settings，未开放的选项见 G+ | basic-settings-gplus、advanced-settings-plus | `browse_code_font_file`、`browse_sound_file`、`browse_ui_font_file`、`clear_user_language`、`get_claude_cli_path`、`get_node_path`、`get_sound_notification_config`、`get_status_bar_widget_enabled`、`get_working_directory`、`set_auto_open_file_enabled`、`set_claude_cli_path`、`set_code_font_config`、`set_custom_sound_path`、`set_node_path`、`set_permission_dialog_timeout`、`set_selected_sound`、`set_send_shortcut`、`set_status_bar_widget_enabled`、`set_streaming_enabled`、`set_thinking_enabled`、`set_ui_font_config`、`set_user_language`、`set_working_directory`、`test_sound` |
+| 替代 | basic_settings、advanced_settings，试听只用宿主已保存的配置 | basic-settings-gplus、advanced-settings-plus、chat-interactions-e | `browse_code_font_file`、`browse_sound_file`、`browse_ui_font_file`、`clear_user_language`、`get_claude_cli_path`、`get_node_path`、`get_sound_notification_config`、`get_status_bar_widget_enabled`、`get_working_directory`、`set_auto_open_file_enabled`、`set_claude_cli_path`、`set_code_font_config`、`set_custom_sound_path`、`set_node_path`、`set_permission_dialog_timeout`、`set_selected_sound`、`set_send_shortcut`、`set_status_bar_widget_enabled`、`set_streaming_enabled`、`set_thinking_enabled`、`set_ui_font_config`、`set_user_language`、`set_working_directory`、`test_sound` |
 | 替代 | MarkdownReviews 按当前绑定读取原生历史并保存 | markdown-reviews-e | `export_session`、`save_json`、`save_markdown` |
-| 替代 | CodexEdits 限有凭据的撤销，CodexSubagents 核对父线程 | codex-modes-d、codex-modes-integration-d、codex-history-d | `show_editable_diff`、`undo_all_file_changes`、`undo_file_changes`、`load_subagent_session`、`load_subagent_statuses` |
+| 替代 | DiffService 提供只读对比，FileUndoService 核对 Claude 和 Codex 的会话与工具记录，CodexSubagents 核对父线程 | file-review、fileReview、codex-modes-d、codex-modes-integration-d、codex-history-d | `show_editable_diff`、`undo_all_file_changes`、`undo_file_changes`、`load_subagent_session`、`load_subagent_statuses` |
 | 延期 | 旧历史、写文件与差异命令关闭 | preview-host、reload-evidence | `convert_to_cli_session`、`delete_input_history_item`、`delete_session`、`delete_sessions`、`delete_title`、`refresh_file`、`restart_session`、`rewind_files`、`save_dsh_settings`、`show_diff`、`show_edit_full_diff`、`show_edit_preview_diff`、`show_interactive_diff`、`show_multi_edit_diff` |
 | 延期 | 其余旧协议关闭 | preview-host | `check_node_environment`、`clear_input_history`、`get_claude_plan_usage`、`get_codex_sandbox_mode`、`get_commit_ai_config`、`get_commit_generation_enabled`、`get_dsh_status`、`get_project_info`、`get_prompt_enhancer_config`、`heartbeat`、`record_input_history`、`set_codex_sandbox_mode`、`set_commit_ai_config`、`set_commit_generation_enabled`、`set_custom_model_pricing`、`set_prompt_enhancer_config`、`start_dsh_host`、`stop_dsh_host` |
 
@@ -29,6 +29,15 @@
 | 退役 | VS 配置、独立偏好或暂未开放 | contracts | `get_enable_debug_log`、`set_enable_debug_log`、`get_stream_stall_timeout`、`set_stream_stall_timeout`、`get_ai_title_generation_enabled`、`set_ai_title_generation_enabled`、`get_input_history`、`get_current_claude_config`、`set_sound_notification_config` |
 
 ## 声明表外的边界
+
+[0.7.1 同步记录](v0.7.1-review.md) 对应的三个新增消息由 BridgeServer 直连处理，保留上面的历史盘点。
+
+| 请求 | VS Code 接收与回执 | 失败或页面切换 |
+| --- | --- | --- |
+| `queue_recovery` | QueueRecoveryHandler 校验工作区、渠道、会话、所有者与版本。按请求号回传 `queue-recovery-response` | 保留原备份。发送状态不明的项只能单独重试 |
+| `ask_side_question` | SideQuestionHandler 核对 Claude 运行时和供应商，按页回传 `onSideQuestionResult` | 超时或掉线只结束旁问，主对话不变 |
+| `cancel_side_question` | 当前页的请求号映射到独立的 daemon 请求 | 关闭或重载时清理请求，拒收迟到结果 |
+
 
 - 启动由 `webviewHtml`、`pageBootstrap` 和 `PageChannel` 传递资源、页标识、epoch 和 revision。先 page_open 再 frontend_ready。首次切换后旧 revision 不能写入。见 page-protocol、transition-ownership。
 - 页面直连由 BridgeServer 按归属分派。评审交接、历史分页及恢复、CLI 目录、进程、用量、设置的分组回执见 [分阶段证据](v0.7-events.md)。新增加的两个 VS 声明是声音和失焦策略的读取。debug_log 只接受固定诊断标记。

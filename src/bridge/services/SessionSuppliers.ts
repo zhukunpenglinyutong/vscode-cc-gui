@@ -5,6 +5,7 @@ import { boundClaudeConfig, claudeConfigDirectory, claudeConfigOverride } from '
 import { codexConfigDirectory } from './CodexSettingsStore';
 import { commitConfig, readSnapshot } from './configTransaction';
 import { validProviderId } from './providerChanges';
+import { claudeTarget } from './ClaudeSteer';
 import type { ChatBinding } from './ChatSessions';
 import { checkedRoute, claudeDisplay, supplierCatalog, type SupplierRoute } from './sessionSupplierCatalog';
 
@@ -104,7 +105,9 @@ export class SessionSuppliers {
     const token = fresh && !choice ? prior.token : randomUUID();
     this.menus.set(binding, { token, view:page.view, session:sessionId, explicit:selecting || !!prior?.explicit, version:catalog.version,
       nativeVersion:catalog.nativeVersion, expires:Date.now()+300000, root, bookmark:version });
-    return { sessionId:sessionId || null, bindingToken:token, suppliers:catalog.suppliers, supplierId:id,
+    return { sessionId:sessionId || null, bindingToken:token, suppliers:catalog.suppliers,
+      ...(choice && { previousBindingToken:choice.token }),
+      ...(provider === 'claude' && { runtimeSessionEpoch:claudeTarget(binding).runtimeSessionEpoch }), supplierId:id,
       busy, activeSupplierId:busy ? binding.activeSupplier?.supplierId : id, ...display,
       ...(provider === 'claude' && binding.claudeThinking !== undefined && { thinkingEnabled:binding.claudeThinking }) };
   }
