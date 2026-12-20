@@ -1,3 +1,6 @@
+import { lstatSync, realpathSync } from 'node:fs';
+import { basename, dirname, resolve } from 'node:path';
+import { collectToolInputPaths } from '../../permission-safety.js';
 import { canUseTool, requestPlanApproval, SAFE_ALWAYS_ALLOW_TOOLS, EDIT_TOOLS, EXECUTION_TOOLS } from '../../permission-handler.js';
 import { debugLog } from '../../permission-ipc.js';
 import { isKnownStaticSkill, projectHasAutoApproveRules } from './project-permission-rules.js';
@@ -74,32 +77,18 @@ const PLAN_FILE_NAME = 'PLAN.md';
 
 function isPlanFilePath(filePath, cwd) {
   if (!filePath || typeof filePath !== 'string') return false;
-  const workingDir = cwd || process.cwd();
-  // Normalize separators but preserve case for directory comparison (Linux is case-sensitive)
-  const normalizedPath = filePath.replace(/\\/g, '/');
-  const normalizedCwd = workingDir.replace(/\\/g, '/');
-  // Only compare filename case-insensitively (PLAN.md, plan.md, Plan.md are all valid)
-  const fileName = normalizedPath.split('/').pop() || '';
-  if (fileName.toLowerCase() !== 'plan.md') return false;
-  // Check if the file is in the project root (CWD)
-  if (normalizedPath.startsWith(normalizedCwd + '/') || normalizedPath.startsWith(normalizedCwd)) return true;
-  if (!normalizedPath.includes('/')) return true; // Relative path like "PLAN.md"
-  return false;
-}
-
-/**
- * Extract all file paths from a tool's input.
- * MultiEdit may have multiple edits targeting different files.
- */
-function extractFilePaths(toolName, toolInput) {
-  if (!toolInput) return [];
-  if (toolName === 'MultiEdit' && Array.isArray(toolInput.edits)) {
-    return toolInput.edits
-      .map(e => e.file_path || e.path)
-      .filter(Boolean);
+  // Only the working root's own plan gets implicit approval. A lexical
+  // parent traversal can resolve differently across symlink boundaries.
+  if (basename(filePath).toLowerCase() !== 'plan.md' || filePath.split(/[\\/]/).includes('..')) return false;
+  try {
+    const root = realpathSync(cwd);
+    const target = resolve(root, filePath);
+    if (realpathSync(dirname(target)) !== root) return false;
+    const file = lstatSync(target, { throwIfNoEntry: false });
+    return !file || (file.isFile() && file.nlink === 1);
+  } catch {
+    return false;
   }
-  const fp = toolInput.file_path || toolInput.path;
-  return fp ? [fp] : [];
 }
 
 const INTERACTIVE_TOOLS = new Set(['AskUserQuestion']);
@@ -269,7 +258,7 @@ export function createPreToolUseHook(permissionModeState, cwd = null, onModeChan
       if (toolName === 'Edit' || toolName === 'Write' || toolName === 'MultiEdit' ||
           toolName === 'NotebookEdit') {
         // MultiEdit may contain multiple file paths — check ALL of them
-        const filePaths = extractFilePaths(toolName, input?.tool_input);
+        const filePaths = collectToolInputPaths(toolName, input?.tool_input);
         const allArePlanFiles = filePaths.length > 0 &&
           filePaths.every(fp => isPlanFilePath(fp, workingDirectory));
         if (allArePlanFiles) {

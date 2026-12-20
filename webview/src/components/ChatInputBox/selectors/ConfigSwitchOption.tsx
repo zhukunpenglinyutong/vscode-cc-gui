@@ -63,6 +63,7 @@ export const ConfigSwitchOption = ({
     </div>
     <Switch
       size="small"
+      aria-label={label}
       disabled={disabled}
       checked={value ?? defaultChecked}
       onClick={(checked, e) => {

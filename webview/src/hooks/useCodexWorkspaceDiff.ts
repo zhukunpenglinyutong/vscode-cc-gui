@@ -21,8 +21,13 @@ export function useCodexWorkspaceDiff(): WorkspaceDiffState & { close: () => voi
       if (!detail || typeof detail !== 'object') return;
       setState({ open: true, result: detail });
     };
+    const reset = () => setState({ open: false, result: null });
+    window.addEventListener('ccgui-binding', reset);
     window.addEventListener('codex-workspace-diff', onDiff);
-    return () => window.removeEventListener('codex-workspace-diff', onDiff);
+    return () => {
+      window.removeEventListener('ccgui-binding', reset);
+      window.removeEventListener('codex-workspace-diff', onDiff);
+    };
   }, []);
 
   const close = useCallback(() => {

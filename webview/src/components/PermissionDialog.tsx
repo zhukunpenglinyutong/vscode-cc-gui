@@ -22,6 +22,7 @@ export interface PermissionRequest {
   dialogToken?: string;
   /** Opaque key for a native Codex server request. */
   codexInteractionKey?: string;
+  deliverySequence?: number;
   /** Native method retained so the response adapter can preserve its union. */
   codexMethod?: string;
   provider?: 'claude' | 'codex' | string;

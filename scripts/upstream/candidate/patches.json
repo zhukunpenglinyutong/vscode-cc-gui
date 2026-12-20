@@ -1,7 +1,7 @@
 {
-  "raw": "0e8ba04d500e084dae24b5a6ff04a8f72c640e9a",
+  "raw": "9ad053975a7dbe808d42431073d52c480d3cf134",
   "patched": {
-    "webview": "70299fbedeace67af32c884cbb1e770e25aa9043",
+    "webview": "d549ee6bb42368c0911419ab38c27c38d07fe56f",
     "ai-bridge": "3ac47ac22d7175458cc261b1e21b4b6765622425"
   },
   "samples": {
@@ -473,6 +473,15 @@
       ],
       "tests": "chat-071、queueRecovery、useMessageQueue.recovery、messageQueue",
       "retireWhen": "上游支持 VS 发送回执、未绑定页面和队列草稿校验"
+    },
+    {
+      "responsibility": "更新日志按需加载 VS 双语版本，用打包模块的资源 URI 定位历史文件",
+      "paths": [
+        "webview/scripts/changelogPages.ts",
+        "webview/vite.config.ts"
+      ],
+      "tests": "ChangelogDialog、preview、desktop-ui",
+      "retireWhen": "共享构建支持注入发行记录并能在 VS Webview 内直接解析历史资源"
     }
   ]
 }

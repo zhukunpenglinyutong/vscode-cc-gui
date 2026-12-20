@@ -180,6 +180,13 @@ export function MessageQueue({
               </div>
             )}
             <span className="message-queue-number">{queuePosition}</span>
+            {item.status === 'sending' && <span className="codicon codicon-loading codicon-modifier-spin" title={t('common.loading')} />}
+            {queuedRow && item.manual && <span className="codicon codicon-debug-pause" title={t('chat.queue.sendNow')} />}
+            {window.__ccguiPageState && !!item.attachments?.length && (
+              <span className="codicon codicon-attach" title={item.attachments.map(file => file.fileName).join('\n')}>
+                {item.attachments.length}
+              </span>
+            )}
             <span className="message-queue-content" title={item.content}>
               {item.content || item.attachments?.map(attachment => attachment.fileName).join(', ')}
             </span>
@@ -233,7 +240,7 @@ export function MessageQueue({
             )}
             {/* A steering row is mid-injection: deleting it would let a late
                 rejected receipt re-insert it at the head and auto-send it. */}
-            {item.status !== 'steering' && (
+            {item.status !== 'steering' && item.status !== 'sending' && (
               <button
                 type="button"
                 className="message-queue-remove"

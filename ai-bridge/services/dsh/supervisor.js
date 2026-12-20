@@ -8,7 +8,7 @@
  * can stop it via the recorded pid.
  */
 
-import { existsSync, mkdirSync, readdirSync, readFileSync, openSync, writeFileSync, rmSync } from 'node:fs';
+import { closeSync, existsSync, mkdirSync, readdirSync, readFileSync, openSync, writeFileSync, rmSync } from 'node:fs';
 import { spawn, spawnSync } from 'node:child_process';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -311,6 +311,10 @@ function spawnDshWeb(bin, host, port, preset = '') {
       console.error(`[DEBUG][DSH] preset=${preset} failed: ${error?.message || error}`);
     }
   }
+  if (process.env.CCGUI_VSCODE_CLI === '1' && preset && !args.includes('--patch')) {
+    if (logFd !== 'ignore') closeSync(logFd);
+    throw new DshTransportError('Cannot apply this DSH preset. Check its installation before starting the host.');
+  }
   const invocation = resolveCliSpawn(bin, args, {
     detached: true,
     stdio: ['ignore', logFd === 'ignore' ? 'ignore' : logFd, logFd === 'ignore' ? 'ignore' : logFd],
@@ -403,6 +407,12 @@ export async function ensureHost(settings) {
       && remembered.origin === origin
       && isPidAlive(remembered.pid)
       && isDshHostProcess(remembered.pid, remembered.bin);
+    // A send from one VS Code page may not stop a shared host, or run a
+    // requested preset under a different host configuration.
+    if (process.env.CCGUI_VSCODE_CLI === '1'
+        && (ownedRunning ? presetNeedsReload(remembered, requestedPreset) : requestedPreset !== '')) {
+      throw new DshTransportError('Preset mismatch. Stop the DSH host explicitly after its other sessions finish.');
+    }
     if (!ownedRunning || !presetNeedsReload(remembered, requestedPreset)) {
       // A preset only takes effect on hosts this bridge spawns (it is applied
       // via --patch at boot). An adopted/external host keeps whatever

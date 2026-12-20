@@ -1,3 +1,4 @@
+import { readAttachments, savePageState } from '../../../../../vscode-webview/pageState';
 import { useCallback, useEffect, useRef } from 'react';
 import type { Attachment } from '../types.js';
 import { debugLog, debugError } from '../../../utils/debug.js';
@@ -42,6 +43,7 @@ function isValidAttachment(obj: unknown): obj is Attachment {
  * Clear stale data without allowing storage failures to interrupt input or submission.
  */
 function discardAttachmentsDraft(): void {
+  if (window.__ccguiPageState) return savePageState({ attachments: [] });
   try {
     window.sessionStorage.removeItem(ATTACHMENTS_DRAFT_KEY);
     debugLog('[AttachmentPersistence] Draft cleared');
@@ -56,6 +58,7 @@ function discardAttachmentsDraft(): void {
  * Drop the previous draft if its replacement cannot be persisted, so removed images stay removed.
  */
 function saveAttachmentsDraft(attachments: Attachment[]): void {
+  if (window.__ccguiPageState) return savePageState({ attachments });
   if (attachments.length === 0) {
     discardAttachmentsDraft();
     return;
@@ -91,6 +94,7 @@ function saveAttachmentsDraft(attachments: Attachment[]): void {
  * Validates each attachment structure to prevent crashes from corrupted data
  */
 function loadAttachmentsDraft(): Attachment[] {
+  if (window.__ccguiPageState) return readAttachments();
   try {
     const stored = window.sessionStorage.getItem(ATTACHMENTS_DRAFT_KEY);
     if (!stored) {

@@ -57,10 +57,11 @@ const ChipTip = ({ title, children }: { title: string; children: ReactElement })
 );
 
 interface CommunitySectionProps {
+  project?: { repository: string; issuesLabel: string };
   addToast: (message: string, type?: 'info' | 'success' | 'warning' | 'error') => void;
 }
 
-const CommunitySection = ({ addToast }: CommunitySectionProps) => {
+const CommunitySection = ({ addToast, project }: CommunitySectionProps) => {
   const { t } = useTranslation();
   const { openChangelogDialog } = useUIState();
 
@@ -78,15 +79,15 @@ const CommunitySection = ({ addToast }: CommunitySectionProps) => {
     openBrowser(url);
   }, []);
 
-  const linkChip = (url: string, labelKey: string, icon: ReactNode, extraClass = '') => (
-    <ChipTip title={t(labelKey)}>
+  const linkChip = (url: string, label: string, icon: ReactNode, extraClass = '') => (
+    <ChipTip title={label}>
       <a
         className={`${styles.socialChip} ${extraClass}`}
         href={url}
         target="_blank"
         rel="noreferrer noopener"
         onClick={(e) => openExternal(e, url)}
-        aria-label={t(labelKey)}
+        aria-label={label}
       >
         {icon}
       </a>
@@ -115,12 +116,13 @@ const CommunitySection = ({ addToast }: CommunitySectionProps) => {
         <h3 className={styles.socialTitle}>{t('settings.socialTitle')}</h3>
 
         <div className={styles.socialRow}>
-          {linkChip(GITHUB_URL, 'settings.socialGithub', <BrandIcon path={GITHUB_PATH} />)}
-          {linkChip(X_URL, 'settings.socialX', <BrandIcon path={X_PATH} />)}
-          {linkChip(ZHIHU_URL, 'settings.socialZhihu', <BrandIcon path={ZHIHU_PATH} />, styles.socialChipZhihu)}
+          {linkChip(project?.repository ?? GITHUB_URL, project ? 'CC GUI · VS Code' : t('settings.socialGithub'), <BrandIcon path={GITHUB_PATH} />)}
+          {project && linkChip(project.repository + '/issues', project.issuesLabel, <span className="codicon codicon-issues" />)}
+          {linkChip(X_URL, t('settings.socialX'), <BrandIcon path={X_PATH} />)}
+          {linkChip(ZHIHU_URL, t('settings.socialZhihu'), <BrandIcon path={ZHIHU_PATH} />, styles.socialChipZhihu)}
           {linkChip(
             XIAOHONGSHU_URL,
-            'settings.socialXiaohongshu',
+            t('settings.socialXiaohongshu'),
             <BrandIcon path={XIAOHONGSHU_PATH} />,
             styles.socialChipXiaohongshu,
           )}
@@ -145,11 +147,12 @@ const CommunitySection = ({ addToast }: CommunitySectionProps) => {
               <p className={styles.douyinPopoverTip}>{t('settings.douyinId')}</p>
             </div>
           </div>
-          {linkChip(YOUTUBE_URL, 'settings.socialYoutube', <BrandIcon path={YOUTUBE_PATH} />, styles.socialChipYoutube)}
+          {linkChip(YOUTUBE_URL, t('settings.socialYoutube'), <BrandIcon path={YOUTUBE_PATH} />, styles.socialChipYoutube)}
 
           <span className={styles.socialDivider} aria-hidden="true" />
 
-          {linkChip(DOCS_URL, 'settings.socialDocs', <span className="codicon codicon-book" />)}
+          {linkChip(project ? GITHUB_URL : DOCS_URL, project ? 'CC GUI · JetBrains' : t('settings.socialDocs'),
+            <span className="codicon codicon-book" />)}
           <ChipTip title={t('settings.versionHistory')}>
             <button
               type="button"

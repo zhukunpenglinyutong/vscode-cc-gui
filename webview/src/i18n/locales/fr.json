@@ -361,8 +361,8 @@
       },
       "theme": {
         "label": "Thème de l'interface",
-        "system": "Suivre l'IDE",
-        "systemDesc": "Suivre automatiquement le thème de l'IDE",
+        "system": "Suivre VS Code",
+        "systemDesc": "Suivre automatiquement le thème de VS Code",
         "light": "Clair",
         "lightDesc": "Frais et lumineux, adapté pour une utilisation diurne",
         "dark": "Sombre",
@@ -370,7 +370,7 @@
       },
       "language": {
         "label": "Langue de l'interface",
-        "followIde": "Suivre l'IDE",
+        "followIde": "Suivre VS Code",
         "simplifiedChinese": "简体中文",
         "traditionalChinese": "繁體中文",
         "english": "English",
@@ -515,21 +515,21 @@
         "label": "Son d'alerte de question",
         "enabled": "Activé",
         "disabled": "Désactivé",
-        "hint": "Lorsque activé, joue le son d'alerte configuré lorsque Claude vous pose une question. Utilise la sélection du son et les règles de focus ci-dessous."
+        "hint": "Jouer un son lorsque l’assistant demande une réponse ou une autorisation."
       },
       "systemNotificationOnlyWhenUnfocused": {
-        "label": "Afficher les notifications système uniquement lorsque l'IDE n'est pas au premier plan",
+        "label": "Afficher les notifications système uniquement lorsque VS Code n'est pas au premier plan",
         "enabled": "Activé",
         "disabled": "Désactivé",
-        "hint": "Lorsque activé, les notifications système de fin de tâche et de question s'affichent uniquement lorsque l'IDE n'est pas au premier plan."
+        "hint": "Lorsque activé, les notifications système de fin de tâche et de question s'affichent uniquement lorsque VS Code n'est pas au premier plan."
       },
       "soundNotification": {
         "label": "Son d'alerte de fin de tâche",
         "enabled": "Activé",
         "disabled": "Désactivé",
         "hint": "Lorsque activé, un son de notification est joué lorsque l'IA termine une tâche, afin que vous le sachiez même loin de l'écran.",
-        "onlyWhenUnfocused": "Jouer les sons d'alerte uniquement lorsque l'IDE n'est pas au premier plan",
-        "onlyWhenUnfocusedHint": "Lorsque activé, les sons d'alerte de fin de tâche et de question sont joués uniquement lorsque l'IDE n'est pas au premier plan.",
+        "onlyWhenUnfocused": "Jouer les sons d'alerte uniquement lorsque VS Code n'est pas au premier plan",
+        "onlyWhenUnfocusedHint": "Lorsque activé, les sons d'alerte de fin de tâche et de question sont joués uniquement lorsque VS Code n'est pas au premier plan.",
         "selectSound": "Son de notification",
         "soundDefault": "Par défaut",
         "soundChime": "Carillon",
@@ -1236,7 +1236,7 @@
     },
     "permissionsPanel": {
       "codexSandboxTitle": "Codex Sandbox Mode",
-      "codexSandboxDesc": "Control system access boundaries when Codex executes commands. Defaults to the safer workspace-write (read/write within the workspace only). Switch to danger-full-access for system-level commands such as adb or docker.",
+      "codexSandboxDesc": "Par défaut, Codex utilise danger-full-access. Il peut exécuter des commandes et lire ou modifier des fichiers hors de l’espace de travail avec les droits de votre compte. Choisissez workspace-write ou read-only pour limiter les écritures.",
       "workspaceWriteTitle": "workspace-write",
       "workspaceWriteDesc": "Read/write is limited to the workspace. System-level operations are restricted for safety.",
       "fullAccessTitle": "danger-full-access",
