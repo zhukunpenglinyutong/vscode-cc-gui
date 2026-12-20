@@ -1,7 +1,7 @@
 {
   "raw": "9ad053975a7dbe808d42431073d52c480d3cf134",
   "patched": {
-    "webview": "d549ee6bb42368c0911419ab38c27c38d07fe56f",
+    "webview": "3c5f90f609db297bd77e9fdfc72e264b15ec44b4",
     "ai-bridge": "3ac47ac22d7175458cc261b1e21b4b6765622425"
   },
   "samples": {
@@ -469,6 +469,7 @@
       "responsibility": "队列备份按 VS 页面和会话隔离，校验回执，保留需手动确认的发送状态",
       "paths": [
         "webview/src/hooks/queueRecoveryBridge.ts",
+        "webview/src/hooks/useMessageQueue.recovery.test.ts",
         "webview/src/hooks/useQueueRecovery.ts"
       ],
       "tests": "chat-071、queueRecovery、useMessageQueue.recovery、messageQueue",

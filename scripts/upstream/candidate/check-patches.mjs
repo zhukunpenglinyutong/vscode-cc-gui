@@ -13,12 +13,23 @@ const dirs = Object.keys(candidate.trees);
 for (const group of groups) {
   assert.ok(group.responsibility && group.tests && group.retireWhen && group.paths.length);
 }
-const expected = groups.flatMap(group => group.paths).sort();
-const actual = git('diff', '--name-only', '--no-renames', raw, 'HEAD', '--', ...dirs).split('\n').sort();
-assert.deepEqual(actual, expected, 'Review added or retired patches');
+const actual = git('diff', '--name-only', '--no-renames', raw, 'HEAD', '--', ...dirs).split('\n').filter(Boolean);
+const unregistered = new Set(actual);
+const registered = new Set();
+const issues = [];
+for (const file of groups.flatMap(group => group.paths)) {
+  if (registered.has(file)) issues.push('Duplicate: ' + file);
+  else if (!unregistered.delete(file)) issues.push('Retired: ' + file);
+  registered.add(file);
+}
+for (const file of unregistered) issues.push('Unregistered: ' + file);
 for (const dir of dirs) {
   assert.equal(git('rev-parse', raw + ':' + dir), candidate.trees[dir]);
-  assert.equal(git('rev-parse', 'HEAD:' + dir), patched[dir], 'Review modified patch contents in ' + dir);
+  const current = git('rev-parse', 'HEAD:' + dir);
+  if (current !== patched[dir]) issues.push(`${dir}: ${patched[dir]} -> ${current}`);
+}
+if (issues.length) {
+  throw new Error(['Review committed changes before updating scripts/upstream/candidate/patches.json:', ...issues].join('\n'));
 }
 assert.equal(git('rev-parse', 'HEAD:' + samples.path), samples.tree);
 const stage = mkdtempSync(join(tmpdir(), 'ccgui-replay-'));
