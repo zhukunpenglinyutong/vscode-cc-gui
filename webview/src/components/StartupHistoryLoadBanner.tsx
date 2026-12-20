@@ -29,16 +29,14 @@ export function StartupHistoryLoadBanner({ state, currentSessionId }: StartupHis
     const timer = window.setTimeout(() => setDismissedGeneration(generationKey), 3000);
     return () => window.clearTimeout(timer);
   }, [generationKey, state?.status]);
-  if (!state || (state.sessionId !== (currentSessionId ?? '') && !(state.status === 'missing' && !currentSessionId))
+  if (!state || (state.sessionId !== currentSessionId && !(state.status === 'missing' && !currentSessionId))
     || ((state.status === 'loaded' || state.status === 'missing') && dismissedGeneration === generationKey)) return null;
 
   const load = () => window.sendToJava?.('load_restored_history:');
   const cancel = () => window.sendToJava?.(`cancel_restored_history:${state.requestId}`);
   // Newer live work outranked the restore; nothing failed, so say so instead of raising an alert.
   const superseded = state.status === 'failed' && state.errorCode === SUPERSEDED_ERROR_CODE;
-  const messageKey = state.errorCode === 'denied' ? 'startupHistory.denied'
-    : state.status === 'failed' && state.errorCode === 'unreadable' ? 'startupHistory.unreadable'
-    : superseded ? 'startupHistory.superseded' : `startupHistory.${state.status}`;
+  const messageKey = superseded ? 'startupHistory.superseded' : `startupHistory.${state.status}`;
 
   return (
     <div

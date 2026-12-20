@@ -134,9 +134,7 @@ export function registerWindowCallbacks(
       // optimistically and let an explicit `steer:false` answer turn it off.
       // A click against an unsupported runtime is rejected and requeued, never
       // dropped, so a briefly stale button is safe.
-      // The VS Code daemon may wrap an older CLI. Only a positive probe
-      // for the current host turn can enable insertion.
-      options.applySteerCapabilities?.({ steer: !window.__ccguiPageState });
+      options.applySteerCapabilities?.({ steer: true });
       sendBridgeEvent('steerCapabilitiesRequest', '');
     };
   }
@@ -351,17 +349,9 @@ export function registerWindowCallbacks(
   // Request Initial States
   // =========================================================================
 
-  if (!window.__ccguiPageState) {
-    startActiveProviderRequest();
-    startModeRequest();
-    startThinkingEnabledRequest();
-  }
+  startActiveProviderRequest();
+  startModeRequest();
+  startThinkingEnabledRequest();
 
-  const retireCapabilities = () => options.resetSteerCapabilities?.();
-  if (window.__ccguiPageState) window.addEventListener('ccgui-turn', retireCapabilities);
-  return () => {
-    window.removeEventListener('ccgui-turn', retireCapabilities);
-    steerCallbacks?.resetSteerState();
-    disposeStreamingReplay();
-  };
+  return disposeStreamingReplay;
 }

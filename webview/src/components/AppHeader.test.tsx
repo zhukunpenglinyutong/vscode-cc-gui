@@ -104,3 +104,4 @@ describe('AppHeader regenerate-title button visibility', () => {
     expect(screen.queryByRole('button', { name: 'Regenerate title from conversation' })).toBeNull();
   });
 });
+

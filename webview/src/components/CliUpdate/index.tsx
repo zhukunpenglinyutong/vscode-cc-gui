@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { CLI_TOOL_DEFINITIONS, type CliToolDefinition } from '../../types/cliTool';
 import { openBrowserExternal } from '../../utils/bridge';
 import { copyToClipboard } from '../../utils/copyUtils';
-import { type CliUpdate, setAutoChecks, useAutoChecks, useCliUpdate, useDismissal } from './useCliUpdate';
+import { type CliUpdate, useAutoChecks, useCliUpdate, useDismissal } from './useCliUpdate';
 import { ProviderModelIcon } from '../shared/ProviderModelIcon';
 import { commands, useUpdateController } from './CliUpdateProvider';
 import { UpdateMenu } from './UpdateMenu';
@@ -174,19 +174,6 @@ export function CliUpdateNotice({ onOpenSettings }: { onOpenSettings?: () => voi
   if (!tool || !current.result?.updateAvailable) return null;
   return <UpdateRow key={tool.id} tool={tool} result={current.result}
     recheck={() => current.check(true)} onOpenSettings={onOpenSettings} />;
-}
-
-export function AutoCheckChoice({ className }: { className?: string }) {
-  const { t } = useTranslation();
-  const controller = useUpdateController();
-  const enabled = useAutoChecks();
-  return <label className={className}>
-    <span>{t('settings.cli.update.auto')}</span>
-    <input type="checkbox" checked={enabled} onChange={event => {
-      if (!event.target.checked && controller?.job?.status === 'queued') controller.clearJob();
-      setAutoChecks(event.target.checked);
-    }} />
-  </label>;
 }
 
 export function CliUpdateControl({ tool }: { tool: CliToolDefinition }) {

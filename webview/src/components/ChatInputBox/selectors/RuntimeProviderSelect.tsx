@@ -93,10 +93,7 @@ export const RuntimeProviderSelect = ({ currentProvider, embedded = false, trigg
     onClose?.();
   }, [getProviderDisplayName, onClose, onProviderSwitched, session, loading]);
 
-  // The VS host consumes the selection token on success. Its page generation
-  // remains stable until an actual conversation switch.
-  const owner = window.__ccguiPageState ? window.__ccguiBinding : session?.bindingToken;
-  useEffect(() => () => { selectionVersion.current += 1; }, [currentProvider, owner]);
+  useEffect(() => () => { selectionVersion.current += 1; }, [currentProvider, session?.bindingToken]);
 
   useEffect(() => {
     if (!isOpen) return;

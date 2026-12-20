@@ -1,5 +1,4 @@
-import { isRecord, savePageState } from '../../../vscode-webview/pageState';
-import { useCallback, useEffect, useRef, useMemo, useSyncExternalStore, type RefObject } from 'react';
+import { useCallback, useMemo, useSyncExternalStore, type RefObject } from 'react';
 import type { MessageDispatchResult, QueuedMessage } from './useMessageQueue';
 import { hasNativeSideQuestionCommand } from '../components/ChatInputBox/providers/slashCommandProvider';
 import { getSessionTransitionPending } from '../utils/sessionTransitionState';
@@ -18,8 +17,8 @@ import {
 } from '../components/ChatInputBox/types';
 import { getAvailableReasoningLevels, reasoningEffortPayload, resolveCurrentReasoningLevel } from '../components/ChatInputBox/reasoningUtils';
 import type { Attachment, ChatInputBoxHandle, OmpApprovalMode, PermissionMode, ReasoningEffort, SelectedAgent, CodexFastMode } from '../components/ChatInputBox/types';
-import { expandQuoteTokens, restoreQuotes, snapshotQuotes } from '../components/ChatInputBox/utils/quoteRegistry';
 import { isOversizedReview, messageText } from '../utils/claudeMessageText';
+import { expandQuoteTokens, restoreQuotes } from '../components/ChatInputBox/utils/quoteRegistry';
 import type { ViewMode } from './useModelProviderState';
 import { codexRequiresManualFileReview } from './modelProviderStateHelpers';
 import { parseCodexCommand } from './codexCommandDispatcher';
@@ -59,20 +58,6 @@ function createContextUsageRequestId(): string {
   return `context-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
-function sendFailure(t: TFunction, code?: string) {
-  switch (code) {
-    // The host has already reported the CLI issue or uncertain delivery.
-    case 'codex_cli_unavailable':
-    case 'codex_unconfirmed': return;
-    case 'codex_other_writer': return t('chat.codexThreadInUse');
-    case 'codex_busy': return t('chat.codexThreadBusy');
-    case 'codex_archived': return t('chat.codexThreadArchived');
-    case 'history_not_ready': return t('chat.historyNotReady');
-    default: return t('chat.bridgeUnavailable', { defaultValue: 'Bridge is not available right now' });
-  }
-}
-
-
 /**
  * Identity a steer is dispatched under (contract 2.1). The steerId is the
  * webview-generated attempt id that every layer must echo back unchanged.
@@ -86,11 +71,6 @@ export interface SteerMessageOptions {
 }
 
 export interface UseMessageSenderOptions {
-  sessionId?: string | null;
-  contextBarFile?: string;
-  streaming?: boolean;
-  onRefused?: (row: QueuedMessage) => void;
-  onQueueReceipt?: (id: string, accepted: boolean) => void;
   t: TFunction;
   addToast: (message: string, type?: 'info' | 'success' | 'warning' | 'error') => void;
   currentProvider: string;
@@ -134,7 +114,6 @@ export interface UseMessageSenderOptions {
  * Handles message building, validation, and sending to the backend.
  */
 export function useMessageSender({
-  sessionId, contextBarFile, streaming, onRefused, onQueueReceipt,
   t,
   addToast,
   currentProvider,
@@ -173,15 +152,6 @@ export function useMessageSender({
   codexTurnActive = false,
   codexCompactionPending = false,
 }: UseMessageSenderOptions) {
-  const pending = useRef<string | null>(null);
-  useEffect(() => {
-    const invalidate = () => { pending.current = null; };
-    window.addEventListener('ccgui-binding', invalidate);
-    return () => {
-      window.removeEventListener('ccgui-binding', invalidate);
-      invalidate();
-    };
-  }, []);
   // Retry a blocked message when switching to Suggest removes an auto-review conflict.
   const codexApprovalPreset = codexRequiresManualFileReview(permissionMode) ? 'request' : savedCodexPreset;
   // Queued messages stay queued while a restored Ultra choice is unconfirmed.
@@ -231,38 +201,13 @@ export function useMessageSender({
         || (currentProvider === 'codex' && !parsed.hasArguments))) {
       if (handleModeSelect) {
         handleModeSelect('plan');
-        if (currentProvider !== 'codex' || !window.__ccguiPageState) {
-          addToast(t('chat.planModeEnabled', { defaultValue: 'Plan mode enabled' }), 'info');
-        }
+        addToast(t('chat.planModeEnabled', { defaultValue: 'Plan mode enabled' }), 'info');
       }
       return true;
     }
 
     return false;
   }, [setCurrentView, handleModeSelect, currentProvider, addToast, t]);
-
-  const reviewRequest = useRef<string | null>(null);
-  useEffect(() => {
-    if (currentProvider !== 'codex' || !window.__ccguiPageState) return;
-    const reset = () => { reviewRequest.current = null; };
-    const finishReview = (event: Event) => {
-      if (!(event instanceof CustomEvent) || !reviewRequest.current) return;
-      let result: unknown = event.detail;
-      if (typeof result === 'string') {
-        try { result = JSON.parse(result); } catch { return; }
-      }
-      if (!isRecord(result) || result.requestType !== 'codex_review' || result.requestId !== reviewRequest.current) return;
-      reset();
-      if (result.outcome === 'cancelled') addToast(t('chat.requestInterrupted'), 'info');
-      else if (!result.success) addToast(t('chat.codexReviewFailed'), 'error');
-    };
-    window.addEventListener('codex-interaction-response', finishReview);
-    window.addEventListener('ccgui-binding', reset);
-    return () => {
-      window.removeEventListener('codex-interaction-response', finishReview);
-      window.removeEventListener('ccgui-binding', reset);
-    };
-  }, [currentProvider, sessionId, t, addToast]);
 
   const checkCodexControlCommand = useCallback((text: string): MessageDispatchResult | null => {
     if (currentProvider !== 'codex') return null;
@@ -280,13 +225,10 @@ export function useMessageSender({
         addToast(t('chat.codexReviewUsage', { defaultValue: 'Use /review without arguments' }), 'info');
         return 'handled';
       }
-      reviewRequest.current = window.__ccguiPageState ? crypto.randomUUID() : null;
-      if (sendBridgeEvent('codex_review', JSON.stringify(reviewRequest.current
-        ? { requestId: reviewRequest.current, threadId: sessionId } : {}))) {
-        if (!window.__ccguiPageState) addToast(t('chat.codexReviewStarted', { defaultValue: 'Codex is reviewing the workspace' }), 'info');
+      if (sendBridgeEvent('codex_review', JSON.stringify({}))) {
+        addToast(t('chat.codexReviewStarted', { defaultValue: 'Codex is reviewing the workspace' }), 'info');
         return 'started';
       } else {
-        reviewRequest.current = null;
         addToast(t('chat.bridgeUnavailable', { defaultValue: 'Bridge is not available right now' }), 'error');
         return 'refused';
       }
@@ -307,15 +249,12 @@ export function useMessageSender({
         addToast(t('chat.codexApprovalsUsage', { defaultValue: 'Use /approvals without arguments' }), 'info');
         return 'handled';
       }
-      if (window.__ccguiPageState) window.dispatchEvent(new Event('ccgui-approvals'));
-      else {
-        setSettingsInitialTab('permissions');
-        setCurrentView('settings');
-      }
+      setSettingsInitialTab('permissions');
+      setCurrentView('settings');
       return 'handled';
     }
     return null;
-  }, [currentProvider, addToast, t, setSettingsInitialTab, setCurrentView, startCodexCompaction, sessionId]);
+  }, [currentProvider, addToast, t, setSettingsInitialTab, setCurrentView, startCodexCompaction]);
 
   /**
    * Check for context usage command (/context)
@@ -509,12 +448,6 @@ export function useMessageSender({
         agent: agentInfo,
         fileTags: fileTagsInfo,
         permissionMode: effectivePermissionMode,
-        ...(window.__ccguiPageState ? {
-          provider: currentProvider, sessionId, contextBarFile, streaming,
-          model: currentProvider === 'claude'
-            ? apply1MContextSuffix(selectedModel, longContextEnabled ?? false)
-            : selectedModel,
-        } : {}),
         clientMessageId,
         ...effortPayload,
         ...(currentProvider === 'claude' ? { claudeUltracode } : {}),
@@ -531,11 +464,6 @@ export function useMessageSender({
           },
         } : {}),
       });
-      if (window.__ccguiPageState) {
-        const name = hasAttachments ? 'send_message_with_attachments' : 'send_message';
-        const request = window.__ccguiRequestResult ?? window.__ccguiRequest;
-        return request?.(name + ':' + payload) ?? false;
-      }
       // Catalog refreshes can change a route's capability without changing its id.
       // Re-sync at send time so restored or queued messages cannot use stale 1M state.
       if (currentProvider === 'claude' && selectedModel.startsWith('ccs-claude-')) {
@@ -546,7 +474,7 @@ export function useMessageSender({
       // Losing attachments changes the user's task; never retry it as text-only work.
       return false;
     }
-  }, [sessionId, contextBarFile, streaming, claudeUltracode, savedCodexPreset, codexCollaborationMode, codexFastMode, codexNativeAutoReviewAvailable,
+  }, [claudeUltracode, savedCodexPreset, codexCollaborationMode, codexFastMode, codexNativeAutoReviewAvailable,
     codexSandboxSelection, currentProvider, dshPreset, geminiSandbox, ompApprovalMode, selectedModel, reasoningEffort, longContextEnabled]);
 
   /**
@@ -557,7 +485,6 @@ export function useMessageSender({
     attachments?: Attachment[],
     fileReferences?: Record<string, string>,
     permissionModeOverride?: PermissionMode,
-    queued?: QueuedMessage,
   ): MessageDispatchResult => {
     if (getSessionTransitionPending()) return 'blocked';
     // Expand inline quote chips (tokens) into their full Markdown blockquotes.
@@ -615,8 +542,6 @@ export function useMessageSender({
       return 'blocked';
     }
 
-    if (window.__ccguiPageState && pending.current) return 'refused';
-    const clientMessageId = queued?.id ?? createContextUsageRequestId();
     // Build user message content blocks
     const userContentBlocks = buildUserContentBlocks(text, attachments);
     if (userContentBlocks.length === 0) return 'handled';
@@ -627,7 +552,7 @@ export function useMessageSender({
       content: text || '',
       timestamp: new Date().toISOString(),
       isOptimistic: true,
-      raw: { clientMessageId, message: { content: userContentBlocks } },
+      raw: { clientMessageId: createContextUsageRequestId(), message: { content: userContentBlocks } },
     };
     window.__resetActiveInterTurnId?.();
     setMessages((prev) => [...prev, userMessage]);
@@ -639,7 +564,7 @@ export function useMessageSender({
     // (or an error snapshot) arrives, late backend cleanup echoes from a just
     // interrupted turn must not reset the loading state (see streamLifecycle.ts).
     markPendingStreamStart(currentProvider === 'codex'
-      ? clientMessageId : undefined);
+      ? (userMessage.raw as { clientMessageId: string }).clientMessageId : undefined);
 
     // Scroll to bottom
     userPausedRef.current = false;
@@ -651,7 +576,7 @@ export function useMessageSender({
     });
 
     // Sync provider setting
-    const providerSynced = !!window.__ccguiPageState || sendBridgeEvent('set_provider', currentProvider);
+    const providerSynced = sendBridgeEvent('set_provider', currentProvider);
 
     // Build agent info
     const agentInfo = selectedAgent ? {
@@ -671,9 +596,9 @@ export function useMessageSender({
       agentInfo,
       fileTags.length ? fileTags : null,
       turnMode,
-      clientMessageId,
+      (userMessage.raw as { clientMessageId: string }).clientMessageId,
     );
-    const refuse = (code?: string) => {
+    if (!sent) {
       clearPendingStreamStart();
       setLoading(false);
       setLoadingStartTime(null);
@@ -681,31 +606,8 @@ export function useMessageSender({
       // The queue/draft still owns refused work; remove only this speculative
       // bubble so retrying it cannot produce a duplicate user message.
       setMessages(prev => prev.filter(message => message !== userMessage));
-      const message = sendFailure(t, code);
-      if (message) addToast(message, 'error');
-    };
-    if (!sent) {
-      refuse();
+      addToast(t('chat.bridgeUnavailable', { defaultValue: 'Bridge is not available right now' }), 'error');
       return 'refused';
-    }
-    if (typeof sent !== 'boolean') {
-      // The queue retains its own row until the host accepts. Only a direct
-      // submission needs a separate recovery copy while the composer clears.
-      const row = queued ?? { id: clientMessageId, content, quotes: snapshotQuotes(content),
-        attachments, fileTags, fileReferences, queuedAt: Date.now() };
-      pending.current = clientMessageId;
-      if (!queued) savePageState({ handoff: row });
-      const generation = window.__ccguiBinding;
-      void sent.catch(() => false).then(receipt => {
-        if (generation !== window.__ccguiBinding || pending.current !== clientMessageId) return;
-        pending.current = null;
-        const accepted = typeof receipt === 'boolean' ? receipt : receipt.success;
-        if (!accepted) refuse(typeof receipt === 'boolean' ? undefined : receipt.code);
-        if (queued) return onQueueReceipt?.(clientMessageId, accepted);
-        if (!accepted) onRefused?.(row);
-        savePageState({ handoff: null });
-      });
-      if (queued) return 'pending';
     }
     return 'started';
   }, [
@@ -721,7 +623,7 @@ export function useMessageSender({
     codexSandboxSelection,
     selectedAgent,
     buildUserContentBlocks,
-    sendMessageToBackend, onRefused, onQueueReceipt,
+    sendMessageToBackend,
     addToast,
     t,
   ]);
@@ -786,7 +688,7 @@ export function useMessageSender({
   /**
    * Handle message submission (from ChatInputBox)
    */
-  const handleSubmit = useCallback((content: string, attachments?: Attachment[], fileReferences?: Record<string, string>, queued?: QueuedMessage): MessageDispatchResult => {
+  const handleSubmit = useCallback((content: string, attachments?: Attachment[], fileReferences?: Record<string, string>): MessageDispatchResult => {
     // Native commands such as /review bypass executeMessage, so guard their
     // dispatch too while Java is deciding whether a session swap can commit.
     if (getSessionTransitionPending()) return 'blocked';
@@ -807,7 +709,7 @@ export function useMessageSender({
       const body = parsedCommand.body;
       if (body && handleModeSelect) {
         handleModeSelect('plan');
-        return executeMessage(body, attachments, fileReferences, 'plan', queued);
+        return executeMessage(body, attachments, fileReferences, 'plan');
       }
       return 'blocked';
     }
@@ -815,7 +717,7 @@ export function useMessageSender({
     if (currentProvider === 'codex' && parsedCommand?.kind === 'init') {
       const initPrompt = 'Inspect this repository and create or update AGENTS.md with concise instructions for working in it.'
         + (parsedCommand.body ? `\n\nAdditional instructions: ${parsedCommand.body}` : '');
-      return executeMessage(initPrompt, attachments, fileReferences, undefined, queued);
+      return executeMessage(initPrompt, attachments, fileReferences);
     }
 
     const controlResult = checkCodexControlCommand(text);
@@ -831,17 +733,13 @@ export function useMessageSender({
     if (checkUnimplementedCommand(text)) return 'handled';
 
     // Execute message
-    return executeMessage(content, attachments, fileReferences, undefined, queued);
+    return executeMessage(content, attachments, fileReferences);
   }, [checkNewSessionCommand, checkLocalCommand, checkContextCommand, checkSideQuestionCommand, checkCodexControlCommand, checkUnimplementedCommand, executeMessage, currentProvider, handleModeSelect]);
 
   /**
    * Interrupt the current session
    */
   const interruptSession = useCallback(() => {
-    if (window.__ccguiPageState) {
-      // A successful postMessage only means the host received the request.
-      return window.__ccguiRequest?.(currentProvider === 'codex' ? 'codex_abort_turn:' : 'interrupt_session:').catch(() => false) ?? Promise.resolve(false);
-    }
     if (!sendBridgeEvent('interrupt_session')) {
       addToast(t('chat.bridgeUnavailable', { defaultValue: 'Bridge is not available right now' }), 'error');
       return false;
@@ -855,7 +753,7 @@ export function useMessageSender({
       isStreamingRef.current = false;
     }
     return true;
-  }, [addToast, t, currentProvider, codexTurnActive, codexCompactionPending, setLoading, setLoadingStartTime, setStreamingActive, isStreamingRef]);
+  }, [addToast, t, codexTurnActive, codexCompactionPending, setLoading, setLoadingStartTime, setStreamingActive, isStreamingRef]);
 
   return {
     handleSubmit,

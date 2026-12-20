@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { sendBridgeEvent } from '../../../utils/bridge';
-import { isReviewBatch, isReviewTarget } from '../../../../../vscode-webview/reviewProtocol';
 import { encodeReviewMessage } from '../../../utils/markdownReviewMessage';
 
 export interface ReviewAnnotation {
@@ -39,13 +38,12 @@ export function useArtifactReviews() {
   const [batches, setBatches] = useState<ArtifactReviewBatch[]>([]);
   const batchesRef = useRef(batches);
   const targetRef = useRef<{ targetId: string; targetEpoch: string } | null>(null);
-  const retired = useRef(new Set<string>());
   batchesRef.current = batches;
   useEffect(() => {
     const bindTarget = (payload: string) => {
       try {
-        const target: unknown = JSON.parse(payload);
-        if (!isReviewTarget(target)) return;
+        const target = JSON.parse(payload) as { targetId: string; targetEpoch: string };
+        if (!target.targetId || !target.targetEpoch) return;
         const old = targetRef.current;
         if (old && (old.targetId !== target.targetId || old.targetEpoch !== target.targetEpoch)) {
           // The retired target can no longer receive these drafts; report them as
@@ -58,8 +56,8 @@ export function useArtifactReviews() {
     };
     const receive = (payload: string) => {
       try {
-        const batch: unknown = JSON.parse(payload);
-        if (!isReviewBatch(batch) || retired.current.has(batch.id)) return;
+        const batch = JSON.parse(payload) as ArtifactReviewBatch;
+        if (!batch.id || !batch.targetEpoch || !Array.isArray(batch.annotations)) return;
         if (batch.targetId !== targetRef.current?.targetId || batch.targetEpoch !== targetRef.current?.targetEpoch) return;
         const existing = batchesRef.current.find(item => item.id === batch.id);
         if (!existing) {
@@ -106,7 +104,6 @@ export function useArtifactReviews() {
       const updated = { ...batch, annotations };
       acknowledge(updated, annotations.length ? 'received' : 'removed');
       if (annotations.length) next.push(updated);
-      else retired.current.add(batch.id);
     }
     batchesRef.current = next;
     setBatches(next);
@@ -119,10 +116,7 @@ export function useArtifactReviews() {
       text: serializeArtifactReviews(snapshot),
       isCurrent: () => target?.targetId === targetRef.current?.targetId && target?.targetEpoch === targetRef.current?.targetEpoch,
       onSubmitted: () => {
-        for (const batch of snapshot) {
-          retired.current.add(batch.id);
-          acknowledge(batch, 'queued');
-        }
+        for (const batch of snapshot) acknowledge(batch, 'queued');
         const ids = new Set(snapshot.map(batch => batch.id));
         const next = batchesRef.current.filter(batch => !ids.has(batch.id));
         batchesRef.current = next;
@@ -138,23 +132,6 @@ export function useArtifactReviews() {
     targetRef.current = null;
     setBatches([]);
     sendBridgeEvent('artifact_review_ready');
-  }, []);
-
-  useEffect(() => {
-    const changed = () => {
-      // The retired binding has already been released by VS. Clear its input
-      // now and request the new target after bootstrap updates the revision.
-      retired.current.clear();
-      batchesRef.current = [];
-      targetRef.current = null;
-      setBatches([]);
-      const receive = window.addArtifactReview;
-      queueMicrotask(() => {
-        if (receive && window.addArtifactReview === receive) sendBridgeEvent('artifact_review_ready');
-      });
-    };
-    window.addEventListener('ccgui-binding', changed);
-    return () => window.removeEventListener('ccgui-binding', changed);
   }, []);
 
   return {

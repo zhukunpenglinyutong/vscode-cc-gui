@@ -10,7 +10,6 @@
 import type { UseWindowCallbacksOptions } from '../../useWindowCallbacks';
 import type { CodexFastMode, PermissionMode, ReasoningEffort } from '../../../components/ChatInputBox/types';
 import {
-  CODEX_MODELS,
   has1MContextSuffix,
   isValidPermissionMode,
   normalizeClaudeModelId,
@@ -20,7 +19,6 @@ import { drainPendingSettings, startInitialSettingsRequest } from '../settingsBo
 import { clampPermissionDialogTimeoutSeconds } from '../../../utils/permissionDialogTimeout';
 import { readCustomClaudeModelIds } from '../../../utils/customClaudeModels';
 import { normalizeCliPermissionMode } from '../../providers/cliProviders';
-import { DEFAULT_CODEX_EFFORT } from '../../providers/useCodexProvider';
 
 export function registerUsageModeCallbacks(options: UseWindowCallbacksOptions): void {
   const {
@@ -106,7 +104,7 @@ export function registerUsageModeCallbacks(options: UseWindowCallbacksOptions): 
       } else if (activeProvider === 'gemini') {
         // Gemini's plan/sandbox would otherwise leak into the Claude slot.
         setGeminiPermissionMode?.((prev) => (prev === nextMode ? prev : nextMode));
-      } else if (activeProvider === 'claude') {
+      } else {
         setClaudePermissionMode((prev) => (prev === nextMode ? prev : nextMode));
       }
     }
@@ -142,16 +140,6 @@ export function registerUsageModeCallbacks(options: UseWindowCallbacksOptions): 
     try {
       const state = JSON.parse(json) as Record<string, unknown>;
       const provider = state.provider;
-      if (window.__ccguiPageState && provider !== 'claude' && provider !== 'codex') {
-        if (typeof provider !== 'string' || !Object.hasOwn(window.__ccguiCliModes ?? {}, provider)) return;
-        currentProviderRef.current = provider;
-        setCurrentProvider(provider);
-        if (provider === 'gemini') setGeminiSandbox?.(state.geminiSandbox === true);
-        updateMode(typeof state.permissionMode === 'string' ? state.permissionMode : 'default', provider);
-        window.dispatchEvent(new CustomEvent('ccgui-cli-state', { detail: state }));
-        window.__CCGUI_RECOVERY_STATE_APPLIED__ = true;
-        return;
-      }
       if (provider !== 'claude' && provider !== 'codex' && provider !== 'gemini') {
         throw new Error('invalid provider');
       }
@@ -171,10 +159,7 @@ export function registerUsageModeCallbacks(options: UseWindowCallbacksOptions): 
       currentProviderRef.current = provider;
       setCurrentProvider(provider);
 
-      const codexWorkspace = provider === 'codex' && window.__ccguiPageState;
-      if (codexWorkspace && state.model === '') {
-        setSelectedCodexModel(CODEX_MODELS[0].id);
-      } else if (typeof state.model === 'string' && state.model.length > 0) {
+      if (typeof state.model === 'string' && state.model.length > 0) {
         if (provider === 'claude') {
           setSelectedClaudeModel(normalizeClaudeModelId(strip1MContextSuffix(state.model), readCustomClaudeModelIds()));
           setLongContextEnabled(has1MContextSuffix(state.model));
@@ -193,9 +178,9 @@ export function registerUsageModeCallbacks(options: UseWindowCallbacksOptions): 
       }
 
       const reasoningValues: ReasoningEffort[] = ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'];
-      const effort = reasoningValues.find(value => value === state.reasoningEffort);
-      if (effort) setReasoningEffort(effort);
-      else if (codexWorkspace && state.reasoningEffort === '') setReasoningEffort(DEFAULT_CODEX_EFFORT);
+      if (reasoningValues.includes(state.reasoningEffort as ReasoningEffort)) {
+        setReasoningEffort(state.reasoningEffort as ReasoningEffort);
+      }
       if (typeof state.claudeUltracode === 'boolean') {
         setClaudeUltracode?.(state.claudeUltracode);
       }

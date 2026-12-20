@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import ChangelogDialog from '../components/ChangelogDialog';
 import type { ToastAction, ToastMessage } from '../components/Toast';
 import type { SettingsTab } from '../components/settings/SettingsSidebar';
 import type { ProviderManageTab } from '../components/settings/ProviderTabSection';
@@ -41,8 +42,6 @@ export interface UIStateContextValue {
   // Misc dialogs that don't belong to useDialogManagement
   addModelDialogOpen: boolean;
   setAddModelDialogOpen: React.Dispatch<React.SetStateAction<boolean>>;
-  showChangelogDialog: boolean;
-  closeChangelogDialog: () => void;
   openChangelogDialog: () => void;
 
   // Active editor context (file + selection)
@@ -70,16 +69,6 @@ export function UIStateProvider({ children }: { children: ReactNode }) {
   const [currentView, setCurrentView] = useState<ViewMode>('chat');
   const [settingsInitialTab, setSettingsInitialTab] = useState<SettingsTab | undefined>(undefined);
   const [settingsProviderSubTab, setSettingsProviderSubTab] = useState<ProviderManageTab | undefined>(undefined);
-  useEffect(() => {
-    if (!window.__ccguiPageState) return;
-    const resetSettings = () => {
-      setCurrentView(previous => previous === 'settings' ? 'chat' : previous);
-      setSettingsInitialTab(undefined);
-      setSettingsProviderSubTab(undefined);
-    };
-    window.addEventListener('ccgui-binding', resetSettings);
-    return () => window.removeEventListener('ccgui-binding', resetSettings);
-  }, []);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const [addModelDialogOpen, setAddModelDialogOpen] = useState<boolean>(false);
   // Opening a chat should resume work; release notes remain available from the version tag.
@@ -168,7 +157,7 @@ export function UIStateProvider({ children }: { children: ReactNode }) {
       settingsProviderSubTab, setSettingsProviderSubTab,
       toasts, addToast, dismissToast, clearToasts,
       addModelDialogOpen, setAddModelDialogOpen,
-      showChangelogDialog, closeChangelogDialog, openChangelogDialog,
+      openChangelogDialog,
       contextInfo, setContextInfo,
       draftInput, setDraftInput,
       searchOpen, setSearchOpen,
@@ -178,13 +167,19 @@ export function UIStateProvider({ children }: { children: ReactNode }) {
       settingsProviderSubTab,
       toasts, addToast, dismissToast, clearToasts,
       addModelDialogOpen,
-      showChangelogDialog, closeChangelogDialog, openChangelogDialog,
+      openChangelogDialog,
       contextInfo, draftInput,
       searchOpen,
     ],
   );
 
-  return <UIStateContext.Provider value={value}>{draftReady ? children : null}</UIStateContext.Provider>;
+  // Only expose the stable opener. Toggling the overlay must not rerender the chat tree.
+  return (
+    <UIStateContext.Provider value={value}>
+      {draftReady ? children : null}
+      <ChangelogDialog isOpen={showChangelogDialog} onClose={closeChangelogDialog} />
+    </UIStateContext.Provider>
+  );
 }
 
 export function useUIState(): UIStateContextValue {

@@ -173,9 +173,7 @@ function ensureSessionService(stdinData, { nativeEnvironmentDependencies = {} } 
   // Controls and catalog reads carry only routing data. Preserve the launch
   // configuration captured by send until an explicit field replaces it.
   stdinData = { ...(existing?.launchData ?? {}), ...stdinData };
-  const supplier = buildSessionCodexConfig(stdinData.supplierId, {
-    baseEnv: pristineBaseEnv ?? process.env, expectedRevision: stdinData.supplierRevision,
-  });
+  const supplier = buildSessionCodexConfig(stdinData.supplierId, { baseEnv: pristineBaseEnv ?? process.env });
   if (supplier) {
     stdinData = { ...stdinData, apiKey: null, baseUrl: null, providerLabel: null, httpHeaders: null, ...supplier };
   }
@@ -189,7 +187,7 @@ function ensureSessionService(stdinData, { nativeEnvironmentDependencies = {} } 
     headers: stdinData?.httpHeaders || null,
     codexHome: stdinData?.codexHome || null,
     developerInstructions: stdinData?.developerInstructions ?? null,
-    providerRevision: stdinData?.supplierRevision ?? stdinData?.providerRevision ?? null,
+    providerRevision: stdinData?.providerRevision ?? null,
     cliSource: stdinData?.codexCliPath || (Array.isArray(stdinData?.codexCommandPrefix)
       ? JSON.stringify(stdinData.codexCommandPrefix) : null),
     projectDocFallbackFilenames: Array.isArray(stdinData?.projectDocFallbackFilenames)
@@ -389,10 +387,6 @@ function recordBaseAccessSettings(entry, source, selectedSandbox) {
   if (source.approvalsReviewer !== undefined) entry.baseAccessSettings.approvalsReviewer = source.approvalsReviewer;
 }
 
-function boundModel(input, model) {
-  return resolveSessionCodexModel(input.supplierId, model, { expectedRevision: input.supplierRevision });
-}
-
 /**
  * Translate one turn's stdin payload into native app-server settings.
  *
@@ -404,7 +398,7 @@ function boundModel(input, model) {
 export function buildTurnSettings(stdinData, { enforceManualReview = true } = {}) {
   const settings = {};
   const model = stdinData?.supplierId
-    ? boundModel(stdinData, stdinData.model) : stdinData?.model;
+    ? resolveSessionCodexModel(stdinData.supplierId, stdinData.model) : stdinData?.model;
   const permissionMode = normalizePermissionMode(stdinData?.permissionMode);
   if (permissionMode) {
     if (!stdinData?.approvalPolicy) {
@@ -472,7 +466,7 @@ export function buildTurnSettings(stdinData, { enforceManualReview = true } = {}
         && typeof stdinData.collaborationMode?.settings?.model === 'string') {
       settings.collaborationMode = { ...stdinData.collaborationMode, settings: {
         ...stdinData.collaborationMode.settings,
-        model: boundModel(stdinData, stdinData.collaborationMode.settings.model),
+        model: resolveSessionCodexModel(stdinData.supplierId, stdinData.collaborationMode.settings.model),
       } };
     }
   }
@@ -907,19 +901,6 @@ export async function codexListSkillsPersistent(stdinData) {
   return await codexReadOnlyPersistent('skills/list', stdinData);
 }
 
-// A managed endpoint can coexist with an unrelated OAuth login. Never
-// read that account's subscription as the active provider's quota.
-export async function codexGetRateLimitsPersistent(stdinData) {
-  const { service, sessionKey } = ensureSessionService(stdinData);
-  const { launchOptions } = sessionServices.get(sessionKey);
-  if (launchOptions.authMode !== 'cli_login') return { reasonCode: 'api_key_mode' };
-  const response = await service.readOnly('account/rateLimits/read');
-  if (sessionServices.get(sessionKey)?.launchOptions !== launchOptions) {
-    throw new Error('Codex account changed during quota lookup');
-  }
-  return response;
-}
-
 export async function codexGetMcpStatusPersistent(stdinData) {
   return await codexReadOnlyPersistent('mcpServerStatus/list', stdinData);
 }
@@ -996,9 +977,9 @@ export async function codexUpdateSettingsPersistent(stdinData) {
   const entry = sessionServices.get(sessionKey);
   const overrides = stdinData?.settings && typeof stdinData.settings === 'object' ? structuredClone(stdinData.settings) : {};
   if (stdinData?.supplierId) {
-    if (typeof overrides.model === 'string') overrides.model = boundModel(stdinData, overrides.model);
+    if (typeof overrides.model === 'string') overrides.model = resolveSessionCodexModel(stdinData.supplierId, overrides.model);
     if (typeof overrides.collaborationMode?.settings?.model === 'string') {
-      overrides.collaborationMode.settings.model = boundModel(stdinData, overrides.collaborationMode.settings.model);
+      overrides.collaborationMode.settings.model = resolveSessionCodexModel(stdinData.supplierId, overrides.collaborationMode.settings.model);
     }
   }
   const explicitPermissionMode = normalizePermissionMode(overrides.permissionMode ?? stdinData?.permissionMode);

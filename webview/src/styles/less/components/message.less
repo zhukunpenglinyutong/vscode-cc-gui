@@ -4,8 +4,6 @@
     min-height: 0; /* Fix flex child scroll issue */
     overflow-y: auto;
     overflow-x: hidden; /* 防止横向滚动 */
-    /* VS Code 在 html 上注入的 scrollbar-color 会让 Chromium 忽略 base.less 的细滚动条。 */
-    scrollbar-color: auto;
     overscroll-behavior-y: contain;
     overflow-anchor: none; /* 手动跟随到底时禁用锚定，避免和程序滚动抢控制权 */
     padding: 0;

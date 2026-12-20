@@ -1,4 +1,3 @@
-import { readTextDraft, savePageState } from '../../../vscode-webview/pageState';
 import { expandQuoteTokens } from '../components/ChatInputBox/utils/quoteRegistry';
 
 /**
@@ -63,14 +62,12 @@ async function readCacheSnapshot(key: string, now: number): Promise<DraftSnapsho
 
 /** The reload copy alone, for when Cache Storage does not answer in time. */
 export function readSessionDraft(): string {
-  if (window.__ccguiPageState) return readTextDraft();
   const key = draftCacheKey();
   return key ? readSessionSnapshot(key, Date.now())?.text ?? '' : '';
 }
 
 /** Resolves the newest unexpired draft for the current window; never rejects. */
 export async function readDraft(): Promise<string> {
-  if (window.__ccguiPageState) return readTextDraft();
   const key = draftCacheKey();
   if (!key) return '';
   const now = Date.now();
@@ -98,14 +95,12 @@ function snapshotOf(text: string): DraftSnapshot {
  * tombstone so an older Cache Storage entry cannot reappear after a fast reload.
  */
 export function mirrorDraft(text: string): void {
-  if (window.__ccguiPageState) return savePageState({ draft: expandQuoteTokens(text) });
   const key = draftCacheKey();
   if (key) storeSessionSnapshot(key, snapshotOf(text));
 }
 
 /** Mirrors the draft synchronously and queues the Cache Storage copy used after recreation. */
 export function writeDraft(text: string): Promise<void> {
-  if (window.__ccguiPageState) { mirrorDraft(text); return Promise.resolve(); }
   const key = draftCacheKey();
   if (!key) return draftWrites;
   const snapshot = snapshotOf(text);
@@ -170,7 +165,6 @@ async function readEntry(cache: Cache, request: Request, now: number): Promise<D
  * in that scope, then keeps only the newest entries.
  */
 export function pruneDrafts(windows?: OpenDraftWindows): Promise<void> {
-  if (window.__ccguiPageState) return Promise.resolve();
   const isClosedWindow = closedWindowMatcher(windows);
   draftWrites = draftWrites.then(async () => {
     const cache = await caches.open(DRAFT_CACHE_NAME);

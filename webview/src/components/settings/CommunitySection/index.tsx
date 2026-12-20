@@ -1,9 +1,8 @@
-import { useCallback, useState } from 'react';
+import { useCallback } from 'react';
 import type { MouseEvent, ReactElement, ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import Tooltip from 'antd/es/tooltip';
-import ChangelogDialog from '../../ChangelogDialog';
-import { CHANGELOG_DATA } from '../../../version/changelog';
+import { useUIState } from '../../../contexts/UIStateContext';
 import { openBrowser } from '../../../utils/bridge';
 import { copyToClipboard } from '../../../utils/copyUtils';
 import wxqImage from '../../../assets/images/wxq.png';
@@ -58,13 +57,12 @@ const ChipTip = ({ title, children }: { title: string; children: ReactElement })
 );
 
 interface CommunitySectionProps {
-  project?: { repository: string; issuesLabel: string };
   addToast: (message: string, type?: 'info' | 'success' | 'warning' | 'error') => void;
 }
 
-const CommunitySection = ({ addToast, project }: CommunitySectionProps) => {
+const CommunitySection = ({ addToast }: CommunitySectionProps) => {
   const { t } = useTranslation();
-  const [showChangelog, setShowChangelog] = useState(false);
+  const { openChangelogDialog } = useUIState();
 
   const handleCopyDouyinId = useCallback(async () => {
     const copied = await copyToClipboard(DOUYIN_ID);
@@ -80,15 +78,15 @@ const CommunitySection = ({ addToast, project }: CommunitySectionProps) => {
     openBrowser(url);
   }, []);
 
-  const linkChip = (url: string, label: string, icon: ReactNode, extraClass = '') => (
-    <ChipTip title={label}>
+  const linkChip = (url: string, labelKey: string, icon: ReactNode, extraClass = '') => (
+    <ChipTip title={t(labelKey)}>
       <a
         className={`${styles.socialChip} ${extraClass}`}
         href={url}
         target="_blank"
         rel="noreferrer noopener"
         onClick={(e) => openExternal(e, url)}
-        aria-label={label}
+        aria-label={t(labelKey)}
       >
         {icon}
       </a>
@@ -117,13 +115,12 @@ const CommunitySection = ({ addToast, project }: CommunitySectionProps) => {
         <h3 className={styles.socialTitle}>{t('settings.socialTitle')}</h3>
 
         <div className={styles.socialRow}>
-          {linkChip(project?.repository ?? GITHUB_URL, project ? 'CC GUI · VS Code' : t('settings.socialGithub'), <BrandIcon path={GITHUB_PATH} />)}
-          {project && linkChip(project.repository + '/issues', project.issuesLabel, <span className="codicon codicon-issues" />)}
-          {linkChip(X_URL, t('settings.socialX'), <BrandIcon path={X_PATH} />)}
-          {linkChip(ZHIHU_URL, t('settings.socialZhihu'), <BrandIcon path={ZHIHU_PATH} />, styles.socialChipZhihu)}
+          {linkChip(GITHUB_URL, 'settings.socialGithub', <BrandIcon path={GITHUB_PATH} />)}
+          {linkChip(X_URL, 'settings.socialX', <BrandIcon path={X_PATH} />)}
+          {linkChip(ZHIHU_URL, 'settings.socialZhihu', <BrandIcon path={ZHIHU_PATH} />, styles.socialChipZhihu)}
           {linkChip(
             XIAOHONGSHU_URL,
-            t('settings.socialXiaohongshu'),
+            'settings.socialXiaohongshu',
             <BrandIcon path={XIAOHONGSHU_PATH} />,
             styles.socialChipXiaohongshu,
           )}
@@ -148,17 +145,16 @@ const CommunitySection = ({ addToast, project }: CommunitySectionProps) => {
               <p className={styles.douyinPopoverTip}>{t('settings.douyinId')}</p>
             </div>
           </div>
-          {linkChip(YOUTUBE_URL, t('settings.socialYoutube'), <BrandIcon path={YOUTUBE_PATH} />, styles.socialChipYoutube)}
+          {linkChip(YOUTUBE_URL, 'settings.socialYoutube', <BrandIcon path={YOUTUBE_PATH} />, styles.socialChipYoutube)}
 
           <span className={styles.socialDivider} aria-hidden="true" />
 
-          {linkChip(project ? GITHUB_URL : DOCS_URL, project ? 'CC GUI · JetBrains' : t('settings.socialDocs'),
-            <span className="codicon codicon-book" />)}
+          {linkChip(DOCS_URL, 'settings.socialDocs', <span className="codicon codicon-book" />)}
           <ChipTip title={t('settings.versionHistory')}>
             <button
               type="button"
               className={styles.socialChip}
-              onClick={() => setShowChangelog(true)}
+              onClick={openChangelogDialog}
               aria-label={t('settings.versionHistory')}
             >
               <span className="codicon codicon-history" />
@@ -170,12 +166,6 @@ const CommunitySection = ({ addToast, project }: CommunitySectionProps) => {
       <div className={styles.courseSection}>
         <CourseBanner source="community" />
       </div>
-
-      <ChangelogDialog
-        isOpen={showChangelog}
-        onClose={() => setShowChangelog(false)}
-        entries={CHANGELOG_DATA}
-      />
     </div>
   );
 };

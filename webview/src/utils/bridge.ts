@@ -1,4 +1,3 @@
-import { confirmChange } from '../../../vscode-webview/chatPreferences';
 import { isJavaFqcnCandidate, normalizeFileNavigationTarget, parseFileLinkTarget } from './linkify';
 
 /** Canonical GitHub repository URL, used by star/promo banners across the UI. */
@@ -228,8 +227,7 @@ export const openBrowser = (url?: string) => {
   if (!SAFE_BROWSER_PROTOCOLS.test(url)) {
     return;
   }
-  if (window.__ccguiPageState) void confirmChange('open_browser:' + url, 'link');
-  else sendBridgeEvent('open_browser', url);
+  sendBridgeEvent('open_browser', url);
 };
 
 /**
@@ -243,8 +241,7 @@ export const openBrowserExternal = (url?: string) => {
   if (!SAFE_BROWSER_PROTOCOLS.test(url)) {
     return;
   }
-  if (window.__ccguiPageState) void confirmChange('open_browser_external:' + url, 'link');
-  else sendBridgeEvent('open_browser_external', url);
+  sendBridgeEvent('open_browser_external', url);
 };
 
 export const sendToJava = (message: string, payload: any = {}) => {

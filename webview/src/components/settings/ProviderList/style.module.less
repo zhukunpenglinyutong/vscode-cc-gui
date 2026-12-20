@@ -512,17 +512,6 @@
     box-shadow: 0 0 0 1px rgba(0, 120, 212, 0.1);
   }
 
-  button[disabled] {
-    cursor: not-allowed;
-    opacity: .55;
-    transform: none;
-  }
-
-  &:has(button[disabled]) .website {
-    white-space: normal;
-    overflow-wrap: anywhere;
-  }
-
   .drag-sort-card();
 }
 
@@ -591,7 +580,7 @@
     transform: translateY(-1px);
     box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
   }
-
+  
   &:active {
     transform: translateY(0);
   }
@@ -749,42 +738,4 @@
     font-size: 32px;
     color: var(--button-primary-background, #0078d4);
   }
-}
-
-@container provider-cards (max-width: 314px) {
-  .card {
-    padding: 9px;
-  }
-
-  .cardActions {
-    gap: 8px;
-  }
-
-  .dragHandle {
-    padding-inline: 3px;
-    margin-right: 4px;
-  }
-
-  .useButton, .revokeButton {
-    padding-inline: 8px;
-  }
-}
-
-.stack-actions() {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  row-gap: 8px;
-
-  .cardActions {
-    grid-column: 1 / -1;
-    justify-self: end;
-  }
-}
-
-@container provider-cards (max-width: 420px) {
-  .card:has(button[disabled]) { .stack-actions(); }
-}
-
-@container provider-cards (max-width: 260px) {
-  .card { .stack-actions(); }
 }

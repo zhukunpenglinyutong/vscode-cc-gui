@@ -1,4 +1,3 @@
-import { isRecord } from '../../../vscode-webview/pageState';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { bindSideQuestionSession } from '../utils/sideQuestionStore';
 import { getTranscriptIdentity, subscribeTranscript } from '../utils/sessionTransitionState';
@@ -19,8 +18,6 @@ interface SupplierSnapshot {
   requestId: string;
   sessionId?: string | null;
   bindingToken?: string;
-  previousBindingToken?: string;
-  runtimeSessionEpoch?: string;
   supplierId?: string;
   activeSupplierId?: string;
   busy?: boolean;
@@ -29,25 +26,6 @@ interface SupplierSnapshot {
   modelCatalog?: SessionClaudeModelCatalog;
   thinkingEnabled?: boolean;
   error?: string;
-}
-
-function supplierReply(value: unknown): value is SupplierSnapshot {
-  if (!isRecord(value) || typeof value.provider !== 'string' || typeof value.requestId !== 'string') return false;
-  if (value.error) return typeof value.error === 'string';
-  const catalog = value.modelCatalog;
-  if (catalog !== undefined && (!isRecord(catalog) || !Array.isArray(catalog.models)
-    || typeof catalog.replaceBuiltInOptions !== 'boolean' || (catalog.defaultModel !== null && typeof catalog.defaultModel !== 'string')
-    || !catalog.models.every((model: unknown) => isRecord(model) && typeof model.id === 'string'
-      && typeof model.label === 'string' && typeof model.supports1MContext === 'boolean'))) return false;
-  return (value.runtimeSessionEpoch === undefined || typeof value.runtimeSessionEpoch === 'string')
-    && typeof value.bindingToken === 'string' && !!value.bindingToken
-    && (value.sessionId == null || typeof value.sessionId === 'string')
-    && (value.busy === undefined || typeof value.busy === 'boolean')
-    && (value.thinkingEnabled === undefined || typeof value.thinkingEnabled === 'boolean')
-    && (value.supplierId === undefined || typeof value.supplierId === 'string')
-    && (value.activeSupplierId === undefined || typeof value.activeSupplierId === 'string')
-    && Array.isArray(value.suppliers) && value.suppliers.every((entry: unknown) => isRecord(entry)
-      && typeof entry.id === 'string' && typeof entry.name === 'string' && typeof entry.available === 'boolean');
 }
 
 declare global {
@@ -162,9 +140,10 @@ export function useSessionSuppliers(provider: string, busy: boolean): SessionSup
     setPending(false);
     setError(false);
     const receive = (payload: string) => {
-      let reply: unknown;
-      try { reply = JSON.parse(payload); } catch { return; }
-      if (transcript !== getTranscriptIdentity() || !pendingRef.current || !supplierReply(reply) || reply.provider !== provider || reply.requestId !== requestRef.current) return;
+      if (!pendingRef.current) return;
+      let reply: SupplierSnapshot;
+      try { reply = JSON.parse(payload) as SupplierSnapshot; } catch { return; }
+      if (transcript !== getTranscriptIdentity() || reply.provider !== provider || reply.requestId !== requestRef.current) return;
       setError(Boolean(reply.error));
       if (reply.error) {
         finishRequest(false);
@@ -172,7 +151,7 @@ export function useSessionSuppliers(provider: string, busy: boolean): SessionSup
       }
       // Validate ownership before publishing any catalog or unblocking queued work.
       if (provider === 'claude' && ((reply.sessionId ?? null) !== currentSessionId
-        || !reply.bindingToken || (selectionBinding.current && selectionBinding.current !== (reply.previousBindingToken ?? reply.bindingToken)))) {
+        || !reply.bindingToken || (selectionBinding.current && selectionBinding.current !== reply.bindingToken))) {
         finishRequest(false);
         setError(true);
         return;
@@ -187,8 +166,8 @@ export function useSessionSuppliers(provider: string, busy: boolean): SessionSup
         if (reply.bindingToken && (reply.sessionId ?? null) === currentSessionId) {
           bindSideQuestionSession({
             sessionId: reply.sessionId ?? null,
-            runtimeSessionEpoch: reply.runtimeSessionEpoch ?? reply.bindingToken,
-            supplierId: reply.activeSupplierId || null,
+            runtimeSessionEpoch: reply.bindingToken,
+            supplierId: reply.activeSupplierId ?? null,
           });
         }
         setSessionClaudeModelMapping(parseClaudeModelMappingEnv(reply.modelMappingEnv));
@@ -220,14 +199,12 @@ export function useSessionSuppliers(provider: string, busy: boolean): SessionSup
       setSessionClaudeModelCatalog(null);
       request();
     };
-    window.addEventListener('ccgui-binding', resetBinding);
     window.addEventListener('focus', refresh);
     window.addEventListener('session-suppliers-refresh', refresh);
     window.addEventListener('session-supplier-binding-changed', resetBinding);
     return () => {
       window.clearTimeout(timer);
       window.clearTimeout(responseTimer.current);
-      window.removeEventListener('ccgui-binding', resetBinding);
       window.removeEventListener('focus', refresh);
       window.removeEventListener('session-suppliers-refresh', refresh);
       window.removeEventListener('session-supplier-binding-changed', resetBinding);

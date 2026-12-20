@@ -1,10 +1,4 @@
 {
-  "chatPreferences": {
-    "restartConfirm": "重新啟動會中斷目前對話正在執行的工作。下次請求時會自動啟動新處理程序。要繼續嗎？",
-    "sessionProcesses": "目前對話 · {{total}} 個處理程序",
-    "showThinking": "顯示思考",
-    "thinkingHint": "僅控制思考摘要的顯示。推理強度在模型選單中設定。"
-  },
   "startupHistory": {
     "unloaded": "此還原工作階段的歷史訊息尚未載入。",
     "loading": "正在載入工作階段歷史…",
@@ -222,9 +216,6 @@
     "collapse": "收起",
     "expand": "展開",
     "bridgeUnavailable": "橋接目前無法使用",
-    "workspaceMissing": "請先透過「檔案 → 開啟資料夾」開啟一個資料夾，再重試。",
-    "workspaceUntrusted": "目前的工作區未受信任。請在 VS Code 的「管理工作區信任」中檢查信任設定，再重試。",
-    "workingDirectoryUnavailable": "對話工作目錄無法使用。請確認該目錄存在且位於目前的工作區內，再重試。",
     "backToTop": "回到頂部",
     "backToBottom": "回到底部",
     "refresh": "重新整理",
@@ -362,8 +353,8 @@
       },
       "theme": {
         "label": "介面主題",
-        "system": "跟隨 VS Code",
-        "systemDesc": "自動跟隨 VS Code 主題",
+        "system": "跟隨 IDE",
+        "systemDesc": "自動跟隨 IDE 主題",
         "light": "亮色",
         "lightDesc": "清爽明亮，適合白天使用",
         "dark": "暗色",
@@ -371,7 +362,7 @@
       },
       "language": {
         "label": "介面語言",
-        "followIde": "跟隨 VS Code",
+        "followIde": "跟隨 IDE",
         "simplifiedChinese": "简体中文",
         "traditionalChinese": "繁體中文",
         "english": "English",
@@ -534,21 +525,21 @@
         "label": "提問提示音",
         "enabled": "已開啟",
         "disabled": "已關閉",
-        "hint": "當助理需要你回答問題或確認操作時播放提示音。"
+        "hint": "開啟後，當 Claude 向你提問時播放已設定的提示音。會使用下方的音效選擇與焦點規則。"
       },
       "systemNotificationOnlyWhenUnfocused": {
-        "label": "僅在 VS Code 未聚焦時顯示系統通知",
+        "label": "僅在 IDE 未聚焦時顯示系統通知",
         "enabled": "已開啟",
         "disabled": "已關閉",
-        "hint": "開啟後，僅在 VS Code 視窗未聚焦時顯示任務完成與提問系統通知。"
+        "hint": "開啟後，僅在 IDE 視窗未聚焦時顯示任務完成與提問系統通知。"
       },
       "soundNotification": {
         "label": "任務完成提示音",
         "enabled": "已開啟",
         "disabled": "已關閉",
         "hint": "開啟後，AI 完成任務時會播放提示音，方便你離開螢幕時也能知道任務已完成。",
-        "onlyWhenUnfocused": "僅在 VS Code 未聚焦時播放提示音",
-        "onlyWhenUnfocusedHint": "開啟後，僅在 VS Code 視窗未聚焦時播放任務完成與提問提示音。",
+        "onlyWhenUnfocused": "僅在 IDE 未聚焦時播放提示音",
+        "onlyWhenUnfocusedHint": "開啟後，僅在 IDE 視窗未聚焦時播放任務完成與提問提示音。",
         "selectSound": "提示音",
         "soundDefault": "預設",
         "soundChime": "清脆鈴聲",
@@ -771,7 +762,7 @@
       "collapse": "Collapse Sidebar"
     },
     "community": "官方交流群",
-    "communityDesc": "用微信掃描下方公眾號二維碼，取得官方交流群的入群碼。",
+    "communityDesc": "掃描下方二維碼加入官方微信交流群，獲取最新資訊和技術支援",
     "courseBanner": {
       "title": "跟 CC GUI 的作者學 AI 程式設計",
       "subtitle": "能用AI · AI 程式設計系統化課程",
@@ -783,8 +774,8 @@
       "confirmHint": "課程入口仍保留在「官方交流群」頁，之後想看隨時可以去那裡找到。",
       "confirmOk": "隱藏"
     },
-    "communityQrTip": "使用微信掃一掃",
-    "communityQrAlt": "官方交流群入口，微信公眾號二維碼",
+    "communityQrTip": "使用微信掃一掃加入交流群",
+    "communityQrAlt": "官方微信交流群二維碼",
     "socialDocs": "官方文檔",
     "socialTitle": "關注我們",
     "socialGithub": "GitHub 開源倉庫，歡迎 Star",
@@ -1282,7 +1273,7 @@
       "effective": "實際值：{{mode}}",
       "conflict": "原生策略拒絕了所請求的存取範圍。",
       "codexSandboxTitle": "Codex Sandbox Mode",
-      "codexSandboxDesc": "Codex 預設使用 danger-full-access，可在目前使用者的權限範圍內執行命令、讀寫工作區外的檔案。若要限制寫入範圍，請選擇 workspace-write 或唯讀。",
+      "codexSandboxDesc": "Control system access boundaries when Codex executes commands. Defaults to the safer workspace-write (read/write within the workspace only). Switch to danger-full-access for system-level commands such as adb or docker.",
       "workspaceWriteTitle": "workspace-write",
       "workspaceWriteDesc": "Read/write is limited to the workspace. System-level operations are restricted for safety.",
       "fullAccessTitle": "danger-full-access",
