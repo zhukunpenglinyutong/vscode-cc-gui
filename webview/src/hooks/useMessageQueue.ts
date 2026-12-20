@@ -210,7 +210,7 @@ export function useMessageQueue({
   const [busy, setBusy] = useState(false);
   const restoringRef = useRef(false);
   const dispatchingRef = useRef(false);
-  const unresolvedRestoreRef = useRef<{ owner: string; requestedIds: Set<string> } | null>(null);
+  const unresolvedRestoreRef = useRef<{ owner: string; generation: number; requestedIds: Set<string> } | null>(null);
   const [queue, setQueue] = useState<QueuedMessage[]>(recoverQueue);
   const paused = restoredIdsRef.current.size > 0;
   const latest = useRef({ isLoading, onExecute, paused, backend, retryKey });
@@ -387,7 +387,7 @@ export function useMessageQueue({
         if (!requestedIds.size) return;
         selection = [...requestedIds];
       }
-      unresolvedRestoreRef.current = { owner: current.owner, requestedIds };
+      unresolvedRestoreRef.current = { owner: current.owner, generation: current.generation, requestedIds };
     }
     restoringRef.current = true;
     setBusy(true);
@@ -422,7 +422,10 @@ export function useMessageQueue({
 
   useEffect(() => {
     if (!backend.generation || !backend.ready) return;
-    if (unresolvedRestoreRef.current && unresolvedRestoreRef.current.owner === backend.owner) {
+    const pending = unresolvedRestoreRef.current;
+    // A click can start a restore before this binding effect runs. Only reconcile an earlier binding.
+    if (pending?.generation === backend.generation) return;
+    if (pending && pending.owner === backend.owner) {
       void recover('list');
       return;
     }
