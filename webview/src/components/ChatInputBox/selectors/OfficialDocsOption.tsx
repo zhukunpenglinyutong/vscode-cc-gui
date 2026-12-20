@@ -13,6 +13,10 @@ const DOCS_URLS: Record<string, string> = {
 const DEFAULT_DOCS_URL = 'https://docs.mossx.ai/en/jetbrains/index';
 
 const resolveDocsUrl = (language: string): string => {
+  if (window.__ccguiPageState) {
+    const repo = 'https://github.com/zhukunpenglinyutong/vscode-cc-gui';
+    return language.startsWith('zh') ? repo + '/blob/HEAD/README.zh-CN.md' : repo + '#readme';
+  }
   if (language.startsWith('zh-TW') || language.startsWith('zh-Hant')) {
     return DOCS_URLS['zh-TW'];
   }

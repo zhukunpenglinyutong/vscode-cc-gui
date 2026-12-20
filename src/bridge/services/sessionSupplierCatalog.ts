@@ -130,7 +130,7 @@ export function claudeDisplay(catalog: ReturnType<typeof supplierCatalog>, id: s
   if (!isRecord(settings)) return {};
   const env = isRecord(settings.env) ? settings.env : {};
   const modelMappingEnv = Object.fromEntries(Object.entries(env).filter(([key, value]) =>
-    /^ANTHROPIC_(MODEL|DEFAULT_(FABLE|HAIKU|SONNET|OPUS)_MODEL(_NAME)?)$/.test(key) && typeof value === 'string'));
+    (key === 'CLAUDE_CODE_MODEL_CAPABILITIES' || /^ANTHROPIC_(MODEL|DEFAULT_(FABLE|HAIKU|SONNET|OPUS)_MODEL(_NAME)?)$/.test(key)) && typeof value === 'string'));
   return { modelMappingEnv, modelCatalog:modelCatalog(settings,env),
     thinkingEnabled: settings.alwaysThinkingEnabled !== false };
 }

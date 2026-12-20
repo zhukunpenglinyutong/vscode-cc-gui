@@ -91,6 +91,9 @@ import {
 } from './nodeRequirements';
 import { dedupeTextChunks } from './bridge/services/textChunkDedupe';
 
+import { QueueRecoveryHandler } from './bridge/handlers/QueueRecoveryHandler';
+import { SideQuestionHandler } from './bridge/handlers/SideQuestionHandler';
+
 type CreateTabCallback = (source: vscode.Webview) => void;
 
 const CCG_USER_INPUT_BY_SESSION_KEY = 'ccg.userInputBySession';
@@ -107,12 +110,15 @@ export class BridgeServer {
       if (packet.type === 'daemon' && packet.event === 'ready') owner.page.runtimeReady();
       else if (this._preview && owner.provider === 'codex') this._codex.packet(owner, packet);
       else if (this._preview && isCliOnlyProvider(owner.provider)) this._cli.packet(owner, packet);
+      else if (this._sideQuestions?.packet(owner, packet)) return;
       else if (this._preview && this._claudeStream.packet(owner, packet)) return;
       else if (packet.type === 'daemon' ? owner.titleRequest === packet.id
         : this._sessions.request(packet.id)?.binding === owner) this._handleDaemonLine(packet);
     },
     owner => this._daemonExited(owner),
   );
+  private _queues?: QueueRecoveryHandler;
+  private _sideQuestions?: SideQuestionHandler;
   private _cliRuntime?: CliRuntime;
   private get _cli() {
     return this._cliRuntime ??= new CliRuntime(this._daemons, this.context.extensionPath,
@@ -173,7 +179,9 @@ export class BridgeServer {
       control: (binding, packet) => this._daemons.control(binding, packet),
       idle: binding => this._daemons.idle(binding),
       write: (binding, packet) => this._daemons.write(binding, packet, false),
-      measure: (id, value) => this._recordMeasurement(id, value, true),
+      measure: (id, value, notify) => this._recordMeasurement(id, value, notify),
+      context: (binding, used, maxTokens) => this._usageStatistics.postUsageUpdate(binding.page.view, used,
+        { maxTokens, provider:binding.provider, model:binding.model }),
       observe: (binding, requestId, message) => this._fileUndo.observe({
         webview: binding.page.view, provider: binding.provider, sessionId: binding.sessionId, requestId,
       }, message),
@@ -670,6 +678,8 @@ export class BridgeServer {
     this._cliRuntime?.release(binding);
     this._native?.dispose(binding);
     this._stream?.release(binding);
+    this._queues?.release(binding);
+    this._sideQuestions?.release(binding);
     this._daemons.release(binding);
     for (const id of this._sessions.ids(binding)) this._finishRequest(id);
     this._permissionIpc.releaseWebview(binding.webview);
@@ -722,6 +732,7 @@ export class BridgeServer {
       const previous = binding.page.view;
       this._sessions.open(binding, message.epoch);
       if (previous !== binding.page.view) {
+        this._sideQuestions?.release(binding);
         this._localUsage?.release(previous);
         this._settingsHandlers?.forEach(handler => handler.release(previous));
       }
@@ -752,6 +763,16 @@ export class BridgeServer {
         for (const handler of this._settingsHandlers) {
           const action = handler.handle(incoming, binding);
           if (action !== undefined) return incoming.reply?.(await action);
+        }
+        if (incoming.event === 'queue_recovery') {
+          const handler = this._queues ??= new QueueRecoveryHandler(this.context);
+          const ok = handler.handle(incoming, binding);
+          return incoming.reply?.(ok);
+        }
+        if (incoming.event === 'ask_side_question' || incoming.event === 'cancel_side_question') {
+          const handler = this._sideQuestions ??= new SideQuestionHandler(this._daemons, this._sessions);
+          const ok = handler.handle(incoming, binding, this._settingsStore.getClaudeCliPath(), this._settingsStore.getStreamingEnabled());
+          return incoming.reply?.(ok);
         }
         if (incoming.event === 'chat_process') {
           const ok = await NodeProcessHandler.session(incoming, binding, this._daemons);
@@ -1192,6 +1213,7 @@ export class BridgeServer {
     }
     if (this._preview && binding.provider === 'codex') return this._native?.dispose(binding);
     this._cliRuntime?.release(binding);
+    this._sideQuestions?.release(binding, true);
     this._stream?.disconnect(binding);
     for (const id of this._sessions.ids(binding)) {
       this._handleDaemonLine({ id, done: true, success: false, error: 'AI bridge stopped. Check Node.js and retry.' });

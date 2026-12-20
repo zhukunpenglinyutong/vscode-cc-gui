@@ -69,8 +69,8 @@ function fingerprint(block: Data) {
   if (block.type === 'thinking') return 'thinking:' + block.thinking;
 }
 
-/** One live assistant accumulates blocks. Tool results, compact rows and steers
- * are separate transcript entries and never reset the assistant delta cursor. */
+/** One live assistant accumulates blocks. Tool results and steers keep the live cursor.
+ * A compaction closes the segment and starts fresh delta buffers. */
 export class ClaudeStreamTranscript {
   private readonly rows: Data[] = [];
   private readonly interTurnUuids = new Set<string>();
@@ -78,6 +78,9 @@ export class ClaudeStreamTranscript {
   private readonly tools = new Map<string, Data>();
   private readonly results = new Map<string, Data>();
   private assistant?: Row;
+  private closed?: Row;
+  private occupancy?: Data;
+  private readonly segmentIds = new Map<string,Row>();
   private blocks: Data[] = [];
   private boundary = false;
   private snapshotEcho = new Map<Kind, string>();
@@ -103,6 +106,13 @@ export class ClaudeStreamTranscript {
   begin(prompt: Row) {
     this.rows.push(prompt);
     this.nextFollowUp();
+    this.segmentIds.clear();
+    this.closed = undefined;
+    this.occupancy = undefined;
+    this.resetSegment();
+  }
+
+  private resetSegment() {
     this.blocks = [];
     this.assistant = undefined;
     this.boundary = false;
@@ -116,9 +126,15 @@ export class ClaudeStreamTranscript {
     this.snapshotEcho.clear();
   }
 
+  context(used: number, size?: number) {
+    this.occupancy = { input_tokens:used, ...(size && { model_context_window:size }) };
+    if (this.assistant) this.assistant.raw.usage = this.occupancy;
+  }
+
   private ensureAssistant() {
     if (!this.assistant) {
       this.assistant = rowOf({ type: 'assistant', message: { content: this.blocks } }, '');
+      if (this.occupancy) this.assistant.raw.usage = this.occupancy;
       this.rows.push(this.assistant);
     }
     return this.assistant;
@@ -183,7 +199,13 @@ export class ClaudeStreamTranscript {
   assistantMessage(raw: Data) {
     const blocks = blocksOf(raw);
     if (!blocks.length) return false;
+    // A delayed replay belongs to the segment in which its SDK record arrived.
+    if (typeof raw.uuid === 'string') {
+      const previous = this.segmentIds.get(raw.uuid);
+      if (previous && previous !== this.assistant) return false;
+    }
     const assistant = this.ensureAssistant();
+    if (typeof raw.uuid === 'string') this.segmentIds.set(raw.uuid, assistant);
     const echoed = new Map<Kind, string>();
     const { index, anchored } = this.snapshotStart(blocks);
     for (const [offset, block] of blocks.entries()) {
@@ -214,8 +236,14 @@ export class ClaudeStreamTranscript {
   compact(row: Row) {
     const { raw } = row;
     if (raw.uuid && this.rows.some(row => isRecord(row.raw) && row.raw.uuid === raw.uuid)) return false;
+    const previous = this.rows.at(-1);
+    const paired = raw.isCompactSummary === true && isRecord(previous?.raw) && previous.raw.subtype === 'compact_boundary';
+    if (!paired) {
+      if (this.assistant) this.closed = this.assistant;
+      this.resetSegment();
+    }
     this.rows.push(row);
-    return true;
+    return paired ? 'summary' : 'cut';
   }
 
   userMessage(raw: Data) {
@@ -255,7 +283,7 @@ export class ClaudeStreamTranscript {
     if (index >= 0) this.rows.splice(index, 1);
   }
 
-  get text() { return this.assistant?.content ?? ''; }
+  get text() { return (this.assistant ?? this.closed)?.content ?? ''; }
 
   baseline() {
     let content = '', thinking = '';
@@ -274,10 +302,11 @@ export class ClaudeStreamTranscript {
   // MessageDurationFooter reads whole-turn usage exclusively from raw. The
   // preceding [USAGE] packets describe individual API calls and cannot fill it.
   result(duration: unknown, usage?: TurnMeasurement) {
-    if (!this.assistant) return;
-    if (typeof duration === 'number' && Number.isFinite(duration) && duration >= 0) this.assistant.durationMs = duration;
-    if (usage?.costOverride !== undefined) this.assistant.raw.turnCostUsd = usage.costOverride;
-    if (usage) this.assistant.raw.turnUsage = {
+    const owner = this.assistant ?? this.closed;
+    if (!owner) return;
+    if (typeof duration === 'number' && Number.isFinite(duration) && duration >= 0) owner.durationMs = duration;
+    if (usage?.costOverride !== undefined) owner.raw.turnCostUsd = usage.costOverride;
+    if (usage) owner.raw.turnUsage = {
       input_tokens: usage.inputTokens, output_tokens: usage.outputTokens,
       cache_creation_input_tokens: usage.cacheWrite, cache_read_input_tokens: usage.cacheRead,
     };

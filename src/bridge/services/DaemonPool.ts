@@ -58,7 +58,7 @@ interface Connection {
 
 // These out-of-band commands have their own lifetimes on the owning turn.
 // A dropped probe must not keep an otherwise idle SDK alive indefinitely.
-const outOfBand = new Set(['cli.abortTurn', 'claude.getCapabilities', 'claude.steer', 'claude.abortTurn', 'claude.setPermissionMode']);
+const outOfBand = new Set(['claude.cancelSideQuestion', 'cli.abortTurn', 'claude.getCapabilities', 'claude.steer', 'claude.abortTurn', 'claude.setPermissionMode']);
 
 function busy(connection: Connection) {
   return connection.pending.size || connection.controls.size || connection.owner?.followUpId;

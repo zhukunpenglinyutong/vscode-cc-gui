@@ -1,5 +1,27 @@
 # Changelog
 
+##### **2026年12月20日（v0.7.1）**
+
+English:
+
+- **Recover your queue.** Reopen a conversation in the same workspace to restore pending messages, attachments and file references. Resume the queue when ready. Review uncertain deliveries individually to avoid duplicate sends.
+- Use `/btw` in Claude chats to ask and follow up in a separate panel. Side questions respect the model’s reasoning settings and stay out of the main transcript.
+- Keep Claude replies in order across context compaction, stopping and reloads. Editing or inserting a queued message preserves the selected file paths.
+- Keep thinking, text and tool calls in order in Codex and Gemini. Track context usage separately from turn totals and render mixed-direction text paragraph by paragraph.
+- Review read-only diffs and undo verified Claude and Codex edits. Files with conflicting changes remain intact.
+- Improve Codex CLI selection and startup errors, Windows notifications and reuse of the adjacent editor group.
+
+中文：
+
+- **恢复待发送的消息。** 在同一工作区重新打开会话，可恢复排队消息、附件和文件引用。恢复后由你决定何时继续发送。发送状态不明的消息需要逐条确认，避免重复发送。
+- 在 Claude 聊天中输入 `/btw` 可在独立面板提问和追问。旁问遵循模型的推理设置，不写入主对话。
+- Claude 压缩上下文、中途停止或重新加载后，保留分段回答的顺序。编辑排队消息或向当前任务插入说明时，保留所选文件的实际路径。
+- 修复 Codex 和 Gemini 的思考、正文和工具调用顺序，区分上下文占用与整轮用量。混排不同书写方向的文字时按段落确定方向。
+- 可查看只读差异，撤销已核验的 Claude 和 Codex 改动。有冲突的文件会保留当前内容。
+- 改进 Codex CLI 选择和启动错误提示、Windows 通知和相邻编辑器组复用。
+
+---
+
 ##### **2026年12月17日（v0.7.0）**
 
 English:

@@ -30,6 +30,15 @@
 
 ## 声明表外的边界
 
+[0.7.1 同步记录](v0.7.1-review.md) 对应的三个新增消息由 BridgeServer 直连处理，保留上面的历史盘点。
+
+| 请求 | VS Code 接收与回执 | 失败或页面切换 |
+| --- | --- | --- |
+| `queue_recovery` | QueueRecoveryHandler 校验工作区、渠道、会话、所有者与版本。按请求号回传 `queue-recovery-response` | 保留原备份。发送状态不明的项只能单独重试 |
+| `ask_side_question` | SideQuestionHandler 核对 Claude 运行时和供应商，按页回传 `onSideQuestionResult` | 超时或掉线只结束旁问，主对话不变 |
+| `cancel_side_question` | 当前页的请求号映射到独立的 daemon 请求 | 关闭或重载时清理请求，拒收迟到结果 |
+
+
 - 启动由 `webviewHtml`、`pageBootstrap` 和 `PageChannel` 传递资源、页标识、epoch 和 revision。先 page_open 再 frontend_ready。首次切换后旧 revision 不能写入。见 page-protocol、transition-ownership。
 - 页面直连由 BridgeServer 按归属分派。评审交接、历史分页及恢复、CLI 目录、进程、用量、设置的分组回执见 [分阶段证据](v0.7-events.md)。新增加的两个 VS 声明是声音和失焦策略的读取。debug_log 只接受固定诊断标记。
 - 进程控制由 DaemonPool 和各渠道运行时判断。codex_event、idle_shutdown_request 和流回放分别见 codex-runtime-d、daemon-pool、stream.integration。相同请求号不能跨页生效。

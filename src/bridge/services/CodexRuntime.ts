@@ -449,7 +449,7 @@ export class CodexRuntime {
     const op = state.active;
     if (!op || packet.id !== op.id) return;
     if (packet.done) this.finish(binding, state, packet.cancelled ? 'cancelled' : !!packet.success);
-    else if (packet.line) this.transcript(binding).line(packet.line, binding.sessionId, op.turnId);
+    else if (packet.line) this.transcript(binding).line(packet.line, binding.sessionId, op.turnId, op.id);
   }
 
   private event(binding: ChatBinding, state: Runtime, event: Data) {

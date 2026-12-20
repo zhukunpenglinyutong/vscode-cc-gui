@@ -50,10 +50,14 @@ function read(provider: string, sessionId: string, prompt: Prompt | null, done: 
     finish(Array.isArray(rows) ? rows : null);
   };
   window.receiveHistoryDirectory = receive;
-  const sent = sendBridgeEvent(prompt ? 'load_history_turn' : 'load_turn_directory', JSON.stringify({
+  const event = prompt ? 'load_history_turn' : 'load_turn_directory';
+  const payload = JSON.stringify({
     requestId, provider, sessionId, ...(prompt && { turn: prompt.turn, id: prompt.id }),
-  }));
-  if (!sent) finish(null);
+  });
+  if (window.__ccguiRequest) {
+    const refused = () => { if (window.receiveHistoryDirectory === receive) finish(null); };
+    void window.__ccguiRequest(event + ':' + payload).then(ok => { if (!ok) refused(); }, refused);
+  } else if (!sendBridgeEvent(event, payload)) finish(null);
   return cancel;
 }
 
@@ -75,7 +79,7 @@ export function useHistoryDirectory(provider: string, sessionId: string | null, 
   // the directory opens for this conversation.
   const scope = `${provider}:${sessionId}`;
   const [opened, setOpened] = useState<string | null>(null);
-  const wanted = page?.info.source !== 'native' || opened === scope;
+  const wanted = (!window.__ccguiPageState && page?.info.source !== 'native') || opened === scope;
   const load = useCallback(() => setOpened(scope), [scope]);
 
   useLayoutEffect(() => {

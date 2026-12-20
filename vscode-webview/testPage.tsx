@@ -1,3 +1,4 @@
+import { setSessionClaudeModelMapping } from '../webview/src/utils/claudeModelMapping';
 import { cleanup } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { UIStateProvider } from '../webview/src/contexts/UIStateContext';
@@ -33,7 +34,13 @@ beforeEach(() => {
   window.__CCGUI_DRAFT_CACHE_KEY__ = 'P';
   window.__INITIAL_TAB_PROVIDER__ = 'claude';
   window.__CCGUI_PAGE_CONTEXT_READY__ = true;
-  window.sendToJava = vi.fn();
+  // Hook-only mounts have no ChatScreen supplier menu or host cache.
+  setSessionClaudeModelMapping({});
+  window.sendToJava = vi.fn((line: string) => {
+    if (!line.startsWith('queue_recovery:')) return;
+    const { requestId } = JSON.parse(line.slice(line.indexOf(':') + 1));
+    window.dispatchEvent(new CustomEvent('queue-recovery-response', { detail: { requestId, ok:true, owner:'test-page', candidates:[] } }));
+  });
 });
 
 afterEach(() => {

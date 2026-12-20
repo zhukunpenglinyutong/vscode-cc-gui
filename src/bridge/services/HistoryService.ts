@@ -24,6 +24,7 @@ import { HistoryAnnotations, parseAnnotation, type AnnotationAction } from './hi
 import { codexImageTagRegex, imagePathFromCodexImageTagMatch, stripCodexInlineImageTags as stripCodexInlineImageTagsText } from './codexImageTags';
 import { isRecord } from './codemossJsonStore';
 import { captureListedFile, matchesHistoryIdentity } from './historyDeletionFile';
+import { clearQueueBackups } from './QueueRecoveryStore';
 import { HistoryDeletion, type HistoryDeleteList, type CheckHistoryBusy } from './historyDeletion';
 import { GrokHistoryReader } from './GrokHistoryReader';
 import { OmpHistoryReader } from './OmpHistoryReader';
@@ -618,6 +619,7 @@ export class HistoryService {
 
   private async clearDeletedMetadata(provider: string, ids: string[]): Promise<void> {
     // Typed input has no provider tag. Preserve it when ownership cannot be proven.
+    clearQueueBackups(this.context.storageUri?.fsPath, this.getWorkspacePath(), provider, ids);
     const changes: Thenable<void>[] = [this.annotations(provider).clear(ids)];
     if (provider === 'codex') changes.push(this.codexCache().remove(ids));
     await Promise.all(changes);

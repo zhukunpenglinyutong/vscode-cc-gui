@@ -8,6 +8,7 @@ const { loadHost } = require('../scripts/test/load-host.mjs');
 // Limit ingress to this test's chat protocol: no settings or SDK installation.
 export function mountHost(window, history) {
   const { bridge, webview, writes, dispose } = createChatHost();
+  bridge.context.storageUri = { fsPath: bridge._workspacePath };
   const { pageBootstrap } = loadHost('src/bridge/pageBootstrap.ts');
   const events = [];
   const historyActions = new Set();
@@ -47,6 +48,7 @@ export function mountHost(window, history) {
         }) });
       }
       if (historyActions.has(name) || ['page_open', 'frontend_ready', 'send_message', 'send_message_with_attachments',
+        'get_session_suppliers', 'queue_recovery', 'ask_side_question', 'cancel_side_question',
         'steerCapabilitiesRequest', 'steer_message', 'interrupt_session'].includes(name)) {
         void bridge.handleWebviewMessage(data, webview);
       }
@@ -64,7 +66,9 @@ export function mountHost(window, history) {
       for (const part of held.splice(0)) deliver(part);
     },
     reply(id, result) {
-      bridge._claudeStream.packet(bridge._sessions.get(webview), { id, done: true, success: true, result });
+      const owner = bridge._sessions.get(webview);
+      const packet = { id, done: true, success: true, result };
+      if (!bridge._sideQuestions?.packet(owner, packet)) bridge._claudeStream.packet(owner, packet);
     },
     receipt(details) {
       bridge._claudeStream.packet(bridge._sessions.get(webview), { id: '', type: 'daemon', event: 'steer_result', details });

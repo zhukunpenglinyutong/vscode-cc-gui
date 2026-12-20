@@ -10,6 +10,7 @@ import {
   type NodeProcessSnapshot,
 } from '../../../utils/nodeProcessCapabilities';
 import { useDropdownPosition } from '../../../hooks/useDropdownPosition';
+import { PromptMenuItem, StreamingOption } from '../../../../../vscode-webview/QuickSettings';
 import { AgentMenuItem } from './AgentMenuItem';
 import { RuntimeProviderMenuItem } from './RuntimeProviderMenuItem';
 import { NodeProcessesMenuItem } from './NodeProcessesMenuItem';
@@ -71,6 +72,10 @@ export const ConfigSelect = ({
   currentProvider = 'claude',
 }: ConfigSelectProps) => {
   const { t } = useTranslation();
+  const vscode = !!window.__ccguiPageState;
+  const Prompts = vscode ? PromptMenuItem : AgentMenuItem;
+  const Streaming = vscode ? StreamingOption : ConfigSwitchOption;
+  const codexDisplay = vscode && currentProvider === 'codex';
   const supplier = useSessionSupplier();
   const thinkingUnavailable = currentProvider === 'claude' && (supplier?.provider !== 'claude'
     || !supplier.thinkingSettings || supplier.pending || supplier.error || supplier.missing);
@@ -99,8 +104,9 @@ export const ConfigSelect = ({
     if (nextOpen) {
       setActiveSubmenu('none');
       mainRecalculate();
+      if (vscode && supplier?.error) supplier.refresh();
     }
-  }, [isOpen, mainRecalculate]);
+  }, [isOpen, mainRecalculate, supplier, vscode]);
 
   const loadAgents = useCallback(async () => {
     if (agentAbortControllerRef.current) {
@@ -162,9 +168,29 @@ export const ConfigSelect = ({
     setActiveSubmenu('none');
   }, []);
 
+  useEffect(() => {
+    if (!isOpen) return;
+    const escape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !document.querySelector('.confirm-dialog-overlay')) {
+        closeMenu();
+        buttonRef.current?.focus();
+      }
+    };
+    const reset = () => {
+      if (activeSubmenu !== 'runtimeProvider') closeMenu();
+    };
+    window.addEventListener('ccgui-binding', reset);
+    document.addEventListener('keydown', escape);
+    return () => {
+      window.removeEventListener('ccgui-binding', reset);
+      document.removeEventListener('keydown', escape);
+    };
+  }, [activeSubmenu, closeMenu, isOpen]);
+
   // Subscribe to node process snapshots so the badge counter stays in sync
   // with whatever the panel (or other consumers) see.
   useEffect(() => {
+    if (window.__ccguiPageState) return;
     const unsubscribe = subscribeNodeProcesses((snapshot: NodeProcessSnapshot) => {
       setNodeProcessTotals({ all: snapshot.totals.all, orphan: snapshot.totals.orphan });
     });
@@ -174,7 +200,7 @@ export const ConfigSelect = ({
   // Refresh node process counts whenever the main menu opens, so the badge
   // is accurate before the user even hovers over the submenu.
   useEffect(() => {
-    if (isOpen) {
+    if (isOpen && !window.__ccguiPageState) {
       fetchNodeProcesses();
     }
   }, [isOpen]);
@@ -210,7 +236,7 @@ export const ConfigSelect = ({
   }, [isOpen]);
 
   useEffect(() => {
-    if (activeSubmenu !== 'agent') return;
+    if (window.__ccguiPageState || activeSubmenu !== 'agent') return;
     loadAgents();
   }, [activeSubmenu, loadAgents]);
 
@@ -236,6 +262,7 @@ export const ConfigSelect = ({
       <button
         ref={buttonRef}
         className="selector-button"
+        aria-expanded={isOpen}
         onClick={handleToggle}
         style={TOGGLE_BUTTON_STYLE}
         title={t('settings.configure', 'Configure')}
@@ -250,7 +277,7 @@ export const ConfigSelect = ({
           style={{ ...DROPDOWN_STYLE, ...mainPositionedStyle }}
         >
           {/* Agent Item */}
-          <AgentMenuItem
+          <Prompts
             selectedAgent={selectedAgent}
             agents={agentItems}
             loading={agentsLoading}
@@ -284,7 +311,9 @@ export const ConfigSelect = ({
             totals={nodeProcessTotals}
             active={activeSubmenu === 'nodeProcesses'}
             onEnter={() => setActiveSubmenu('nodeProcesses')}
-            onLeave={() => setActiveSubmenu('none')}
+            onLeave={() => {
+              if (!document.querySelector('.confirm-dialog-overlay')) setActiveSubmenu('none');
+            }}
             onToast={showGenericToast}
             onClose={closeMenu}
           />
@@ -293,7 +322,7 @@ export const ConfigSelect = ({
           <div className="selector-divider" />
 
           {/* Streaming Switch Item */}
-          <ConfigSwitchOption
+          <Streaming
             icon="codicon-sync"
             label={t('settings.basic.streaming.label')}
             value={streamingEnabled}
@@ -308,12 +337,14 @@ export const ConfigSelect = ({
           {/* Thinking Switch Item */}
           <ConfigSwitchOption
             icon="codicon-lightbulb"
-            label={t('common.thinking')}
+            label={codexDisplay ? t('chatPreferences.showThinking', 'Show thinking') : t('common.thinking')}
             value={alwaysThinkingEnabled}
             defaultChecked={false}
             onChange={onToggleThinking}
             disabled={thinkingUnavailable}
-            title={thinkingUnavailable ? t('sessionSupplier.unavailable', 'Supplier unavailable. Reopen this menu to retry or select another supplier.') : undefined}
+            title={codexDisplay ? t('chatPreferences.thinkingHint', 'Show reasoning summaries without changing model effort.')
+              : thinkingUnavailable ? t('sessionSupplier.unavailable', 'Supplier unavailable. Reopen this menu to retry or select another supplier.')
+              : vscode ? t('sessionSupplier.nextTurn', 'Applies to the next turn') : undefined}
             onMouseEnter={() => setActiveSubmenu('none')}
           />
 

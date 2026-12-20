@@ -172,7 +172,7 @@ test('Claude picker uses the trusted global config root and only projects model 
   const { page, change, vscode, bridge } = await fixture(t);
   const directory = bridge._workspacePath;
   writeFileSync(join(directory,'settings.json'), JSON.stringify({
-    env:{ANTHROPIC_DEFAULT_HAIKU_MODEL:'local-haiku', ANTHROPIC_AUTH_TOKEN:'demo-only'},
+    env:{ANTHROPIC_DEFAULT_HAIKU_MODEL:'local-haiku', CLAUDE_CODE_MODEL_CAPABILITIES:'vendor=-effort', ANTHROPIC_AUTH_TOKEN:'demo-only'},
     modelPicker:{replaceBuiltInOptions:true, options:[{model:'vendor'}, {model:'vendor[1m]'}]},
   }));
   const settings = vscode.workspace.getConfiguration();
@@ -180,7 +180,7 @@ test('Claude picker uses the trusted global config root and only projects model 
     ? {globalValue:directory,workspaceValue:'untrusted'} : {} });
   const p = await page();
   const selected = await menu(p);
-  assert.deepEqual(selected.modelMappingEnv,{ANTHROPIC_DEFAULT_HAIKU_MODEL:'local-haiku'});
+  assert.deepEqual(selected.modelMappingEnv,{ANTHROPIC_DEFAULT_HAIKU_MODEL:'local-haiku', CLAUDE_CODE_MODEL_CAPABILITIES:'vendor=-effort'});
   assert.deepEqual(selected.modelCatalog.models,[{id:'vendor',label:'vendor',supports1MContext:true}]);
   vscode.workspace.getConfiguration = () => settings;
   assert.ok((await menu(p,choose(selected))).error);

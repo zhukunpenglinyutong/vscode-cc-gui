@@ -10,6 +10,7 @@ import { DEFAULT_HISTORY_LOAD_TIMEOUT_SECONDS } from '../../../utils/historyLoad
 import { MarkdownReviewSettings } from './MarkdownReviewSettings';
 
 export interface BehaviorTabProps {
+  notifications?: React.ReactNode;
   sendShortcut?: 'enter' | 'cmdEnter';
   onSendShortcutChange?: (shortcut: 'enter' | 'cmdEnter') => void;
   streamingEnabled?: boolean;
@@ -68,6 +69,7 @@ export interface BehaviorTabProps {
 }
 
 const BehaviorTab = ({
+  notifications,
   sendShortcut = 'enter',
   onSendShortcutChange = () => {},
   streamingEnabled = true,
@@ -204,8 +206,8 @@ const BehaviorTab = ({
         hint={t('settings.basic.editGroupCollapsed.hint')}
       />
 
-      {/* AI commit generation toggle */}
-      <ToggleSettingSection
+      {/* VS Code does not expose the SCM generation command in this preview. */}
+      {!window.__ccguiPageState && <ToggleSettingSection
         icon="codicon-git-commit"
         label={t('settings.basic.commitGeneration.label')}
         checked={commitGenerationEnabled}
@@ -213,7 +215,7 @@ const BehaviorTab = ({
         enabledLabel={t('settings.basic.commitGeneration.enabled')}
         disabledLabel={t('settings.basic.commitGeneration.disabled')}
         hint={t('settings.basic.commitGeneration.hint')}
-      />
+      />}
 
       {/* Status bar widget toggle */}
       <ToggleSettingSection
@@ -227,7 +229,7 @@ const BehaviorTab = ({
       />
 
       {/* AI session title generation toggle */}
-      <ToggleSettingSection
+      {!window.__ccguiPageState && <ToggleSettingSection
         icon="codicon-sparkle"
         label={t('settings.other.aiTitleGeneration.label')}
         checked={aiTitleGenerationEnabled}
@@ -235,7 +237,7 @@ const BehaviorTab = ({
         enabledLabel={t('settings.other.aiTitleGeneration.enabled')}
         disabledLabel={t('settings.other.aiTitleGeneration.disabled')}
         hint={t('settings.other.aiTitleGeneration.hint')}
-      />
+      />}
 
       {/* New-session confirm dialog toggle.
           Positive semantics throughout (no inversions in JSX) — the storage
@@ -262,18 +264,15 @@ const BehaviorTab = ({
       />
 
       {/* ===== Message notification settings (grouped) ===== */}
-      <NotificationSettingsGroup
+      {notifications ?? <NotificationSettingsGroup
         soundNotificationEnabled={soundNotificationEnabled}
         onSoundNotificationEnabledChange={onSoundNotificationEnabledChange}
         soundOnlyWhenUnfocused={soundOnlyWhenUnfocused}
         onSoundOnlyWhenUnfocusedChange={onSoundOnlyWhenUnfocusedChange}
-        selectedSound={selectedSound}
-        onSelectedSoundChange={onSelectedSoundChange}
-        customSoundPath={customSoundPath}
-        onCustomSoundPathChange={onCustomSoundPathChange}
-        onSaveCustomSoundPath={onSaveCustomSoundPath}
-        onTestSound={onTestSound}
-        onBrowseSound={onBrowseSound}
+        soundControls={{
+          selectedSound, onSelectedSoundChange, customSoundPath, onCustomSoundPathChange,
+          onSaveCustomSoundPath, onTestSound, onBrowseSound,
+        }}
         taskCompletionNotificationEnabled={taskCompletionNotificationEnabled}
         onTaskCompletionNotificationEnabledChange={onTaskCompletionNotificationEnabledChange}
         askUserQuestionNotificationEnabled={askUserQuestionNotificationEnabled}
@@ -282,7 +281,7 @@ const BehaviorTab = ({
         onSystemNotificationOnlyWhenUnfocusedChange={onSystemNotificationOnlyWhenUnfocusedChange}
         askUserQuestionSoundNotificationEnabled={askUserQuestionSoundNotificationEnabled}
         onAskUserQuestionSoundNotificationEnabledChange={onAskUserQuestionSoundNotificationEnabledChange}
-      />
+      />}
 
       <ToggleSettingSection
         icon="codicon-repo"

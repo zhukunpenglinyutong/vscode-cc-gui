@@ -73,7 +73,7 @@ export class CliRuntime {
     if (!tool || method !== provider + '.send' || this.turns.has(id)) return false;
     const bin = params.cliPath;
     if (typeof bin !== 'string' || !isAbsolute(bin)) return false;
-    const stream = new CliStream(id, tool.runtime === 'daemon', this.receive);
+    const stream = new CliStream(id, tool.runtime === 'daemon', this.receive, provider);
     const turn: Turn = { owner, stream };
     this.turns.set(id, turn);
     try {

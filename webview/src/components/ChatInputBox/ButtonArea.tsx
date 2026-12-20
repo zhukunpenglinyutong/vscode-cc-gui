@@ -319,6 +319,7 @@ export const ButtonArea = ({
     >
       {/* Left side: selectors */}
       <div ref={buttonAreaLeftRef} className="button-area-left">
+        {(!window.__ccguiPageState || currentProvider === 'claude' || currentProvider === 'codex') && <>
         <ConfigSelect
           alwaysThinkingEnabled={alwaysThinkingEnabled}
           onToggleThinking={onToggleThinking}
@@ -329,6 +330,7 @@ export const ButtonArea = ({
           onOpenAgentSettings={onOpenAgentSettings}
           currentProvider={currentProvider}
         />
+        </>}
         <ProviderSelect
           value={currentProvider}
           onChange={handleProviderSelect}
@@ -352,7 +354,7 @@ export const ButtonArea = ({
           onRetry={() => refreshCliModels(currentProvider)}
           // Codex's catalog changes server-side without a CLI update; re-ask on every open.
           onOpen={currentProvider === 'codex' ? () => refreshCliModels('codex', { quiet: true }) : undefined}
-          onAddModel={onAddModel}
+          onAddModel={window.__ccguiPageState ? undefined : onAddModel}
           longContextEnabled={longContextEnabled}
           onLongContextChange={onLongContextChange}
           reasoningEffort={reasoningEffort}
@@ -373,7 +375,7 @@ export const ButtonArea = ({
         <div className="button-divider" />
 
         {/* Enhance prompt button */}
-        <button
+        {!window.__ccguiPageState && <button
           className="enhance-prompt-button has-tooltip"
           onClick={handleEnhanceClick}
           disabled={disabled || !hasInputContent || isLoading || isEnhancing}
@@ -381,7 +383,7 @@ export const ButtonArea = ({
           aria-label={t('promptEnhancer.tooltip')}
         >
           <span className={`codicon ${isEnhancing ? 'codicon-loading codicon-modifier-spin' : 'codicon-sparkle'}`} />
-        </button>
+        </button>}
 
         {/* Send/Stop button */}
         {isLoading || backgroundStopLabel ? (

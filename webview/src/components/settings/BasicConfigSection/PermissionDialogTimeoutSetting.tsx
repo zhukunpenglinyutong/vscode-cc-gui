@@ -26,8 +26,8 @@ export function PermissionDialogTimeoutSetting({
 
   const commitTimeout = () => {
     const clamped = clampPermissionDialogTimeoutSeconds(timeoutInputValue);
-    onPermissionDialogTimeoutChange(clamped);
-    setTimeoutInputValue(String(clamped));
+    setTimeoutInputValue(String(window.__ccguiPageState ? permissionDialogTimeoutSeconds : clamped));
+    if (!window.__ccguiPageState || clamped !== permissionDialogTimeoutSeconds) onPermissionDialogTimeoutChange(clamped);
   };
 
   return (

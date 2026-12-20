@@ -56,10 +56,14 @@ export function watch(repo, releases, out, previous, target, generate) {
   }
   const tags = readTags(repo);
   if (!previous || typeof previous !== 'object' || Array.isArray(previous)) throw new Error('Invalid previous tags');
-  const ledger = { ...previous, [source.candidate.tag]:base };
+  // An explicitly imported PR has no release tag. Keep checking the last
+  // real tag, while replaying patches from the imported commit.
+  const pin = source.candidate.tag === null ? source.candidate.baseRelease : source.candidate;
+  if (!ancestor(repo,sha(pin.sha),base)) throw new Error('Unexpected release ancestry');
+  const ledger = { ...previous, [tag(pin.tag)]:pin.sha };
   const inventory = reconcile(tags,releases,ledger,base,(a,b) => ancestor(repo,a,b));
-  if (Object.hasOwn(previous,source.candidate.tag) && previous[source.candidate.tag] !== base) {
-    if (!inventory.moved.includes(source.candidate.tag)) inventory.moved.push(source.candidate.tag);
+  if (Object.hasOwn(previous,pin.tag) && previous[pin.tag] !== pin.sha) {
+    if (!inventory.moved.includes(pin.tag)) inventory.moved.push(pin.tag);
     inventory.blocked = true;
   }
   mkdirSync(out,{ recursive:true });

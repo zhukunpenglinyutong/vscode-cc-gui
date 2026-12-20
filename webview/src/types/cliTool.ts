@@ -11,6 +11,7 @@ export interface CliToolStatus {
   binaryName: string;
   installed: boolean;
   version?: string;
+  minimumVersion?: string;
   path?: string;
   error?: string;
 }

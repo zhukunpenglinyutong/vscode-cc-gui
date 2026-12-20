@@ -1,8 +1,8 @@
 {
-  "raw": "25c7d523a8d7352ca5e73f0e1436929015a6a1f7",
+  "raw": "0e8ba04d500e084dae24b5a6ff04a8f72c640e9a",
   "patched": {
-    "webview": "35cfa30bc26946979bfaff7d07128574be9eb3f6",
-    "ai-bridge": "7c0140e6460fc0db9edcd6b9a3881f1ff5bec146"
+    "webview": "70299fbedeace67af32c884cbb1e770e25aa9043",
+    "ai-bridge": "3ac47ac22d7175458cc261b1e21b4b6765622425"
   },
   "samples": {
     "path": "docs/opencode/samples/opencode-1.18.32",
@@ -464,6 +464,15 @@
       ],
       "tests": "chat-menu、chatMenu、codex-modes-integration-d、ProviderSelect.cliFooter",
       "retireWhen": "上游可注入 VS 进程和工作区偏好、共用 React 实例及受支持的渠道列表"
+    },
+    {
+      "responsibility": "队列备份按 VS 页面和会话隔离，校验回执，保留需手动确认的发送状态",
+      "paths": [
+        "webview/src/hooks/queueRecoveryBridge.ts",
+        "webview/src/hooks/useQueueRecovery.ts"
+      ],
+      "tests": "chat-071、queueRecovery、useMessageQueue.recovery、messageQueue",
+      "retireWhen": "上游支持 VS 发送回执、未绑定页面和队列草稿校验"
     }
   ]
 }

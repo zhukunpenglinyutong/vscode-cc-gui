@@ -70,6 +70,16 @@ export function UIStateProvider({ children }: { children: ReactNode }) {
   const [currentView, setCurrentView] = useState<ViewMode>('chat');
   const [settingsInitialTab, setSettingsInitialTab] = useState<SettingsTab | undefined>(undefined);
   const [settingsProviderSubTab, setSettingsProviderSubTab] = useState<ProviderManageTab | undefined>(undefined);
+  useEffect(() => {
+    if (!window.__ccguiPageState) return;
+    const resetSettings = () => {
+      setCurrentView(previous => previous === 'settings' ? 'chat' : previous);
+      setSettingsInitialTab(undefined);
+      setSettingsProviderSubTab(undefined);
+    };
+    window.addEventListener('ccgui-binding', resetSettings);
+    return () => window.removeEventListener('ccgui-binding', resetSettings);
+  }, []);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const [addModelDialogOpen, setAddModelDialogOpen] = useState<boolean>(false);
   // Opening a chat should resume work; release notes remain available from the version tag.

@@ -52,6 +52,7 @@ class OtherSettingsErrorBoundary extends Component<
 }
 
 interface OtherSettingsSectionProps {
+  showHistoryManagement?: boolean;
   historyCompletionEnabled: boolean;
   onHistoryCompletionEnabledChange: (enabled: boolean) => void;
 }
@@ -92,6 +93,7 @@ const formatRelativeTime = (timestamp: string | undefined, t: (key: string, opti
 };
 
 const OtherSettingsSection = ({
+  showHistoryManagement = true,
   historyCompletionEnabled,
   onHistoryCompletionEnabledChange,
 }: OtherSettingsSectionProps) => {
@@ -201,6 +203,7 @@ const OtherSettingsSection = ({
         <label className={styles.toggleWrapper}>
           <input
             type="checkbox"
+            aria-label={t('settings.other.historyCompletion.label')}
             className={styles.toggleInput}
             checked={historyCompletionEnabled}
             onChange={(e) => onHistoryCompletionEnabledChange(e.target.checked)}
@@ -218,7 +221,7 @@ const OtherSettingsSection = ({
         </small>
 
         {/* History management */}
-        <div className={styles.historyManagement}>
+        {showHistoryManagement && <div className={styles.historyManagement}>
           <button
             type="button"
             className={styles.expandButton}
@@ -325,18 +328,18 @@ const OtherSettingsSection = ({
               )}
             </div>
           )}
-        </div>
+        </div>}
       </div>
 
       {/* Editor Dialog */}
-      <HistoryItemEditor
+      {showHistoryManagement && <HistoryItemEditor
         isOpen={editorState.isOpen}
         onClose={handleCloseEditor}
         onSave={handleSaveEditor}
         mode={editorState.mode}
         initialText={editorState.item?.text}
         initialImportance={editorState.item?.importance}
-      />
+      />}
     </div>
   );
 };

@@ -1,3 +1,5 @@
+import { listEvidence, regenerateTitle } from '../../../vscode-webview/historyAnnotations';
+import { hasCliHistory } from '../../../vscode-webview/cliHistory';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { TFunction } from 'i18next';
 import type { ClaudeMessage, HistoryData, SubagentHistoryResponse, TaskEventMap } from '../types';
@@ -445,7 +447,12 @@ export function useSessionManagement({
   ) => {
     const session = historyDataRef.current?.sessions?.find(s => s.sessionId === sessionId);
     const effectiveProvider = provider || session?.provider || currentProvider || 'claude';
-    const effectiveModel = (model || session?.model || '').trim();
+    const cli = hasCliHistory(effectiveProvider);
+    if (window.__ccguiPageState && (effectiveProvider !== currentProvider
+      || (effectiveProvider !== 'claude' && effectiveProvider !== 'codex' && !cli))) return;
+    // CLI lists can predate a manual model change. Only the host's newly read
+    // transcript may restore the model, and reopening the active chat keeps it.
+    const effectiveModel = cli ? '' : (model || session?.model || '').trim();
     const effectiveAgent = (agent || session?.agent || '').trim();
 
     const applyTargetModel = () => {
@@ -581,13 +588,26 @@ export function useSessionManagement({
       title,
       provider: session?.provider || currentProvider || 'claude',
     });
-    sendBridgeEvent('export_session', exportData);
+    if (window.__ccguiRequest) void window.__ccguiRequest('export_session:' + exportData);
+    else sendBridgeEvent('export_session', exportData);
   }, [currentProvider]);
 
-  // Toggle favorite status
-  const toggleFavoriteSession = useCallback((sessionId: string) => {
-    // Send favorite toggle request to backend
-    sendBridgeEvent('toggle_favorite', sessionId);
+  const pendingFavorites = useRef(new Set<string>());
+  const toggleFavoriteSession = useCallback(async (sessionId: string) => {
+    if (window.__ccguiPageState) {
+      const generation = window.__ccguiBinding;
+      const row = historyData?.sessions?.find(s => s.sessionId === sessionId);
+      const listId = listEvidence(historyData, sessionId);
+      if (!row || !listId || pendingFavorites.current.has(sessionId)) return;
+      const payload = JSON.stringify({ sessionId, provider:currentProvider, listId, expectedFavorite:!!row.isFavorited });
+      pendingFavorites.current.add(sessionId);
+      const accepted = await window.__ccguiRequest?.('toggle_favorite:' + payload).catch(() => false);
+      pendingFavorites.current.delete(sessionId);
+      if (generation !== window.__ccguiBinding || listEvidence(historyDataRef.current,sessionId) !== listId) return;
+      if (!accepted) return addToast(t('chat.bridgeUnavailable'), 'error');
+    } else {
+      sendBridgeEvent('toggle_favorite', sessionId);
+    }
 
     // Immediately update frontend state
     if (historyData && historyData.sessions) {
@@ -610,13 +630,26 @@ export function useSessionManagement({
         addToast(t('history.favorited'), 'success');
       }
     }
-  }, [historyData, setHistoryData, addToast, t]);
+  }, [historyData, setHistoryData, addToast, t, currentProvider]);
 
-  // Update session title
-  const updateHistoryTitle = useCallback((sessionId: string, newTitle: string) => {
-    // Send update title request to backend
-    const updateData = JSON.stringify({ sessionId, customTitle: newTitle });
-    sendBridgeEvent('update_title', updateData);
+  const pendingTitles = useRef(new Set<string>());
+  const updateHistoryTitle = useCallback(async (sessionId: string, newTitle: string) => {
+    if (window.__ccguiPageState) {
+      const generation = window.__ccguiBinding;
+      const listId = sessionId === currentSessionId ? undefined : listEvidence(historyData, sessionId);
+      const payload = JSON.stringify({ sessionId, title: newTitle, provider: currentProvider || 'claude', listId });
+      if (pendingTitles.current.has(sessionId)) return;
+      pendingTitles.current.add(sessionId);
+      const accepted = await window.__ccguiRequest?.('update_title:' + payload).catch(() => false);
+      pendingTitles.current.delete(sessionId);
+      if (generation !== window.__ccguiBinding || (listId && listEvidence(historyDataRef.current,sessionId) !== listId)) return;
+      if (!accepted) {
+        addToast(t('chat.bridgeUnavailable'), 'error');
+        return;
+      }
+    } else {
+      sendBridgeEvent('update_title', JSON.stringify({ sessionId, customTitle: newTitle }));
+    }
 
     // The chat header derives its title from customSessionTitle, which only the
     // header editor used to update. Retitle the session on screen when the edit
@@ -639,7 +672,7 @@ export function useSessionManagement({
       // Show success toast
       addToast(t('history.titleUpdated'), 'success');
     }
-  }, [historyData, setHistoryData, addToast, t, currentSessionId, setCustomSessionTitle]);
+  }, [historyData, setHistoryData, addToast, t, currentProvider, currentSessionId, setCustomSessionTitle]);
 
   // AI-generated titles are already persisted by saveAiTitle to the JSONL
   // session file. This skips the round-trip through the customTitle endpoint,
@@ -705,8 +738,21 @@ export function useSessionManagement({
     }, TITLE_REGENERATION_TIMEOUT_MS);
     titleRegenerationTimeoutsRef.current.set(sessionId, timer);
 
-    sendBridgeEvent('regenerate_session_title', JSON.stringify({ sessionId }));
-  }, [setRegeneratingTitleSessionIds, addToast, t]);
+    if (window.__ccguiPageState) {
+      const generation = window.__ccguiBinding;
+      const listId = sessionId === currentSessionId ? undefined : listEvidence(historyDataRef.current, sessionId);
+      void regenerateTitle(sessionId, listId).then(title => {
+        if (titleRegenerationTimeoutsRef.current.get(sessionId) !== timer) return;
+        const current = historyDataRef.current;
+        if (generation !== window.__ccguiBinding || pendingTitles.current.has(sessionId)
+          || current?.sessions?.some(s => s.sessionId === sessionId && s.hasCustomTitle)
+          || (listId && listEvidence(current,sessionId) !== listId)) return settleTitleRegeneration(sessionId);
+        window.onTitleRegenerated?.(JSON.stringify({sessionId, success:!!title, title}));
+      });
+    } else {
+      sendBridgeEvent('regenerate_session_title', JSON.stringify({ sessionId }));
+    }
+  }, [setRegeneratingTitleSessionIds, settleTitleRegeneration, currentSessionId, addToast, t]);
 
   // Convert SDK-created session to CLI-recognizable session.
   // The backend sends an onConversionResult callback with success/failure;

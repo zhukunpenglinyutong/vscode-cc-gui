@@ -85,7 +85,7 @@ export function registerSessionAndSdkCallbacks(
     // data loss when Codex creates new threads for continued conversations.
     // Orphaned title entries are harmless and cleaned up on session deletion.
     const title = customSessionTitleRef.current;
-    if (title && oldId !== sessionId && !wasTransitioning) {
+    if (!window.__ccguiPageState && title && oldId !== sessionId && !wasTransitioning) {
       // AI-generated titles can exceed the backend limit. Fall back to
       // local-only update so the UI keeps the title visible without a
       // silent backend write failure.
@@ -99,11 +99,16 @@ export function registerSessionAndSdkCallbacks(
 
   // Cleanup failed before the backend changed the session binding. Keep the
   // existing draft/queue/identity and flush its latest authoritative snapshot.
-  window.sessionTransitionFailed = (error: string, transitionToken?: string) => {
+  window.sessionTransitionFailed = (error, transitionToken, reason) => {
     if (!isCurrentSessionTransitionCallback(transitionToken)) return;
     window.__pendingSessionTransitionToast = undefined;
     releaseSessionTransition(false, transitionToken);
-    if (error) options.addToast(error, 'error');
+    switch (reason) {
+      case 'workspace_missing': return addToast(tRef.current('chat.workspaceMissing'), 'error');
+      case 'workspace_untrusted': return addToast(tRef.current('chat.workspaceUntrusted'), 'error');
+      case 'working_directory_unavailable': return addToast(tRef.current('chat.workingDirectoryUnavailable'), 'error');
+      default: if (error) addToast(error, 'error');
+    }
   };
 
   // The ready replay can precede this effect; controls need that identity before their first dispatch.

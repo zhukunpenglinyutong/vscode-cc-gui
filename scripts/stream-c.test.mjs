@@ -40,7 +40,8 @@ test('v0.7 snapshot is authoritative for fast replies, reloads, compact, tool re
   const replay = callback('onStreamStart').at(-1);
   assert.equal(replay[0], 'replay');
   assert.equal(replay[3], id);
-  assert.equal(JSON.parse(replay[1]).thinking, 'think');
+  assert.equal(JSON.parse(replay[1]).thinking, '');
+  assert.equal(rows()[1].raw.message.content[0].thinking, 'think');
   assert.equal(replay[2], callback('updateMessages').at(-1)[1]);
   line(id, '[BLOCK_RESET]');
   line(id, '[CONTENT_DELTA] "two"');
@@ -49,11 +50,13 @@ test('v0.7 snapshot is authoritative for fast replies, reloads, compact, tool re
   finish(id);
   line(id, '[CONTENT_DELTA] "late"');
   assert.equal(callback('onStreamEnd').length, 1);
-  const answer = rows().find(row => row.type === 'assistant');
-  assert.equal(answer.content, 'onetwo');
+  const [before, answer] = rows().filter(row => row.type === 'assistant');
+  assert.equal(before.content, 'one');
+  assert.equal(answer.content, 'two');
   assert.equal(answer.durationMs, 207);
   assert.equal(answer.raw.turnUsage.output_tokens, 3);
-  assert.deepEqual(answer.raw.message.content.map(b => b.type), ['thinking', 'text', 'tool_use', 'text']);
+  assert.deepEqual(before.raw.message.content.map(b => b.type), ['thinking', 'text', 'tool_use']);
+  assert.deepEqual(answer.raw.message.content.map(b => b.type), ['text']);
   assert.equal(rows().filter(r => r.content === '[tool_result]').length, 1);
   assert.equal(rows().filter(r => r.raw?.isCompactSummary).length, 1);
   const second = await submit('next', 'Yg==');

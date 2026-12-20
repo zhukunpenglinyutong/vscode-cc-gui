@@ -150,3 +150,22 @@
     color: var(--color-course-banner-accent);
   }
 }
+
+@container community (max-width: 380px) {
+  .banner {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .title {
+    flex-wrap: wrap;
+  }
+
+  .text {
+    flex-basis: calc(100% - 44px);
+  }
+
+  .cta {
+    margin-inline-start: auto;
+  }
+}

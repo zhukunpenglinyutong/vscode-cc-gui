@@ -24,6 +24,7 @@ export class CliStream {
     private readonly id: string,
     private readonly daemon: boolean,
     private readonly deliver: (packet: DaemonPacket) => void,
+    private readonly provider?: string,
   ) {}
 
   private accept() {
@@ -65,6 +66,17 @@ export class CliStream {
     if (tag === '[STREAM_HEARTBEAT]' || tag === '[BLOCK_RESET]') {
       if (this.accepted) this.line(line);
       return;
+    }
+    if (this.provider === 'gemini' && (tag === '[CONTEXT_USAGE]' || tag === '[USAGE]')) {
+      const data = payload(line);
+      if (isRecord(data) && data.contextSnapshot !== false) {
+        const used = tag === '[CONTEXT_USAGE]' ? data.used : data.input_tokens;
+        const size = data.size;
+        if (typeof used === 'number' && Number.isSafeInteger(used) && used > 0
+          && (tag !== '[CONTEXT_USAGE]' || (typeof size === 'number' && Number.isSafeInteger(size) && size > 0))) {
+          this.line('[CONTEXT_USAGE] ' + JSON.stringify({ used, size }));
+        }
+      }
     }
     if (tag === '[USAGE]' || tag === '[RESULT]') {
       this.usage.read(tag, payload(line));

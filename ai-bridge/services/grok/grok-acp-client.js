@@ -88,7 +88,7 @@ export async function initializeAndAuthenticate(client, { apiKey = '', baseUrl =
   const effectiveTimeout = typeof timeoutMs === 'number' && timeoutMs > 0 ? timeoutMs : DEFAULT_TIMEOUT_MS;
   const init = await client.request('initialize', {
     protocolVersion: 1,
-    clientCapabilities: {
+    clientCapabilities: process.env.CCGUI_VSCODE_CLI === '1' ? {} : {
       fs: { readTextFile: true, writeTextFile: true },
       // Terminal host wired; see acp-terminal-host.js
       terminal: true,
@@ -176,11 +176,16 @@ export async function ensureSession(client, { sessionId = '', cwd = '', model = 
       });
       resumed = true;
     } catch (e) {
+      if (process.env.CCGUI_VSCODE_CLI === '1') throw e;
       // fall through to new
       activeSessionId = '';
     }
   }
 
+  if (process.env.CCGUI_VSCODE_CLI === '1' && activeSessionId
+      && (!resumed || (sessionMeta?.sessionId && sessionMeta.sessionId !== activeSessionId))) {
+    throw new Error('Grok could not confirm the requested session');
+  }
   const effectiveModel = normalizeGrokModelId(model);
 
   if (!activeSessionId) {
@@ -199,6 +204,10 @@ export async function ensureSession(client, { sessionId = '', cwd = '', model = 
     throw new Error('ACP session/new did not return sessionId');
   }
 
+  if (process.env.CCGUI_VSCODE_CLI === '1'
+      && (typeof activeSessionId !== 'string' || /[\r\n]/.test(activeSessionId))) {
+    throw new Error('Invalid Grok session id');
+  }
   client.activeSessionId = activeSessionId;
 
   // Best-effort model set
@@ -208,7 +217,8 @@ export async function ensureSession(client, { sessionId = '', cwd = '', model = 
         sessionId: activeSessionId,
         modelId: effectiveModel,
       });
-    } catch {
+    } catch (error) {
+      if (process.env.CCGUI_VSCODE_CLI === '1') throw error;
       // optional
     }
   }
@@ -246,7 +256,8 @@ export async function applyPermissionModeToSession(client, sessionId, permission
       PERMISSION_MODE_SYNC_TIMEOUT_MS,
       { recycleOnTimeout: false },
     );
-  } catch {
+  } catch (error) {
+    if (process.env.CCGUI_VSCODE_CLI === '1') throw error;
     // Best-effort: older CLIs may not support the command, or the agent is busy
     // on a user turn. Never surface to UI; live.permissionMode still drives dialogs.
   }
@@ -687,6 +698,14 @@ export class GrokAcpClient {
     const params = message.params || {};
     const id = message.id;
 
+    // VS leaves filesystem and terminal operation to the native CLI. The
+    // bridge has no editor version or path evidence for these reverse calls.
+    if (process.env.CCGUI_VSCODE_CLI === '1' &&
+        (typeof method !== 'string' || method.startsWith('fs/') || isTerminalMethod(method) || !this.onServerRequest)) {
+      this.respondError(id, -32601, 'Host capability unavailable');
+      return;
+    }
+
     // Built-in filesystem helpers (required by clientCapabilities we advertise)
     if (method === 'fs/read_text_file' || method === 'fs/readTextFile') {
       try {
@@ -752,6 +771,7 @@ export class GrokAcpClient {
       Promise.resolve(this.onServerRequest(method, params, id, this))
         .then((handled) => {
           if (!handled) {
+            if (process.env.CCGUI_VSCODE_CLI === '1') return this.respondError(id, -32601, 'Unsupported request');
             // Default: empty success so agent can continue in YOLO-like modes
             this.respond(id, { outcome: { outcome: 'selected', optionId: 'allow' } });
           }
