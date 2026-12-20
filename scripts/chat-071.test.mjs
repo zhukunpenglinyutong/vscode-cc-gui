@@ -175,3 +175,32 @@ test('a missing attachment cannot consume a backup or replace the destination qu
   assert.deepEqual(current.items.map(item => item.id), ['live']);
   assert.equal(current.candidates[0].items[0].error, 'QUEUE_INVALID_ATTACHMENT');
 });
+
+test('a replacement page can recover the last commit after losing page state without creating a second copy', async t => {
+  const { bridge, binding, webview, messages, queue } = await page(t);
+  binding.sessionId = 'native-reload';
+  const { owner } = await queue('bind');
+  const items = [{ id:'ready', content:'waiting', queuedAt:1 }, { id:'sent', content:'uncertain', queuedAt:2 }];
+  assert.equal((await queue('write', { owner, revision:1, items })).ok, true);
+  await bridge.handleWebviewMessage({ type:'page_open', epoch:2 }, webview);
+  await bridge.handleWebviewMessage({ type:'bridge', epoch:2, payload:'frontend_ready:' }, webview);
+  const request = async (action, fields = {}) => {
+    const requestId = randomUUID();
+    const data = { provider:binding.provider, sessionId:binding.sessionId, action, requestId, ...fields };
+    await bridge.handleWebviewMessage({ type:'bridge', epoch:2, revision:2, payload:'queue_recovery:' + JSON.stringify(data) }, webview);
+    const reply = messages.find(m => m.type === 'queue-recovery-response' && m.detail.requestId === requestId);
+    assert.equal(reply?.epoch, 2);
+    return reply.detail;
+  };
+  const next = await request('bind');
+  assert.notEqual(next.owner, owner);
+  assert.equal(next.candidates[0].items.length, 2);
+  assert.equal((await request('write', { owner, revision:2, items:[] })).ok, false);
+  const marked = await request('markDispatch', { owner:next.owner, revision:1, itemId:'sent' });
+  assert.equal(marked.candidates[0].items[1].dispatching, true);
+  const write = await request('write', { owner:next.owner, revision:2, items:items.slice(0,1) });
+  assert.deepEqual(write.candidates[0].items.map(item => item.id), ['sent']);
+  const current = await request('list', { owner:next.owner });
+  assert.deepEqual(current.items.map(item => item.id), ['ready']);
+  assert.equal(current.candidates[0].items[0].dispatching, true);
+});

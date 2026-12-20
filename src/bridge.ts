@@ -732,6 +732,7 @@ export class BridgeServer {
       const previous = binding.page.view;
       this._sessions.open(binding, message.epoch);
       if (previous !== binding.page.view) {
+        this._queues?.release(binding);
         this._sideQuestions?.release(binding);
         this._localUsage?.release(previous);
         this._settingsHandlers?.forEach(handler => handler.release(previous));

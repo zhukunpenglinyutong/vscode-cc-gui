@@ -222,6 +222,24 @@ export class QueueRecoveryStore {
     requireQueue(changed, 'STALE_REVISION');
   }
 
+  // A new page may have kept only part of its local draft. Reconcile the
+  // IDs it has recovered with the inactive copies offered to this page.
+  private reconcile(backups: Backup[], items: QueueRow[], dispatchId?: string) {
+    const ids = new Set(items.map(item => item.id));
+    let changed = false;
+    for (const source of backups) {
+      if (this.offered.get(source.owner) !== source.revision || live(source)) continue;
+      const pending = source.items.filter(item => !ids.has(item.id));
+      const sent = pending.find(item => item.id === dispatchId);
+      if (pending.length === source.items.length && (!sent || sent.dispatching)) continue;
+      if (sent) sent.dispatching = true;
+      source.items = pending;
+      source.revision++;
+      changed = true;
+    }
+    return changed;
+  }
+
   run(request: Data) {
     requireQueue(fs.lstatSync(this.root).isDirectory() && fs.lstatSync(this.dir).isDirectory(), 'QUEUE_UNSAFE_PATH');
     const { action, revision, itemId } = request;
@@ -243,13 +261,16 @@ export class QueueRecoveryStore {
         }
         if (action !== 'write') this.transfer(request, backups, items);
       }
+      const refresh = action === 'markDispatch' && queueId(itemId)
+        ? this.reconcile(backups, items, itemId)
+        : action === 'write' && this.reconcile(backups, items);
       backups = backups.filter(group => group.owner !== this.owner && group.items.length);
       if (items.length) backups.push({ owner:this.owner, pid:process.pid, savedAt:Date.now(), revision, items });
       const restored = action === 'restore' || action === 'retryItem' ? items.map(row => restoreFiles(this.dir, row)) : undefined;
       save(this.dir, before, backups);
       this.revision = revision;
       this.staged.clear();
-      if (action === 'write' || action === 'markDispatch') return {};
+      if (!refresh && (action === 'write' || action === 'markDispatch')) return {};
       return { items:restored, candidates:this.candidates(backups) };
     }
     return { owner:this.owner, revision:this.revision, candidates:this.candidates(backups),
