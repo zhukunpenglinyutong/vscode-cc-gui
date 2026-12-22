@@ -365,8 +365,8 @@
       },
       "theme": {
         "label": "Тема",
-        "system": "Как в IDE",
-        "systemDesc": "Следует за темой IDE",
+        "system": "Как в VS Code",
+        "systemDesc": "Следует за темой VS Code",
         "light": "Светлая",
         "lightDesc": "Свежая и яркая, для работы днём",
         "dark": "Тёмная",
@@ -374,7 +374,7 @@
       },
       "language": {
         "label": "Язык",
-        "followIde": "Следовать IDE",
+        "followIde": "Следовать VS Code",
         "simplifiedChinese": "简体中文",
         "traditionalChinese": "繁體中文",
         "english": "English",
@@ -519,21 +519,21 @@
         "label": "Звуковой сигнал при вопросе",
         "enabled": "Включено",
         "disabled": "Выключено",
-        "hint": "При включении воспроизводит настроенный звуковой сигнал, когда Claude задаёт вопрос. Использует выбор звука и правила фокуса ниже."
+        "hint": "Воспроизводить звук, когда ассистент запрашивает ответ или разрешение."
       },
       "systemNotificationOnlyWhenUnfocused": {
-        "label": "Показывать системные уведомления только когда IDE не в фокусе",
+        "label": "Показывать системные уведомления только когда VS Code не в фокусе",
         "enabled": "Включено",
         "disabled": "Выключено",
-        "hint": "При включении системные уведомления о завершении задачи и вопросе показываются только когда IDE не в фокусе."
+        "hint": "При включении системные уведомления о завершении задачи и вопросе показываются только когда VS Code не в фокусе."
       },
       "soundNotification": {
         "label": "Звуковой сигнал завершения задачи",
         "enabled": "Включено",
         "disabled": "Выключено",
         "hint": "При включении звук уведомления воспроизводится, когда ИИ завершает задачу, чтобы вы узнали об этом даже вдали от экрана.",
-        "onlyWhenUnfocused": "Воспроизводить звуковые сигналы только когда IDE не в фокусе",
-        "onlyWhenUnfocusedHint": "При включении звуковые сигналы о завершении задачи и вопросе воспроизводятся только когда IDE не в фокусе.",
+        "onlyWhenUnfocused": "Воспроизводить звуковые сигналы только когда VS Code не в фокусе",
+        "onlyWhenUnfocusedHint": "При включении звуковые сигналы о завершении задачи и вопросе воспроизводятся только когда VS Code не в фокусе.",
         "selectSound": "Звук уведомления",
         "soundDefault": "По умолчанию",
         "soundChime": "Перезвон",
@@ -1252,7 +1252,7 @@
     },
     "permissionsPanel": {
       "codexSandboxTitle": "Codex Sandbox Mode",
-      "codexSandboxDesc": "Control system access boundaries when Codex executes commands. Defaults to the safer workspace-write (read/write within the workspace only). Switch to danger-full-access for system-level commands such as adb or docker.",
+      "codexSandboxDesc": "По умолчанию Codex использует режим danger-full-access. Он может выполнять команды, читать и изменять файлы за пределами рабочей области с правами вашей учётной записи. Чтобы ограничить запись, выберите workspace-write или read-only.",
       "workspaceWriteTitle": "workspace-write",
       "workspaceWriteDesc": "Read/write is limited to the workspace. System-level operations are restricted for safety.",
       "fullAccessTitle": "danger-full-access",

@@ -57,11 +57,14 @@ export function useQueueRecovery(scope?: QueueRecoveryScope) {
 
   useEffect(pruneQueuePending, []);
   useEffect(() => {
-    if (!provider || transitioning) return;
-    let cancelled = false;
-    let timer: ReturnType<typeof setTimeout> | undefined;
     setCandidates([]);
     setWriteFailed(false);
+    if (!provider || transitioning) {
+      setStatus('unbound');
+      return;
+    }
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     setStatus('saving');
     const bind = async () => {
       try {
@@ -137,7 +140,7 @@ export function useQueueRecovery(scope?: QueueRecoveryScope) {
         // A steer can already belong to the live turn when the IDE closes.
         // Recover it as uncertain until the user explicitly retries it.
         const { status: deliveryStatus, ...task } = item;
-        const needsReview = deliveryStatus === 'steering' || deliveryStatus === 'steered-failed';
+        const needsReview = item.manual || deliveryStatus === 'sending' || deliveryStatus === 'steering' || deliveryStatus === 'steered-failed';
         transportItems.push({ ...task, verifyPending: true, dispatching: task.dispatching || needsReview || undefined,
           attachments: task.attachments ? attachments : undefined });
       }

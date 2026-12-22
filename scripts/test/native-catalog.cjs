@@ -13,6 +13,10 @@ module.exports = function catalog(method, cwd, result, fail, params) {
       ] });
       break;
     case 'skills/list':
+      if (existsSync(join(cwd, 'skill-error'))) {
+        fail({ code: -32000, message: 'Simulated skills catalog failure' });
+        break;
+      }
       result({ data: [{ cwd, skills: [{ ...skill, enabled: true }], errors: [{ message: 'Damaged test skill' }] }] });
       break;
     case 'turn/start':

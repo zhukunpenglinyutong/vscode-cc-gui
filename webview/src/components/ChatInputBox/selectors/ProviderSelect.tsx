@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { AVAILABLE_PROVIDERS } from '../types';
 import { ProviderModelIcon } from '../../shared/ProviderModelIcon';
 import { useDropdownPosition } from '../../../hooks/useDropdownPosition';
-import { useHiddenCliProviders } from '../../../hooks/useCliProviderVisibility';
+import { useVisibleProviders } from '../../../hooks/useCliProviderVisibility';
 import { CodexQuotaSubmenu } from './CodexQuotaSubmenu';
 import { GeminiQuotaSubmenu } from './GeminiQuotaSubmenu';
 import { hasProviderQuota, ProviderOptionRow, type QuotaProvider } from './ProviderOptionRow';
@@ -55,8 +55,7 @@ export const ProviderSelect = ({ value, onChange, compact = false, onOpenCliSett
   const currentProvider = AVAILABLE_PROVIDERS.find(p => p.id === value) || AVAILABLE_PROVIDERS[0];
   // Hidden CLI providers stay usable when already active; they are only
   // removed from the switcher menu below.
-  const hiddenProviders = useHiddenCliProviders();
-  const visibleProviders = AVAILABLE_PROVIDERS.filter((p) => !hiddenProviders.has(p.id));
+  const visibleProviders = useVisibleProviders();
 
   // Helper function to get translated provider label
   const getProviderLabel = (providerId: string) => {
@@ -141,7 +140,7 @@ export const ProviderSelect = ({ value, onChange, compact = false, onOpenCliSett
       return;
     }
     const providerId = target.dataset.providerId ?? '';
-    if (event.key === 'ArrowRight' && hasProviderQuota(providerId)) {
+    if (event.key === 'ArrowRight' && hasProviderQuota(providerId, providerId === value)) {
       cancelQuotaSwitch();
       if (activeQuota === providerId) {
         dropdownRef.current?.querySelector<HTMLElement>('.provider-quota-panel')?.focus();
@@ -238,8 +237,8 @@ export const ProviderSelect = ({ value, onChange, compact = false, onOpenCliSett
 
   const handleActivate = useCallback((providerId: string) => {
     cancelQuotaSwitch();
-    setActiveQuota(hasProviderQuota(providerId) ? providerId : null);
-  }, [cancelQuotaSwitch]);
+    setActiveQuota(hasProviderQuota(providerId, providerId === value) ? providerId : null);
+  }, [cancelQuotaSwitch, value]);
 
   const quotaHasFocus = () => dropdownRef.current?.contains(document.activeElement)
     && document.activeElement?.closest('.provider-quota-panel');
@@ -322,17 +321,17 @@ export const ProviderSelect = ({ value, onChange, compact = false, onOpenCliSett
                   />
                 ))}
               </div>
-              {onOpenCliSettings && (
-                <div onFocus={() => handleActivate('')}>
-                  <ProviderCliFooter
-                    onOpenCliSettings={() => {
-                      closeMenu();
-                      onOpenCliSettings();
-                    }}
-                  />
-                </div>
-              )}
             </div>
+            {onOpenCliSettings && (
+              <div onFocus={() => handleActivate('')}>
+                <ProviderCliFooter
+                  onOpenCliSettings={() => {
+                    closeMenu();
+                    onOpenCliSettings();
+                  }}
+                />
+              </div>
+            )}
           </div>
         )}
       </div>

@@ -37,11 +37,16 @@ export function MarkdownReviewSettings() {
     if (!window.sendToJava) { setError(true); return; }
     setPending(true);
     setError(false);
-    window.sendToJava('set_markdown_review_config:' + JSON.stringify({ [key]: value }));
+    const message = 'set_markdown_review_config:' + JSON.stringify({ [key]: value });
+    if (!window.__ccguiPageState) return window.sendToJava(message);
+    const receive = window.setMarkdownReviewConfig;
+    void window.__ccguiRequest?.(message).catch(() => false).then(ok => {
+      if (!ok && receive === window.setMarkdownReviewConfig) { setError(true); setPending(false); }
+    });
   };
 
   return <section aria-label={t('markdownReview.settings.title')}>
-    {(['enabled', 'autoAddToChat', 'autoDeleteAffected', 'persist'] as const).map(key => <ToggleSettingSection
+    {(['enabled', 'autoAddToChat', 'autoDeleteAffected', 'persist'] as const).filter(key => !window.__ccguiPageState || key === 'enabled').map(key => <ToggleSettingSection
       key={key}
       icon={key === 'persist' ? 'codicon-save' : 'codicon-comment'}
       label={t(`markdownReview.settings.${key}.label`)}
@@ -53,7 +58,7 @@ export function MarkdownReviewSettings() {
       disabledLabel={t('markdownReview.settings.off')}
       hint={t(`markdownReview.settings.${key}.hint`)}
     />)}
-    <div className={styles.sendShortcutSection}>
+    {!window.__ccguiPageState && <div className={styles.sendShortcutSection}>
       <label className={styles.fieldHeader} htmlFor="markdown-review-submit-shortcut">
         <span className="codicon codicon-keyboard" aria-hidden="true" />
         <span className={styles.fieldLabel}>{t('markdownReview.settings.submitShortcut.label')}</span>
@@ -65,7 +70,7 @@ export function MarkdownReviewSettings() {
         <option value="ctrlEnter">{t('markdownReview.settings.submitShortcut.ctrlEnter')}</option>
       </select>
       <p className={styles.sectionDesc}>{t('markdownReview.settings.submitShortcut.hint')}</p>
-    </div>
+    </div>}
     {!versionSupported && <p className={styles.sectionDesc} role="note">{t('markdownReview.settings.versionRequired')}</p>}
     {error && <p role="alert">{t('markdownReview.settings.error')}</p>}
   </section>;

@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { loadHost } from './test/load-host.mjs';
+import { cost, modelName } from '../runtime/usage/parser.mjs';
 
 const { UsageStatisticsService } = loadHost('src/bridge/services/UsageStatisticsService.ts');
 const timestamp = Date.UTC(2026, 11, 16, 23, 59, 59);
@@ -29,6 +30,40 @@ function fixture(initial) {
     },
   };
 }
+
+test('Claude 5 estimates agree with the local history scan, including cache hits and writes', () => {
+  const service = new UsageStatisticsService({}, () => '/P');
+  function check(id, standard, cached) {
+    for (const [model, read, write, expected] of [[id, 0, 0, standard], [id+'[1m]', 20000, 10000, cached]]) {
+      const estimate = service.estimateCost(model, 100000, 10000, read, write);
+      assert.ok(Math.abs(estimate - expected) < 1e-9, model + ': ' + estimate);
+      assert.equal(cost(modelName(model), [100000, 10000, read, write, 0], 12), expected, model);
+    }
+  }
+  check('claude-opus-5', 0.75, 0.8225);
+  check('claude-opus-5-fast', 1.5, 1.645);
+  check('claude-sonnet-5', 0.30, 0.329);
+  for (const minor of ['5-5', '5-6', '5.5', '5.6']) {
+    check('claude-opus-' + minor, 0.60, 0.654);
+    check('claude-sonnet-' + minor, 0.30, 0.327);
+  }
+  check('us.anthropic.claude-opus-5-6-20261222', 0.60, 0.654);
+});
+
+test('Claude long context is the fallback only for Claude when no runtime limit arrived', () => {
+  const service = new UsageStatisticsService({}, () => '/P');
+  function limit(model, provider = 'claude', maxTokens) {
+    const events = [];
+    service.postUsageUpdate({ postMessage: msg => events.push(msg) }, 50000, { model, provider, maxTokens });
+    return JSON.parse(events[0].content).maxTokens;
+  }
+  for (const id of ['claude-opus-5-6', 'claude-sonnet-5-6']) {
+    assert.equal(limit(id), 200000);
+    assert.equal(limit(id+'[1m]'), 1000000);
+    assert.equal(limit(id+'[1m]', 'claude', 250000), 250000);
+    assert.equal(limit(id+'[1m]', 'codex'), 200000);
+  }
+});
 
 test('project statistics isolate namesakes and count each interleaved turn only once', () => {
   const { record, statistics, read } = fixture();

@@ -95,11 +95,11 @@ export class HistoryTurns {
       || !input.requestId || input.requestId.length > 128) return false;
     const from = Math.max(0, this.before - limit);
     const rows = this.range(from, this.before);
-    const info = this.offer(binding, from, this.before, rows.length, 'prepend');
     const json = JSON.stringify(rows);
+    const info = this.offer(binding, from, this.before, rows.length, 'prepend');
     const count = Math.ceil(json.length / partSize);
     for (let index = 0; index < count; ++index) {
-      binding.page.view.postMessage({ type: 'history_part', info, requestId: input.requestId,
+      binding.page.view.postMessage({ type: 'history_part', info, requestId: input.requestId, serializedChars: json.length,
         index, count, chunk: json.slice(index * partSize, (index + 1) * partSize) });
     }
     return true;

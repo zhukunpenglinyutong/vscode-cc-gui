@@ -105,7 +105,7 @@ Codex has separate controls for collaboration mode, approval policy and sandbox 
 
 Expand a command in chat to read its output. Open **Edits** at the bottom to see the files that changed and how many lines were added or removed. Click a filename to open the source, or use its diff icon to inspect the change.
 
-**In 0.7.1, you can undo verified Claude and Codex changes.** If later edits conflict or CC GUI cannot verify the origin of a change, it leaves that file intact. Review the diff before deciding what to do next.
+**You can undo verified Claude and Codex changes.** If later edits conflict or CC GUI cannot verify the origin of a change, it leaves that file intact. Review the diff before deciding what to do next.
 
 ### Resume a conversation
 
@@ -146,7 +146,9 @@ The dashboard reads six local log sources, **Codex, Claude, Antigravity, DSH, Ge
 <details>
 <summary><strong>Preview limitations and rollback</strong></summary>
 
-0.7.1 follows [JetBrains PR #2197](https://github.com/zhukunpenglinyutong/jetbrains-cc-gui/pull/2197). Reopen a saved conversation in the same workspace to restore pending messages and attachments. Review uncertain deliveries individually before retrying. Local backups expire after seven days of inactivity. In Claude chats, use `/btw` to ask a text question in a separate panel with a compatible Claude Agent SDK.
+This build follows [JetBrains v0.7.2](https://github.com/zhukunpenglinyutong/jetbrains-cc-gui/releases/tag/v0.7.2). Choose Claude Opus 5.6 or Sonnet 5.6, or keep the new Sonnet 5.5 default. Switching CLIs preserves unsent text, file references and screenshots. Click **Total tokens** in Usage Statistics to change number formats.
+
+Reopen a saved conversation in the same workspace to restore pending messages and attachments. Review uncertain deliveries individually before retrying. Local backups expire after seven days of inactivity. In Claude chats, use `/btw` to ask a text question in a separate panel with a compatible Claude Agent SDK.
 
 The setup wizard, SCM commit message generation and history deletion are disabled. See [Inspect Codex edits](#inspect-codex-edits) for review and undo limits. Desktop pets and IDEA-specific interfaces are outside this preview.
 

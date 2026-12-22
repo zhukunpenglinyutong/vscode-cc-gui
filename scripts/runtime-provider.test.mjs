@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { loadHost } from './test/load-host.mjs';
 import { bridgeFixture } from './test/bridge-fixture.mjs';
+import { activatePreview, openPage } from './test/runtime-c-host.mjs';
 
 test('slash commands and send fallbacks respect the actual provider', t => {
   const cwd = mkdtempSync(join(tmpdir(), 'commands-'));
@@ -29,6 +30,30 @@ test('slash commands and send fallbacks respect the actual provider', t => {
   assert.ok(menus[1].some(c => c.name === '/diff'));
   assert.deepEqual(menus[2], []);
   assert.deepEqual(JSON.parse(messages.at(-1).content), []);
+});
+
+test('Claude completion and expansion both use the trusted subdirectory of the sending page', async t => {
+  const { bridge, vscode, root } = activatePreview(t);
+  vscode.workspace.isTrusted = true;
+  const child = join(root, 'P', 'child');
+  for (const [dir, body] of [[join(root, 'P'), 'parent'], [child, 'child'], [join(root, 'Q'), 'outside']]) {
+    const folder = join(dir, '.claude', 'skills', 'demo');
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(join(folder, 'SKILL.md'), body);
+  }
+  const sent = [];
+  bridge._daemons.write = (_owner, packet) => { sent.push(packet.params); return false; };
+  const page = openPage(bridge, { provider: 'claude', cwd: child });
+  await page.reload();
+  const menu = page.messages.findLast(m => m.type === 'update_slash_commands');
+  assert.equal(JSON.parse(menu.content).find(row => row.name === '/demo').description, 'child');
+  await page.send('send_message', { text: '/demo' });
+  assert.equal(sent.at(-1).text, 'child');
+  const outside = openPage(bridge, { provider: 'claude', cwd: join(root, 'Q') });
+  await outside.reload();
+  assert.ok(!JSON.stringify(outside.messages).includes('outside'));
+  assert.equal(await outside.send('send_message', { text: '/demo' }), false);
+  assert.equal(sent.length, 1);
 });
 
 function templateFixture(provider) {

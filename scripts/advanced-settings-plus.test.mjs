@@ -34,6 +34,24 @@ function setup(t) {
   return {state,project,file,workspace,window,page,send:page(),globalState};
 }
 
+test('Claude auxiliary models default to Sonnet 5.5 and migrate only retired IDs on read', async t => {
+  const {state,send}=setup(t);
+  for (const [tab,key] of [['commit','ccg.commit_ai_config'],['promptEnhancer','ccg.prompt_enhancer_config']]) {
+    assert.equal((await send(tab)).values.models.claude,'claude-sonnet-5-5');
+    assert.equal(state.has(key),false);
+    for (const [saved,expected] of [
+      ['claude-sonnet-4-6','claude-sonnet-5-5'], ['claude-sonnet-4-7','claude-sonnet-5-5'],
+      ['claude-opus-4-8','claude-opus-5-5'], ['claude-opus-4-6','claude-opus-4-6'],
+      ['claude-sonnet-5-6','claude-sonnet-5-6'], ['vendor/claude-opus-5','vendor/claude-opus-5'],
+    ]) {
+      const entry={models:{claude:saved,codex:'other'}};
+      state.set(key,structuredClone(entry));
+      assert.deepEqual((await send(tab)).values.models,{claude:expected,codex:'other'});
+      assert.deepEqual(state.get(key),entry);
+    }
+  }
+});
+
 test('G10 bound prompt writes preserve foreign models and project entries and reject stale revisions',async t=>{
   const {send,state,project,page,globalState}=setup(t);
   const config='ccg.commit_ai_config', map='ccg.project_commit_prompt';

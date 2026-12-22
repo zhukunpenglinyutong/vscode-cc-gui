@@ -4,6 +4,19 @@ import * as vscode from 'vscode';
 import { isRecord } from './codemossJsonStore';
 import { isRuntimeProvider } from '../../cli/cliTools';
 import { getCustomModelPricing } from './customPricingStore';
+import prices from '../../../runtime/usage/prices.json';
+
+// History scans and in-flight turns must use the same Claude 5 rates.
+// Vendor prefixes, snapshot dates and [1m] leave the priced model ID intact.
+function claudeFivePricing(model: string) {
+  const id = model.match(/claude-(?:opus|sonnet)-5(?:-fast|[.-]\d{1,2})?(?!\d)/)?.[0];
+  if (!id) return;
+  const table: Record<string, (number | null)[]> = prices;
+  const [input, output, cacheRead, cacheWrite] = table[id] ?? [];
+  if (input != null && output != null && cacheRead != null && cacheWrite != null) {
+    return { input, output, cacheRead, cacheWrite };
+  }
+}
 
 const MODEL_PRICING: Record<string, { input: number; output: number; cacheRead: number; cacheWrite: number }> = {
   'claude-opus-4':        { input: 15,   output: 75,   cacheRead: 1.5,  cacheWrite: 18.75 },
@@ -17,9 +30,6 @@ const MODEL_PRICING: Record<string, { input: number; output: number; cacheRead: 
   'claude-3-5-haiku':     { input: 0.8,  output: 4,    cacheRead: 0.08, cacheWrite: 1     },
   'claude-3-opus':        { input: 15,   output: 75,   cacheRead: 1.5,  cacheWrite: 18.75 },
   'claude-3-haiku':       { input: 0.25, output: 1.25, cacheRead: 0.03, cacheWrite: 0.3   },
-  // startsWith matching: longer keys (fable-5-1, opus-5-5) must precede their shorter prefix.
-  'claude-opus-5-5':      { input: 4,    output: 20,   cacheRead: 0.4, cacheWrite: 5     },
-  'claude-opus-5':        { input: 5,    output: 25,   cacheRead: 0.5, cacheWrite: 6.25  },
   'claude-fable-5-1':    { input: 10,   output: 50,   cacheRead: 1.0, cacheWrite: 12.5  },
   'claude-fable-5':       { input: 10,   output: 50,   cacheRead: 1.0, cacheWrite: 12.5  },
   'gpt-6-astra':          { input: 10,   output: 50,   cacheRead: 1.0, cacheWrite: 0     },
@@ -207,7 +217,8 @@ export class UsageStatisticsService {
   ) {}
 
   estimateCost(model: string, inputTokens: number, outputTokens: number, cacheRead: number, cacheWrite: number): number {
-    const defaults = Object.entries(MODEL_PRICING).find(([key]) => model.toLowerCase().startsWith(key))?.[1]
+    const id = model.toLowerCase();
+    const defaults = claudeFivePricing(id) ?? Object.entries(MODEL_PRICING).find(([key]) => id.startsWith(key))?.[1]
       ?? { input: 3, output: 15, cacheRead: 0.3, cacheWrite: 3.75 };
     // User-configured pricing overrides defaults per field; unset fields fall back to the default rate.
     const custom = getCustomModelPricing(model);
@@ -285,6 +296,7 @@ export class UsageStatisticsService {
     if (typeof options?.maxTokens === 'number' && options.maxTokens > 0) {
       return options.maxTokens;
     }
+    if (options?.provider === 'claude' && /\[1m\]$/i.test(options.model ?? '')) return 1_000_000;
     try {
       // Lazy require to avoid circular imports at module load time.
       const { getCustomContextWindow } = require('./customContextWindowStore') as typeof import('./customContextWindowStore');

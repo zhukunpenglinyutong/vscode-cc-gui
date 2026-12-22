@@ -1,4 +1,16 @@
 {
+  "chatPreferences": {
+    "restartConfirm": "重启会中断当前会话正在执行的任务。下次请求时会自动启动新进程。继续吗？",
+    "sessionProcesses": "当前会话 · {{total}} 个进程",
+    "showThinking": "显示思考",
+    "thinkingHint": "仅控制思考摘要的显示。推理强度在模型菜单中设置。",
+    "title": "显示与通知",
+    "zoom": "消息缩放",
+    "retry": "未能确认更改，请重新打开设置后重试。",
+    "read": "无法读取偏好，请重新打开设置。",
+    "link": "无法打开链接，请检查网址。",
+    "image": "无法读取图片，请重新复制或拖入图片。"
+  },
   "codexHistoryTransfer": {
     "metadata": "Codex 历史页信息无效",
     "timeout": "加载 Codex 历史页超时",
@@ -21,14 +33,16 @@
     "unavailable": "供应商不可用，请重新打开菜单重试或选择其他供应商。"
   },
   "startupHistory": {
+    "denied": "无法访问历史记录，请检查工作区信任和文件权限后重试。",
+    "unreadable": "暂时无法读取历史记录，请检查日志或 CLI 状态后重试。",
     "unloaded": "该恢复会话的历史消息尚未加载。",
     "loading": "正在加载会话历史…",
     "loaded_one": "已加载 {{count}} 条历史消息。",
     "loaded_other": "已加载 {{count}} 条历史消息。",
-    "missing": "历史记录已不存在，已准备好新会话。",
-    "timeout": "会话历史加载超时，点击“重试”可重新加载。",
-    "cancelled": "已取消历史加载，点击“重试”可重新加载。",
-    "failed": "会话历史加载失败，点击“重试”可重新加载。",
+    "missing": "未找到这条历史记录，请刷新会话列表。",
+    "timeout": "读取会话历史超时，请重试或从历史列表重新打开。",
+    "cancelled": "历史加载已取消，仍可从历史列表打开。",
+    "failed": "历史加载失败，请刷新会话列表后重试。",
     "superseded": "新的操作打断了历史加载，点击“重试”可重新加载。",
     "load": "加载历史",
     "retry": "重试",
@@ -125,6 +139,15 @@
     "optional": "可选"
   },
   "chat": {
+    "codex_preconnect": "连接 Codex",
+    "codex_preconnect_done": "已连接",
+    "codex_release_thread": "释放线程",
+    "codex_release_thread_done": "已释放线程",
+    "codexThreadFailed": "请检查 CLI 和未完成的任务后重试。",
+    "codexThreadInUse": "另一个窗口正在使用此会话。请回到该窗口继续，或等任务结束后在那里点击「释放线程」。",
+    "codexThreadBusy": "Codex 正忙，请稍后重新发送。",
+    "codexThreadArchived": "此会话已归档。请先在 Codex 中取消归档，再从历史记录重新打开。",
+    "historyNotReady": "原会话尚未恢复。请等待历史记录加载完成，或重试加载后再发送。",
     "queueRecovery": {
       "label": "队列恢复",
       "retrying": "正在重试备份…",
@@ -253,7 +276,12 @@
     "noAvailableAgents": "无可用智能体",
     "collapse": "收起",
     "expand": "展开",
+    "interruptUnconfirmed": "未确认停止，请先检查当前轮状态再重试。",
+    "modeLocked": "权限模式未更改。请等本轮结束后重试。",
     "bridgeUnavailable": "桥接当前不可用",
+    "workspaceMissing": "请先通过「文件 → 打开文件夹」打开一个文件夹，再重试。",
+    "workspaceUntrusted": "当前工作区未受信任。请在 VS Code 的「管理工作区信任」中检查信任设置，再重试。",
+    "workingDirectoryUnavailable": "会话工作目录不可用。请确认该目录存在且位于当前工作区内，再重试。",
     "sideQuestionUsage": "用法：/btw <你的问题>",
     "sideQuestionAttachmentsUnsupported": "/btw 旁问仅支持文本，请移除附件后再提问。",
     "sideQuestionCommandDescription": "旁问一个小问题，不会加入主对话上下文",
@@ -349,6 +377,7 @@
     "codexCompactUsage": "请直接使用 /compact，无需参数",
     "codexCompactStarted": "Codex 正在压缩会话上下文",
     "codexReviewUsage": "请直接使用 /review，无需参数",
+    "codexReviewFailed": "审查失败。请检查当前线程和权限设置后重试。",
     "codexReviewStarted": "Codex 正在审查工作区改动",
     "codexDiffUsage": "请直接使用 /diff，无需参数",
     "codexApprovalsUsage": "请直接使用 /approvals，无需参数",
@@ -616,8 +645,8 @@
       },
       "theme": {
         "label": "界面主题",
-        "system": "跟随 IDE",
-        "systemDesc": "自动跟随 IDE 主题",
+        "system": "跟随 VS Code",
+        "systemDesc": "自动跟随 VS Code 主题",
         "light": "亮色",
         "lightDesc": "清爽明亮，适合白天使用",
         "dark": "暗色",
@@ -625,7 +654,7 @@
       },
       "language": {
         "label": "界面语言",
-        "followIde": "跟随 IDE",
+        "followIde": "跟随 VS Code",
         "simplifiedChinese": "简体中文",
         "traditionalChinese": "繁體中文",
         "english": "English",
@@ -804,13 +833,13 @@
         "label": "提问提示音",
         "enabled": "已开启",
         "disabled": "已关闭",
-        "hint": "开启后，当 Claude 向你提问时播放已配置的提示音。会使用下方的音效选择和焦点规则。"
+        "hint": "当助手需要你回答问题或确认操作时播放提示音。"
       },
       "systemNotificationOnlyWhenUnfocused": {
-        "label": "仅在 IDE 未聚焦时显示系统通知",
+        "label": "仅在 VS Code 未聚焦时显示系统通知",
         "enabled": "已开启",
         "disabled": "已关闭",
-        "hint": "开启后，仅在 IDE 窗口未聚焦时显示任务完成和提问系统通知。"
+        "hint": "开启后，仅在 VS Code 窗口未聚焦时显示任务完成和提问系统通知。"
       },
       "sendShortcut": {
         "label": "发送快捷键",
@@ -858,8 +887,8 @@
         "enabled": "已开启",
         "disabled": "已关闭",
         "hint": "开启后，AI 完成任务时会播放提示音，方便您离开屏幕时也能知道任务已完成。",
-        "onlyWhenUnfocused": "仅在 IDE 未聚焦时播放提示音",
-        "onlyWhenUnfocusedHint": "开启后，仅在 IDE 窗口未聚焦时播放任务完成和提问提示音。",
+        "onlyWhenUnfocused": "仅在 VS Code 未聚焦时播放提示音",
+        "onlyWhenUnfocusedHint": "开启后，仅在 VS Code 窗口未聚焦时播放任务完成和提问提示音。",
         "selectSound": "提示音",
         "soundDefault": "默认",
         "soundChime": "清脆铃声",
@@ -960,7 +989,9 @@
       "tools": {
         "codex": {
           "name": "Codex CLI",
-          "description": "识别本机已安装的 Codex CLI。版本检测不读取账号配置；聊天通过 app-server 运行。"
+          "description": "识别本机已安装的 Codex CLI。版本检测不读取账号配置；聊天通过 app-server 运行。",
+          "old": "请升级到 {{version}} 或更高版本后重新检测。",
+          "failed": "无法启动 Codex CLI。请检查 Node.js、CODEX_BIN 和执行权限。"
         },
         "minimax": {
           "name": "MiniMax Code",
@@ -1127,8 +1158,9 @@
       "desired": "期望值：{{mode}}",
       "effective": "实际值：{{mode}}",
       "conflict": "原生策略拒绝了所请求的访问范围。",
+      "effectiveUnknown": "等待原生服务确认",
       "codexSandboxTitle": "Codex 沙箱模式",
-      "codexSandboxDesc": "控制 Codex 执行命令时的系统权限边界。默认使用 workspace-write（仅在工作区内读写），需要更高系统权限时可选择 danger-full-access。",
+      "codexSandboxDesc": "Codex 默认使用 danger-full-access，可在当前用户权限范围内执行命令、读写工作区外的文件。要限制写入范围，请选择 workspace-write 或只读。",
       "workspaceWriteTitle": "workspace-write",
       "workspaceWriteDesc": "只允许在工作区内读写，系统级操作会被限制。",
       "fullAccessTitle": "danger-full-access",
@@ -1351,7 +1383,7 @@
       "collapse": "折叠侧边栏"
     },
     "community": "官方交流群",
-    "communityDesc": "扫描作者个人公众号二维码，获取微信交流群二维码，加群获得最新资讯和技术支持",
+    "communityDesc": "用微信扫描下方公众号二维码，获取官方交流群的入群码。",
     "courseBanner": {
       "title": "AI编程课程",
       "subtitle": "能用AI · AI 编程体系化课程",
@@ -1366,7 +1398,7 @@
     "versionHistory": "版本记录",
     "versionHistoryDesc": "查看所有版本更新记录",
     "communityQrTip": "使用微信扫一扫",
-    "communityQrAlt": "官方微信交流群二维码",
+    "communityQrAlt": "官方交流群入口，微信公众号二维码",
     "socialDocs": "官方文档",
     "socialTitle": "关注我们",
     "socialGithub": "GitHub 开源仓库，欢迎 Star",
@@ -1846,6 +1878,12 @@
     "moreActions": "更多操作",
     "copyId": "复制会话 ID",
     "confirmDirectoryTitle": "在另一个目录中打开会话？",
+    "repositoryReadOnly": "同仓其他目录的会话文本（只读）",
+    "repositoryLabel": "只读",
+    "repositoryFailed": "未能读取会话，请刷新历史并检查 Git 远端是否一致。",
+    "repositoryEmpty": "本页没有文本消息。",
+    "repositoryUser": "你",
+    "repositoryAssistant": "助手",
     "confirmDirectoryMessage": "命令和文件修改将在下方目录中执行。",
     "executionDirectory": "运行目录",
     "title": "历史会话",
@@ -1972,6 +2010,7 @@
     "requestedPermissions": "请求的原生权限",
     "allowWithRule": "允许并添加此命令规则",
     "allowWithNetworkRule": "允许并添加此网络规则",
+    "codexPreviewChanged": "拟改内容已变更，已撤回旧审批。请重新确认差异后继续。",
     "codexDeliveryRetry": "Codex 没有收到你的选择（{{error}}），请重新选择。",
     "codexDeliveryFailed": "Codex 没有收到你的选择（{{error}}）。如果对话没有继续，请点击停止后重新发送。",
     "codexDeliveryUnconfirmed": "Codex 还没有确认收到你的选择（{{error}}）。它可能仍会生效，请不要重复作答；如果对话没有继续，请点击停止后重新发送。"
@@ -2241,6 +2280,13 @@
     "firstHint": "首次同步需要读取历史用量。离开页面后会保留进度。"
   },
   "mcp": {
+    "reloadRuntime": "重载 MCP",
+    "serverName": "服务器 ID",
+    "transportHint": "输入包含 command 与 args 数组，或 url 的完整 JSON。编辑时请保留原连接类型。",
+    "nativeError": "CLI 未能更新 MCP 状态。请检查 CLI 后重载 MCP。",
+    "readOnly": "尚未授权访问 Codex 本地配置，仅显示运行状态。",
+    "readError": "无法读取 config.toml，请检查格式和权限后重载 MCP。",
+    "writeError": "未确认更改。请检查服务器 ID、JSON 和 config.toml 后再重试。",
     "nativeToolCount": "{{count}} 个工具",
     "nativeRuntime": {
       "notStarted": "尚未启动",

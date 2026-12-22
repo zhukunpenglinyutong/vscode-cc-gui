@@ -379,9 +379,7 @@ export function registerRuntimeSession(runtime, sessionId, callbacks) {
 export async function disposeRuntime(runtime, callbacks) {
   if (runtime?.disposePromise) return runtime.disposePromise;
   if (!runtime || runtime.closed) return;
-  console.log('[LIFECYCLE] disposeRuntime sessionId=' + (runtime.sessionId || '(new)')
-    + ' epoch=' + (runtime.runtimeSessionEpoch || '(none)')
-    + ' signature=' + (runtime.runtimeSignature || '(none)'));
+  console.log('[LIFECYCLE] disposeRuntime');
   runtime.closed = true;
   runtime.activeTurnCount = 0;
 
@@ -527,9 +525,7 @@ async function createRuntime(requestContext, callbacks) {
 
   rememberRuntime(runtime, requestContext, callbacks?.registerActiveQueryResult);
 
-  console.log('[LIFECYCLE] createRuntime sessionId=' + (runtime.sessionId || '(new)')
-    + ' epoch=' + (runtime.runtimeSessionEpoch || '(none)')
-    + ' signature=' + runtime.runtimeSignature);
+  console.log('[LIFECYCLE] createRuntime');
 
   // Start the perpetual reader for this runtime
   // The reader will continuously consume runtime.query.next() for the runtime's lifetime
@@ -1219,9 +1215,7 @@ async function acquireRuntimeUnlocked(requestContext, callbacks) {
   if (!runtime) {
     runtime = await createRuntime(requestContext, callbacks);
   } else {
-    console.log('[LIFECYCLE] reuseRuntime sessionId=' + (runtime.sessionId || '(new)')
-      + ' epoch=' + (runtime.runtimeSessionEpoch || '(none)')
-      + ' signature=' + runtime.runtimeSignature);
+    console.log('[LIFECYCLE] reuseRuntime');
   }
 
   assertRuntimeOwnership(runtime, requestContext);

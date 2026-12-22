@@ -26,7 +26,8 @@ function validRow(row: unknown): row is ClaudeMessage {
     && typeof row.content === 'string' && record(row.raw);
 }
 
-type Pending = { id: string; timer: number; current: Info; parts: string[]; count?: number; next?: Info };
+type Pending = { id: string; timer: number; current: Info; parts: Map<number, string>; count?: number; next?: Info;
+  serializedChars?: number; received: number };
 let pending: Pending | undefined;
 let anchor: { id: string; container: HTMLElement; top: number; height: number; node?: Element; y?: number } | undefined;
 let failRead: (() => void) | undefined;
@@ -47,7 +48,7 @@ export function requestEarlier(info: CodexHistoryPageInfo) {
     window.dispatchEvent(new CustomEvent(provider+'-history-page-error', {detail:{sessionId}}));
   };
   failRead = fail;
-  pending = { id: requestId, current: info, parts: [], timer: window.setTimeout(fail, 30000) };
+  pending = { id: requestId, current: info, parts: new Map(), received: 0, timer: window.setTimeout(fail, 30000) };
   const payload = JSON.stringify({ provider, sessionId, beforeTurn, requestId });
   void window.__ccguiRequest('load_'+provider+'_history_page:'+payload).then(ok=>{ if (!ok) fail(); },fail);
   return true;
@@ -61,17 +62,31 @@ function publish(info: Info) {
 }
 
 function collect(data: Record<string, unknown>, info: Info, job: Pending) {
-  const { count, index, chunk } = data;
+  const { count, index, chunk, serializedChars } = data;
   if (info.mode !== 'prepend' || info.toTurn !== job.current.fromTurn || info.totalTurns !== job.current.totalTurns
-    || typeof count !== 'number' || !Number.isSafeInteger(count) || count <= 0 || typeof chunk !== 'string'
-    || index !== job.parts.length || (job.count !== undefined && job.count !== count)
+    || typeof count !== 'number' || !Number.isSafeInteger(count) || count <= 0
+    || typeof index !== 'number' || !Number.isSafeInteger(index) || index < 0 || index >= count
+    || typeof chunk !== 'string' || !chunk || typeof serializedChars !== 'number'
+    || !Number.isSafeInteger(serializedChars) || serializedChars < count
+    || (job.count !== undefined && (job.count !== count || job.serializedChars !== serializedChars))
     || (job.next && JSON.stringify(job.next) !== JSON.stringify(info))) return failRead?.();
+
+  // Codex may redeliver a fragment before its neighbours. Other transports
+  // are ordered, so a gap there still offers an immediate retry.
+  if (info.provider !== 'codex' && index !== job.parts.size) return failRead?.();
+  const previous = job.parts.get(index);
+  if (previous !== undefined) return previous === chunk ? undefined : failRead?.();
   job.count = count;
+  job.serializedChars = serializedChars;
   job.next = info;
-  job.parts.push(chunk);
-  if (job.parts.length < count) return;
+  job.received += chunk.length;
+  if (job.received > serializedChars) return failRead?.();
+  job.parts.set(index, chunk);
+  if (job.parts.size < count) return;
+  if (job.received !== serializedChars) return failRead?.();
   let rows: unknown;
-  try { rows = JSON.parse(job.parts.join('')); } catch { return failRead?.(); }
+  try { rows = JSON.parse(Array.from({ length: count }, (_, i) => job.parts.get(i)).join('')); }
+  catch { return failRead?.(); }
   if (!Array.isArray(rows) || !rows.every(validRow) || rows.length !== info.loadedMessageCount
     || rows.filter(isHumanUserMessage).length !== info.toTurn - info.fromTurn) return failRead?.();
   return rows;
@@ -105,7 +120,8 @@ export function registerHistoryPages(opts: Options) {
     if (data.type === 'history_window' && info.mode === 'replace') {
       reset();
       publish(info);
-    } else if (pending && data.requestId === pending.id) {
+    } else if (data.type === 'history_part' && pending && data.requestId === pending.id
+      && info.provider === pending.current.provider && info.sessionId === pending.current.sessionId) {
       const rows = collect(data,info,pending);
       if (!rows) return;
       cancel();

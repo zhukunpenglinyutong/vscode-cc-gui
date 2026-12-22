@@ -1,5 +1,27 @@
 # Changelog
 
+##### **2026年12月22日（v0.7.2）**
+
+English:
+
+- **Choose Claude Opus 5.6 or Sonnet 5.6.** Sonnet 5.5 is the default. Saved built-in Opus 5 and Sonnet 5 selections move to 5.5. Custom model IDs stay unchanged.
+- **Keep your draft when switching CLIs.** Continue editing text, file references and screenshots in the new conversation. Choosing the active CLI keeps the current chat open.
+- In Settings → Usage Statistics, click **Total tokens** to cycle through abbreviations, Chinese units and full numbers. Charts and daily totals follow your saved choice. The first scan recalculates estimates with updated Claude prices.
+- Each CLI keeps its own permissions after a tab reload. Startup settings retry failed reads, and late replies from previous chats no longer replace the active supplier or model list.
+- Codex puts older messages in order and ignores repeated fragments. Retry an incomplete page without losing a reply in progress.
+- Skills refreshes report the outcome after the scan. A failed refresh keeps the last complete list for this workspace. Codex settings and chat suggestions share that list.
+
+中文：
+
+- **新增 Claude Opus 5.6 和 Sonnet 5.6。** 默认使用 Sonnet 5.5。已选的内置 Opus 5 和 Sonnet 5 分别迁移到对应的 5.5 版本，自定义模型 ID 保持不变。
+- **切换 CLI 时保留草稿。** 在新对话里可以继续编辑文字、文件引用和截图。再次选择当前 CLI 会保留原对话。
+- 在「设置 → 使用统计」点击 **Token 总数**，可切换缩写、万/亿和完整数字。图表和每日明细会记住所选格式。首次扫描会按更新后的 Claude 价格重新估算费用。
+- 重载标签页后，各 CLI 使用各自的权限。启动时读取设置失败会自动重试，旧对话迟到的回执不会覆盖当前供应商或模型列表。
+- 向上翻阅 Codex 历史时，乱序分片按顺序合并，重复分片只显示一次。页面不完整时可以重试，正在生成的回复会保留。
+- Skills 刷新完成后再提示结果。刷新失败时保留当前工作区上一次完整列表。Codex 设置页与输入补全共用该列表。
+
+---
+
 ##### **2026年12月20日（v0.7.1）**
 
 English:

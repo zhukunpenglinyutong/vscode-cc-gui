@@ -1,4 +1,16 @@
 {
+  "chatPreferences": {
+    "restartConfirm": "Stop this chat’s daemon and start a new one on the next request? This interrupts the current turn.",
+    "sessionProcesses": "This chat · {{total}}",
+    "showThinking": "Show thinking",
+    "thinkingHint": "Show reasoning summaries. Change reasoning effort in the model menu.",
+    "title": "Display and notifications",
+    "zoom": "Message zoom",
+    "retry": "Change unconfirmed. Reopen settings and try again.",
+    "read": "Could not read preferences. Reopen settings.",
+    "link": "Could not open the link. Check the URL.",
+    "image": "Cannot read the image. Copy it again or drop the file here."
+  },
   "codexHistoryTransfer": {
     "metadata": "Invalid Codex history page metadata",
     "timeout": "Timed out while loading the Codex history page",
@@ -21,14 +33,16 @@
     "unavailable": "Supplier unavailable. Reopen this menu to retry or select another supplier."
   },
   "startupHistory": {
+    "denied": "Check workspace trust and file permissions before retrying.",
+    "unreadable": "History is temporarily unavailable. Check the log or CLI and retry.",
     "unloaded": "History for this restored session has not been loaded.",
     "loading": "Loading session history...",
     "loaded_one": "Loaded {{count}} history message.",
     "loaded_other": "Loaded {{count}} history messages.",
-    "missing": "The saved history is no longer available. A new session is ready.",
-    "timeout": "Session history loading timed out. Select Retry to try again.",
-    "cancelled": "Session history loading was cancelled. Select Retry to try again.",
-    "failed": "Session history loading failed. Select Retry to try again.",
+    "missing": "History entry not found. Refresh the conversation list.",
+    "timeout": "History timed out. Retry or reopen the conversation from history.",
+    "cancelled": "Loading cancelled. You can reopen the conversation from history.",
+    "failed": "History could not be loaded. Refresh the conversation list and retry.",
     "superseded": "Newer activity interrupted history loading. Select Retry to load it.",
     "load": "Load history",
     "retry": "Retry",
@@ -127,6 +141,15 @@
     "optional": "Optional"
   },
   "chat": {
+    "codex_preconnect": "Connect Codex",
+    "codex_preconnect_done": "Connected",
+    "codex_release_thread": "Release thread",
+    "codex_release_thread_done": "Thread released",
+    "codexThreadFailed": "Check the CLI and pending work, then retry.",
+    "codexThreadInUse": "This chat is open in another tab. Continue there or select Release thread there when the task finishes.",
+    "codexThreadBusy": "Codex is busy. Try sending again in a moment.",
+    "codexThreadArchived": "This chat is archived. Unarchive it in Codex, then reopen it from history.",
+    "historyNotReady": "The original chat hasn't been restored yet. Wait for history to load or retry loading before sending.",
     "queueRecovery": {
       "label": "Queue recovery",
       "retrying": "Retrying backup…",
@@ -255,7 +278,12 @@
     "noAvailableAgents": "No available agents",
     "collapse": "Collapse",
     "expand": "Expand",
+    "interruptUnconfirmed": "Stop was not confirmed. Check the current turn before trying again.",
+    "modeLocked": "Permission mode unchanged. Wait for this turn to finish and try again.",
     "bridgeUnavailable": "Bridge is not available right now",
+    "workspaceMissing": "Choose File → Open Folder in VS Code, then try again.",
+    "workspaceUntrusted": "This workspace is untrusted. Review your settings in VS Code’s Manage Workspace Trust, then try again.",
+    "workingDirectoryUnavailable": "The chat working directory is unavailable. Check that it exists inside the current workspace and try again.",
     "sideQuestionUsage": "Usage: /btw <your question>",
     "sideQuestionAttachmentsUnsupported": "/btw side questions only support text. Remove the attachment to ask a side question.",
     "sideQuestionCommandDescription": "Ask a side question without adding it to the conversation",
@@ -351,6 +379,7 @@
     "codexCompactUsage": "Use /compact without arguments",
     "codexCompactStarted": "Codex is compacting the conversation",
     "codexReviewUsage": "Use /review without arguments",
+    "codexReviewFailed": "Review failed. Check the current thread and access settings before retrying.",
     "codexReviewStarted": "Codex is reviewing the workspace",
     "codexDiffUsage": "Use /diff without arguments",
     "codexApprovalsUsage": "Use /approvals without arguments",
@@ -618,8 +647,8 @@
       },
       "theme": {
         "label": "Theme",
-        "system": "Follow IDE",
-        "systemDesc": "Automatically follow IDE theme",
+        "system": "Follow VS Code",
+        "systemDesc": "Automatically follow VS Code theme",
         "light": "Light",
         "lightDesc": "Fresh and bright, suitable for daytime use",
         "dark": "Dark",
@@ -627,7 +656,7 @@
       },
       "language": {
         "label": "Language",
-        "followIde": "Follow IDE",
+        "followIde": "Follow VS Code",
         "simplifiedChinese": "简体中文",
         "traditionalChinese": "繁體中文",
         "english": "English",
@@ -806,13 +835,13 @@
         "label": "Question alert sound",
         "enabled": "Enabled",
         "disabled": "Disabled",
-        "hint": "When enabled, plays the configured alert sound when Claude asks you a question. Uses the sound selection and focus rules below."
+        "hint": "Play a sound when the assistant needs an answer or approval."
       },
       "systemNotificationOnlyWhenUnfocused": {
-        "label": "Show system notifications only when IDE is unfocused",
+        "label": "Show system notifications only when VS Code is unfocused",
         "enabled": "Enabled",
         "disabled": "Disabled",
-        "hint": "When enabled, task completion and question system notifications are shown only while the IDE is unfocused."
+        "hint": "When enabled, task completion and question system notifications are shown only while VS Code is unfocused."
       },
       "sendShortcut": {
         "label": "Send Shortcut",
@@ -860,8 +889,8 @@
         "enabled": "Enabled",
         "disabled": "Disabled",
         "hint": "When enabled, a notification sound will play when AI completes a task, so you'll know even when away from the screen.",
-        "onlyWhenUnfocused": "Play alert sounds only when IDE is unfocused",
-        "onlyWhenUnfocusedHint": "When enabled, task completion and question alert sounds play only while the IDE is unfocused.",
+        "onlyWhenUnfocused": "Play alert sounds only when VS Code is unfocused",
+        "onlyWhenUnfocusedHint": "When enabled, task completion and question alert sounds play only while VS Code is unfocused.",
         "selectSound": "Notification Sound",
         "soundDefault": "Default",
         "soundChime": "Chime",
@@ -962,7 +991,9 @@
       "tools": {
         "codex": {
           "name": "Codex CLI",
-          "description": "Detect the installed Codex CLI. Version probing reads no account configuration; chat uses app-server."
+          "description": "Detect the installed Codex CLI. Version probing reads no account configuration; chat uses app-server.",
+          "old": "Update to {{version}} or later and re-check.",
+          "failed": "Cannot start Codex CLI. Check Node.js, CODEX_BIN and executable permissions."
         },
         "minimax": {
           "name": "MiniMax Code",
@@ -1129,8 +1160,9 @@
       "desired": "Desired: {{mode}}",
       "effective": "Effective: {{mode}}",
       "conflict": "Native policy rejected the requested access range.",
+      "effectiveUnknown": "Waiting for native confirmation",
       "codexSandboxTitle": "Codex Sandbox Mode",
-      "codexSandboxDesc": "Control system access boundaries when Codex executes commands. Defaults to the safer workspace-write (read/write within the workspace only). Switch to danger-full-access for system-level commands such as adb or docker.",
+      "codexSandboxDesc": "Codex defaults to danger-full-access. It can run commands and read or write files outside the workspace with your account’s permissions. Choose workspace-write or read-only to restrict writes.",
       "workspaceWriteTitle": "workspace-write",
       "workspaceWriteDesc": "Read/write is limited to the workspace. System-level operations are restricted for safety.",
       "fullAccessTitle": "danger-full-access",
@@ -1358,11 +1390,11 @@
       "collapse": "Collapse Sidebar"
     },
     "community": "Community",
-    "communityDesc": "Scan the QR code below to join the official WeChat group for the latest news and technical support",
+    "communityDesc": "Scan the official account QR code in WeChat to get the invitation code for the community group.",
     "versionHistory": "Version History",
     "versionHistoryDesc": "View all version update records",
-    "communityQrTip": "Scan with WeChat to join the community",
-    "communityQrAlt": "Official WeChat community QR code",
+    "communityQrTip": "Scan with WeChat",
+    "communityQrAlt": "WeChat official account QR code for community access",
     "socialDocs": "Official Documentation",
     "socialTitle": "Follow Us",
     "socialGithub": "GitHub repository — star us!",
@@ -1842,6 +1874,12 @@
     "moreActions": "More actions",
     "copyId": "Copy session ID",
     "confirmDirectoryTitle": "Open session in another directory?",
+    "repositoryReadOnly": "Read-only transcript from another checkout",
+    "repositoryLabel": "Read only",
+    "repositoryFailed": "Could not read the transcript. Refresh history and check the Git remote.",
+    "repositoryEmpty": "No text messages on this page.",
+    "repositoryUser": "You",
+    "repositoryAssistant": "Assistant",
     "confirmDirectoryMessage": "Commands and file changes will run in the directory shown below.",
     "executionDirectory": "Run in",
     "title": "History",
@@ -1968,6 +2006,7 @@
     "requestedPermissions": "Requested native permissions",
     "allowWithRule": "Allow with this command rule",
     "allowWithNetworkRule": "Allow with this network rule",
+    "codexPreviewChanged": "File changes were revised. Codex declined the old approval. Review the new diff before continuing.",
     "codexDeliveryRetry": "Codex did not receive your choice ({{error}}). Please choose again.",
     "codexDeliveryFailed": "Codex did not receive your choice ({{error}}). If the conversation does not continue, click Stop and send your message again.",
     "codexDeliveryUnconfirmed": "Codex has not confirmed your choice yet ({{error}}). It may still take effect, so do not answer again; if the conversation does not continue, click Stop and send your message again."
@@ -2236,6 +2275,13 @@
     "firstHint": "History is processed locally. Progress is saved when you leave."
   },
   "mcp": {
+    "reloadRuntime": "Reload MCP",
+    "serverName": "Server ID",
+    "transportHint": "Enter a complete command and args array, or a URL, as JSON. Keep the existing transport type.",
+    "nativeError": "The CLI could not update MCP status. Check the CLI and reload MCP.",
+    "readOnly": "Local Codex configuration has not been authorized. Only runtime status is available.",
+    "readError": "Cannot read config.toml. Check syntax and permissions, then reload MCP.",
+    "writeError": "Change unconfirmed. Check the server ID, JSON and config.toml before retrying.",
     "nativeToolCount": "{{count}} tools",
     "nativeRuntime": {
       "notStarted": "Not started",

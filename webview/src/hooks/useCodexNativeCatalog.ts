@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import i18n from '../i18n/config';
 import * as bridge from '../utils/bridge';
-import { subscribeActiveCodexProvider } from '../utils/runtimeProviderCapabilities';
+import { subscribeCodexIdentity } from '../../../vscode-webview/codexIdentity';
 
 export interface CodexNativeCatalogState {
   models: Record<string, unknown>[];
@@ -229,6 +229,7 @@ export function useCodexNativeCatalog(
       setLoading(pendingRef.current.size > 0);
       if (envelope.requestType === 'codex_native_mcp_reload' && !envelope.error) refresh();
     };
+    let offline = false;
     let refreshScheduled = false;
     let forceScheduled = false;
     const resetWorkspace = () => {
@@ -246,7 +247,7 @@ export function useCodexNativeCatalog(
         refreshScheduled = false;
         const force = forceScheduled;
         forceScheduled = false;
-        if (live) refreshCatalog(force);
+        if (live && !offline) refreshCatalog(force);
       });
     };
     const onWorkingDirectoryChanged = (event?: Event) => {
@@ -265,7 +266,7 @@ export function useCodexNativeCatalog(
       // A forced list itself emits skills/changed. Do not replace its request or force another scan.
       if (detail?.payload?.method === 'skills/changed' && catalog !== 'mcp'
           && !pendingRef.current.has('codex_native_list_skills')) scheduleRefresh(false);
-      if (detail?.kind === 'runtimeReset') {
+      if (detail?.kind === 'runtimeReset' && !window.__ccguiPageState) {
         resetWorkspace();
         scheduleRefresh();
         return;
@@ -279,9 +280,13 @@ export function useCodexNativeCatalog(
     window.addEventListener('codex-native-data', onData);
     window.addEventListener('codex-runtime-event', onRuntime);
     window.addEventListener('codex-working-directory-changed', onWorkingDirectoryChanged);
-    const unsubscribeProvider = subscribeActiveCodexProvider(() => {
+    const unsubscribeProvider = subscribeCodexIdentity(disconnected => {
+      offline = !!disconnected;
       resetWorkspace();
-      refresh();
+      setModels([]);
+      setMcpServers([]);
+      if (offline) setLoading(false);
+      else refresh();
     });
     refresh();
     return () => {

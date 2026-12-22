@@ -2,7 +2,7 @@ import { memo, useState, useEffect, useCallback, useRef } from 'react';
 import type { ClaudeContentBlock, ToolResultBlock } from '../../types';
 import { sendBridgeEvent } from '../../utils/bridge';
 import { getPersistedExpanded, setPersistedExpanded } from '../../utils/expandedState';
-import { hasSubagentTranscript } from '../../utils/subagentResult';
+import { supportsSubagentHistory, hasSubagentTranscript } from '../../utils/subagentResult';
 import { useSessionId, useSessionProvider } from '../../contexts/SubagentContext';
 import AgentGroupHeader from './AgentGroupHeader';
 import AgentGroupContent from './AgentGroupContent';
@@ -64,7 +64,7 @@ const AgentGroupBlock = memo(function AgentGroupBlock({
   const pollingTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
-    if (!expanded || !currentSessionId || !toolId || hasSubagentTranscript(history)) return;
+    if (!supportsSubagentHistory(currentProvider) || !expanded || !currentSessionId || !toolId || hasSubagentTranscript(history)) return;
     sendBridgeEvent('load_subagent_session', JSON.stringify({
       sessionId: currentSessionId,
       provider: currentProvider,
@@ -79,7 +79,7 @@ const AgentGroupBlock = memo(function AgentGroupBlock({
 
   useEffect(() => {
     // Clear existing timer when dependencies change or conditions no longer met
-    if (!expanded || !currentSessionId || !toolId || isCompleted || isError) {
+    if (!supportsSubagentHistory(currentProvider) || !expanded || !currentSessionId || !toolId || isCompleted || isError) {
       if (pollingTimerRef.current !== null) {
         window.clearInterval(pollingTimerRef.current);
         pollingTimerRef.current = null;
@@ -125,7 +125,7 @@ const AgentGroupBlock = memo(function AgentGroupBlock({
       {expanded && (
         <AgentGroupContent
           derived={derived}
-          canLoad={Boolean(currentSessionId)}
+          canLoad={supportsSubagentHistory(currentProvider) && Boolean(currentSessionId)}
           followingBlocks={followingBlocks}
           messageIndex={messageIndex}
           isStreaming={isStreaming}

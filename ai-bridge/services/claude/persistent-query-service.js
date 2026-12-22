@@ -133,7 +133,7 @@ function resolveThinkingTokens(params, settings) {
     || 10000;
 
   if (params.disableThinking === true) return 0;
-  if (alwaysThinkingEnabled) return configuredMax;
+  if (params.disableThinking === false || alwaysThinkingEnabled) return configuredMax;
   return undefined;
 }
 
@@ -247,7 +247,7 @@ async function buildUserMessage(params, withAttachments, requestedSessionId) {
 }
 
 async function buildRequestContext(params, withAttachments, overrides = {}) {
-  const supplier = buildSessionClaudeConfig(params.supplierId);
+  const supplier = buildSessionClaudeConfig(params.supplierId, { expectedRevision: params.supplierRevision });
   if (!supplier) setupApiKey();
 
   const baseUrl = process.env.ANTHROPIC_BASE_URL || process.env.ANTHROPIC_API_URL || '';
@@ -293,11 +293,9 @@ async function buildRequestContext(params, withAttachments, overrides = {}) {
   const userMessage = await buildUserMessage(params, withAttachments, requestedSessionId);
 
   const runtimeSignature = buildRuntimeSignature(
-    options, systemPromptAppend, streamingEnabled, runtimeSessionEpoch, modelId, supplier?.revision
+    options, systemPromptAppend, streamingEnabled, runtimeSessionEpoch, modelId, supplier?.revision ?? params.supplierRevision
   );
-  console.log('[LIFECYCLE] buildRequestContext sessionId=' + (requestedSessionId || '(new)')
-    + ' epoch=' + (runtimeSessionEpoch || '(none)')
-    + ' signature=' + runtimeSignature);
+  console.log('[LIFECYCLE] buildRequestContext');
 
   return {
     requestedSessionId,
@@ -1057,11 +1055,11 @@ async function abortRuntime(runtime) {
 }
 
 /** An idle runtime serves a status read only if it was built for the same supplier revision. */
-function runtimeMatchesSupplier(runtime, supplier) {
+function runtimeMatchesSupplier(runtime, supplier, revision) {
   try {
-    return (JSON.parse(runtime.runtimeSignature).supplierRevision || null) === (supplier?.revision || null);
+    return (JSON.parse(runtime.runtimeSignature).supplierRevision || null) === (supplier?.revision || revision || null);
   } catch {
-    return !supplier;
+    return !supplier && !revision;
   }
 }
 
@@ -1098,7 +1096,7 @@ export async function getContextUsagePersistent(params = {}) {
     if (active && safeParams.runtimeSessionEpoch && runtime.runtimeSessionEpoch !== safeParams.runtimeSessionEpoch) {
       throw new Error('The runtime session changed. Refresh the context usage query.');
     }
-    const supplier = active ? null : buildSessionClaudeConfig(safeParams.supplierId);
+    const supplier = active ? null : buildSessionClaudeConfig(safeParams.supplierId, { expectedRevision: safeParams.supplierRevision });
     const settings = active ? null : supplier?.settings ?? loadClaudeSettings();
     const { resolvedModelId } = resolveRequestModelState(modelId, settings?.env);
     const targetModel = resolvedModelId || modelId || null;
@@ -1106,7 +1104,7 @@ export async function getContextUsagePersistent(params = {}) {
     const mustRecreate = !active && (shouldRecreateRuntimeForModel(runtime, modelId)
       || shouldRecreateRuntimeForTrust(runtime, safeParams));
 
-    if (!active && (!runtime || runtime.closed || mustRecreate || !runtimeMatchesSupplier(runtime, supplier))) {
+    if (!active && (!runtime || runtime.closed || mustRecreate || !runtimeMatchesSupplier(runtime, supplier, safeParams.supplierRevision))) {
       if (mustRecreate && runtime && !runtime.closed) {
         await disposeRuntime(runtime, { removeSession });
         runtime = null;
@@ -1231,7 +1229,7 @@ function assertSideQuestionEpoch(runtime, epoch) {
  * either reuses it with the same binding or fails safely.
  */
 async function acquireSideQuestionRuntime(safeParams, { sessionId, epoch, modelId }) {
-  const supplier = buildSessionClaudeConfig(safeParams.supplierId);
+  const supplier = buildSessionClaudeConfig(safeParams.supplierId, { expectedRevision: safeParams.supplierRevision });
   const settings = supplier?.settings ?? loadClaudeSettings();
   const { resolvedModelId } = resolveRequestModelState(modelId, settings?.env);
   const targetModel = resolvedModelId || modelId || null;
@@ -1242,7 +1240,7 @@ async function acquireSideQuestionRuntime(safeParams, { sessionId, epoch, modelI
   const assertSelectionCompatible = (runtime) => {
     const runtimeModel = runtime.currentResolvedModel || runtime.currentModel || null;
     const modelMismatch = !!modelId && (targetModel || null) !== runtimeModel;
-    if (!runtimeMatchesSupplier(runtime, supplier)
+    if (!runtimeMatchesSupplier(runtime, supplier, safeParams.supplierRevision)
         || modelMismatch
         || runtime.currentEffort !== targetEffort
         || shouldRecreateRuntimeForTrust(runtime, safeParams)) {
@@ -1265,7 +1263,7 @@ async function acquireSideQuestionRuntime(safeParams, { sessionId, epoch, modelI
     if (shouldRecreateRuntimeForModel(current, modelId)
         || current.currentEffort !== targetEffort
         || shouldRecreateRuntimeForTrust(current, safeParams)
-        || !runtimeMatchesSupplier(current, supplier)) return null;
+        || !runtimeMatchesSupplier(current, supplier, safeParams.supplierRevision)) return null;
 
     beginSideQuestion(current);
     if (modelId && targetModel !== (current.currentResolvedModel || current.currentModel)) {
@@ -1346,7 +1344,7 @@ async function runSideQuestion(runtime, question, history, controller) {
     };
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err || 'Side question failed');
-    console.error('[LIFECYCLE] askSideQuestion SDK error:', redactSecrets(message));
+    console.error('[LIFECYCLE] askSideQuestion SDK error');
     const error = new Error(redactSecrets(message));
     if (typeof err?.code === 'string') {
       error.code = err.code;

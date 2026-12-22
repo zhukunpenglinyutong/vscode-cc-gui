@@ -16,6 +16,7 @@ const methods = new Map([
 
 interface CatalogPage {
   id: string;
+  cwd: string;
   view: BridgeMessage['webview'];
   expires: number;
   cursor?: string | null;
@@ -33,14 +34,14 @@ function requestParams(input: Record<string, unknown>, method: string, cwd: stri
   return { cursor, params };
 }
 
-function project(method: string, rows: unknown[], granted: Set<string>) {
+function project(method: string, rows: unknown[], granted: Set<string>, cwd: string) {
   if (method === 'codex.listModels') {
     const models = nativeModels(rows);
     for (const model of models) if (model.supportedReasoningEfforts.includes('ultra')) granted.add(model.id);
     return models;
   }
   if (method === 'codex.listSkills') {
-    const groups = nativeSkills(rows);
+    const groups = nativeSkills(rows, cwd);
     for (const { skills } of groups) {
       for (const skill of skills) if (skill.enabled) granted.add(JSON.stringify([skill.name, skill.path]));
     }
@@ -68,22 +69,22 @@ export class CodexCatalog {
     this.mcp.invalidate(binding.page.view);
   }
 
-  private grants(binding: ChatBinding, method: string, key: string) {
+  private grants(binding: ChatBinding, method: string, key: string, cwd?: string) {
     const page = this.pages.get(binding)?.get(method);
-    return page?.cursor === null && page.view === binding.page.view && page.granted.has(key);
+    return page?.cursor === null && (cwd === undefined || page.cwd === cwd) && page.view === binding.page.view && page.granted.has(key);
   }
 
   allowsEffort(binding: ChatBinding, model: string, effort: string) {
     return effort !== 'ultra' || this.grants(binding, 'codex.listModels', model);
   }
 
-  skills(binding: ChatBinding, value?: unknown) {
+  skills(binding: ChatBinding, value?: unknown, cwd = binding.cwd) {
     if (value === undefined) return [];
     if (!Array.isArray(value)) return;
     const selected = [];
     for (const item of value) {
       if (!isRecord(item) || typeof item.name !== 'string' || typeof item.path !== 'string'
-          || !this.grants(binding, 'codex.listSkills', JSON.stringify([item.name, item.path]))) return;
+          || !this.grants(binding, 'codex.listSkills', JSON.stringify([item.name, item.path]), cwd)) return;
       selected.push({ name: item.name, path: item.path });
     }
     return selected;
@@ -100,7 +101,7 @@ export class CodexCatalog {
     return true;
   }
 
-  async handle(message: BridgeMessage, binding: ChatBinding): Promise<boolean> {
+  async handle(message: BridgeMessage, binding: ChatBinding, cwd = binding.cwd): Promise<boolean> {
     const { event, content, webview } = message;
     if (webview !== binding.page.view || !evidenceOwner(webview)) return false;
     if (event === 'get_codex_subscription_quota') return this.quota(message, binding);
@@ -111,7 +112,8 @@ export class CodexCatalog {
     const method = methods.get(event);
     const id = input.requestId;
     if (!method || typeof id !== 'string' || !/^[\w.-]{1,160}$/.test(id)) return false;
-    const base = { requestType: event, requestId: id, source: 'native', cwd: binding.cwd };
+    const base = { requestType: event, requestId: id, source: 'native', cwd: binding.cwd,
+      ...(method === 'codex.listSkills' && { cwd, cwdExplicit: true }) };
     const publish = (result: object) => callWindowFunction(webview, 'onCodexNativeData', { ...base, ...result });
     const request = requestParams(input, method, binding.cwd);
     if (!request) {
@@ -119,7 +121,7 @@ export class CodexCatalog {
       return true;
     }
     try {
-      const result = await this.read(binding, id, method, request);
+      const result = await this.read(binding, id, method, request, cwd);
       if (result) publish(result);
     } catch {
       publish({ error: 'Codex request failed. Check CLI access and refresh.' });
@@ -128,15 +130,16 @@ export class CodexCatalog {
   }
 
   private async read(binding: ChatBinding, id: string, method: string,
-    request: { cursor?: string; params: Record<string, unknown> }) {
+    request: { cursor?: string; params: Record<string, unknown> }, cwd: string) {
     const catalog = this.pages.get(binding) ?? new Map<string, CatalogPage>();
     this.pages.set(binding, catalog);
     if (!request.cursor) catalog.set(method, {
-      id, view: binding.page.view, expires: Date.now() + (method === 'codex.listModels' ? 15_000 : 45_000),
+      id, cwd, view: binding.page.view, expires: Date.now() + (method === 'codex.listModels' ? 15_000 : 45_000),
       cursors: new Set(), granted: new Set(),
     });
     const page = catalog.get(method);
-    if (!page || page.view !== binding.page.view || page.id !== id || page.cursor !== request.cursor || page.expires <= Date.now()) {
+    if (!page || page.view !== binding.page.view || page.cwd !== cwd || page.id !== id
+        || page.cursor !== request.cursor || page.expires <= Date.now()) {
       throw new Error('Stale catalog page');
     }
     page.cursor = undefined;
@@ -160,7 +163,7 @@ export class CodexCatalog {
             || page.cursors.size >= 100) throw new Error('Invalid cursor');
         page.cursors.add(cursor);
       }
-      const data = project(method, result.data, page.granted);
+      const data = project(method, result.data, page.granted, page.cwd);
       page.cursor = cursor;
       return { data, nextCursor: cursor };
     } catch (error) {

@@ -47,7 +47,7 @@ export function mountHost(window, history) {
           'claude-sdk': { status: 'installed', version: '0.3.0' },
         }) });
       }
-      if (historyActions.has(name) || ['page_open', 'frontend_ready', 'send_message', 'send_message_with_attachments',
+      if (historyActions.has(name) || ['page_open', 'frontend_ready', 'create_new_session', 'send_message', 'send_message_with_attachments',
         'get_session_suppliers', 'queue_recovery', 'ask_side_question', 'cancel_side_question',
         'steerCapabilitiesRequest', 'steer_message', 'interrupt_session'].includes(name)) {
         void bridge.handleWebviewMessage(data, webview);

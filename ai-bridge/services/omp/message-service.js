@@ -376,6 +376,8 @@ export async function runOmpTurn({
     // runs in the background (/handoff, /compact) answers at once and finishes after
     // stdin closes. Hence no deadline.
     const ack = await client.request(prompt, { timeoutMs: 0 });
+    // The very first event after acknowledgement can be an interactive form.
+    if (process.env.CCGUI_VSCODE_CLI === '1') console.log('[CLI_ACCEPTED]');
     // `agentInvoked: false` is a slash command that finished without a turn; no prompt_result follows.
     finishedLocally = ack?.agentInvoked === false;
     if (!finishedLocally) await settled;

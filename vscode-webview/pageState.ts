@@ -32,6 +32,14 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
+// The host only echoes this token for a new chat on another CLI in the same workspace.
+export function carriesDraft(event: Event): boolean {
+  const detail: unknown = event instanceof CustomEvent ? event.detail : undefined;
+  return isRecord(detail) && detail.generation === window.__ccguiBinding
+    && typeof detail.draftToken === 'string' && !!detail.draftToken
+    && detail.draftToken === window.__sessionTransitionToken;
+}
+
 // A reload has a new JS realm. Only the host-issued panel id and binding
 // generation survive. A second panel or a restarted host owns neither.
 export function readPageState(root: unknown = window.__ccguiPageState?.getState()): Record<string, unknown> {

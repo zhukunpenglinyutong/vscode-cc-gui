@@ -2,7 +2,12 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import * as vscode from 'vscode';
-import type { RuntimeProviderId } from '../types';
+import type { BridgeMessage, RuntimeProviderId } from '../types';
+import type { ChatBinding } from './ChatSessions';
+import { requestObject } from './chatRequest';
+import { inWorkspace, trustedClaudeDirectory } from './ClaudeRuntime';
+import { codexConfigDirectory } from './CodexSettingsStore';
+import { disabledCodexSkillPaths } from './ecosystem/skills';
 
 export interface SlashCommand {
   name: string;
@@ -64,17 +69,44 @@ export class SlashCommandService {
     private readonly claudeDirectory: () => string = () => path.join(os.homedir(), '.claude'),
   ) {}
 
-  refresh(webview: vscode.Webview, provider = this.getActiveProvider()): void {
-    const workspacePath = this.getWorkspacePath();
+  private location(binding?: ChatBinding) {
+    if (!binding) return { cwd: this.getWorkspacePath() };
+    const cwd = trustedClaudeDirectory(binding.workspace, binding.cwd, vscode.workspace.isTrusted);
+    return cwd ? { cwd, workspace: fs.realpathSync(binding.workspace) } : undefined;
+  }
+
+  // The native catalog owns path grants. This fallback supplies command text only.
+  scanCodex({ webview, content }: BridgeMessage, binding: ChatBinding): boolean {
+    const requestId = requestObject(content)?.requestId;
+    if (binding.provider !== 'codex' || binding.page.view !== webview ||
+        typeof requestId !== 'string' || !/^[\w.-]{1,160}$/.test(requestId)) return false;
+    const root = this.location(binding);
+    if (!root) return false;
+    try {
+      const commands = this.getCodexSkills(root.cwd, root.workspace);
+      webview.postMessage({ type: 'update_dollar_commands', content: JSON.stringify({ requestId, commands }) });
+      return true;
+    } catch {
+      webview.postMessage({ type: 'update_dollar_commands', content: JSON.stringify({ requestId, error: 'scan_failed' }) });
+      return false;
+    }
+  }
+
+  refresh(webview: vscode.Webview, provider = this.getActiveProvider(), binding?: ChatBinding): void {
+    const root = this.location(binding);
+    if (!root) return;
     const activeFile = vscode.window.activeTextEditor?.document.uri.scheme === 'file'
       ? vscode.window.activeTextEditor.document.uri.fsPath
       : '';
-    const commands = this.getCommands(provider, workspacePath, activeFile);
+    const commands = this.getCommands(provider, root.cwd, activeFile, root.workspace);
 
     webview.postMessage({ type: 'update_slash_commands', content: JSON.stringify(commands) });
 
+    // A bound page requests a numbered fallback on demand. Even an empty
+    // Claude push could suppress a later lookup when switching to Codex.
+    if (binding) return;
     if (provider === 'codex') {
-      const codexSkills = this.getCodexSkills(workspacePath);
+      const codexSkills = this.getCodexSkills(root.cwd);
       webview.postMessage({ type: 'update_dollar_commands', content: JSON.stringify(codexSkills) });
       this.log.appendLine(`[BRIDGE] Slash commands refreshed: ${commands.length}; Codex skills: ${codexSkills.length}`);
     } else {
@@ -83,7 +115,7 @@ export class SlashCommandService {
     }
   }
 
-  expandSkillCommand(text: string, provider: RuntimeProviderId): string | null {
+  expandSkillCommand(text: string, provider: RuntimeProviderId, binding?: ChatBinding): string | null {
     if (provider !== 'claude') return null;
     const trimmed = text.trim();
     if (!trimmed.startsWith('/')) return null;
@@ -95,10 +127,12 @@ export class SlashCommandService {
     if (!/^\/[^/\\]+$/.test(commandName) || commandName === '/.' || commandName === '/..') return null;
     if (CLAUDE_CLI_BUILTINS.has(commandName)) return null;
 
-    for (const dir of this.getSkillsScanDirs(this.getWorkspacePath())) {
+    const root = this.location(binding);
+    if (!root) return null;
+    for (const dir of this.claudeDirs('skills', root.cwd, root.workspace)) {
       const skillDir = path.join(dir, commandName.slice(1));
       const skillMd = this.findSkillMarkdown(skillDir);
-      if (!skillMd) continue;
+      if (!skillMd || (binding && (fs.lstatSync(skillMd).isSymbolicLink() || fs.lstatSync(skillDir).isSymbolicLink()))) continue;
 
       try {
         const body = this.expandMarkdownBody(fs.readFileSync(skillMd, 'utf8'), userArgs);
@@ -112,7 +146,7 @@ export class SlashCommandService {
     return null;
   }
 
-  private getCommands(provider: RuntimeProviderId, cwd: string, currentFilePath: string): SlashCommand[] {
+  private getCommands(provider: RuntimeProviderId, cwd: string, currentFilePath: string, workspace?: string): SlashCommand[] {
     if (provider === 'codex') {
       return this.mergeCommands(
         CODEX_BUILTIN_COMMANDS,
@@ -121,8 +155,8 @@ export class SlashCommandService {
     }
 
     if (provider !== 'claude') return [];
-    const commandDirs = this.getCommandScanDirs(cwd);
-    const skillDirs = this.getSkillsScanDirs(cwd);
+    const commandDirs = this.claudeDirs('commands', cwd, workspace);
+    const skillDirs = this.claudeDirs('skills', cwd, workspace);
     const commands = this.mergeCommands(
       CLAUDE_BUILTIN_COMMANDS,
       ...commandDirs.map((dir) => this.scanCommandsAsCommands(dir, 'local')),
@@ -131,27 +165,22 @@ export class SlashCommandService {
     return commands;
   }
 
-  private getCommandScanDirs(cwd: string): string[] {
-    return this.unique([
-      ...this.walkWorkspaceAncestors(cwd).map((dir) => path.join(dir, '.claude', 'commands')),
-      path.join(this.claudeDirectory(), 'commands'),
-    ]).filter((dir) => fs.existsSync(dir));
+  private claudeDirs(folder: 'commands' | 'skills', cwd: string, workspace?: string): string[] {
+    const local = this.walkWorkspaceAncestors(cwd, workspace)
+      .map(dir => path.join(dir, '.claude', folder))
+      .filter(dir => fs.existsSync(dir) && (!workspace || inWorkspace(workspace, fs.realpathSync(dir))));
+    const global = path.join(this.claudeDirectory(), folder);
+    if (fs.existsSync(global)) local.push(global);
+    return this.unique(local);
   }
 
-  private getSkillsScanDirs(cwd: string): string[] {
-    return this.unique([
-      ...this.walkWorkspaceAncestors(cwd).map((dir) => path.join(dir, '.claude', 'skills')),
-      path.join(this.claudeDirectory(), 'skills'),
-    ]).filter((dir) => fs.existsSync(dir));
-  }
-
-  private walkWorkspaceAncestors(cwd: string): string[] {
+  private walkWorkspaceAncestors(cwd: string, workspace?: string): string[] {
     const dirs: string[] = [];
     const home = path.resolve(os.homedir());
     let current = path.resolve(cwd || this.getWorkspacePath() || home);
     while (current && !dirs.includes(current)) {
       dirs.push(current);
-      if (current === home || path.dirname(current) === current) {
+      if (current === workspace || current === home || path.dirname(current) === current) {
         break;
       }
       current = path.dirname(current);
@@ -220,6 +249,7 @@ export class SlashCommandService {
       const skillDir = path.join(dir, entry.name);
       const skillMd = this.findSkillMarkdown(skillDir);
       if (!skillMd) continue;
+      if (fs.lstatSync(skillMd).isSymbolicLink()) continue;
       if (disabledSkillPaths.has(path.resolve(skillMd))) continue;
       const metadata = this.parseSkillMetadata(skillMd);
       if (!metadata) continue;
@@ -234,22 +264,23 @@ export class SlashCommandService {
     return commands;
   }
 
-  private getCodexSkills(cwd: string): SlashCommand[] {
-    const disabledSkillPaths = this.readDisabledCodexSkillPaths();
+  private getCodexSkills(cwd: string, workspace?: string): SlashCommand[] {
+    const disabledSkillPaths = this.isCodexLocalConfigAuthorized() ? disabledCodexSkillPaths() : new Set<string>();
     const commands: SlashCommand[] = [];
-    for (const dir of this.getCodexSkillScanDirs(cwd)) {
+    for (const dir of this.getCodexSkillScanDirs(cwd, workspace)) {
       commands.push(...this.scanSkillsAsCommands(dir, 'codex-skill', '', '$', disabledSkillPaths));
     }
     return this.mergeCommands(commands);
   }
 
-  private getCodexSkillScanDirs(cwd: string): string[] {
+  private getCodexSkillScanDirs(cwd: string, workspace?: string): string[] {
     const dirs: string[] = [];
     const seen = new Set<string>();
-    const add = (dirPath: string) => {
+    const add = (dirPath: string, root?: string) => {
       if (!dirPath) return;
       const normalized = path.resolve(dirPath);
       if (!fs.existsSync(normalized) || seen.has(normalized)) return;
+      if (root && !inWorkspace(root, fs.realpathSync(normalized))) return;
       seen.add(normalized);
       dirs.push(normalized);
     };
@@ -260,44 +291,22 @@ export class SlashCommandService {
       const fsRoot = path.parse(current).root;
       let level = 0;
       while (level < MAX_CODEX_REPO_SCAN_LEVELS && current && current !== fsRoot) {
-        add(path.join(current, '.agents', 'skills'));
-        if (repoRoot && current === repoRoot) break;
+        add(path.join(current, '.agents', 'skills'), workspace);
+        if (current === workspace || current === repoRoot) break;
         current = path.dirname(current);
         level += 1;
       }
       if (repoRoot) {
-        add(path.join(repoRoot, '.agents', 'skills'));
+        add(path.join(repoRoot, '.agents', 'skills'), workspace);
       }
     }
 
     add(path.join(os.homedir(), '.agents', 'skills'));
     if (this.isCodexLocalConfigAuthorized()) {
-      add(path.join(os.homedir(), '.codex', 'skills'));
-      add(path.join(os.homedir(), '.codex', 'skills', '.system'));
+      add(path.join(codexConfigDirectory(), 'skills'));
+      add(path.join(codexConfigDirectory(), 'skills', '.system'));
     }
     return dirs;
-  }
-
-  private readDisabledCodexSkillPaths(): Set<string> {
-    const disabled = new Set<string>();
-    if (!this.isCodexLocalConfigAuthorized()) return disabled;
-    const configPath = path.join(os.homedir(), '.codex', 'config.toml');
-    if (!fs.existsSync(configPath)) return disabled;
-    try {
-      const content = fs.readFileSync(configPath, 'utf8');
-      const blockRegex = /(^|\n)\[\[skills\.config\]\][\s\S]*?(?=\n\[\[|\n\[|$)/g;
-      let match: RegExpExecArray | null;
-      while ((match = blockRegex.exec(content)) !== null) {
-        const pathMatch = match[0].match(/^\s*path\s*=\s*(['"])(.*?)\1\s*$/m);
-        const enabledMatch = match[0].match(/^\s*enabled\s*=\s*(true|false)\s*$/m);
-        if (pathMatch && enabledMatch?.[1] === 'false') {
-          disabled.add(path.resolve(pathMatch[2]));
-        }
-      }
-    } catch {
-      // Treat unreadable config as no disabled skills; the UI already exposes authorization state.
-    }
-    return disabled;
   }
 
   private scanCodexPromptsAsCommands(): SlashCommand[] {

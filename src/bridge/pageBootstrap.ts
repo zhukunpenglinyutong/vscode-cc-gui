@@ -263,7 +263,9 @@ export const pageBootstrap = `
             const changed = window.__ccguiBinding !== msg.generation;
             window.__ccguiBinding = msg.generation;
             vscode.setState({ ...vscode.getState(), ccguiPanel: window.__CCGUI_DRAFT_CACHE_KEY__, ccguiBinding: msg.generation });
-            if (changed) window.dispatchEvent(new CustomEvent('ccgui-binding', { detail: msg.generation }));
+            if (changed) window.dispatchEvent(new CustomEvent('ccgui-binding', {
+              detail: { generation: msg.generation, draftToken: msg.draftToken }
+            }));
           }
           if (msg.type === 'turn_changed') {
             turnId = msg.turnId;
@@ -335,7 +337,8 @@ export const pageBootstrap = `
               return;
             }
             if (typeof window[fnName] === 'function') {
-              window[fnName](msg.content);
+              if (msg.type === 'mode_received') window[fnName](msg.content, msg.provider);
+              else window[fnName](msg.content);
               return;
             }
             // Handler not registered yet — buffer streaming lifecycle events so they

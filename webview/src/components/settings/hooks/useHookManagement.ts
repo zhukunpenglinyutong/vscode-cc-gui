@@ -13,6 +13,12 @@ import { sendBridgeEvent } from '../../../utils/bridge';
 const REQUEST_TIMEOUT_MS = 5000;
 const TOGGLE_TIMEOUT_MS = 5000;
 
+function cancelPending(requestId?: string | null) {
+  if (window.__ccguiPageState && requestId) {
+    sendBridgeEvent('cancel_hook_operation', JSON.stringify({ requestId }));
+  }
+}
+
 function targetLocation(target: HookEditorTarget): string {
   return 'rawLocation' in target ? target.rawLocation : target.location;
 }
@@ -29,7 +35,8 @@ export interface UseHookManagementReturn {
   catalog: HookCatalog;
   hooksLoading: boolean;
   loadHooks: () => void;
-  updateHooks: (catalog: HookCatalog) => void;
+  updateHooks: (catalog: HookCatalog, error?: string) => void;
+  catalogError?: string | null;
   editor: HookEditorState | null;
   sourceLoading: boolean;
   mutationLoading: boolean;
@@ -52,6 +59,7 @@ export interface UseHookManagementReturn {
 export function useHookManagement(): UseHookManagementReturn {
   const [catalog, setCatalog] = useState<HookCatalog>(EMPTY_HOOK_CATALOG);
   const [hooksLoading, setHooksLoading] = useState(false);
+  const [catalogError, setCatalogError] = useState<string | null>(null);
   const [editor, setEditor] = useState<HookEditorState | null>(null);
   const [sourceLoading, setSourceLoading] = useState(false);
   const [mutationLoading, setMutationLoading] = useState(false);
@@ -64,6 +72,7 @@ export function useHookManagement(): UseHookManagementReturn {
   const sourceTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const toggleTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const toggleRequestRef = useRef<string | null>(null);
+  const toggleTarget = useRef<{sourceId: string; location: string; enabled: boolean} | null>(null);
   const catalogRequestRef = useRef<string | null>(null);
   const toggleRefreshPendingRef = useRef(false);
 
@@ -78,6 +87,7 @@ export function useHookManagement(): UseHookManagementReturn {
   const rememberMutation = useCallback(() => {
     const pending = mutationRequestRef.current;
     if (pending) {
+      cancelPending(pending.requestId);
       expiredMutations.current.set(pending.requestId, pending.location);
       if (expiredMutations.current.size > 20) expiredMutations.current.delete(expiredMutations.current.keys().next().value!);
     }
@@ -87,6 +97,8 @@ export function useHookManagement(): UseHookManagementReturn {
   }, []);
 
   useEffect(() => () => {
+    cancelPending(mutationRequestRef.current?.requestId);
+    cancelPending(toggleRequestRef.current);
     for (const timer of [timeoutRef.current, sourceTimeoutRef.current, toggleTimeoutRef.current, mutationTimeoutRef.current]) {
       if (timer) clearTimeout(timer);
     }
@@ -109,12 +121,14 @@ export function useHookManagement(): UseHookManagementReturn {
     if (timeoutRef.current) clearTimeout(timeoutRef.current);
     const requestId = `${requestPrefix}-catalog-${++requestSequenceRef.current}`;
     catalogRequestRef.current = requestId;
+    setCatalogError(null);
     setHooksLoading(true);
     timeoutRef.current = setTimeout(() => {
       catalogRequestRef.current = null;
       setHooksLoading(false);
       timeoutRef.current = null;
       finishToggleRefresh('HOOK_CATALOG_TIMEOUT');
+      setCatalogError('HOOK_CATALOG_TIMEOUT');
     }, REQUEST_TIMEOUT_MS);
     if (!sendBridgeEvent('get_hooks', JSON.stringify({ requestId }))) {
       if (timeoutRef.current) clearTimeout(timeoutRef.current);
@@ -122,18 +136,20 @@ export function useHookManagement(): UseHookManagementReturn {
       catalogRequestRef.current = null;
       setHooksLoading(false);
       finishToggleRefresh('BRIDGE_UNAVAILABLE');
+      setCatalogError('BRIDGE_UNAVAILABLE');
       return;
     }
   }, [finishToggleRefresh, requestPrefix]);
 
-  const updateHooks = useCallback((nextCatalog: HookCatalog) => {
+  const updateHooks = useCallback((nextCatalog: HookCatalog, error?: string) => {
     if (catalogRequestRef.current ? nextCatalog.requestId !== catalogRequestRef.current : nextCatalog.requestId) return;
     if (timeoutRef.current) clearTimeout(timeoutRef.current);
     timeoutRef.current = null;
     catalogRequestRef.current = null;
-    setCatalog({ ...nextCatalog, capabilities: nextCatalog.capabilities ?? [] });
+    if (error) setCatalogError(error);
+    else setCatalog({ ...nextCatalog, capabilities: nextCatalog.capabilities ?? [] });
     setHooksLoading(false);
-    finishToggleRefresh();
+    finishToggleRefresh(error);
   }, [finishToggleRefresh]);
 
   const requestSource = useCallback((item: HookEditorTarget) => {
@@ -182,6 +198,7 @@ export function useHookManagement(): UseHookManagementReturn {
     }
     setSourceError(null);
     setMutationError(null);
+    setLastBackupPath(null);
     setEditor(current => current ? {
       ...current,
       content: payload.content!,
@@ -208,8 +225,9 @@ export function useHookManagement(): UseHookManagementReturn {
       rememberMutation();
       setMutationLoading(false);
       setMutationError('HOOK_MUTATION_TIMEOUT');
-    }, REQUEST_TIMEOUT_MS);
-  }, [rememberMutation, requestPrefix]);
+      if (window.__ccguiPageState) loadHooks();
+    }, window.__ccguiPageState ? 25000 : REQUEST_TIMEOUT_MS);
+  }, [loadHooks, rememberMutation, requestPrefix]);
 
   const saveHookSource = useCallback((content: string) => {
     if (!editor || editor.content === null || sourceRequestRef.current) return;
@@ -259,6 +277,7 @@ export function useHookManagement(): UseHookManagementReturn {
     setToggleError(null);
     const requestId = `${requestPrefix}-toggle-${++requestSequenceRef.current}`;
     toggleRequestRef.current = requestId;
+    toggleTarget.current = { sourceId: item.sourceId, location: item.rawLocation, enabled };
     const sent = sendBridgeEvent('toggle_hook', JSON.stringify({
       requestId, provider: item.provider, scope: item.scope, event: item.event, matcher: item.matcher,
       sourceId: item.sourceId, managedKey: item.managedKey, nativeStateRevision: item.nativeStateRevision,
@@ -271,14 +290,16 @@ export function useHookManagement(): UseHookManagementReturn {
       return;
     }
     toggleTimeoutRef.current = setTimeout(() => {
+      cancelPending(requestId);
       expiredToggles.current.add(requestId);
       if (expiredToggles.current.size > 20) expiredToggles.current.delete(expiredToggles.current.values().next().value!);
       setToggleLoadingId(null);
       setToggleError('HOOK_TOGGLE_TIMEOUT');
       toggleRequestRef.current = null;
       toggleTimeoutRef.current = null;
-    }, TOGGLE_TIMEOUT_MS);
-  }, [requestPrefix]);
+      if (window.__ccguiPageState) loadHooks();
+    }, window.__ccguiPageState ? 25000 : TOGGLE_TIMEOUT_MS);
+  }, [loadHooks, requestPrefix]);
 
   const updateHookToggleResult = useCallback((payload: HookToggleResult) => {
     if (!payload.requestId || payload.requestId !== toggleRequestRef.current) {
@@ -286,6 +307,9 @@ export function useHookManagement(): UseHookManagementReturn {
       return;
     }
     if (toggleRefreshPendingRef.current) return;
+    const target = toggleTarget.current;
+    if (payload.success && target && window.__ccguiPageState
+      && (payload.location !== target.location || payload.sourceId !== target.sourceId || payload.enabled !== target.enabled)) return;
     if (toggleTimeoutRef.current) clearTimeout(toggleTimeoutRef.current);
     toggleTimeoutRef.current = null;
     if (!payload.success) {
@@ -302,6 +326,7 @@ export function useHookManagement(): UseHookManagementReturn {
   return {
     catalog,
     hooksLoading,
+    catalogError,
     loadHooks,
     updateHooks,
     editor,
