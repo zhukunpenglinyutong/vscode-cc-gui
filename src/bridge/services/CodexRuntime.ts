@@ -350,13 +350,18 @@ export class CodexRuntime {
       const launch = await this.launch(binding, state);
       if (!operation || state.active !== operation) return false;
       // The probe may outlive a catalog refresh or a change to the physical cwd.
-      if (launch === 'codex_cli_unavailable' || (launch && request.phase !== 'stopping'
-          && operation.prompt && !this.checkedSkills(binding, params.skills, launch.cwd))) {
+      if (!launch || launch === 'codex_cli_unavailable' || request.phase === 'stopping'
+          || (operation.prompt && !this.checkedSkills(binding, params.skills, launch.cwd))) {
+        if (!launch && request.phase !== 'stopping' && this.sessions.get(binding.webview) === binding
+            && this.runtimes.get(binding) === state) {
+          warn(binding, vscode.env.language.startsWith('zh')
+            ? 'Codex 工作目录不可用。请检查目录和工作区信任状态后重试。'
+            : 'Codex working directory unavailable. Check the directory and workspace trust, then retry.');
+        }
         // No daemon received the prompt. Drop only this attempt's reservation.
         if (!heldWriter && this.writers.get(request.sessionId) === binding) this.writers.delete(request.sessionId);
         this.finish(binding, state, launch === 'codex_cli_unavailable' ? launch : 'cancelled');
-      } else if (!launch || request.phase === 'stopping') this.finish(binding, state, false);
-      else {
+      } else {
         if (operation.prompt) this.prepare(params, operation);
         const payload = { ...params, ...launch, threadId: binding.sessionId || undefined };
         if (!this.pool.write(binding, { id, method, params: payload })) this.finish(binding, state, false);

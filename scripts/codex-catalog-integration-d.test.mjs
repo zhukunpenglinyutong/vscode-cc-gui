@@ -152,12 +152,9 @@ test('Codex rechecks skill grants after probing the CLI and releases only newly 
     attempts.push(packet.params.cwd);
     return false;
   };
-  for (const held of [false, true]) {
-    if (held) {
-      rmSync(alias);
-      symlinkSync(workspace, alias, 'junction');
-      assert.ok(await page.send('codex_preconnect', {}));
-    }
+  for (const change of ['missing', 'redirected', 'supplier']) {
+    const held = change === 'supplier';
+    if (held) assert.ok(await page.send('codex_preconnect', {}));
     const delay = delayedReply();
     state.probe = delay.promise;
     const before = page.messages.length;
@@ -166,7 +163,7 @@ test('Codex rechecks skill grants after probing the CLI and releases only newly 
     if (held) runtime.supplierChanged(binding);
     else {
       rmSync(alias);
-      symlinkSync(second, alias, 'junction');
+      if (change === 'redirected') symlinkSync(second, alias, 'junction');
     }
     delay.resolve(cli);
     assert.equal(await send, false);
@@ -176,6 +173,11 @@ test('Codex rechecks skill grants after probing the CLI and releases only newly 
     assert.equal(binding.status, 'Idle');
     const warnings = page.messages.slice(before).filter(m => m.name === 'addToast');
     assert.equal(warnings.length, 1);
-    assert.match(warnings[0].args[0], /Settings.*Skills.*retry/);
+    assert.match(warnings[0].args[0], change === 'missing' ? /working directory.*retry/ : /Settings.*Skills.*retry/);
+    assert.notEqual(page.messages.findLast(m => m.type === 'bridge_result').code, 'codex_unconfirmed');
+    if (!held) {
+      if (change === 'redirected') rmSync(alias);
+      symlinkSync(workspace, alias, 'junction');
+    }
   }
 });
