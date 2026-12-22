@@ -261,11 +261,12 @@ export class CodexRuntime {
   handle(message: BridgeMessage, binding: ChatBinding) {
     const { event, content, turnId } = message;
     if (this.modes.supports(event)) return this.modes.handle(message, binding);
-    if (!trustedClaudeDirectory(binding.workspace, binding.cwd, vscode.workspace.isTrusted)) return;
-    if (this.catalog.supports(event)) return this.catalog.handle(message, binding);
+    const cwd = trustedClaudeDirectory(binding.workspace, binding.cwd, vscode.workspace.isTrusted);
+    if (!cwd) return;
+    if (this.catalog.supports(event)) return this.catalog.handle(message, binding, cwd);
     const dialogs = this.state(binding).dialogs;
     if (dialogs.supports(event)) return dialogs.handle(message);
-    if (isSend(event)) return this.send(binding, message);
+    if (isSend(event)) return this.send(binding, message, cwd);
     const data = requestObject(content);
     if (event === 'abort' || event === 'interrupt_session' || event === 'codex_abort_turn') {
       return this.abort(binding, turnId);
@@ -275,7 +276,15 @@ export class CodexRuntime {
     return event === 'codex_preconnect' ? this.preconnect(binding) : this.release(binding);
   }
 
-  async send(binding: ChatBinding, message: BridgeMessage) {
+  private checkedSkills(binding: ChatBinding, value: unknown, cwd: string) {
+    const skills = this.catalog.skills(binding, value, cwd);
+    if (!skills) warn(binding, vscode.env.language.startsWith('zh')
+      ? '无法核实选中的 Codex 技能。请在设置中刷新 Skills，重新选择后重试。'
+      : 'The selected Codex skill is unverified. Refresh Settings → Skills, select it again and retry.');
+    return skills;
+  }
+
+  async send(binding: ChatBinding, message: BridgeMessage, cwd: string) {
     const command = chatRequest(message.event, message.content, binding);
     if (!message.confirmed || command?.provider !== 'codex') return false;
     const { params } = command;
@@ -284,15 +293,18 @@ export class CodexRuntime {
     if (typeof model !== 'string' || /[\s\x00-\x1F]/.test(model)) return false;
     const effort = params.reasoningEffort ?? binding.effort;
     if (effort !== '' && !validCodexEffort(effort)) return false;
-    const skills = this.catalog.skills(binding, params.skills);
-    if (!skills || !this.catalog.allowsEffort(binding, model, effort)) {
-      return warn(binding, 'Refresh the Codex catalog and check the selected model and skills.');
-    }
     const selected = binding.supplierId;
     await this.modes.ready(binding);
     if (selected !== binding.supplierId) return warn(binding, 'Supplier changed. Verify the selection and retry.');
     const options = this.modes.params(binding);
     if (this.sessions.get(message.webview) !== binding) return false;
+    // Settings can refresh the catalog while we wait for mode changes. A retained
+    // display row does not authorize an unverified path on a new or failed read.
+    const skills = this.checkedSkills(binding, params.skills, cwd);
+    if (!skills) return false;
+    if (!this.catalog.allowsEffort(binding, model, effort)) {
+      return warn(binding, 'Refresh the Codex catalog and check the selected model and skills.');
+    }
     if (!options || (params.permissionMode && params.permissionMode !== options.permissionMode)) {
       return warn(binding, 'Check the Codex access settings before sending.');
     }
@@ -337,12 +349,19 @@ export class CodexRuntime {
     try {
       const launch = await this.launch(binding, state);
       if (!operation || state.active !== operation) return false;
-      if (launch === 'codex_cli_unavailable') {
+      // The probe may outlive a catalog refresh or a change to the physical cwd.
+      if (!launch || launch === 'codex_cli_unavailable' || request.phase === 'stopping'
+          || (operation.prompt && !this.checkedSkills(binding, params.skills, launch.cwd))) {
+        if (!launch && request.phase !== 'stopping' && this.sessions.get(binding.webview) === binding
+            && this.runtimes.get(binding) === state) {
+          warn(binding, vscode.env.language.startsWith('zh')
+            ? 'Codex 工作目录不可用。请检查目录和工作区信任状态后重试。'
+            : 'Codex working directory unavailable. Check the directory and workspace trust, then retry.');
+        }
         // No daemon received the prompt. Drop only this attempt's reservation.
         if (!heldWriter && this.writers.get(request.sessionId) === binding) this.writers.delete(request.sessionId);
-        this.finish(binding, state, launch);
-      } else if (!launch || request.phase === 'stopping') this.finish(binding, state, false);
-      else {
+        this.finish(binding, state, launch === 'codex_cli_unavailable' ? launch : 'cancelled');
+      } else {
         if (operation.prompt) this.prepare(params, operation);
         const payload = { ...params, ...launch, threadId: binding.sessionId || undefined };
         if (!this.pool.write(binding, { id, method, params: payload })) this.finish(binding, state, false);

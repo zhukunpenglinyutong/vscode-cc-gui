@@ -5,7 +5,7 @@ import { isRecord } from './pageState';
 
 const suppliers = [{ id:'one', name:'First', available:true }, { id:'two', name:'Second', available:true }];
 
-it('shows every local settings model in the Claude picker and permits selecting a non-default model', async () => {
+async function claudePicker() {
   const outgoing = vi.fn<(line:string) => boolean>().mockReturnValue(true);
   window.sendToJava = outgoing;
   const view = render(<App />, { wrapper:Providers });
@@ -14,16 +14,55 @@ it('shows every local settings model in the Claude picker and permits selecting 
   if (!read) throw new Error('Missing session supplier request');
   const request: unknown = JSON.parse(read.slice(read.indexOf(':') + 1));
   if (!isRecord(request)) throw new Error('Invalid session supplier request');
-  const models = ['deepseek-v4-flash','doubao-seed-code','deepseek-v4-pro'].map(id =>
-    ({ id, label:id, supports1MContext:true }));
   const local = '__local_settings_json__';
-  act(() => window.onSessionSuppliers?.(JSON.stringify({ ...request, sessionId:null, supplierId:local,
-    bindingToken:'local', suppliers:[{ id:local, name:local, available:true }],
-    modelCatalog:{ models, defaultModel:'doubao-seed-code', replaceBuiltInOptions:true } })));
+  const reply = (ids: string[], defaultModel: string | null) => {
+    const models = ids.map(id => ({ id, label:id, supports1MContext:true }));
+    act(() => window.onSessionSuppliers?.(JSON.stringify({ ...request, sessionId:null, supplierId:local,
+      bindingToken:'local', suppliers:[{ id:local, name:local, available:true }],
+      modelCatalog:{ models, defaultModel, replaceBuiltInOptions:ids.length > 0 } })));
+  };
+  const writes = () => outgoing.mock.calls.map(([line]) => line).filter(line => line.startsWith('set_model:'));
+  return { view, writes, reply };
+}
+
+it.each(['opus','sonnet'])('migrates built-in %s 5 after the current supplier confirms the catalog', async family => {
+  const id = 'claude-' + family + '-5';
+  window.__INITIAL_TAB_MODEL__ = id + '[1m]';
+  try {
+    const { view, writes, reply } = await claudePicker();
+    expect(writes()).toEqual([]);
+    reply([], null);
+    await waitFor(() => expect(writes()).toEqual(['set_model:' + id + '-5[1m]']));
+    fireEvent.click(view.getByTestId('model-config-trigger'));
+    expect(view.getByTestId('model-option-' + id + '-5').classList.contains('selected')).toBe(true);
+    fireEvent.click(view.getByTestId('model-option-' + id + '-6'));
+    expect(writes().at(-1)).toBe('set_model:' + id + '-6[1m]');
+  } finally {
+    delete window.__INITIAL_TAB_MODEL__;
+  }
+});
+
+it('keeps an explicit supplier model even when the picker also offers its successor', async () => {
+  window.__INITIAL_TAB_MODEL__ = 'claude-sonnet-5[1m]';
+  try {
+    const { view, writes, reply } = await claudePicker();
+    reply(['claude-sonnet-5-5','claude-sonnet-5'], 'claude-sonnet-5-5');
+    fireEvent.click(view.getByTestId('model-config-trigger'));
+    expect(view.getByTestId('model-option-claude-sonnet-5').classList.contains('selected')).toBe(true);
+    expect(writes()).toEqual([]);
+  } finally {
+    delete window.__INITIAL_TAB_MODEL__;
+  }
+});
+
+it('shows every local settings model in the Claude picker and permits selecting a non-default model', async () => {
+  const { view, reply } = await claudePicker();
+  const models = ['deepseek-v4-flash','doubao-seed-code','deepseek-v4-pro'];
+  reply(models, 'doubao-seed-code');
   const picker = view.getByTestId('model-config-trigger');
   fireEvent.click(picker);
-  for (const model of models) expect(view.getByTestId('model-option-' + model.id)).toBeTruthy();
-  expect(view.queryByTestId('model-option-claude-sonnet-5')).toBeNull();
+  for (const model of models) expect(view.getByTestId('model-option-' + model)).toBeTruthy();
+  expect(view.queryByTestId('model-option-claude-sonnet-5-6')).toBeNull();
   fireEvent.click(view.getByTestId('model-option-deepseek-v4-pro'));
   await waitFor(() => expect(picker.textContent).toContain('deepseek-v4-pro'));
 });

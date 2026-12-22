@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { appendFileSync, copyFileSync, linkSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { appendFileSync, copyFileSync, linkSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -151,6 +151,23 @@ test('normalizes vendor, effort and context prices, rejects unsafe labels and mi
   assert.equal(cost('gpt-5.4',[1,0,0,1,0],2),null);
 });
 
+test('Claude 5.6 prices rebuild from logs, leaving the previous usage database available for rollback', async t=>{
+  const {file,run,roots}=fixture(t);
+  file('claude/projects/p/main.jsonl',assistant('opus',100000,10000,'claude-opus-5-6[1m]'));
+  await run();
+  const dir=join(roots.cache,readdirSync(roots.cache)[0]);
+  const previous=join(dir,'usage-v1.db');
+  // A valid previous cache with a matching cursor must not suppress the new scan.
+  renameSync(join(dir,readdirSync(dir).find(name=>name.endsWith('.db'))),previous);
+  const before=readFileSync(previous);
+  const result=await run();
+  assert.equal(result.result.phase,'done');
+  assert.equal(result.parsed,1);
+  assert.ok(readFileSync(previous).equals(before));
+  assert.equal(result.rows[0][8],.6);
+  assert.equal((await run()).parsed,0);
+});
+
 test('one writer per profile, changed log rollback, superseding DB and recovery from cache corruption',async t=>{
   const {file,run,roots}=fixture(t);
   const log=file('claude/projects/p/main.jsonl',one+two);
@@ -168,7 +185,7 @@ test('one writer per profile, changed log rollback, superseding DB and recovery 
   db.exec("CREATE TABLE gen_metadata(idx INTEGER,data BLOB); INSERT INTO gen_metadata VALUES(1,x'0A16220A100518072802480350044A08220608808BD2BB06')");
   db.close();
   assert.equal((await run()).counts('Antigravity')[0],5);
-  const cache=join(roots.cache,readdirSync(roots.cache)[0],'usage-v1.db');
+  const cache=join(roots.cache,readdirSync(roots.cache)[0],'usage-v3.db');
   writeFileSync(cache,'corrupted');
   const rebuilt=await run();
   assert.equal(rebuilt.result.phase,'done');
@@ -184,7 +201,7 @@ test('linked input is read-only and linked cache databases and sidecars cannot m
   linkSync(original,alias);
   assert.equal((await run()).counts('Claude')[0],100);
   assert.equal(readFileSync(original,'utf8'),one);
-  const path=join(roots.cache,readdirSync(roots.cache)[0],'usage-v1.db');
+  const path=join(roots.cache,readdirSync(roots.cache)[0],'usage-v3.db');
   const foreign=file('foreign.db');
   const db=new DatabaseSync(foreign);
   db.exec('CREATE TABLE private_data(v INTEGER)');

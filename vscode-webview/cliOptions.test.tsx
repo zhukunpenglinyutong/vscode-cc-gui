@@ -5,6 +5,8 @@ import { useOmpProvider } from '../webview/src/hooks/providers/useOmpProvider';
 it('shows only the confirmed OMP option for this binding', async () => {
   const failed = vi.fn();
   const { result } = renderHook(() => useOmpProvider(failed));
+  expect(result.current.ompApprovalMode).toBeUndefined();
+  act(() => window.onOmpApprovalModeReceived?.('default'));
   let resolve: (value: boolean) => void = () => {};
   sent.mockReturnValueOnce(new Promise<boolean>(done => { resolve = done; }));
   act(() => result.current.handleOmpApprovalModeChange('yolo'));

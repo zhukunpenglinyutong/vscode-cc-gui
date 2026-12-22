@@ -1,8 +1,8 @@
 {
-  "raw": "9ad053975a7dbe808d42431073d52c480d3cf134",
+  "raw": "2040588055794d4d2eca6316a6b0bb89754feccc",
   "patched": {
-    "webview": "3c5f90f609db297bd77e9fdfc72e264b15ec44b4",
-    "ai-bridge": "3ac47ac22d7175458cc261b1e21b4b6765622425"
+    "webview": "67bd89dd041819cc0d6d6438bf1e23779ceed840",
+    "ai-bridge": "a9e190f926f6598c18d1f9a34325b21ec3d6588f"
   },
   "samples": {
     "path": "docs/opencode/samples/opencode-1.18.32",
@@ -71,7 +71,7 @@
         "webview/src/components/ChatInputBox/hooks/useNativeEventCapture.ts",
         "webview/src/components/ChatInputBox/hooks/usePasteAndDrop.ts"
       ],
-      "tests": "dropPathUtils、preview、runtime-c、codexCatalog、chatInteraction.integration",
+      "tests": "dropPathUtils、preview、runtime-c、codexCatalog、chatInteraction.integration。0.7.2 复测 switchDraft",
       "retireWhen": "上游支持 VS 资源 URI、文件解析和选区"
     },
     {
@@ -89,7 +89,7 @@
         "webview/src/useAppChatController.ts",
         "webview/src/global.d.ts"
       ],
-      "tests": "chat、messageQueue、stream.integration、stream-c、steer-c、history-c、codex-runtime-d、codexModes、codexHistory、longHistory、historyAnnotations、historyPages。F 复测 cliHistory、cli-runtime-history-f、cli、cliOptions、cli-models-f、cli-runtime-once-f、codex.test（工作区切换失败回执）",
+      "tests": "chat、messageQueue、stream.integration、stream-c、steer-c、history-c、codex-runtime-d、codexModes、codexHistory、longHistory、historyAnnotations、historyPages。F 复测 cliHistory、cli-runtime-history-f、cli、cliOptions、cli-models-f、cli-runtime-once-f、codex.test（工作区切换失败回执）。0.7.2 复测 sessionRecovery、switchDraft、page-protocol",
       "retireWhen": "上游支持有代次的确认、恢复、停止与插入协议"
     },
     {
@@ -103,7 +103,7 @@
         "webview/src/hooks/useModelProviderState.ts",
         "webview/src/hooks/useSessionSuppliers.ts"
       ],
-      "tests": "preview、chat、preview-host、session-profile、codexModes、codexCatalog。F 复测 cli、cliOptions、cli-models-f、session-suppliers-g、sessionSuppliers、session-supplier、api-config",
+      "tests": "preview、chat、preview-host、session-profile、codexModes、codexCatalog。F 复测 cli、cliOptions、cli-models-f、session-suppliers-g、sessionSuppliers、session-supplier、api-config。0.7.2 复测 sessionRecovery、sessionSuppliers",
       "retireWhen": "按 D/F/G 各渠道适配进度拆掉对应开关，且上游能冻结 VS 页绑定和原生文件版本，区分 CLI 授权，并隔离守护进程继承的凭据"
     },
     {
@@ -176,7 +176,7 @@
         "webview/src/hooks/useCodexNativeCatalog.ts",
         "webview/src/hooks/useCodexPlanUsage.ts"
       ],
-      "tests": "codexCatalog、codex-catalog-d、codex-catalog-integration-d。F 复测 cli、cliOptions、cli-models-f",
+      "tests": "codexCatalog、codex-catalog-d、codex-catalog-integration-d。F 复测 cli、cliOptions、cli-models-f。0.7.2 复测 ecosystem、ecosystem-plus、codex-skill-refresh",
       "retireWhen": "上游按 VS 绑定失效目录缓存，支持受保护 TOML 更新和失败重试"
     },
     {
@@ -188,7 +188,7 @@
         "webview/src/types/index.ts",
         "webview/src/utils/subagentResult.ts"
       ],
-      "tests": "codexHistory、codex-history-d、native-history-real、history-annotations-e、repository-history-e。F 复测 cliUpdates、cli-updates-f、cliHistory、cli-runtime-history-f",
+      "tests": "codexHistory、codex-history-d、native-history-real、history-annotations-e、repository-history-e。F 复测 cliUpdates、cli-updates-f、cliHistory、cli-runtime-history-f。0.7.2 复测 ecosystem、codexCatalog、switchDraft",
       "retireWhen": "上游提供 VS 当前页的真实归档状态、子代理归属和空页续查"
     },
     {
@@ -213,7 +213,7 @@
         "webview/src/hooks/queuedMessageDraft.ts",
         "webview/src/hooks/useChatComputations.ts"
       ],
-      "tests": "markdown-reviews-e、chatInteraction.integration、messageQueue、review",
+      "tests": "markdown-reviews-e、chatInteraction.integration、messageQueue、review。0.7.2 复测 switchDraft",
       "retireWhen": "上游可接收 VS 选区交接结果、保留草稿附件身份及按工具 ID 更新的分组"
     },
     {
@@ -286,7 +286,7 @@
         "webview/src/hooks/providers/cliState.ts",
         "webview/src/hooks/providers/useOmpProvider.ts"
       ],
-      "tests": "cliOptions、cli-routing-f、cli-runtime-controls-f、cli-runtime-agy-f",
+      "tests": "cliOptions、cli-routing-f、cli-runtime-controls-f、cli-runtime-agy-f。0.7.2 复测 sessionRecovery",
       "retireWhen": "上游提供可注入的会话选项确认与恢复接口，并可在聊天页配置空闲分钟"
     },
     {
@@ -483,6 +483,32 @@
       ],
       "tests": "ChangelogDialog、preview、desktop-ui",
       "retireWhen": "共享构建支持注入发行记录并能在 VS Webview 内直接解析历史资源"
+    },
+    {
+      "responsibility": "浏览器用例模拟 VS Code 的供应商、模型目录回执和隔离配置目录",
+      "paths": [
+        "webview/e2e/cc-switch-models.spec.ts",
+        "webview/e2e/ultra-mode.spec.ts"
+      ],
+      "tests": "Playwright chromium-desktop 的 cc-switch-models、ultra-mode",
+      "retireWhen": "上游测试夹具提供完整回执并覆盖宿主的配置目录环境变量"
+    },
+    {
+      "responsibility": "Claude 选择器和队列发送按同一个已确认的会话模型目录解析模型",
+      "paths": [
+        "webview/src/components/ChatInputBox/resolveProviderModels.test.ts",
+        "webview/src/components/ChatInputBox/resolveProviderModels.ts"
+      ],
+      "tests": "resolveProviderModels、claudeModel.integration、sessionSuppliers",
+      "retireWhen": "上游在首条排队消息发送前完成模型迁移并保留显式供应商和自定义模型"
+    },
+    {
+      "responsibility": "按 VS 宿主回执重试启动时读取失败的设置",
+      "paths": [
+        "webview/src/hooks/windowCallbacks/settingsBootstrap.ts"
+      ],
+      "tests": "settingsBootstrap.integration、settingsBootstrap.delayed、usageModeCallbacks",
+      "retireWhen": "上游支持按页面和请求号确认启动读取，忽略已卸载页面的迟到结果"
     }
   ]
 }

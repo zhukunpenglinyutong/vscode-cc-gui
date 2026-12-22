@@ -1,3 +1,5 @@
+import { relative, isAbsolute } from 'path';
+import { inWorkspace } from './ClaudeRuntime';
 import { isRecord } from './codemossJsonStore';
 
 type Row = Record<string, unknown>;
@@ -23,11 +25,14 @@ export function nativeModels(rows: unknown[]) {
 }
 
 /** Drop broken entries individually. Native diagnostics can include raw SKILL.md content. */
-export function nativeSkills(rows: unknown[]) {
+export function nativeSkills(rows: unknown[], cwd: string) {
   const skills = [];
   let incomplete = false;
   for (const row of rows) {
     if (!isRecord(row)) { incomplete = true; continue; }
+    if (row.cwd !== undefined && (typeof row.cwd !== 'string' || !isAbsolute(row.cwd) || relative(cwd, row.cwd) !== '')) {
+      throw new Error('Invalid skill workspace');
+    }
     if (Array.isArray(row.errors) && row.errors.length) incomplete = true;
     for (const item of Array.isArray(row.skills) ? row.skills : [row]) {
       if (!isRecord(item) || !nameOf(item.name) || typeof item.path !== 'string' || !item.path.trim()
@@ -35,7 +40,8 @@ export function nativeSkills(rows: unknown[]) {
         incomplete = true;
         continue;
       }
-      skills.push({ name: item.name, path: item.path, enabled: item.enabled !== false,
+      const project = item.scope === 'repo' || (item.scope === undefined && inWorkspace(cwd, item.path));
+      skills.push({ name: item.name, path: item.path, enabled: item.enabled !== false, scope: project ? 'repo' : 'user',
         description: typeof item.description === 'string' ? item.description.slice(0, 1024) : '' });
     }
   }

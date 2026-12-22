@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { sendBridgeEvent } from '../webview/src/utils/bridge';
+import { useCodexSkills } from '../webview/src/contexts/CodexSkillsContext';
 import { SkillIcon } from '../webview/src/components/skills/SkillListItemParts';
 import agents from '../webview/src/components/settings/AgentSection/style.module.less';
 import controls from '../webview/src/components/settings/HooksSettingsSection/style.module.less';
@@ -33,6 +34,7 @@ function Section({ tab, currentProvider }: Props) {
   const [scope, setScope] = useState('global');
   const [locked, setLocked] = useState(false);
   const scoped = tab !== 'agents' && !(tab === 'mcp' && engine === 'codex');
+  const List = tab === 'skills' && engine === 'codex' && currentProvider === 'codex' ? CodexSkills : Catalog;
   const descriptions = {
     mcp: t('settings.mcpDesc'),
     agents: l('agentLibrary', '管理全局代理提示词，可复制到对话中使用。', 'Manage global agent prompts and copy them into chats.'),
@@ -61,7 +63,7 @@ function Section({ tab, currentProvider }: Props) {
         </button>)}
       </div>}
     </div>}
-    <Catalog key={engine + scope} {...{ tab, engine, scope, setLocked }} />
+    <List key={engine + scope} {...{ tab, engine, scope, setLocked }} />
   </section>;
 }
 
@@ -71,6 +73,7 @@ function errorText(code: string, l: ReturnType<typeof useLabels>) {
     case 'cancelled': return l(code, '已取消或确认超时。', 'Cancelled or confirmation expired.');
     case 'unauthorized': return l(code, '请先在供应商设置中授权 Codex 本地配置。', 'Authorize local Codex configuration in Providers first.');
     case 'untrusted': return l(code, '请打开受信任的本地工作区。', 'Open a trusted local workspace.');
+    case 'native': return l(code, 'Codex 技能列表未完整加载，请检查 CLI 和 SKILL.md 后刷新。', 'Incomplete Codex skills list. Check the CLI and SKILL.md, then refresh.');
     case 'dirty': return l(code, '配置文件有未保存修改，请保存后刷新。', 'Save pending file edits, then refresh.');
     case 'large': return l(code, '内容为空或超出大小限制，请检查文件。', 'Check for empty or oversized files.');
     case 'invalid': return l(code, '请检查名称、内容和配置格式。', 'Check the name, body and configuration format.');
@@ -156,27 +159,29 @@ function CatalogRow({ row, tab, lib, edit }: EntryProps) {
   const prompt = tab === 'agents' || tab === 'prompts';
   const status = row.enabled ? l('on', '已启用', 'Enabled') : l('off', '已停用', 'Disabled');
   const preview = row.body && row.body.length > 90 ? row.body.slice(0, 90) + '…' : row.body;
+  const name = row.nativeName || row.name;
   const description = prompt ? preview
+    : tab === 'skills' && row.toggleable === false ? l('nativeSkill', '由 Codex 管理，只读', 'Managed by Codex · read only')
     : row.toggleable === false ? l('managed', '由上级配置控制', 'Managed by parent configuration')
     : row.editable === false ? l('custom', '自定义配置，仅可切换状态', 'Custom configuration · toggle only')
     : status;
   return <article className={agents.agentCard + ' eco-card'}>
     <div className="eco-row">
-      {row.enabled !== undefined && <button role="switch" aria-label={row.name} aria-checked={row.enabled}
+      {row.enabled !== undefined && <button role="switch" aria-label={name} aria-checked={row.enabled}
         title={status} disabled={busy || !version || row.toggleable === false}
         className={controls.toggleButton + ' ' + (row.enabled ? controls.toggleButtonEnabled : controls.toggleButtonDisabled)}
         onClick={() => request('toggle', { id: row.id, enabled: !row.enabled })}>
         <span className={'codicon codicon-' + (row.enabled ? 'check' : 'circle-slash')} aria-hidden="true" />
       </button>}
-      <button className="eco-summary" aria-label={row.name} aria-expanded={canExpand ? expanded : undefined}
-        disabled={!canExpand} title={row.name} onClick={() => setExpanded(!expanded)}>
+      <button className="eco-summary" aria-label={name} aria-expanded={canExpand ? expanded : undefined}
+        disabled={!canExpand} title={row.skillPath || name} onClick={() => setExpanded(!expanded)}>
         {tab === 'skills' && row.enabled !== undefined
           ? <SkillIcon skill={{ id: row.id, enabled: row.enabled }} />
           : <span className={agents.agentIcon} aria-hidden="true">
             <span className={'codicon codicon-' + (prompt ? 'robot' : 'server')} />
           </span>}
         <span className={agents.agentInfo + ' eco-info'}>
-          <span className={agents.agentName}>{row.name}</span>
+          <span className={agents.agentName}>{name}</span>
           {description && <span className={agents.agentPrompt} title={description}>{description}</span>}
         </span>
         {canExpand && <span aria-hidden="true" className={'codicon codicon-chevron-' + (expanded ? 'down' : 'right')} />}
@@ -251,9 +256,17 @@ function Toolbar({ tab, lib, edit, query, setQuery }: {
   </>;
 }
 
-function Catalog({ tab, engine, scope, setLocked }: { tab: Tab; engine: string; scope: string; setLocked: (locked: boolean) => void }) {
+type CatalogProps = { tab: Tab; engine: string; scope: string; setLocked: (locked: boolean) => void };
+
+function CodexSkills(props: CatalogProps) {
+  const native = useCodexSkills();
+  return <Catalog {...props} native={native} />;
+}
+
+function Catalog({ tab, engine, scope, setLocked, native }: CatalogProps & { native?: ReturnType<typeof useCodexSkills> }) {
   const l = useLabels();
-  const lib = useEcosystem(tab, engine, scope);
+  const { t } = useTranslation();
+  const lib = useEcosystem(tab, engine, scope, true, native);
   const { rows, setMarket, draft, setDraft, error, setError, busy, version } = lib;
   const [query, setQuery] = useState('');
   useEffect(() => setLocked(!!draft || busy), [draft, busy, setLocked]);
@@ -263,9 +276,10 @@ function Catalog({ tab, engine, scope, setLocked }: { tab: Tab; engine: string; 
     setLocked(true);
   };
   const close = () => { setLocked(false); setDraft(undefined); setError(''); };
-  const visible = rows.filter(row => row.name.toLowerCase().includes(query.trim().toLowerCase()));
+  const visible = rows.filter(row => (row.nativeName || row.name).toLowerCase().includes(query.trim().toLowerCase()));
   return <>
     {!draft && <Toolbar {...{ tab, lib, edit, query, setQuery }} />}
+    {!draft && lib.refreshed && <p role="status">{t('skills.refreshed')}</p>}
     {error && <p role="alert">{errorText(error, l)}</p>}
     {busy && <p role="status"><span className="codicon codicon-loading codicon-modifier-spin" aria-hidden="true" />
       {l('waiting', '等待宿主确认…', 'Waiting for host…')}</p>}

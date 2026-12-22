@@ -39,7 +39,9 @@ test('E1 real preview keeps old turns out of live snapshots and requires matchin
   assert.ok(await read(35,'b'));
   const parts = page.messages.filter(m=>m.type==='history_part');
   assert.ok(parts.length>1);
-  const rows = JSON.parse(parts.map(m=>m.chunk).join(''));
+  const serialized = parts.map(m=>m.chunk).join('');
+  assert.ok(parts.every((m,i) => m.serializedChars === serialized.length && m.index === i && m.count === parts.length));
+  const rows = JSON.parse(serialized);
   assert.equal(rows[0].content,'line-10');
   assert.equal(rows.at(-1).content,'line-69');
   assert.ok(await read(35,'retry'));

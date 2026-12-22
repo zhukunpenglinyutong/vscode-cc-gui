@@ -2,10 +2,12 @@ import { act, fireEvent, render, renderHook, waitFor } from '@testing-library/re
 import '../webview/src/i18n/config';
 import { sent } from './testPage';
 import { useCodexSubscriptionQuota } from '../webview/src/hooks/useCodexPlanUsage';
+import { useCodexNativeCatalog } from '../webview/src/hooks/useCodexNativeCatalog';
 import { useCliModels } from '../webview/src/hooks/providers/useCliModels';
 import { ContextToolsRight } from '../webview/src/components/ChatInputBox/ContextToolsRight';
 import { ProviderSelect } from '../webview/src/components/ChatInputBox/selectors/ProviderSelect';
 import { useChatInputCompletionsCoordinator } from '../webview/src/components/ChatInputBox/hooks/useChatInputCompletionsCoordinator';
+import { CodexSkillsProvider } from '../webview/src/contexts/CodexSkillsContext';
 import { selectedCodexSkillInputs } from '../webview/src/components/ChatInputBox/providers/dollarCommandProvider';
 import { setupSlashCommandsCallback } from '../webview/src/components/ChatInputBox/providers/slashCommandProvider';
 import { codexModelReasoningEfforts } from '../webview/src/utils/codexReasoningCapabilities';
@@ -121,7 +123,8 @@ it('keeps the selected native skill path through $ completion beside an unreadab
     editableRef: { current: editor }, sharedComposingRef: { current: false }, justRenderedTagRef: { current: false },
     getTextContent: () => editor.innerText, pathMappingRef: { current: new Map() }, setCursorAfterPath: vi.fn(),
     closeAllCompletionsRef: { current: vi.fn() }, handleInputRef: { current: vi.fn() }, currentProvider: 'codex',
-  }));
+  }), { wrapper: ({ children }) =>
+    <CodexSkillsProvider provider="codex" sessionId="stable">{children}</CodexSkillsProvider> });
   const skill = { name: 'fixture-review', path: '/P/.agents/skills/fixture-review/SKILL.md' };
   receive('codex_native_list_skills', [{ skills: [skill], errors: [{ message: 'damaged' }] }]);
   act(() => result.current.debouncedDetectCompletion());
@@ -130,6 +133,20 @@ it('keeps the selected native skill path through $ completion beside an unreadab
   expect(editor.innerText.trim()).toBe('$fixture-review');
   expect(selectedCodexSkillInputs(editor.innerText)).toEqual([skill]);
   expect(selectedCodexSkillInputs('plain message')).toEqual([]);
+  const event = 'codex_native_list_skills';
+  const id = payload(event);
+  await act(async () => { window.dispatchEvent(new Event('ccgui-binding')); });
+  expect(payload(event) === id).toBe(false);
+  expect(selectedCodexSkillInputs(editor.innerText)).toEqual([]);
+  const replacement = payload(event);
+  await act(async () => {
+    window.dispatchEvent(new CustomEvent('codex-runtime-event', { detail: { kind: 'runtimeReset' } }));
+  });
+  expect(payload(event)).toBe(replacement);
+  await act(async () => {
+    window.dispatchEvent(new CustomEvent('codex-runtime-event', { detail: { kind: 'runtimeReconnected' } }));
+  });
+  expect(payload(event) === replacement).toBe(false);
   editor.remove();
 });
 
@@ -146,4 +163,52 @@ it('withdraws Ultra on release and waits for a new connection before refreshing'
   expect(payload(event)).toBe(first);
   await emit('runtimeReconnected');
   expect(payload(event) === first).toBe(false);
+});
+
+const supplierSnapshot = (supplierId: string, busy = false) => new CustomEvent('session-supplier-snapshot', {
+  detail: { provider: 'codex', supplierId, bindingToken: supplierId, busy },
+});
+
+it('refreshes skills on reconnect even when the reset happened before mount', async () => {
+  renderHook(() => useCodexNativeCatalog('codex', '', true, 'skills'));
+  const event = 'codex_native_list_skills';
+  const first = payload(event);
+  await act(async () => {
+    window.dispatchEvent(new CustomEvent('codex-runtime-event', { detail: { kind: 'runtimeReconnected' } }));
+  });
+  expect(payload(event) === first).toBe(false);
+});
+
+it('does not carry a deferred supplier switch into a replacement chat binding', async () => {
+  renderHook(() => useCodexNativeCatalog('codex', '', true, 'skills'));
+  const event = 'codex_native_list_skills';
+  const first = payload(event);
+  await act(async () => {
+    window.dispatchEvent(supplierSnapshot('one'));
+    window.dispatchEvent(supplierSnapshot('two', true));
+  });
+  expect(payload(event)).toBe(first);
+  await act(async () => { window.dispatchEvent(new Event('ccgui-binding')); });
+  const replacement = payload(event);
+  expect(replacement === first).toBe(false);
+  await act(async () => { window.dispatchEvent(supplierSnapshot('three')); });
+  expect(payload(event)).toBe(replacement);
+});
+
+it('does not restart unrelated MCP reads on skill recovery or supplier snapshots', async () => {
+  renderHook(() => useCodexNativeCatalog('codex', '', true, 'mcp'));
+  const event = 'codex_native_mcp_status';
+  const first = payload(event);
+  await act(async () => {
+    window.dispatchEvent(supplierSnapshot('one'));
+    window.dispatchEvent(supplierSnapshot('two'));
+  });
+  expect(payload(event)).toBe(first);
+  await act(async () => {
+    window.dispatchEvent(new CustomEvent('codex-runtime-event', { detail: { kind: 'runtimeReset' } }));
+    window.dispatchEvent(new CustomEvent('codex-runtime-event', {
+      detail: { kind: 'runtimeStateChanged', payload: { state: 'ready' } },
+    }));
+  });
+  expect(payload(event)).toBe(first);
 });

@@ -13,7 +13,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as cp from 'child_process';
 import { NodeDetector } from './nodeDetector';
-import { callWindowArgs, callWindowFunction } from './bridge/handlers/helpers';
+import { callWindowArgs, callWindowFunction, postMode } from './bridge/handlers/helpers';
 import { applyPageStatus } from './bridge/services/pageStatus';
 import { isValidSessionId } from './bridge/services/historyEntrypoint';
 import { isRecord } from './bridge/services/fileUndoPlan';
@@ -578,7 +578,7 @@ export class BridgeServer {
       if (!binding) return;
       this._pushPermissionModeLive(mode, binding);
       if (this._preview) return restoreClaudeOptions(binding);
-      webview.postMessage({ type: 'mode_received', content: mode });
+      postMode(webview, binding.provider, mode);
     }));
     dispatcher.register(new SessionHandler(bridgeContext));
     dispatcher.register(new HistoryHandler(bridgeContext));
@@ -817,6 +817,7 @@ export class BridgeServer {
           return incoming.reply?.(accepted, accepted ? 'accepted' : 'stale_history');
         }
         if (binding.provider === 'codex') {
+          if (incoming.event === 'codex_scan_skills') return incoming.reply?.(this._slashCommands.scanCodex(incoming, binding));
           if (this._codexHistory.supports(incoming.event)) {
             const trusted = trustedClaudeDirectory(binding.workspace, binding.cwd, vscode.workspace.isTrusted);
             return incoming.reply?.(!!trusted && await this._codexHistory.handle(incoming, binding));
@@ -889,12 +890,13 @@ export class BridgeServer {
     }
   }
 
-  private _refreshSlashCommands(webview: vscode.Webview): void {
+  private _refreshSlashCommands(webview: vscode.Webview, notifyFailure = true): void {
     if (this._preview && !vscode.workspace.isTrusted) return;
     try {
-      this._slashCommands.refresh(webview, this._sessions.get(webview)?.provider);
+      const binding = this._sessions.get(webview);
+      this._slashCommands.refresh(webview, binding?.provider, this._preview ? binding : undefined);
     } catch {
-      callWindowArgs(webview, 'addToast', ['Check ccGui.claudeConfigDir and refresh commands.', 'error']);
+      if (notifyFailure) callWindowArgs(webview, 'addToast', ['Check ccGui.claudeConfigDir and refresh commands.', 'error']);
     }
   }
 
@@ -920,7 +922,7 @@ export class BridgeServer {
     this._replayTitle(binding);
     this._permissionIpc.replayPendingDialogs(binding.webview);
     this._refreshSlashCommands(webview);
-    webview.postMessage({ type: 'mode_received', content: this._sessions.get(webview)?.mode });
+    postMode(webview, binding.provider, binding.mode);
     this._pushActiveFile(vscode.window.activeTextEditor, webview);
   }
 
@@ -1017,7 +1019,7 @@ export class BridgeServer {
       if (binding.provider === 'codex' && (!await this._codex.release(binding)
         || this._sessions.get(webview) !== binding)) return failed('busy');
       reply?.(true);
-      const next = this._switch(binding, target.provider, { sessionId: target.sessionId, cwd: binding.cwd });
+      const next = this._switch(binding, target.provider, { sessionId: target.sessionId, cwd: binding.cwd, token: target.token });
       if (config) freezeClaudeConfig(next, config);
       if (cliPath) this._cliSession.bind(next, cliPath);
       next.previousToken = target.token;
@@ -1427,7 +1429,11 @@ export class BridgeServer {
     const id = String(++this._reqId);
     params.runtimeSessionEpoch = binding.panelId + '-' + binding.generation;
     if (isSend(event)) {
-      this._prepareSend(id, binding, params);
+      if (!this._prepareSend(id, binding, params)) {
+        message?.reply?.(false, 'claude_skill_changed');
+        this._refreshSlashCommands(webview, false);
+        return false;
+      }
       if (this._preview) params.executionScope = this._permissionIpc.bindExecution(id, binding);
     }
     const confirm = isSend(event) && message?.confirmed === true;
@@ -1459,18 +1465,21 @@ export class BridgeServer {
     return acceptance || true;
   }
 
-  private _prepareSend(id: string, binding: ChatBinding, params: Record<string, unknown>) {
+  private _prepareSend(id: string, binding: ChatBinding, params: Record<string, unknown>): boolean {
     this._runtimeContext.enrichSendParams(params, {
       includeEditorContext: this._settingsStore.getAutoOpenFileEnabled(),
     });
     if (binding.provider === 'codex') params.sandboxMode = this._settingsStore.getCodexSandboxMode();
     params.permissionMode ??= binding.mode;
-    if (typeof params.text !== 'string' || !params.text) return;
-    this._reqIdToUserInputAsTyped.set(id, params.text);
-    if (params.text.startsWith('/')) {
-      const expanded = this._slashCommands.expandSkillCommand(params.text, binding.provider);
+    if (typeof params.text !== 'string' || !params.text) return true;
+    const typed = params.text;
+    if (typed.startsWith('/')) {
+      const expanded = this._slashCommands.expandSkillCommand(typed, binding.provider, this._preview ? binding : undefined);
+      if (expanded === false) return false;
       if (expanded !== null) params.text = params.message = expanded;
     }
+    this._reqIdToUserInputAsTyped.set(id, typed);
+    return true;
   }
 
   private _interrupt(binding: ChatBinding, target?: string): boolean | Promise<boolean> {

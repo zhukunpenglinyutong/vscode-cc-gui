@@ -1,4 +1,9 @@
 import * as vscode from 'vscode';
+import type { RuntimeProviderId } from '../types';
+
+export function postMode(webview: vscode.Webview, provider: RuntimeProviderId, content: string): void {
+  webview.postMessage({ type: 'mode_received', provider, content });
+}
 
 export function postJson(webview: vscode.Webview, type: string, payload: unknown): void {
   webview.postMessage({ type, content: JSON.stringify(payload) });

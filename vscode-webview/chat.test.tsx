@@ -43,6 +43,7 @@ it('waits for send acknowledgement, preserves rejected attachments through reloa
 });
 
 it.each([
+  ['claude_skill_changed', 'chat.claudeSkillChanged'],
   ['codex_other_writer', 'chat.codexThreadInUse'],
   ['codex_busy', 'chat.codexThreadBusy'],
   ['codex_archived', 'chat.codexThreadArchived'],
@@ -52,17 +53,18 @@ it.each([
   ['rejected', 'chat.bridgeUnavailable'],
   [undefined, 'chat.bridgeUnavailable'],
 ] as const)('keeps a rejected continuation for manual retry and shows only the matching error (%s)', async (code, key) => {
-  window.__INITIAL_TAB_PROVIDER__ = 'codex';
+  window.__INITIAL_TAB_PROVIDER__ = code === 'claude_skill_changed' ? 'claude' : 'codex';
+  const content = code === 'claude_skill_changed' ? '/demo' : '继续';
   const request = vi.fn().mockResolvedValue({ success: false, code });
   window.__ccguiRequestResult = request;
   try {
     const page = mount();
     await act(async () => {});
-    await act(async () => page.result.current.controller.handleSubmit('继续', [attachment]));
+    await act(async () => page.result.current.controller.handleSubmit(content, [attachment]));
     expect(request).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('send_message_with_attachments:'));
     expect(page.result.current.messages.messages).toHaveLength(0);
     expect(page.result.current.messages.loading).toBe(false);
-    expect(page.result.current.controller.messageQueue).toMatchObject([{ manual: true, content: '继续', attachments: [attachment] }]);
+    expect(page.result.current.controller.messageQueue).toMatchObject([{ manual: true, content, attachments: [attachment] }]);
     if (key === null) expect(page.result.current.ui.toasts).toHaveLength(0);
     else expect(page.result.current.ui.toasts).toMatchObject([{ type: 'error', message: i18n.t(key) }]);
   } finally {

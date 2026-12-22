@@ -157,6 +157,7 @@ test('G9 Codex skills use the real declaration path and preserve TOML comments',
   const path = f.file('P/.agents/skills/demo/SKILL.md', 'demo');
   const config = f.file('home/.codex/config.toml', '# keep\n');
   const { version, rows } = await f.send(tab);
+  assert.equal(rows[0].skillPath, path);
   const change = { ...tab, action: 'toggle', id: rows[0].id, enabled: false, version };
   const disabled = await f.send(change);
   assert.equal(disabled.success, true);

@@ -14,6 +14,7 @@ import {
   isNodeVersionSupported,
   readNodeVersion,
 } from '../../nodeRequirements';
+const DEFAULT_CLAUDE_MODEL_ID = 'claude-sonnet-5-5';
 const DEFAULT_PERMISSION_DIALOG_TIMEOUT_SECONDS = 300;
 const MIN_PERMISSION_DIALOG_TIMEOUT_SECONDS = 30;
 const MAX_PERMISSION_DIALOG_TIMEOUT_SECONDS = 3600;
@@ -46,10 +47,10 @@ function normalizeRetiredModelId(model: unknown): string | undefined {
   switch (base) {
     case 'claude-sonnet-4-6':
     case 'claude-sonnet-4-7':
-      base = 'claude-sonnet-5';
+      base = DEFAULT_CLAUDE_MODEL_ID;
       break;
-    case 'claude-opus-4-6':
-      base = 'claude-opus-4-8';
+    case 'claude-opus-4-8':
+      base = 'claude-opus-5-5';
       break;
     default:
       return trimmed;
@@ -593,11 +594,7 @@ export class SettingsStore {
 
   private resolveAiFeatureConfig(raw: any, defaultProvider: 'claude' | 'codex'): any {
     const models = {
-      // Self-heal persisted retired Claude model ids on read: a config saved while
-      // the default was claude-sonnet-4-6 keeps that dead id forever and every
-      // generation then fails with an empty response (#1693, see #1678).
-      // claude-sonnet-4-6/4-7 are retired - defaults must stay on live models.
-      claude: normalizeRetiredModelId(raw?.models?.claude) || 'claude-sonnet-5',
+      claude: normalizeRetiredModelId(raw?.models?.claude) || DEFAULT_CLAUDE_MODEL_ID,
       codex: raw?.models?.codex || 'gpt-5.5',
     };
     const availability = {

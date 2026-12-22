@@ -1,6 +1,6 @@
 import { createHash } from 'crypto';
 import { lstatSync, readdirSync } from 'fs';
-import { join } from 'path';
+import { join, resolve } from 'path';
 import { homedir } from 'os';
 import * as vscode from 'vscode';
 import { getStaticTOMLValue, parseTOML } from 'toml-eslint-parser';
@@ -35,6 +35,14 @@ function codexStates(config: ConfigSnapshot) {
     states.set(key, { enabled, range: flag.range });
   }
   return states;
+}
+
+/** Completion fallback and the settings editor must read the same TOML flags. */
+export function disabledCodexSkillPaths() {
+  const states = codexStates(snapshot(join(codexConfigDirectory(), 'config.toml')));
+  const disabled = new Set<string>();
+  for (const [file, state] of states) if (!state.enabled) disabled.add(resolve(file));
+  return disabled;
 }
 
 function toggleCodex(config: ConfigSnapshot, path: string, enabled: boolean) {
@@ -92,7 +100,8 @@ export function skills(source: Source): Catalog {
     return file;
   });
   const rows = entries.map(({ name, id, path, enabled }, i) =>
-    ({ id, name, body: files[i].content, enabled: states?.get(path)?.enabled ?? enabled }));
+    ({ id, name, body: files[i].content, enabled: states?.get(path)?.enabled ?? enabled,
+      ...(codex && { skillPath: path }) }));
   return {
     rows, files: config ? [...files, config] : files, change(data) {
       if (data.action === 'add') {

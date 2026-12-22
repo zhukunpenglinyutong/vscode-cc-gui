@@ -65,16 +65,28 @@ test('one damaged skill does not poison valid candidates or authorize fabricated
   const { send, result, catalog, binding } = fixture(async (owner, method, params) => {
     assert.equal(method, 'codex.listSkills');
     assert.deepEqual(params, { params: { forceReload: true } });
-    return { data: [{ cwd: owner.cwd, skills: [valid, {}, null, { ...valid, name: 'off', enabled: false }],
+    return { data: [{ cwd: owner.cwd, skills: [{ ...valid, scope: 'repo' }, {}, null, { ...valid, name: 'off', enabled: false }],
       errors: [{ message: 'private data' }] }] };
   });
   await send('codex_native_list_skills', { requestId: 'a', params: { forceReload: true } });
   assert.equal(result().data[0].skills[0].name, 'review');
+  assert.equal(result().data[0].skills[0].scope, 'repo');
   assert.doesNotMatch(JSON.stringify(result()), /private data/);
   assert.deepEqual(catalog.skills(binding, [valid]), [valid]);
   assert.deepEqual(catalog.skills(binding), []);
   assert.equal(catalog.skills(binding, [{ ...valid, path: '/other' }]), undefined);
   assert.equal(catalog.skills(binding, [{ ...valid, name: 'off' }]), undefined);
+});
+
+test('Codex rejects a skill catalog from a different working directory', async () => {
+  const skill = { name: 'review', path: '/Q/.agents/skills/review/SKILL.md' };
+  const { send, result, catalog, binding } = fixture(async () => ({
+    data: [{ cwd: '/Q', skills: [skill] }]
+  }));
+  await send('codex_native_list_skills', { requestId: 'different' });
+  assert.ok(result().error);
+  assert.equal(result().data, undefined);
+  assert.equal(catalog.skills(binding, [skill]), undefined);
 });
 
 test('reloads and invalidation drop pending native grants and never publish to stale pages', async () => {

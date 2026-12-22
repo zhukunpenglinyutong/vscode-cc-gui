@@ -47,6 +47,7 @@ export interface BindingTarget {
   workspace?: string;
   cwd?: string;
   initialProvider?: boolean;
+  token?: string;
 }
 
 interface Request {
@@ -126,7 +127,10 @@ export class ChatSessions {
     // On first mount set_provider and set_model arrive in the same JS task.
     // Selecting the provider for an unused panel retires no conversation.
     if (!target.initialProvider || old.generation > 1 || old.sessionId
-      || old.titleRequest || old.workspace !== workspace || old.cwd !== cwd) next.page.resetBinding();
+      || old.titleRequest || old.workspace !== workspace || old.cwd !== cwd) {
+      const switchCli = old.provider !== provider && !sessionId && old.workspace === workspace && old.cwd === cwd;
+      next.page.resetBinding(switchCli ? target.token : undefined);
+    }
     this.aliases.set(next.page.view, next);
     this.bindings.set(old.webview, next);
     return next;

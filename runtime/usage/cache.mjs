@@ -64,7 +64,8 @@ export async function openCache(roots) {
   directory(dir);
   const release=acquire(dir);
   if (!release) return;
-  const path=join(dir,'usage-v1.db');
+  // Stored events and snapshots include costs. Rebuild at the v0.7.2 rates and keep the old file for rollback.
+  const path=join(dir,'usage-v3.db');
   let db;
   try {
     try {

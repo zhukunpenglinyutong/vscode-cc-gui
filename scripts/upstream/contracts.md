@@ -30,6 +30,15 @@
 
 ## 声明表外的边界
 
+[0.7.2 同步记录](v0.7.2-review.md) 补充了动态分派的 `codex_scan_skills`。上游通过 `Stream.concat` 加入该消息，静态声明计数没有变化。
+
+| 请求或事件 | VS Code 接收与回执 | 失败或页面切换 |
+| --- | --- | --- |
+| `codex_native_list_skills`、`codex_scan_skills` | CodexCatalog 将原生结果按请求号交给 `onCodexNativeData`。回退读取由 BridgeServer 交给 SlashCommandService，用 `update_dollar_commands` 回传请求号与结果 | 设置和补全共用当前目录的列表。回退扫描不能授权原生技能，失败保留上次完整显示，切换目录作废旧路径 |
+| `get_mode`、`set_mode` | SettingsHandler 和 BridgeServer 通过 `mode_received` 传递渠道和权限。启动读取按缺失项重试 | 忽略其他渠道或旧页面的回执。供应商和模型读取按会话及在途请求匹配 |
+| `create_new_session` | ChatSessions 仅在原工作区和目录内切换到其他渠道的新对话时向 `binding_changed` 附带 `draftToken`。页面核对代次及切换令牌 | 拒绝时保留原会话。旧队列、审批和过期的拖放结果不能跟随草稿 |
+| `load_codex_history_page` | HistoryTurns 发送带请求号、页信息、序号、片数和 `serializedChars` 的 `history_part`。页面按序拼齐并验证轮次后才插入 | 相同片段只接收一次。冲突、缺片、长度不符或超时可重试，保留当前回复与滚动位置 |
+
 [0.7.1 同步记录](v0.7.1-review.md) 对应的三个新增消息由 BridgeServer 直连处理，保留上面的历史盘点。
 
 | 请求 | VS Code 接收与回执 | 失败或页面切换 |

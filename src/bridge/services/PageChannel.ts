@@ -87,14 +87,14 @@ export class PageChannel {
     }
   }
 
-  resetBinding() {
+  resetBinding(draftToken?: string) {
     this.generation++;
     this.owner = {};
     this.waiting.length = 0;
-    this.replacePage();
+    this.replacePage(draftToken);
   }
 
-  private replacePage() {
+  private replacePage(draftToken?: string) {
     if (this.closed) return;
     if (!this.epoch) {
       evidenceOwners.set(this.target, this.owner);
@@ -114,7 +114,7 @@ export class PageChannel {
       },
     });
     evidenceOwners.set(this.target, this.owner);
-    this.raw.postMessage({ type: 'binding_changed', epoch: this.epoch, revision, generation: this.generation });
+    this.raw.postMessage({ type: 'binding_changed', epoch: this.epoch, revision, generation: this.generation, draftToken });
   }
 
   open(epoch: unknown) {

@@ -43,6 +43,7 @@ async function setupCli(t, seed = false) {
 test('F2 preflight protects the original conversation and confines a send to its binding', async t => {
   const { bridge, send, current, workspace, writes, messages } = await setupCli(t);
   const original = current();
+  assert.equal(messages.findLast(row => row.type === 'mode_received').provider, original.provider);
   const change = (provider, transitionToken) => send('create_new_session',{provider,transitionToken});
   workspace.isTrusted = false;
   assert.equal(await change('grok','a'),false);
@@ -55,7 +56,9 @@ test('F2 preflight protects the original conversation and confines a send to its
   assert.equal(await send('set_mode','plan'),false);
   owner.mode = 'auto';
   await send('get_mode');
-  assert.equal(messages.findLast(row=>row.type==='mode_received').content,'default');
+  const mode = messages.findLast(row => row.type === 'mode_received');
+  assert.equal(mode.content, 'default');
+  assert.equal(mode.provider, 'grok');
   owner.mode = 'default';
   assert.equal(await send('send_message',{provider:'zcode',text:'wrong'}),false);
   assert.equal(await send('send_message',{provider:'grok',text:'bad',permissionMode:'bypassPermissions'}),false);

@@ -16,7 +16,8 @@ async function boot(page: Page, provider: 'claude' | 'codex', deferCatalog = fal
     bridge.sendToJava = (message: string) => {
       if (message.startsWith('get_session_suppliers:')) {
         const request = JSON.parse(message.slice('get_session_suppliers:'.length));
-        window.onSessionSuppliers?.(JSON.stringify({ ...request, bindingToken: 'test-chat', modelMappingEnv: {} }));
+        window.onSessionSuppliers?.(JSON.stringify({ ...request, bindingToken: 'test-chat', modelMappingEnv: {},
+          supplierId: 'local', suppliers: [{ id: 'local', name: 'Local settings', available: true }] }));
       }
       bridge.__ultraMessages.push(message);
       const respond = (callback: string, payload: unknown) => setTimeout(() => bridge[callback]?.(JSON.stringify(payload)), 0);
@@ -325,7 +326,7 @@ test('one legacy background task has Stop and a completion received on another p
   await expect(panel).toHaveCount(0);
 });
 
-test('provider changes preserve the old conversation and attached draft until matching acceptance', async ({ page }) => {
+test('provider changes keep the attached draft and clear the old conversation only on matching acceptance', async ({ page }) => {
   await boot(page, 'claude');
   await page.evaluate(() => {
     window.setSessionId?.('provider-switch-old');
@@ -355,8 +356,9 @@ test('provider changes preserve the old conversation and attached draft until ma
     window.historyLoadComplete?.(0, token);
   }, second);
   await expect(page.locator('.button-area').first()).toHaveAttribute('data-provider', 'codex');
-  await expect(page.locator('.input-editable')).toHaveText('');
-  await expect(page.locator('.attachment-item')).toHaveCount(0);
+  await expect(page.locator('.input-editable')).toHaveText('Keep this attached draft');
+  await expect(page.locator('.attachment-item')).toHaveCount(1);
+  expect(await latestSend(page)).toBeNull();
   await expect(page.getByText('Keep the original provider conversation', { exact: true })).toHaveCount(0);
 });
 

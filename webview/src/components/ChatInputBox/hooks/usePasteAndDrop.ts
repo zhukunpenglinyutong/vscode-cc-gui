@@ -1,3 +1,4 @@
+import { carriesDraft } from '../../../../../vscode-webview/pageState';
 import { readDraftFile } from '../../../../../vscode-webview/imageAttachment';
 import { insertDroppedReferences } from '../../../../../vscode-webview/dropReferences';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
@@ -149,13 +150,14 @@ export function usePasteAndDrop({
       publishImageScope();
     };
     window.addEventListener(BRIDGE_READY_EVENT, republishOnBridgeReady);
-    window.addEventListener('ccgui-binding', invalidateImagePastes);
+    const onBinding = (event: Event) => { if (!carriesDraft(event)) invalidateImagePastes(); };
+    window.addEventListener('ccgui-binding', onBinding);
     window.addEventListener('pagehide', invalidateImagePastes);
     invalidateImagePastes();
     return () => {
       mountedRef.current = false;
       window.removeEventListener(BRIDGE_READY_EVENT, republishOnBridgeReady);
-      window.removeEventListener('ccgui-binding', invalidateImagePastes);
+      window.removeEventListener('ccgui-binding', onBinding);
       window.removeEventListener('pagehide', invalidateImagePastes);
       invalidateImagePastes();
     };

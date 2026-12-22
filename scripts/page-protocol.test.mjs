@@ -111,6 +111,11 @@ test('installed panel bootstrap preserves raw arguments, queues initialization a
   message({ type: 'callback', name: 'alert', args: [] });
   message({ type: 'callback', epoch: 0, name: 'onSdkLoaded', args: [] });
   assert.deepEqual(calls, [['文:字\n', null, 2], []]);
+  const modes = [];
+  window.onModeReceived = (...args) => modes.push(args);
+  message({ type: 'mode_received', provider: 'codex', content: 'plan' });
+  message({ type: 'mode_received', epoch: 0, provider: 'claude', content: 'bypassPermissions' });
+  assert.deepEqual(modes, [['plan', 'codex']]);
   const pending = window.__ccguiRequest('send_message:一:二\n三');
   assert.equal(sent.at(-1).payload, 'send_message:一:二\n三');
   message({ type: 'bridge_result', requestId: sent.at(-1).requestId, success: true });
