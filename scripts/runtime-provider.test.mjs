@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { loadHost } from './test/load-host.mjs';
@@ -54,6 +54,87 @@ test('Claude completion and expansion both use the trusted subdirectory of the s
   assert.ok(!JSON.stringify(outside.messages).includes('outside'));
   assert.equal(await outside.send('send_message', { text: '/demo' }), false);
   assert.equal(sent.length, 1);
+});
+
+function skillFixture(t) {
+  const { bridge, vscode, root } = activatePreview(t);
+  vscode.workspace.isTrusted = true;
+  const parent = join(root, 'P');
+  const child = join(parent, 'child');
+  mkdirSync(child);
+  const skill = (dir, name, contents) => {
+    const folder = join(dir, '.claude', 'skills', name);
+    mkdirSync(folder, { recursive: true });
+    const file = join(folder, 'SKILL.md');
+    writeFileSync(file, contents);
+    return file;
+  };
+  const sent = [];
+  bridge._daemons.write = (_owner, packet) => { sent.push(packet.params.text); return false; };
+  const page = openPage(bridge, { provider: 'claude', cwd: child });
+  const menu = () => JSON.parse(page.messages.findLast(m => m.type === 'update_slash_commands').content);
+  return { parent, child, skill, sent, page, menu, vscode, bridge };
+}
+
+test('Claude sends the visible parent skill when a same-name child is hidden or filtered', async t => {
+  const { parent, child, skill, sent, page, menu, vscode } = skillFixture(t);
+  const names = ['demo', 'hidden', 'filtered', 'block', 'linked'];
+  for (const name of names) skill(parent, name, 'parent-' + name);
+  skill(child, 'demo', '---\nuserInvocable: false\n---\nchild');
+  skill(child, 'hidden', '---\nuser-invocable: false\n---\nchild');
+  skill(child, 'filtered', '---\nallowed-tools: [file:**/*.md]\n---\nchild');
+  skill(child, 'block', '---\nallowedTools:\n  - "file:**/*.md"\n---\nchild');
+  const linked = skill(join(parent, '..', 'Q'), 'linked', 'unrelated');
+  symlinkSync(join(linked, '..'), join(child, '.claude/skills/linked'), 'junction');
+  vscode.window.activeTextEditor = { document: { uri: { scheme: 'file', fsPath: join(child, 'file.ts') } } };
+  await page.reload();
+  for (const name of names) {
+    assert.equal(menu().find(row => row.name === '/' + name).description, 'parent-' + name);
+    await page.send('send_message', { text: '/' + name });
+  }
+  assert.deepEqual(sent, names.map(name => 'parent-' + name));
+});
+
+test('Claude resolves frontmatter names and keeps slash commands and built-ins ahead of skills', async t => {
+  const { parent, child, skill, sent, page, menu, bridge } = skillFixture(t);
+  skill(parent, 'demo', 'parent');
+  skill(child, 'custom', '---\nname: demo\ndescription: child\n---\nrun $ARGUMENTS');
+  skill(child, 'ambiguous', '---\nname: demo extra\n---\nnot an argument');
+  skill(child, 'review', 'hidden by built-in');
+  skill(child, 'regular', 'hidden by command');
+  mkdirSync(join(parent, '.claude', 'commands'));
+  writeFileSync(join(parent, '.claude/commands/regular.md'), 'normal command');
+  await page.reload();
+  assert.deepEqual(menu().filter(row => row.name === '/demo'),
+    [{ name: '/demo', description: 'child', source: 'local' }]);
+  assert.ok(!menu().some(row => row.name === '/demo extra'));
+  assert.equal(menu().find(row => row.name === '/regular').description, 'normal command');
+  const other = openPage(bridge, { provider: 'claude', cwd: parent });
+  await other.reload();
+  await other.send('send_message', { text: '/demo' });
+  for (const text of ['/demo example', '/regular', '/review', '/unknown']) await page.send('send_message', { text });
+  assert.deepEqual(sent, ['parent', 'run example', '/regular', '/review', '/unknown']);
+});
+
+test('Claude refuses changed skill sources until the refreshed menu is reviewed', async t => {
+  const { parent, child, skill, sent, page, menu, bridge } = skillFixture(t);
+  skill(parent, 'demo', 'parent');
+  const selected = skill(child, 'demo', 'child');
+  await page.reload();
+  for (const edit of [() => writeFileSync(selected, 'modified'), () => rmSync(selected)]) {
+    edit();
+    const before = page.messages.length;
+    assert.equal(await page.send('send_message', { text: '/demo' }), false);
+    const responses = page.messages.slice(before);
+    assert.deepEqual(responses.filter(m => m.type === 'bridge_result').map(m => m.code), ['claude_skill_changed']);
+    assert.ok(!responses.some(m => m.name === 'addToast'));
+    assert.deepEqual(sent, []);
+    assert.deepEqual(page.active(), []);
+    assert.equal(bridge._reqIdToUserInputAsTyped.size, 0);
+  }
+  assert.equal(menu().find(row => row.name === '/demo').description, 'parent');
+  await page.send('send_message', { text: '/demo' });
+  assert.deepEqual(sent, ['parent']);
 });
 
 function templateFixture(provider) {

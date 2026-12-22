@@ -149,6 +149,7 @@
     "codexThreadInUse": "This chat is open in another tab. Continue there or select Release thread there when the task finishes.",
     "codexThreadBusy": "Codex is busy. Try sending again in a moment.",
     "codexThreadArchived": "This chat is archived. Unarchive it in Codex, then reopen it from history.",
+    "claudeSkillChanged": "The selected Claude skill changed or is unavailable. Your message wasn’t sent. Select the skill again and retry.",
     "historyNotReady": "The original chat hasn't been restored yet. Wait for history to load or retry loading before sending.",
     "queueRecovery": {
       "label": "Queue recovery",

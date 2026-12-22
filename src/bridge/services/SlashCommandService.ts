@@ -1,4 +1,5 @@
 import * as fs from 'fs';
+import { createHash } from 'crypto';
 import * as os from 'os';
 import * as path from 'path';
 import * as vscode from 'vscode';
@@ -13,6 +14,11 @@ export interface SlashCommand {
   name: string;
   description: string;
   source: string;
+}
+
+interface SkillSource {
+  path: string;
+  digest: string;
 }
 
 const CLAUDE_BUILTIN_COMMANDS: SlashCommand[] = [
@@ -60,7 +66,16 @@ const CLAUDE_CLI_BUILTINS = new Set([
 const MAX_COMMAND_SCAN_DEPTH = 10;
 const MAX_CODEX_REPO_SCAN_LEVELS = 3;
 
+// The composer inserts the command verbatim, with arguments after the first space.
+function isClaudeCommand(name: string) {
+  return /^\/[^/\\\s]+$/u.test(name) && name !== '/.' && name !== '/..';
+}
+
 export class SlashCommandService {
+  // A page can keep its picker across same-provider session changes. Keep only
+  // the source identity on the host, never skill paths or bodies in the menu.
+  private readonly displayedSkills = new WeakMap<ChatBinding['page'], Map<string, SkillSource>>();
+
   constructor(
     private readonly getWorkspacePath: () => string,
     private readonly getActiveProvider: () => RuntimeProviderId,
@@ -95,10 +110,15 @@ export class SlashCommandService {
   refresh(webview: vscode.Webview, provider = this.getActiveProvider(), binding?: ChatBinding): void {
     const root = this.location(binding);
     if (!root) return;
-    const activeFile = vscode.window.activeTextEditor?.document.uri.scheme === 'file'
-      ? vscode.window.activeTextEditor.document.uri.fsPath
-      : '';
-    const commands = this.getCommands(provider, root.cwd, activeFile, root.workspace);
+    let commands: SlashCommand[] = [];
+    if (provider === 'claude') {
+      const menu = this.claudeMenu(root.cwd, root.workspace);
+      commands = menu.commands;
+      if (binding) this.displayedSkills.set(binding.page, menu.sources);
+    } else {
+      if (binding) this.displayedSkills.delete(binding.page);
+      if (provider === 'codex') commands = this.mergeCommands(CODEX_BUILTIN_COMMANDS, this.scanCodexPromptsAsCommands());
+    }
 
     webview.postMessage({ type: 'update_slash_commands', content: JSON.stringify(commands) });
 
@@ -115,7 +135,8 @@ export class SlashCommandService {
     }
   }
 
-  expandSkillCommand(text: string, provider: RuntimeProviderId, binding?: ChatBinding): string | null {
+  /** null leaves a CLI command intact. false rejects a changed selection. */
+  expandSkillCommand(text: string, provider: RuntimeProviderId, binding?: ChatBinding): string | null | false {
     if (provider !== 'claude') return null;
     const trimmed = text.trim();
     if (!trimmed.startsWith('/')) return null;
@@ -124,45 +145,56 @@ export class SlashCommandService {
     const commandName = (spaceIdx === -1 ? trimmed : trimmed.slice(0, spaceIdx)).toLowerCase();
     const userArgs = spaceIdx === -1 ? '' : trimmed.slice(spaceIdx + 1).trim();
 
-    if (!/^\/[^/\\]+$/.test(commandName) || commandName === '/.' || commandName === '/..') return null;
+    if (!isClaudeCommand(commandName)) return null;
     if (CLAUDE_CLI_BUILTINS.has(commandName)) return null;
 
-    const root = this.location(binding);
-    if (!root) return null;
-    for (const dir of this.claudeDirs('skills', root.cwd, root.workspace)) {
-      const skillDir = path.join(dir, commandName.slice(1));
-      const skillMd = this.findSkillMarkdown(skillDir);
-      if (!skillMd || (binding && (fs.lstatSync(skillMd).isSymbolicLink() || fs.lstatSync(skillDir).isSymbolicLink()))) continue;
-
-      try {
-        const body = this.expandMarkdownBody(fs.readFileSync(skillMd, 'utf8'), userArgs);
-        this.log.appendLine(`[BRIDGE] Skill expanded: ${commandName} -> ${body.length} chars`);
-        return body;
-      } catch {
-        // Try the next scan directory.
-      }
+    const displayed = binding && this.displayedSkills.get(binding.page);
+    try {
+      const root = this.location(binding);
+      if (!root) return false;
+      const selected = (displayed ?? this.claudeMenu(root.cwd, root.workspace).sources).get(commandName);
+      if (!selected) return null;
+      // Recheck only the displayed winner. Searching for another match here
+      // could silently replace a deleted or hidden skill with a parent's body.
+      const folder = path.dirname(selected.path);
+      if (!this.claudeDirs('skills', root.cwd, root.workspace).includes(path.dirname(folder))
+        || !fs.lstatSync(folder).isDirectory() || this.findSkillMarkdown(folder) !== selected.path) return false;
+      const current = this.readSkill(selected.path, this.activeFile());
+      if (!current || this.skillDigest(current) !== selected.digest) return false;
+      return this.expandMarkdownBody(current.raw, userArgs);
+    } catch {
+      // The workspace or configuration root may have disappeared since refresh.
+      return false;
     }
-
-    return null;
   }
 
-  private getCommands(provider: RuntimeProviderId, cwd: string, currentFilePath: string, workspace?: string): SlashCommand[] {
-    if (provider === 'codex') {
-      return this.mergeCommands(
-        CODEX_BUILTIN_COMMANDS,
-        this.scanCodexPromptsAsCommands(),
-      );
-    }
+  private activeFile(): string {
+    const uri = vscode.window.activeTextEditor?.document.uri;
+    return uri?.scheme === 'file' ? uri.fsPath : '';
+  }
 
-    if (provider !== 'claude') return [];
-    const commandDirs = this.claudeDirs('commands', cwd, workspace);
-    const skillDirs = this.claudeDirs('skills', cwd, workspace);
+  private skillDigest(skill: { path: string; raw: string }) {
+    return createHash('sha256').update(fs.realpathSync(skill.path)).update('\0').update(skill.raw).digest('hex');
+  }
+
+  private claudeMenu(cwd: string, workspace?: string) {
+    const currentFile = this.activeFile();
     const commands = this.mergeCommands(
       CLAUDE_BUILTIN_COMMANDS,
-      ...commandDirs.map((dir) => this.scanCommandsAsCommands(dir, 'local')),
-      ...skillDirs.map((dir) => this.scanSkillsAsCommands(dir, 'local', currentFilePath)),
+      ...this.claudeDirs('commands', cwd, workspace).map(dir => this.scanCommandsAsCommands(dir, 'local')),
     );
-    return commands;
+    const reserved = new Set([...CLAUDE_CLI_BUILTINS, ...commands.map(command => command.name.toLowerCase())]);
+    const sources = new Map<string, SkillSource>();
+    for (const dir of this.claudeDirs('skills', cwd, workspace)) {
+      for (const skill of this.scanSkills(dir, currentFile)) {
+        const name = '/' + skill.name;
+        const key = name.toLowerCase();
+        if (!isClaudeCommand(name) || reserved.has(key) || sources.has(key)) continue;
+        commands.push({ name, description: skill.description, source: 'local' });
+        sources.set(key, { path: skill.path, digest: this.skillDigest(skill) });
+      }
+    }
+    return { commands, sources };
   }
 
   private claudeDirs(folder: 'commands' | 'skills', cwd: string, workspace?: string): string[] {
@@ -218,6 +250,7 @@ export class SlashCommandService {
         const namespace = this.commandNamespace(fullPath, baseDir);
         const baseName = entry.name.replace(/\.md$/i, '');
         const name = namespace ? `/${namespace}:${baseName}` : `/${baseName}`;
+        if (!isClaudeCommand(name)) continue;
         commands.push({
           name,
           description: this.extractCommandDescription(fullPath),
@@ -229,19 +262,12 @@ export class SlashCommandService {
     }
   }
 
-  private scanSkillsAsCommands(
-    dir: string,
-    source: string,
-    currentFilePath: string,
-    prefix = '/',
-    disabledSkillPaths = new Set<string>(),
-  ): SlashCommand[] {
-    const commands: SlashCommand[] = [];
+  private *scanSkills(dir: string, currentFilePath: string, disabledSkillPaths?: Set<string>) {
     let entries: fs.Dirent[];
     try {
       entries = fs.readdirSync(dir, { withFileTypes: true });
     } catch {
-      return commands;
+      return;
     }
 
     for (const entry of entries) {
@@ -249,26 +275,19 @@ export class SlashCommandService {
       const skillDir = path.join(dir, entry.name);
       const skillMd = this.findSkillMarkdown(skillDir);
       if (!skillMd) continue;
-      if (fs.lstatSync(skillMd).isSymbolicLink()) continue;
-      if (disabledSkillPaths.has(path.resolve(skillMd))) continue;
-      const metadata = this.parseSkillMetadata(skillMd);
-      if (!metadata) continue;
-      if (metadata.userInvocable === false) continue;
-      if (!this.matchesAllowedTools(metadata.allowedTools, currentFilePath)) continue;
-      commands.push({
-        name: `${prefix}${metadata.name || entry.name}`,
-        description: metadata.description || '',
-        source,
-      });
+      if (disabledSkillPaths?.has(path.resolve(skillMd))) continue;
+      const skill = this.readSkill(skillMd, currentFilePath);
+      if (skill) yield skill;
     }
-    return commands;
   }
 
   private getCodexSkills(cwd: string, workspace?: string): SlashCommand[] {
     const disabledSkillPaths = this.isCodexLocalConfigAuthorized() ? disabledCodexSkillPaths() : new Set<string>();
     const commands: SlashCommand[] = [];
     for (const dir of this.getCodexSkillScanDirs(cwd, workspace)) {
-      commands.push(...this.scanSkillsAsCommands(dir, 'codex-skill', '', '$', disabledSkillPaths));
+      for (const skill of this.scanSkills(dir, '', disabledSkillPaths)) {
+        commands.push({ name: '$' + skill.name, description: skill.description, source: 'codex-skill' });
+      }
     }
     return this.mergeCommands(commands);
   }
@@ -333,29 +352,24 @@ export class SlashCommandService {
     return null;
   }
 
-  private parseSkillMetadata(filePath: string): {
-    name: string;
-    description: string;
-    userInvocable: boolean;
-    allowedTools: string[];
-  } | null {
+  private readSkill(filePath: string, currentFilePath: string) {
     try {
+      if (!fs.lstatSync(filePath).isFile()) return;
       const raw = fs.readFileSync(filePath, 'utf8');
       const frontmatter = this.extractFrontmatter(raw);
       const name = this.frontmatterString(frontmatter, 'name') || path.basename(path.dirname(filePath));
-      const description = this.frontmatterString(frontmatter, 'description') || this.firstBodyLine(raw);
-      const userInvocableValue = this.frontmatterString(frontmatter, 'userInvocable');
+      const userInvocableValue = this.frontmatterString(frontmatter, 'userInvocable')
+        ?? this.frontmatterString(frontmatter, 'user-invocable');
+      if (userInvocableValue?.toLowerCase() === 'false') return;
       const allowedTools = this.frontmatterList(frontmatter, 'allowed-tools')
         || this.frontmatterList(frontmatter, 'allowedTools')
         || [];
-      return {
-        name,
-        description,
-        userInvocable: userInvocableValue == null ? true : userInvocableValue !== 'false',
-        allowedTools,
-      };
+      if (!this.matchesAllowedTools(allowedTools, currentFilePath)) return;
+      const description = this.frontmatterString(frontmatter, 'description') || this.firstBodyLine(raw);
+      return { name, description, raw, path: filePath };
     } catch {
-      return null;
+      // A file may disappear during scanning. A selected unreadable file fails verification.
+      return;
     }
   }
 
@@ -382,7 +396,7 @@ export class SlashCommandService {
 
   private frontmatterString(frontmatter: string, key: string): string | null {
     const escapedKey = key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const match = frontmatter.match(new RegExp(`^${escapedKey}:\\s*(.+)$`, 'm'));
+    const match = frontmatter.match(new RegExp(`^${escapedKey}:(.*)$`, 'm'));
     if (!match) return null;
     return match[1].trim().replace(/^['"]|['"]$/g, '');
   }
@@ -397,7 +411,7 @@ export class SlashCommandService {
     }
 
     const escapedKey = key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const blockMatch = frontmatter.match(new RegExp(`^${escapedKey}:\\s*\\n((?:\\s+-\\s+.+\\n?)+)`, 'm'));
+    const blockMatch = frontmatter.match(new RegExp(`^${escapedKey}:[ \\t]*\\r?\\n((?:[ \\t]+-[ \\t]+.+\\r?\\n?)+)`, 'm'));
     if (!blockMatch) return null;
     return blockMatch[1]
       .split('\n')

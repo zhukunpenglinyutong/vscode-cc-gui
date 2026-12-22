@@ -1,7 +1,7 @@
 import { act, fireEvent, render } from '@testing-library/react';
 import './testPage';
 import { CodexSkillsProvider } from '../webview/src/contexts/CodexSkillsContext';
-import { dollarCommandProvider } from '../webview/src/components/ChatInputBox/providers/dollarCommandProvider';
+import { dollarCommandProvider, rememberNativeCodexSkill, selectedCodexSkillInputs } from '../webview/src/components/ChatInputBox/providers/dollarCommandProvider';
 import EcosystemSettings from './EcosystemSettings';
 import { isRecord } from './pageState';
 
@@ -212,4 +212,96 @@ it('never retargets an open Skills draft after a workspace change', () => {
   reply({ version: 'two', rows: [] });
   expect(view.getByDisplayValue('private-draft')).toBeTruthy();
   expect(view.getByRole('alert')).toBeTruthy();
+});
+
+function nativeSkillReply(rows: object[], requestId = request('codex_native_list_skills').requestId) {
+  act(() => window.dispatchEvent(new CustomEvent('codex-native-data', {
+    detail: { requestType: 'codex_native_list_skills', requestId, data: [{ skills: rows }] },
+  })));
+}
+
+const runtimeEvent = (detail: object) => act(async () => {
+  window.dispatchEvent(new CustomEvent('codex-runtime-event', { detail }));
+});
+
+it('keeps unrelated native skills when disabling another skill restarts the runtime', async () => {
+  const view = render(<CodexSkillsProvider provider="codex" sessionId="current">
+    <EcosystemSettings tab="skills" currentProvider="codex" />
+  </CodexSkillsProvider>);
+  const local = { id: 'local', name: 'demo', skillPath: '/home/.agents/skills/demo/SKILL.md', enabled: true };
+  const other = { name: 'read-only', path: '/home/.codex/skills/.system/other/SKILL.md', scope: 'user' };
+  const before = request('codex_native_list_skills').requestId;
+  const ready = { kind: 'runtimeStateChanged', payload: { state: 'ready' } };
+  await runtimeEvent(ready);
+  expect(request('codex_native_list_skills').requestId).toBe(before);
+  reply({ version: 'one', rows: [local] });
+  nativeSkillReply([{ name: local.name, path: local.skillPath, enabled: true, scope: 'user' }, other]);
+  expect(view.getByText(other.name)).toBeTruthy();
+  fireEvent.click(view.getByRole('switch', { name: local.name }));
+  reply({ version: 'two', rows: [{ ...local, enabled: false }] });
+  const during = request('codex_native_list_skills').requestId;
+  expect(during === before).toBe(false);
+  for (const state of ['draining', 'stopped', 'reset', 'starting', 'initializing']) {
+    await runtimeEvent(state === 'reset' ? { kind: 'runtimeReset' } : { kind: 'runtimeStateChanged', payload: { state } });
+  }
+  expect(request('codex_native_list_skills').requestId).toBe(during);
+  await runtimeEvent(ready);
+  const after = request('codex_native_list_skills').requestId;
+  expect(after === during).toBe(false);
+  await runtimeEvent(ready);
+  await runtimeEvent({ kind: 'runtimeReconnected' });
+  expect(request('codex_native_list_skills').requestId).toBe(after);
+  nativeSkillReply([{ name: 'stale', path: '/old' }], during);
+  expect(view.queryByText('stale')).toBeNull();
+  nativeSkillReply([other], after);
+  expect(view.getByRole('switch', { name: local.name }).getAttribute('aria-checked')).toBe('false');
+  expect(view.queryByText(other.name)).toBeTruthy();
+  expect((await dollarCommandProvider('', new AbortController().signal)).map(row => row.label)).toEqual(['$read-only']);
+});
+
+it.each([true, false])('retires stale native paths after a Codex supplier switch (busy=%s)', async busy => {
+  const snapshot = (supplierId: string, bindingToken: string, busy = false, provider = 'codex') => act(async () => {
+    window.dispatchEvent(new CustomEvent('session-supplier-snapshot', {
+      detail: { provider, supplierId, bindingToken, busy },
+    }));
+  });
+  const view = render(<CodexSkillsProvider provider="codex" sessionId="current">
+    <EcosystemSettings tab="skills" currentProvider="codex" />
+  </CodexSkillsProvider>);
+  reply({ version: 'one', rows: [] });
+  await snapshot('first', 'a');
+  const first = request('codex_native_list_skills').requestId;
+  const previous = { name: 'previous', path: '/old/SKILL.md', scope: 'user' };
+  nativeSkillReply([previous], first);
+  const [choice] = await dollarCommandProvider('', new AbortController().signal);
+  expect(rememberNativeCodexSkill(choice)).toBe(true);
+  await snapshot('first', 'renewed');
+  await snapshot('unrelated', 'c', false, 'claude');
+  expect(request('codex_native_list_skills').requestId).toBe(first);
+  expect(selectedCodexSkillInputs('$previous')).toHaveLength(1);
+  expect(view.getByText(previous.name)).toBeTruthy();
+  fireEvent.click(view.getByRole('button', { name: 'Refresh' }));
+  reply({ version: 'two', rows: [] });
+  const pending = request('codex_native_list_skills').requestId;
+  expect(pending === first).toBe(false);
+  await snapshot('second', 'b', busy);
+  expect(selectedCodexSkillInputs('$previous')).toEqual([]);
+  expect(rememberNativeCodexSkill(choice)).toBe(false);
+  expect(view.queryByText(previous.name)).toBeNull();
+  if (busy) {
+    fireEvent.click(view.getByRole('button', { name: 'Refresh' }));
+    reply({ version: 'three', rows: [] });
+    expect(view.queryByText('skills.refreshed')).toBeNull();
+    await runtimeEvent({ payload: { method: 'skills/changed' } });
+    expect(request('codex_native_list_skills').requestId).toBe(pending);
+    await snapshot('second', 'b');
+  }
+  const next = request('codex_native_list_skills').requestId;
+  expect(next === pending).toBe(false);
+  await snapshot('second', 'b');
+  expect(request('codex_native_list_skills').requestId).toBe(next);
+  nativeSkillReply([{ name: 'current', path: '/new/SKILL.md', scope: 'user' }]);
+  nativeSkillReply([previous], pending);
+  expect(view.queryByText(previous.name)).toBeNull();
+  expect((await dollarCommandProvider('', new AbortController().signal)).map(row => row.label)).toEqual(['$current']);
 });

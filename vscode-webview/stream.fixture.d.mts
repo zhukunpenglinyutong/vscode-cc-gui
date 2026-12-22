@@ -13,3 +13,10 @@ export function mountHost(window: Window, history?: { sessionId: string; title: 
   done(id: string): void;
   dispose(): void;
 };
+
+export function mountStartupHost(window: Window): Promise<{
+  replies: { type: string; code?: string }[];
+  route(): Promise<void>;
+  receive(): void;
+  dispose(): void;
+}>;

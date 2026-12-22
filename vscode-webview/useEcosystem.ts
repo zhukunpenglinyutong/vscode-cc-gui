@@ -148,7 +148,8 @@ export function useEcosystem(tab: Tab, engine: string, scope: string, enabled = 
   return {
     rows: native ? skillRows(rows, native, scope) : rows, online, market, setMarket, draft, setDraft,
     busy: loading, error: failure, setError, version,
-    refreshed: !loading && !failure && completed && (!native || completed.nativeId === native.skillRequestId),
+    refreshed: !loading && !failure && completed
+      && (!native || (!!completed.nativeId && completed.nativeId === native.skillRequestId)),
     request: (action: string, fields: object = {}) => {
       const target = isRecord(fields) && rows.find(row => row.id === fields.id);
       run(action, { ...fields, version }, target ? target.skillPath : undefined);

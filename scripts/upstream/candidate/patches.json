@@ -1,7 +1,7 @@
 {
   "raw": "2040588055794d4d2eca6316a6b0bb89754feccc",
   "patched": {
-    "webview": "3695547cdb1d3d18c36fa73d16521f0a295ae7f2",
+    "webview": "67bd89dd041819cc0d6d6438bf1e23779ceed840",
     "ai-bridge": "a9e190f926f6598c18d1f9a34325b21ec3d6588f"
   },
   "samples": {
@@ -492,6 +492,23 @@
       ],
       "tests": "Playwright chromium-desktop 的 cc-switch-models、ultra-mode",
       "retireWhen": "上游测试夹具提供完整回执并覆盖宿主的配置目录环境变量"
+    },
+    {
+      "responsibility": "Claude 选择器和队列发送按同一个已确认的会话模型目录解析模型",
+      "paths": [
+        "webview/src/components/ChatInputBox/resolveProviderModels.test.ts",
+        "webview/src/components/ChatInputBox/resolveProviderModels.ts"
+      ],
+      "tests": "resolveProviderModels、claudeModel.integration、sessionSuppliers",
+      "retireWhen": "上游在首条排队消息发送前完成模型迁移并保留显式供应商和自定义模型"
+    },
+    {
+      "responsibility": "按 VS 宿主回执重试启动时读取失败的设置",
+      "paths": [
+        "webview/src/hooks/windowCallbacks/settingsBootstrap.ts"
+      ],
+      "tests": "settingsBootstrap.integration、settingsBootstrap.delayed、usageModeCallbacks",
+      "retireWhen": "上游支持按页面和请求号确认启动读取，忽略已卸载页面的迟到结果"
     }
   ]
 }

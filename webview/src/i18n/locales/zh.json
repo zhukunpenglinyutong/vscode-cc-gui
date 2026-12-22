@@ -147,6 +147,7 @@
     "codexThreadInUse": "另一个窗口正在使用此会话。请回到该窗口继续，或等任务结束后在那里点击「释放线程」。",
     "codexThreadBusy": "Codex 正忙，请稍后重新发送。",
     "codexThreadArchived": "此会话已归档。请先在 Codex 中取消归档，再从历史记录重新打开。",
+    "claudeSkillChanged": "所选 Claude 技能已变化或不可用，消息未发送。请重新选择技能后再发送。",
     "historyNotReady": "原会话尚未恢复。请等待历史记录加载完成，或重试加载后再发送。",
     "queueRecovery": {
       "label": "队列恢复",

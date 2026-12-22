@@ -16,6 +16,7 @@ import {
   apply1MContextSuffix,
 } from '../components/ChatInputBox/types';
 import { getAvailableReasoningLevels, reasoningEffortPayload, resolveCurrentReasoningLevel } from '../components/ChatInputBox/reasoningUtils';
+import { resolveSessionClaudeModel } from '../components/ChatInputBox/resolveProviderModels';
 import type { Attachment, ChatInputBoxHandle, OmpApprovalMode, PermissionMode, ReasoningEffort, SelectedAgent, CodexFastMode } from '../components/ChatInputBox/types';
 import { expandQuoteTokens, restoreQuotes, snapshotQuotes } from '../components/ChatInputBox/utils/quoteRegistry';
 import { isOversizedReview, messageText } from '../utils/claudeMessageText';
@@ -66,6 +67,7 @@ function sendFailure(t: TFunction, code?: string) {
     case 'codex_other_writer': return t('chat.codexThreadInUse');
     case 'codex_busy': return t('chat.codexThreadBusy');
     case 'codex_archived': return t('chat.codexThreadArchived');
+    case 'claude_skill_changed': return t('chat.claudeSkillChanged');
     case 'history_not_ready': return t('chat.historyNotReady');
     default: return t('chat.bridgeUnavailable', { defaultValue: 'Bridge is not available right now' });
   }
@@ -484,8 +486,9 @@ export function useMessageSender({
       effectiveMode: effectivePermissionMode,
     });
 
-    // Read current capabilities synchronously: a settled catalog can arrive
-    // before the picker's reconciliation effect updates the selected effort.
+    // A settled catalog can release the queue before the picker updates React state.
+    const turnModel = currentProvider === 'claude' && window.__ccguiPageState
+      ? resolveSessionClaudeModel(selectedModel) : selectedModel;
     const codexEfforts = currentProvider === 'codex' ? codexModelReasoningEfforts(selectedModel) : undefined;
     // omp resolves a level its model lacks by itself, so its stored effort goes out unchanged;
     // a Codex-only 'ultra' becomes omp's top level, which is what its picker shows.
@@ -494,8 +497,8 @@ export function useMessageSender({
       : currentProvider === 'codex' && reasoningEffort !== 'ultra'
         ? reasoningEffort
         : resolveCurrentReasoningLevel(reasoningEffort,
-          getAvailableReasoningLevels(currentProvider, selectedModel, undefined, codexEfforts))?.id;
-    const effortPayload = reasoningEffortPayload(currentProvider, selectedModel, effectiveEffort);
+          getAvailableReasoningLevels(currentProvider, turnModel, undefined, codexEfforts))?.id;
+    const effortPayload = reasoningEffortPayload(currentProvider, turnModel, effectiveEffort);
 
     try {
       const payload = JSON.stringify({
@@ -509,8 +512,8 @@ export function useMessageSender({
         ...(window.__ccguiPageState ? {
           provider: currentProvider, sessionId, contextBarFile, streaming,
           model: currentProvider === 'claude'
-            ? apply1MContextSuffix(selectedModel, longContextEnabled ?? false)
-            : selectedModel,
+            ? apply1MContextSuffix(turnModel, longContextEnabled ?? false)
+            : turnModel,
         } : {}),
         clientMessageId,
         ...effortPayload,

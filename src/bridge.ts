@@ -890,13 +890,13 @@ export class BridgeServer {
     }
   }
 
-  private _refreshSlashCommands(webview: vscode.Webview): void {
+  private _refreshSlashCommands(webview: vscode.Webview, notifyFailure = true): void {
     if (this._preview && !vscode.workspace.isTrusted) return;
     try {
       const binding = this._sessions.get(webview);
       this._slashCommands.refresh(webview, binding?.provider, this._preview ? binding : undefined);
     } catch {
-      callWindowArgs(webview, 'addToast', ['Check ccGui.claudeConfigDir and refresh commands.', 'error']);
+      if (notifyFailure) callWindowArgs(webview, 'addToast', ['Check ccGui.claudeConfigDir and refresh commands.', 'error']);
     }
   }
 
@@ -1429,7 +1429,11 @@ export class BridgeServer {
     const id = String(++this._reqId);
     params.runtimeSessionEpoch = binding.panelId + '-' + binding.generation;
     if (isSend(event)) {
-      this._prepareSend(id, binding, params);
+      if (!this._prepareSend(id, binding, params)) {
+        message?.reply?.(false, 'claude_skill_changed');
+        this._refreshSlashCommands(webview, false);
+        return false;
+      }
       if (this._preview) params.executionScope = this._permissionIpc.bindExecution(id, binding);
     }
     const confirm = isSend(event) && message?.confirmed === true;
@@ -1461,18 +1465,21 @@ export class BridgeServer {
     return acceptance || true;
   }
 
-  private _prepareSend(id: string, binding: ChatBinding, params: Record<string, unknown>) {
+  private _prepareSend(id: string, binding: ChatBinding, params: Record<string, unknown>): boolean {
     this._runtimeContext.enrichSendParams(params, {
       includeEditorContext: this._settingsStore.getAutoOpenFileEnabled(),
     });
     if (binding.provider === 'codex') params.sandboxMode = this._settingsStore.getCodexSandboxMode();
     params.permissionMode ??= binding.mode;
-    if (typeof params.text !== 'string' || !params.text) return;
-    this._reqIdToUserInputAsTyped.set(id, params.text);
-    if (params.text.startsWith('/')) {
-      const expanded = this._slashCommands.expandSkillCommand(params.text, binding.provider, this._preview ? binding : undefined);
+    if (typeof params.text !== 'string' || !params.text) return true;
+    const typed = params.text;
+    if (typed.startsWith('/')) {
+      const expanded = this._slashCommands.expandSkillCommand(typed, binding.provider, this._preview ? binding : undefined);
+      if (expanded === false) return false;
       if (expanded !== null) params.text = params.message = expanded;
     }
+    this._reqIdToUserInputAsTyped.set(id, typed);
+    return true;
   }
 
   private _interrupt(binding: ChatBinding, target?: string): boolean | Promise<boolean> {
