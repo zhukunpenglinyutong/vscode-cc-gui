@@ -109,12 +109,15 @@ interface Window {
 
   onSubagentHistoryChunk?: (transferId: string, chunk: string, isFinal: string | boolean) => void;
   beginCodexHistoryPage?: (json: string) => void;
-  appendCodexHistoryPageBatch?: (pageId: string, json: string) => void;
+  appendCodexHistoryPageBatch?: (pageId: string, json: string, batchIndex?: string) => void;
   appendCodexHistoryPageChunk?: (
     pageId: string,
     chunk: string,
     transferId: string,
     isFinal: string | boolean,
+    batchIndex?: string,
+    chunkIndex?: string,
+    chunkCount?: string,
   ) => void;
   completeCodexHistoryPage?: (json: string) => void;
   codexHistoryPageError?: (json: string) => void;
@@ -138,7 +141,7 @@ interface Window {
    */
   historyLoadComplete?: (expectedMessageCount?: string | number, transitionToken?: string) => void;
   /** A rejected session transition preserves the existing binding and draft/queue. */
-  sessionTransitionFailed?: (error: string, transitionToken?: string, reason?: string) => void;
+  sessionTransitionFailed?: (error: string, transitionToken?: string) => void;
   /** IDE-initiated transitions pause frontend sends before stopping the old session. */
   sessionTransitionStarted?: (nextSessionId: string, nextTitle: string, transitionToken?: string) => void;
   updateStartupHistoryLoadState?: (json: string) => void;
@@ -267,7 +270,7 @@ interface Window {
   /**
    * Mode received callback - backend pushes the permission mode (called during window initialization)
    */
-  onModeReceived?: (mode: string) => void;
+  onModeReceived?: (mode: string, provider?: string) => void;
 
   /**
    * Model changed callback

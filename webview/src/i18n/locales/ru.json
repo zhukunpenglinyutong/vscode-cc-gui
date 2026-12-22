@@ -365,8 +365,8 @@
       },
       "theme": {
         "label": "Тема",
-        "system": "Как в VS Code",
-        "systemDesc": "Следует за темой VS Code",
+        "system": "Как в IDE",
+        "systemDesc": "Следует за темой IDE",
         "light": "Светлая",
         "lightDesc": "Свежая и яркая, для работы днём",
         "dark": "Тёмная",
@@ -374,7 +374,7 @@
       },
       "language": {
         "label": "Язык",
-        "followIde": "Следовать VS Code",
+        "followIde": "Следовать IDE",
         "simplifiedChinese": "简体中文",
         "traditionalChinese": "繁體中文",
         "english": "English",
@@ -519,21 +519,21 @@
         "label": "Звуковой сигнал при вопросе",
         "enabled": "Включено",
         "disabled": "Выключено",
-        "hint": "Воспроизводить звук, когда ассистент запрашивает ответ или разрешение."
+        "hint": "При включении воспроизводит настроенный звуковой сигнал, когда Claude задаёт вопрос. Использует выбор звука и правила фокуса ниже."
       },
       "systemNotificationOnlyWhenUnfocused": {
-        "label": "Показывать системные уведомления только когда VS Code не в фокусе",
+        "label": "Показывать системные уведомления только когда IDE не в фокусе",
         "enabled": "Включено",
         "disabled": "Выключено",
-        "hint": "При включении системные уведомления о завершении задачи и вопросе показываются только когда VS Code не в фокусе."
+        "hint": "При включении системные уведомления о завершении задачи и вопросе показываются только когда IDE не в фокусе."
       },
       "soundNotification": {
         "label": "Звуковой сигнал завершения задачи",
         "enabled": "Включено",
         "disabled": "Выключено",
         "hint": "При включении звук уведомления воспроизводится, когда ИИ завершает задачу, чтобы вы узнали об этом даже вдали от экрана.",
-        "onlyWhenUnfocused": "Воспроизводить звуковые сигналы только когда VS Code не в фокусе",
-        "onlyWhenUnfocusedHint": "При включении звуковые сигналы о завершении задачи и вопросе воспроизводятся только когда VS Code не в фокусе.",
+        "onlyWhenUnfocused": "Воспроизводить звуковые сигналы только когда IDE не в фокусе",
+        "onlyWhenUnfocusedHint": "При включении звуковые сигналы о завершении задачи и вопросе воспроизводятся только когда IDE не в фокусе.",
         "selectSound": "Звук уведомления",
         "soundDefault": "По умолчанию",
         "soundChime": "Перезвон",
@@ -1252,7 +1252,7 @@
     },
     "permissionsPanel": {
       "codexSandboxTitle": "Codex Sandbox Mode",
-      "codexSandboxDesc": "По умолчанию Codex использует режим danger-full-access. Он может выполнять команды, читать и изменять файлы за пределами рабочей области с правами вашей учётной записи. Чтобы ограничить запись, выберите workspace-write или read-only.",
+      "codexSandboxDesc": "Control system access boundaries when Codex executes commands. Defaults to the safer workspace-write (read/write within the workspace only). Switch to danger-full-access for system-level commands such as adb or docker.",
       "workspaceWriteTitle": "workspace-write",
       "workspaceWriteDesc": "Read/write is limited to the workspace. System-level operations are restricted for safety.",
       "fullAccessTitle": "danger-full-access",
@@ -1723,6 +1723,7 @@
     "source": "Источник",
     "sources": "Источники",
     "tokens": "Всего токенов",
+    "switchTokenFormat": "Изменить формат отображения числа токенов",
     "estimate": "Оценка затрат",
     "chats": "Чаты",
     "chatCount": "Чатов {{n}}",
@@ -2218,6 +2219,7 @@
     "enableSuccess": "Навык успешно включён: {{name}}",
     "disableSuccess": "Навык успешно отключён: {{name}}",
     "operationFailed": "Ошибка операции: {{error}}",
+    "missingCatalog": "Codex не вернул список навыков. Повторите попытку.",
     "operationError": "Ошибка операции с навыком",
     "refreshed": "Список навыков обновлён",
     "help": {
@@ -2337,21 +2339,21 @@
         "label": "Sonnet 4.6",
         "description": "Sonnet 4.6 · Модель по умолчанию"
       },
-      "sonnet5": {
-        "label": "Sonnet 5",
-        "description": "Sonnet 5 · Модель по умолчанию"
-      },
       "sonnet55": {
         "label": "Sonnet 5.5",
-        "description": "Sonnet 5.5 · Последнее обновление Sonnet"
+        "description": "Sonnet 5.5 · Модель по умолчанию"
+      },
+      "sonnet56": {
+        "label": "Sonnet 5.6",
+        "description": "Sonnet 5.6 · Последнее обновление Sonnet"
+      },
+      "opus56": {
+        "label": "Opus 5.6",
+        "description": "Opus 5.6 · Последнее обновление Opus"
       },
       "opus55": {
         "label": "Opus 5.5",
-        "description": "Opus 5.5 · Последнее обновление Opus"
-      },
-      "opus5": {
-        "label": "Opus 5",
-        "description": "Opus 5 · Предыдущее поколение Opus"
+        "description": "Opus 5.5 · Предыдущее поколение Opus"
       },
       "opus46_1m": {
         "label": "Opus 4.6",

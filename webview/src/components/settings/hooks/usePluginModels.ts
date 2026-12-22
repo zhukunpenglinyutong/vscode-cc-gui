@@ -32,18 +32,26 @@ function validatePluginModels(storageKey: string, value: unknown): CodexCustomMo
   return validateCodexCustomModels(candidate);
 }
 
-function readPluginModels(storageKey: string) {
+function readPluginModels(storageKey: string): CodexCustomModel[] {
   try {
     const stored = localStorage.getItem(storageKey);
-    if (stored === null) return { models: [], source: null };
-    const parsed: unknown = JSON.parse(stored);
-    const models = validatePluginModels(storageKey, parsed);
-    // A partially readable list must not be replaced by its valid subset.
-    const valid = Array.isArray(parsed) && parsed.length === models.length
-      && new Set(models.map(model => model.id)).size === models.length;
-    return { models, source: valid ? stored : undefined };
+    if (!stored) return [];
+    const parsed = JSON.parse(stored);
+    return validatePluginModels(storageKey, parsed);
   } catch {
-    return { models: [], source: undefined };
+    return [];
+  }
+}
+
+/**
+ * Write plugin-level custom models to localStorage and notify listeners
+ */
+function writePluginModels(storageKey: string, models: CodexCustomModel[]) {
+  try {
+    localStorage.setItem(storageKey, JSON.stringify(models));
+    window.dispatchEvent(new CustomEvent('localStorageChange', { detail: { key: storageKey } }));
+  } catch {
+    // localStorage write failure (e.g. quota exceeded)
   }
 }
 
@@ -110,20 +118,19 @@ interface LocalStorageChangeDetail {
  * Listens for both native StorageEvent (cross-tab) and custom localStorageChange (same-tab) events.
  */
 export function usePluginModels(storageKey: string) {
-  const [{ models, source }, setList] = useState(() => readPluginModels(storageKey));
-  const reload = useCallback(() => {
-    const current = readPluginModels(storageKey);
-    setList(current);
-    return current.source;
-  }, [storageKey]);
+  const [models, setModels] = useState<CodexCustomModel[]>(() => readPluginModels(storageKey));
 
   useEffect(() => {
     const handleStorageChange = (e: StorageEvent) => {
-      if (e.key === storageKey || e.key === null) reload();
+      if (e.key === storageKey) {
+        setModels(readPluginModels(storageKey));
+      }
     };
     const handleCustomChange = (e: Event) => {
       const detail = (e as CustomEvent<LocalStorageChangeDetail>).detail;
-      if (detail?.key === storageKey) reload();
+      if (detail?.key === storageKey) {
+        setModels(readPluginModels(storageKey));
+      }
     };
     window.addEventListener('storage', handleStorageChange);
     window.addEventListener('localStorageChange', handleCustomChange);
@@ -131,23 +138,14 @@ export function usePluginModels(storageKey: string) {
       window.removeEventListener('storage', handleStorageChange);
       window.removeEventListener('localStorageChange', handleCustomChange);
     };
-  }, [storageKey, reload]);
+  }, [storageKey]);
 
   const updateModels = useCallback((newModels: CodexCustomModel[]) => {
     const validModels = validatePluginModels(storageKey, newModels);
-    const localOnly = !!window.__ccguiPageState;
-    try {
-      if (localOnly && (source === undefined || validModels.length !== newModels.length
-        || localStorage.getItem(storageKey) !== source)) return false;
-      localStorage.setItem(storageKey, JSON.stringify(validModels));
-    } catch {
-      // The caller keeps the edit open if storage is disabled or full.
-      return false;
-    }
-    window.dispatchEvent(new CustomEvent('localStorageChange', { detail: { key: storageKey } }));
-    if (!localOnly) syncCustomModelMetadata(storageKey, validModels);
-    return true;
-  }, [storageKey, source]);
+    setModels(validModels);
+    writePluginModels(storageKey, validModels);
+    syncCustomModelMetadata(storageKey, validModels);
+  }, [storageKey]);
 
-  return { models, source, reload, updateModels };
+  return { models, updateModels };
 }

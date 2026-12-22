@@ -7,7 +7,6 @@ import { useGeminiPlanUsageIndicator } from '../../hooks/useGeminiPlanUsage';
 import { useGrokPlanUsage } from '../../hooks/useGrokPlanUsage';
 import { useOmpPlanUsage } from '../../hooks/useOmpPlanUsage';
 import { SPECIAL_PROVIDER_IDS } from '../../types/provider';
-import { CodexMcpMenu } from '../mcp/CodexMcpMenu';
 import { PlanUsageIndicator } from './PlanUsageIndicator';
 
 interface ContextToolsRightProps {
@@ -52,7 +51,7 @@ export const ContextToolsRight: React.FC<ContextToolsRightProps> = memo(({
   const isGemini = currentProvider === 'gemini';
   const isGrok = currentProvider === 'grok';
   const isOmp = currentProvider === 'omp';
-  const claudePlanUsage = useClaudePlanUsage(window.__ccguiPageState ? '' : currentProvider);
+  const claudePlanUsage = useClaudePlanUsage(currentProvider);
   const geminiPlanUsage = useGeminiPlanUsageIndicator(currentProvider, selectedModel);
   const grokPlanUsage = useGrokPlanUsage(currentProvider);
   const ompPlanUsage = useOmpPlanUsage(currentProvider, selectedModel ?? '');
@@ -66,7 +65,6 @@ export const ContextToolsRight: React.FC<ContextToolsRightProps> = memo(({
         />
       )}
       {currentProvider === 'codex' && <SessionCodexPlanUsage />}
-      {currentProvider === 'codex' && window.__ccguiPageState && <CodexMcpMenu />}
       {isGemini && (
         <PlanUsageIndicator
           snapshot={geminiPlanUsage.snapshot}

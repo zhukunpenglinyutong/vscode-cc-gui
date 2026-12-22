@@ -1,7 +1,5 @@
-import { receivedHandoffs, takeQueueEdit } from '../../vscode-webview/queueRecovery';
-import { savePageState } from '../../vscode-webview/pageState';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { getSessionTransitionPending, getSessionTransitionToken, subscribeSessionTransition } from './utils/sessionTransitionState';
+import { getSessionTransitionPending, getSessionTransitionToken, isTabRecoveryPending, subscribeSessionTransition } from './utils/sessionTransitionState';
 import type { Dispatch, SetStateAction } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
@@ -75,12 +73,16 @@ export interface ChatControllerModelSlice {
   syncActiveProviderModelMapping: UseWindowCallbacksOptions['syncActiveProviderModelMapping'];
   setPermissionMode: UseWindowCallbacksOptions['setPermissionMode'];
   setCurrentProvider: UseWindowCallbacksOptions['setCurrentProvider'];
+  setTabRecoveryApplied?: UseWindowCallbacksOptions['setTabRecoveryApplied'];
+  setCodexCollaborationMode?: UseWindowCallbacksOptions['setCodexCollaborationMode'];
+  tabRecoveryApplied?: boolean;
   setClaudePermissionMode: UseWindowCallbacksOptions['setClaudePermissionMode'];
   setCodexPermissionMode: UseWindowCallbacksOptions['setCodexPermissionMode'];
   setSelectedClaudeModel: UseWindowCallbacksOptions['setSelectedClaudeModel'];
   setSelectedCodexModel: UseWindowCallbacksOptions['setSelectedCodexModel'];
   setSelectedGeminiModel?: UseWindowCallbacksOptions['setSelectedGeminiModel'];
   setGeminiPermissionMode?: UseWindowCallbacksOptions['setGeminiPermissionMode'];
+  cliStateSetters?: UseWindowCallbacksOptions['cliStateSetters'];
   setLongContextEnabled: UseWindowCallbacksOptions['setLongContextEnabled'];
   setReasoningEffort: UseWindowCallbacksOptions['setReasoningEffort'];
   setClaudeUltracode?: UseWindowCallbacksOptions['setClaudeUltracode'];
@@ -91,8 +93,6 @@ export interface ChatControllerModelSlice {
   setClaudeSettingsAlwaysThinkingEnabled: UseWindowCallbacksOptions['setClaudeSettingsAlwaysThinkingEnabled'];
   setStreamingEnabledSetting: UseWindowCallbacksOptions['setStreamingEnabledSetting'];
   setSendShortcut: UseWindowCallbacksOptions['setSendShortcut'];
-  autoOpenFileEnabled?: boolean;
-  streamingEnabledSetting?: boolean;
   setAutoOpenFileEnabled: UseWindowCallbacksOptions['setAutoOpenFileEnabled'];
   setSdkStatus: UseWindowCallbacksOptions['setSdkStatus'];
   setSdkStatusLoaded: UseWindowCallbacksOptions['setSdkStatusLoaded'];
@@ -167,7 +167,7 @@ export const useAppChatController = ({
     currentView, setCurrentView,
     setSettingsInitialTab,
     addToast, clearToasts,
-    setContextInfo, contextInfo,
+    setContextInfo,
     setDraftInput,
   } = useUIState();
 
@@ -292,6 +292,9 @@ export const useAppChatController = ({
     setIsThinking, setStreamingActive, setHistoryData,
     setCurrentSessionId, setUsagePercentage, setUsageUsedTokens, setUsageMaxTokens,
     setPermissionMode, setCurrentProvider, setClaudePermissionMode, setCodexPermissionMode,
+    cliStateSetters: model.cliStateSetters,
+    setTabRecoveryApplied: model.setTabRecoveryApplied,
+    setCodexCollaborationMode: model.setCodexCollaborationMode,
     setSelectedClaudeModel, setSelectedCodexModel, setSelectedGeminiModel, setGeminiPermissionMode,
     setLongContextEnabled, setReasoningEffort, setClaudeUltracode, setGeminiSandbox, setCodexFastMode,
     setProviderConfigVersion, setActiveProviderConfig,
@@ -345,27 +348,22 @@ export const useAppChatController = ({
   } = useMessageProcessing({ messages, currentSessionId, t });
 
   // ── Message sender ──
-  // Wrap handleProviderSelect to also clear messages and input (like creating a new session)
+  // A CLI switch starts a new conversation but keeps the unsent draft in place.
   const wrappedHandleProviderSelect = useCallback((providerId: string) => {
-    forceCreateNewSessionWithProvider(providerId, () => {
-      chatInputRef.current?.clear();
-      handleProviderSelect(providerId);
-    });
-  }, [forceCreateNewSessionWithProvider, handleProviderSelect]);
+    if (isTabRecoveryPending(model.tabRecoveryApplied) || providerId === currentProvider) return;
+    forceCreateNewSessionWithProvider(providerId, () => handleProviderSelect(providerId));
+  }, [currentProvider, forceCreateNewSessionWithProvider, handleProviderSelect, model.tabRecoveryApplied]);
 
   const {
     handleSubmit: hookHandleSubmit,
     steerMessage: hookSteerMessage,
-    interruptSession: requestInterrupt,
+    interruptSession,
     reasoningCapabilitiesUnconfirmed,
     queueRetryKey,
   } = useMessageSender({
-    sessionId: currentSessionId, streaming: model.streamingEnabledSetting,
-    contextBarFile: model.autoOpenFileEnabled ? contextInfo?.file : undefined,
-    onRefused: row => restoreQueuedMessage(row),
-    onQueueReceipt: (id, accepted) => settleSend(id, accepted),
     t, addToast,
     currentProvider, selectedModel, permissionMode, reasoningEffort, claudeUltracode, geminiSandbox, selectedAgent, codexFastMode,
+    tabRecoveryApplied: model.tabRecoveryApplied,
     codexCollaborationMode, codexApprovalPreset, codexSandboxSelection,
     codexNativeAutoReviewAvailable, dshPreset, ompApprovalMode,
     sdkStatusLoading, currentSdkInstalled,
@@ -384,13 +382,9 @@ export const useAppChatController = ({
   });
 
   // ── Message queue ──
-  const sessionTransitionPending = useSyncExternalStore(subscribeSessionTransition, getSessionTransitionPending);
-  // The last delta can precede the control reply. Keep the idle queue behind
-  // that reply so a different row cannot overtake a confirmed Send Now.
-  const [waitingForStop, setWaitingForStop] = useState(false);
-  const [hostTurnActive, setHostTurnActive] = useState(false);
-  const turnBlocksSend = waitingForStop || hostTurnActive || foregroundOrFollowUpActive
-    || codexTurnActive || codexPlanExecutionPending || codexCompactionPending;
+  const sessionTransitionPending = useSyncExternalStore(subscribeSessionTransition, getSessionTransitionPending)
+    || isTabRecoveryPending(model.tabRecoveryApplied);
+  const turnBlocksSend = foregroundOrFollowUpActive || codexTurnActive || codexPlanExecutionPending || codexCompactionPending;
   const {
     queue: messageQueue,
     enqueue: enqueueMessage,
@@ -406,7 +400,6 @@ export const useAppChatController = ({
     markSteered: markQueuedSteered,
     markSteeredFailed: markQueuedSteeredFailed,
     restore: restoreQueuedMessage,
-    settleSend, pause,
     isSteering: isQueuedRowSteering,
     prioritizeForSend,
     noteDirectSend,
@@ -419,12 +412,7 @@ export const useAppChatController = ({
     isLoading: turnBlocksSend || reasoningCapabilitiesUnconfirmed || sessionTransitionPending
       || (steerCallbacksRef.current?.hasUnsettledSteers() ?? false),
     onExecute: hookHandleSubmit, retryKey: queueRetryKey,
-    recoveryScope: window.__ccguiPageState && !currentSessionId ? undefined : { provider: currentProvider, sessionId: currentSessionId, transitioning: sessionTransitionPending } });
-
-  useEffect(() => {
-    if (!window.__ccguiPageState || !messageQueue.some(row => row.manual)) return;
-    for (const id of receivedHandoffs(messageQueue, messages)) dequeueMessage(id);
-  }, [messageQueue, messages, dequeueMessage]);
+    recoveryScope: { provider: currentProvider, sessionId: currentSessionId, transitioning: sessionTransitionPending } });
 
   // Hand the queue and sender APIs to the callback layer through its refs
   // (registerWindowCallbacks runs once, before these hooks exist).
@@ -447,77 +435,25 @@ export const useAppChatController = ({
     [canSteer],
   );
 
-  const interruptPending = useRef<boolean | Promise<boolean>>(false);
+  const interruptPending = useRef(false);
   useEffect(() => {
-    if (!turnBlocksSend && interruptPending.current === true) interruptPending.current = false;
+    if (!turnBlocksSend) interruptPending.current = false;
   }, [turnBlocksSend]);
   useEffect(() => {
-    if (!window.__ccguiPageState) interruptPending.current = false;
+    interruptPending.current = false;
   }, [currentProvider, currentSessionId]);
-  useEffect(() => {
-    if (!window.__ccguiPageState) return;
-    // A first session id can arrive while this same turn is stopping.
-    // VS Code signals actual session replacement with ccgui-binding.
-    const reset = () => {
-      interruptPending.current = false;
-      setWaitingForStop(false);
-      setHostTurnActive(false);
-    };
-    const onTurn = (event: Event) => {
-      // An idle notification is not an acknowledgement. Only a replacement
-      // turn or binding invalidates an in-flight stop.
-      const detail: unknown = event instanceof CustomEvent ? event.detail : null;
-      if (!detail || typeof detail !== 'object' || !('turnId' in detail)) return;
-      if (detail.turnId === undefined) setHostTurnActive(false);
-      else if (typeof detail.turnId === 'string' && detail.turnId) {
-        reset();
-        setHostTurnActive(true);
-      }
-    };
-    window.addEventListener('ccgui-turn', onTurn);
-    window.addEventListener('ccgui-binding', reset);
-    return () => {
-      interruptPending.current = false;
-      window.removeEventListener('ccgui-turn', onTurn);
-      window.removeEventListener('ccgui-binding', reset);
-    };
-  }, []);
 
-  const stopTurn = useCallback((row?: ReturnType<typeof peekQueuedMessage>) => {
-    if (interruptPending.current) return;
-    const result = requestInterrupt();
-    if (typeof result === 'boolean') {
-      if (result && row) {
-        interruptPending.current = true;
-        prioritizeForSend(row.id);
-      }
-      return;
-    }
-    interruptPending.current = result;
-    setWaitingForStop(true);
-    void result.then(accepted => {
-      if (interruptPending.current !== result) return;
-      interruptPending.current = accepted;
-      setWaitingForStop(false);
-      if (!accepted) {
-        if (row) pause(row);
-        addToast(t('chat.interruptUnconfirmed', {
-          defaultValue: 'Stop was not confirmed. Check the current turn before trying again.',
-        }), 'error');
-        return;
-      }
-      if (row && !getSessionTransitionPending() && peekQueuedMessage(row.id) === row) prioritizeForSend(row.id);
-    });
-  }, [requestInterrupt, peekQueuedMessage, prioritizeForSend, pause, addToast, t]);
-
-  const interruptSession = useCallback(() => stopTurn(), [stopTurn]);
   const handleSendQueuedMessage = useCallback((id: string) => {
     const item = peekQueuedMessage(id);
     // Only a waiting row may stop the turn: a steering or settled row is already in it.
-    if (getSessionTransitionPending() || queueRecovery.paused || queueRecovery.busy || !item || item.dispatching || (item.status !== undefined && item.status !== 'queued')) return;
-    if (turnBlocksSend && interruptPending.current !== true) stopTurn(item);
-    else prioritizeForSend(id);
-  }, [peekQueuedMessage, prioritizeForSend, turnBlocksSend, stopTurn, queueRecovery.paused, queueRecovery.busy]);
+    if (getSessionTransitionPending() || queueRecovery.paused || queueRecovery.busy || !item || item.dispatching
+         || (item.status !== undefined && item.status !== 'queued')) return;
+    if (turnBlocksSend && !interruptPending.current) {
+      if (!interruptSession()) return;
+      interruptPending.current = true;
+    }
+    prioritizeForSend(id);
+  }, [peekQueuedMessage, prioritizeForSend, queueRecovery.paused, queueRecovery.busy, turnBlocksSend, interruptSession]);
 
   // The edit flow has to look at a queued message before it removes it.
   const queuedEditSource = useMemo(
@@ -533,8 +469,6 @@ export const useAppChatController = ({
    * merge. Nothing is removed while the restore could still fail.
    */
   const handleEditQueuedMessage = useCallback((id: string) => {
-    const item = peekQueuedMessage(id);
-    if (!item || (item.status && item.status !== 'queued') || getSessionTransitionPending()) return;
     const outcome = takeQueuedMessageForEdit(chatInputRef.current, queuedEditSource, id);
     if (outcome.status === 'attachments-blocked') {
       // The message keeps its place: restoring it here would drop its files.
@@ -549,14 +483,13 @@ export const useAppChatController = ({
     if (outcome.status !== 'restored') return;
     const restored = outcome.write;
     setDraftInput(restored.content);
-    if (window.__ccguiPageState) savePageState({
-      queueEdit: { id, queuedAt: item.queuedAt, index: messageQueue.indexOf(item) },
-      attachments: restored.attachments,
-    });
+    if (!restored.attachmentsApplied && restored.queuedAttachmentCount > 0) {
+      addToast(t('chat.queue.attachmentsNotRestored'), 'warning');
+    }
     if (restored.merged) {
       addToast(t('chat.queue.mergedIntoDraft'), 'info');
     }
-  }, [peekQueuedMessage, messageQueue, queuedEditSource, addToast, setDraftInput, t]);
+  }, [queuedEditSource, addToast, setDraftInput, t]);
 
   const onCodexAnswerUndelivered = useCallback(() => addToast(t('askUserQuestion.answerNotSent', {
     defaultValue: 'Your answer to the Codex question was not sent because another chat is open now. '
@@ -582,19 +515,14 @@ export const useAppChatController = ({
     const text = content.replace(/[\u200B-\u200D\uFEFF]/g, '').trim();
     const hasAttachments = Array.isArray(attachments) && attachments.length > 0;
     if (!text && !hasAttachments) return;
+    if (isTabRecoveryPending(model.tabRecoveryApplied) && target !== 'outgoing') return;
     // Only an advertised native /btw may enter a provider's main queue, including during a switch.
     if (isLocalSideQuestionCommand(text) && (currentProvider === 'claude' || !hasNativeSideQuestionCommand())) {
       if (target !== 'outgoing' && !getSessionTransitionPending()) hookHandleSubmit(content, attachments);
       return;
     }
-    // Keyboard and host submissions may bypass the composer's metadata builder.
-    if (window.__ccguiPageState && metadata === undefined) {
-      const tags = chatInputRef.current?.getFileTags() ?? [];
-      metadata = { fileReferences: Object.fromEntries(tags.map(tag => [tag.displayPath, tag.absolutePath])) };
-    }
-    const edit = takeQueueEdit();
     if (target === 'outgoing') {
-      enqueueMessage(content, attachments, metadata, undefined, edit);
+      enqueueMessage(content, attachments, metadata);
       return;
     }
     // A timed-out swap can be explicitly retried; /new is a lifecycle action
@@ -604,7 +532,7 @@ export const useAppChatController = ({
       return;
     }
     if (getSessionTransitionPending()) {
-      queuedTransitionTokens.current.set(enqueueMessage(content, attachments, metadata, undefined, edit), getSessionTransitionToken());
+      queuedTransitionTokens.current.set(enqueueMessage(content, attachments, metadata), getSessionTransitionToken());
       return;
     }
     // Local commands work even while loading
@@ -640,8 +568,8 @@ export const useAppChatController = ({
       || currentProvider === 'codex'
       && !isCodexEffortIndependentCommand(parseCodexCommand(text))
       && isCodexUltraCapabilityUnconfirmed(selectedModel, reasoningEffort);
-    if (edit || shouldEnqueue() || turnBlocksSend || capabilitiesPending) {
-      enqueueMessage(content, attachments, metadata, undefined, edit);
+    if (shouldEnqueue() || turnBlocksSend || capabilitiesPending) {
+      enqueueMessage(content, attachments, metadata);
       return;
     }
     const dispatch = hookHandleSubmit(content, attachments, metadata?.fileReferences);
@@ -650,7 +578,7 @@ export const useAppChatController = ({
     } else if (dispatch === 'started') {
       noteDirectSend();
     }
-  }, [shouldEnqueue, turnBlocksSend, enqueueMessage, noteDirectSend, hookHandleSubmit, queueRetryKey, forceCreateNewSession, currentProvider, selectedModel, reasoningEffort, handleModeSelect, setCurrentView, addToast, t]);
+  }, [shouldEnqueue, turnBlocksSend, enqueueMessage, noteDirectSend, hookHandleSubmit, queueRetryKey, forceCreateNewSession, currentProvider, selectedModel, reasoningEffort, handleModeSelect, setCurrentView, addToast, t, model.tabRecoveryApplied]);
 
   // ── Chat-view computations (stage 5 of TASK-P1-01) ──
   const {

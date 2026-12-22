@@ -128,15 +128,14 @@ export function persistJsonlMessage(sessionId, cwd, obj) {
     const enrichedObj = {
       ...obj,
       uuid: randomUUID(),
-      sessionId,
-      cwd: cwd || process.cwd(),
+      sessionId: sessionId,
       timestamp: new Date().toISOString()
     };
 
     appendFileSync(sessionFile, JSON.stringify(enrichedObj) + '\n', 'utf8');
-    console.log('[PERSIST] Message saved');
-  } catch {
-    console.error('[PERSIST_ERROR] History write failed');
+    console.log('[PERSIST] Message saved to:', sessionFile);
+  } catch (e) {
+    console.error('[PERSIST_ERROR]', e.message);
   }
 }
 

@@ -1,11 +1,10 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   OMP_APPROVAL_DEFAULT,
   OMP_DEFAULT_MODEL_ID,
   isValidOmpApprovalMode,
   type OmpApprovalMode,
 } from '../../components/ChatInputBox/types';
-import { changeCliOption } from './cliState';
 import { sendBridgeEvent } from '../../utils/bridge';
 import { useCliProviderState } from './useCliProviderState';
 
@@ -18,13 +17,16 @@ import { useCliProviderState } from './useCliProviderState';
  * forgot it would start at "Default", which leaves approvals to OMP's own
  * setting: full auto unless the user changed it.
  */
-export function useOmpProvider(onFailure?: () => void) {
+export function useOmpProvider() {
   const state = useCliProviderState(OMP_DEFAULT_MODEL_ID);
-  const [ompApprovalMode, setOmpApprovalMode] = useState<OmpApprovalMode>(OMP_APPROVAL_DEFAULT);
+  // An explicit "default" changes the tab's policy. Leave the override unset until Java replies.
+  const [ompApprovalMode, setOmpApprovalMode] = useState<OmpApprovalMode>();
+  const pickedHere = useRef(false);
 
   useEffect(() => {
-    // The value comes from Java, so it is not reported back.
+    // Java only pushes this at page startup. An explicit choice on this page is newer.
     const restore = (mode: string) => {
+      if (pickedHere.current) return;
       setOmpApprovalMode(isValidOmpApprovalMode(mode) ? mode : OMP_APPROVAL_DEFAULT);
     };
     const pending = window.__pendingOmpApprovalMode;
@@ -38,13 +40,10 @@ export function useOmpProvider(onFailure?: () => void) {
 
   const handleOmpApprovalModeChange = useCallback((mode: OmpApprovalMode) => {
     if (!isValidOmpApprovalMode(mode)) return;
-    if (window.__ccguiPageState) {
-      void changeCliOption('set_omp_approval_mode', mode, () => setOmpApprovalMode(mode), () => onFailure?.());
-      return;
-    }
+    pickedHere.current = true;
     setOmpApprovalMode(mode);
     sendBridgeEvent('set_omp_approval_mode', mode);
-  }, [onFailure]);
+  }, []);
 
   return {
     selectedOmpModel: state.selectedModel,

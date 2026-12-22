@@ -5,7 +5,7 @@ import { DEFAULT_CLAUDE_MODEL_ID, strip1MContextSuffix } from './types';
 import { ConfigSelect, ModeSelect, ModelConfigSelect, ProviderSelect } from './selectors';
 import { STORAGE_KEYS, validateCodexCustomModels } from '../../types/provider';
 import { readClaudeModelMapping } from '../../utils/claudeModelMapping';
-import { readCustomClaudeModels } from '../../utils/customClaudeModels';
+import { normalizeSessionClaudeModelId, readCustomClaudeModels } from '../../utils/customClaudeModels';
 import { useCliModels, useOmpRoles } from '../../hooks/providers/useCliModels';
 import { useToolbarSelectorCompact } from './hooks/useToolbarSelectorCompact';
 import { resolveProviderModels } from './resolveProviderModels';
@@ -141,6 +141,13 @@ export const ButtonArea = ({
 
   // When a dynamic model catalog arrives, ensure selection is a real entry.
   useEffect(() => {
+    if (currentProvider === 'claude' && cliModelsLoaded && !cliModelsLoading && !cliModelsError) {
+      const migrated = normalizeSessionClaudeModelId(selectedModel);
+      if (migrated !== strip1MContextSuffix(selectedModel) && availableModels.some(model => model.id === migrated)) {
+        onModelSelect?.(migrated);
+        return;
+      }
+    }
     if (currentProvider === 'claude' && cliModelsLoaded && !cliModelsLoading && !cliModelsError
       && selectedModel.startsWith('ccs-claude-')
       && !availableModels.some(model => model.id === selectedModel)) {
@@ -319,7 +326,6 @@ export const ButtonArea = ({
     >
       {/* Left side: selectors */}
       <div ref={buttonAreaLeftRef} className="button-area-left">
-        {(!window.__ccguiPageState || currentProvider === 'claude' || currentProvider === 'codex') && <>
         <ConfigSelect
           alwaysThinkingEnabled={alwaysThinkingEnabled}
           onToggleThinking={onToggleThinking}
@@ -330,7 +336,6 @@ export const ButtonArea = ({
           onOpenAgentSettings={onOpenAgentSettings}
           currentProvider={currentProvider}
         />
-        </>}
         <ProviderSelect
           value={currentProvider}
           onChange={handleProviderSelect}
@@ -354,7 +359,7 @@ export const ButtonArea = ({
           onRetry={() => refreshCliModels(currentProvider)}
           // Codex's catalog changes server-side without a CLI update; re-ask on every open.
           onOpen={currentProvider === 'codex' ? () => refreshCliModels('codex', { quiet: true }) : undefined}
-          onAddModel={window.__ccguiPageState ? undefined : onAddModel}
+          onAddModel={onAddModel}
           longContextEnabled={longContextEnabled}
           onLongContextChange={onLongContextChange}
           reasoningEffort={reasoningEffort}
@@ -375,7 +380,7 @@ export const ButtonArea = ({
         <div className="button-divider" />
 
         {/* Enhance prompt button */}
-        {!window.__ccguiPageState && <button
+        <button
           className="enhance-prompt-button has-tooltip"
           onClick={handleEnhanceClick}
           disabled={disabled || !hasInputContent || isLoading || isEnhancing}
@@ -383,7 +388,7 @@ export const ButtonArea = ({
           aria-label={t('promptEnhancer.tooltip')}
         >
           <span className={`codicon ${isEnhancing ? 'codicon-loading codicon-modifier-spin' : 'codicon-sparkle'}`} />
-        </button>}
+        </button>
 
         {/* Send/Stop button */}
         {isLoading || backgroundStopLabel ? (

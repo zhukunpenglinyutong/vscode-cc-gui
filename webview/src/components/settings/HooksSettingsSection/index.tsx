@@ -6,7 +6,7 @@ import type { UseHookManagementReturn } from '../hooks';
 import HookEditorDialog from './HookEditorDialog';
 import { HookGroup, HookToolbar, type ProviderFilter, type ScopeFilter } from './HookList';
 import styles from './style.module.less';
-import { hookOperationMessage, isHookItem, issueLabel, matchesHookQuery, PROVIDER_ORDER, scopeLabel, targetLocation } from './utils';
+import { hookOperationMessage, isHookItem, matchesHookQuery, PROVIDER_ORDER, targetLocation } from './utils';
 import { preserveHookLineEndings } from '../hooks/hookSourceDiff';
 
 interface HooksSettingsSectionProps {
@@ -20,7 +20,6 @@ export default function HooksSettingsSection({ management }: HooksSettingsSectio
   const {
     catalog,
     hooksLoading: loading,
-    catalogError,
     loadHooks: onRefresh,
     editor,
     sourceLoading,
@@ -101,7 +100,7 @@ export default function HooksSettingsSection({ management }: HooksSettingsSectio
   }, []);
 
   const requestCloseEditor = useCallback(() => {
-    if (discardConfirmOpen || mutationLoading) {
+    if (discardConfirmOpen) {
       return;
     }
     if (hasDraftChanges) {
@@ -109,7 +108,7 @@ export default function HooksSettingsSection({ management }: HooksSettingsSectio
       return;
     }
     closeEditor();
-  }, [closeEditor, discardConfirmOpen, hasDraftChanges, mutationLoading]);
+  }, [closeEditor, discardConfirmOpen, hasDraftChanges]);
 
   const resolveConflict = useCallback((preserveDraft: boolean) => {
     preserveDraftOnReloadRef.current = preserveDraft;
@@ -148,7 +147,7 @@ export default function HooksSettingsSection({ management }: HooksSettingsSectio
   }, [activeEditor?.content, mutationLoading]);
 
   const requestToggle = useCallback((item: HookItem, enabled: boolean) => {
-    if (!window.__ccguiPageState && item.provider === 'claude' && item.scope === 'PROJECT') {
+    if (item.provider === 'claude' && item.scope === 'PROJECT') {
       setSharedToggle({ item, enabled });
       return;
     }
@@ -174,25 +173,6 @@ export default function HooksSettingsSection({ management }: HooksSettingsSectio
         onRefresh={onRefresh}
       />
 
-      {catalogError && (
-        <div className={styles.pageNotice} role="alert">
-          {t('settings.hooks.sourceLoadFailed')}: {hookOperationMessage(catalogError, t)}
-        </div>
-      )}
-      {catalog.sources.length > 0 && (
-        <details className={styles.sources}>
-          <summary>{t('settings.hooks.viewSource')}</summary>
-          {catalog.sources.filter(source => (provider === 'all' || source.provider === provider)
-            && (scope === 'all' || source.scope === scope)).map(source =>
-            <button type="button" key={source.provider + source.scope + source.format}
-              disabled={!source.exists || !source.revision || !!toggleLoadingId || loading}
-              onClick={() => openEditor(source)}>
-              <span>{source.provider} · {scopeLabel(source.scope, t)}{source.readOnly && ' · ' + t('settings.hooks.readOnly')}</span>
-              <code>{source.location}</code>
-              {source.validationIssues.map(code => <span key={code}>{issueLabel(code, t)}</span>)}
-            </button>)}
-        </details>
-      )}
       {toggleError && (
         <div className={styles.pageNotice} role="alert">
           <span className="codicon codicon-error" aria-hidden="true" />

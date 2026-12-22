@@ -359,8 +359,8 @@
       },
       "theme": {
         "label": "テーマ",
-        "system": "VS Code のテーマに従う",
-        "systemDesc": "VS Code のテーマに自動的に従う",
+        "system": "IDE のテーマに従う",
+        "systemDesc": "IDE のテーマに自動的に従う",
         "light": "ライト",
         "lightDesc": "爽やかで明るい、昼間の使用に適しています",
         "dark": "ダーク",
@@ -368,7 +368,7 @@
       },
       "language": {
         "label": "言語",
-        "followIde": "VS Code に従う",
+        "followIde": "IDE に従う",
         "simplifiedChinese": "简体中文",
         "traditionalChinese": "繁體中文",
         "english": "English",
@@ -513,21 +513,21 @@
         "label": "質問アラート音",
         "enabled": "有効",
         "disabled": "無効",
-        "hint": "アシスタントが回答や承認を求めたときに通知音を鳴らします。"
+        "hint": "有効にすると、Claude が質問した時に設定済みのアラート音を再生します。下のサウンド選択とフォーカス規則を使用します。"
       },
       "systemNotificationOnlyWhenUnfocused": {
-        "label": "VS Code がフォーカスされていない時だけシステム通知を表示",
+        "label": "IDE がフォーカスされていない時だけシステム通知を表示",
         "enabled": "有効",
         "disabled": "無効",
-        "hint": "有効にすると、タスク完了と質問のシステム通知は VS Code がフォーカスされていない時だけ表示されます。"
+        "hint": "有効にすると、タスク完了と質問のシステム通知は IDE がフォーカスされていない時だけ表示されます。"
       },
       "soundNotification": {
         "label": "タスク完了アラート音",
         "enabled": "有効",
         "disabled": "無効",
         "hint": "有効にすると、AI タスクが完了した時に通知音を再生します。画面から離れていても完了に気づけます。",
-        "onlyWhenUnfocused": "VS Code がフォーカスされていない時だけアラート音を再生",
-        "onlyWhenUnfocusedHint": "有効にすると、タスク完了と質問のアラート音は VS Code がフォーカスされていない時だけ再生されます。",
+        "onlyWhenUnfocused": "IDE がフォーカスされていない時だけアラート音を再生",
+        "onlyWhenUnfocusedHint": "有効にすると、タスク完了と質問のアラート音は IDE がフォーカスされていない時だけ再生されます。",
         "selectSound": "通知音",
         "soundDefault": "デフォルト",
         "soundChime": "チャイム",
@@ -1229,7 +1229,7 @@
     },
     "permissionsPanel": {
       "codexSandboxTitle": "Codex Sandbox Mode",
-      "codexSandboxDesc": "Codex の既定値は danger-full-access です。現在のユーザーの権限でコマンドを実行し、ワークスペース外のファイルも読み書きできます。書き込みを制限するには workspace-write または読み取り専用を選択してください。",
+      "codexSandboxDesc": "Control system access boundaries when Codex executes commands. Defaults to the safer workspace-write (read/write within the workspace only). Switch to danger-full-access for system-level commands such as adb or docker.",
       "workspaceWriteTitle": "workspace-write",
       "workspaceWriteDesc": "Read/write is limited to the workspace. System-level operations are restricted for safety.",
       "fullAccessTitle": "danger-full-access",
@@ -1700,6 +1700,7 @@
     "source": "ソース",
     "sources": "使用元",
     "tokens": "合計トークン",
+    "switchTokenFormat": "トークン数の表示形式を切り替える",
     "estimate": "推定費用",
     "chats": "会話",
     "chatCount": "会話 {{n}} 回",
@@ -2186,6 +2187,7 @@
     "enableSuccess": "Skillを有効化しました: {{name}}",
     "disableSuccess": "Skillを無効化しました: {{name}}",
     "operationFailed": "操作に失敗しました: {{error}}",
+    "missingCatalog": "Codex からスキル一覧が返されませんでした。もう一度お試しください。",
     "operationError": "Skill操作に失敗しました",
     "refreshed": "Skillsリストを更新しました",
     "help": {
@@ -2311,21 +2313,21 @@
         "label": "Sonnet 4.6",
         "description": "Sonnet 4.6 · デフォルトモデルを使用"
       },
-      "sonnet5": {
-        "label": "Sonnet 5",
-        "description": "Sonnet 5 · デフォルトモデルを使用"
-      },
       "sonnet55": {
         "label": "Sonnet 5.5",
-        "description": "Sonnet 5.5 · 最新の Sonnet アップグレード"
+        "description": "Sonnet 5.5 · デフォルトモデルを使用"
+      },
+      "sonnet56": {
+        "label": "Sonnet 5.6",
+        "description": "Sonnet 5.6 · 最新の Sonnet アップグレード"
+      },
+      "opus56": {
+        "label": "Opus 5.6",
+        "description": "Opus 5.6 · 最新の Opus アップグレード"
       },
       "opus55": {
         "label": "Opus 5.5",
-        "description": "Opus 5.5 · 最新の Opus アップグレード"
-      },
-      "opus5": {
-        "label": "Opus 5",
-        "description": "Opus 5 · 前世代の Opus モデル"
+        "description": "Opus 5.5 · 前世代の Opus モデル"
       },
       "opus46_1m": {
         "label": "Opus 4.6",

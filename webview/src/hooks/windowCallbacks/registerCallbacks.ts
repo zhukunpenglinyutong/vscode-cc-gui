@@ -134,9 +134,7 @@ export function registerWindowCallbacks(
       // optimistically and let an explicit `steer:false` answer turn it off.
       // A click against an unsupported runtime is rejected and requeued, never
       // dropped, so a briefly stale button is safe.
-      // The VS Code daemon may wrap an older CLI. Only a positive probe
-      // for the current host turn can enable insertion.
-      options.applySteerCapabilities?.({ steer: !window.__ccguiPageState });
+      options.applySteerCapabilities?.({ steer: true });
       sendBridgeEvent('steerCapabilitiesRequest', '');
     };
   }
@@ -203,6 +201,25 @@ export function registerWindowCallbacks(
     delete window.__pendingCodexWorkspaceDiff;
     window.onCodexWorkspaceDiff(pending);
   }
+
+  // A save can complete after the Settings page has already unmounted.
+  let previousDirectory: string | undefined;
+  window.updateWorkingDirectory = (json: string) => {
+    try {
+      const data = JSON.parse(json);
+      const directory = data.customWorkingDir || '';
+      window.dispatchEvent(new CustomEvent('working-directory-updated', { detail: directory }));
+      if (data.saved || (previousDirectory !== undefined && previousDirectory !== directory)) {
+        // The IDE resolves relative paths and dot segments before adopting the directory.
+        const savedCwd = data.saved ? data.effectiveWorkingDir || directory || data.projectPath : undefined;
+        window.dispatchEvent(new CustomEvent('codex-working-directory-changed', { detail: savedCwd }));
+      }
+      previousDirectory = directory;
+    } catch {
+      // Release the save button without discarding the current directory or catalog.
+      window.dispatchEvent(new Event('working-directory-updated'));
+    }
+  };
 
   window.onCodexNativeData = (json: string) => {
     try {
@@ -351,17 +368,9 @@ export function registerWindowCallbacks(
   // Request Initial States
   // =========================================================================
 
-  if (!window.__ccguiPageState) {
-    startActiveProviderRequest();
-    startModeRequest();
-    startThinkingEnabledRequest();
-  }
+  startActiveProviderRequest();
+  startModeRequest();
+  startThinkingEnabledRequest();
 
-  const retireCapabilities = () => options.resetSteerCapabilities?.();
-  if (window.__ccguiPageState) window.addEventListener('ccgui-turn', retireCapabilities);
-  return () => {
-    window.removeEventListener('ccgui-turn', retireCapabilities);
-    steerCallbacks?.resetSteerState();
-    disposeStreamingReplay();
-  };
+  return disposeStreamingReplay;
 }

@@ -11,8 +11,6 @@
  * the other CLI providers.
  */
 
-import { withExecutionScope } from '../../utils/execution-scope.js';
-import { requestPermissionFromJava } from '../../permission-ipc.js';
 import { isDeepStrictEqual } from 'node:util';
 import { ZcodeAppServerClient } from './zcode-appserver-client.js';
 import { ZcodeEventNormalizer } from './zcode-event-normalizer.js';
@@ -62,24 +60,15 @@ function isStrictParamsError(err) {
 // Client lifecycle
 // =============================================================================
 
-function clearClientSessions() {
-  sessionModes.clear();
-  activatedSessions.clear();
-  subscribedSessions.clear();
-  sessionModels.clear();
-  sessionRuntimeModels.clear();
-  thoughtLevelCache.clear();
-  permissionAnswerCache.clear();
-  resumeInFlight.clear();
-}
-
 function ensureClient(cwd) {
   const activeProvider = resolveActiveProvider();
   if (client?.alive && clientCwd === cwd && isDeepStrictEqual(client.activeProvider, activeProvider)) return client;
   if (client) {
     try { client.close(); } catch { /* already dead */ }
     client = null;
-    clearClientSessions();
+    activatedSessions.clear();
+    subscribedSessions.clear();
+    resumeInFlight.clear();
   }
 
   const cliPath = resolveZcodeCliPath();
@@ -94,18 +83,21 @@ function ensureClient(cwd) {
     cliPath,
     cwd,
     activeProvider,
-    onReverseRequest: (method, params) => source === client && handleReverseRequest(method, params),
+    onReverseRequest: handleReverseRequest,
   });
-  const source = client;
-  client.on('notification', event => { if (client === source) handleNotification(event); });
+  client.on('notification', handleNotification);
   client.on('stderrLine', (line) => {
     console.error(`[ZCODE-SERVER] ${line}`);
   });
   client.on('exit', (err) => {
-    if (client !== source) return;
     console.error(`[ZCODE] app-server exited: ${err.message}`);
     settleActiveTurn(false, 'ZCode app-server exited');
-    clearClientSessions();
+    activatedSessions.clear();
+    subscribedSessions.clear();
+    sessionModels.clear();
+    sessionRuntimeModels.clear();
+    permissionAnswerCache.clear();
+    thoughtLevelCache.clear();
   });
   client.start();
   clientCwd = cwd;
@@ -124,11 +116,7 @@ function isSessionNotActive(err) {
 async function resumeSession(cli, sessionId, cwd) {
   if (resumeInFlight.has(sessionId)) return resumeInFlight.get(sessionId);
   const promise = (async () => {
-    const resumed = await cli.request('session/resume', { sessionId, workspace: workspaceFor(cwd) });
-    const id = resumed?.session?.sessionId ?? resumed?.sessionId;
-    if (process.env.CCGUI_VSCODE_CLI === '1' && id && id !== sessionId) {
-      throw new Error('ZCode returned a different session.');
-    }
+    await cli.request('session/resume', { sessionId, workspace: workspaceFor(cwd) });
     activatedSessions.add(sessionId);
     // Subscription bookkeeping dies with session eviction.
     subscribedSessions.delete(sessionId);
@@ -186,7 +174,7 @@ async function handleReverseRequest(method, params) {
       };
 
     case 'interaction/requestPermission':
-      return process.env.CCGUI_VSCODE_CLI === '1' ? scopedPermission(params) : answerPermission(params);
+      return answerPermission(params);
 
     case 'interaction/requestUserInput':
       // Interactive AskUserQuestion/ExitPlanMode dialogs are not wired to the
@@ -230,28 +218,6 @@ function recordSessionMode(sessionId, mode) {
   sessionModes.set(sessionId, mode);
 }
 
-async function scopedPermission(params) {
-  const deny = { decision: 'deny', reason: 'Permission unavailable or denied' };
-  const turn = activeTurn;
-  if (!turn?.turnId || turn.signal?.aborted || params.sessionId !== turn.sessionId
-      || (params.turnId && turn.turnId !== params.turnId)) return deny;
-  const mode = sessionModes.get(params.sessionId);
-  if (mode === 'plan') return deny;
-  const key = params.requestId;
-  if (typeof key !== 'string' || !key) return deny;
-  if (!turn.permissions.has(key)) {
-    const decision = withExecutionScope(turn.scope, async () => {
-      const tool = typeof params.toolName === 'string' ? params.toolName : 'ZCode';
-      const inputs = params.input || params.inputs || { description: params.description || tool };
-      if (mode !== 'yolo' && !await requestPermissionFromJava(tool, inputs, { cwd: clientCwd })) return deny;
-      if (turn !== activeTurn || turn.signal?.aborted) return deny;
-      return answerPermission(params);
-    });
-    turn.permissions.set(key, decision);
-  }
-  return turn.permissions.get(key);
-}
-
 function answerPermission(params) {
   if (sessionModes.get(params.sessionId) === 'plan') {
     return { decision: 'deny', reason: 'Plan mode: no changes allowed' };
@@ -291,13 +257,6 @@ function handleNotification({ method, params }) {
   if (method !== 'session/event') return;
   if (!activeTurn || params.sessionId !== activeTurn.sessionId) return;
 
-  if (process.env.CCGUI_VSCODE_CLI === '1') {
-    // The app-server keeps the subscription across turns. A prior terminal
-    // can race the new turn's start, even on the very same session.
-    if (params.type === 'turn.started') {
-      if (!params.turnId || activeTurn.turnId || client.retiredTurns?.has(params.turnId)) return;
-    } else if (!activeTurn.turnId || params.turnId !== activeTurn.turnId) return;
-  }
   const terminal = activeTurn.normalizer.handleSessionEvent(params);
   if (params.type === 'turn.started' && params.turnId) {
     activeTurn.turnId = params.turnId;
@@ -311,10 +270,6 @@ function settleActiveTurn(success, errorMessage = null) {
   if (!activeTurn) return;
   const turn = activeTurn;
   activeTurn = null;
-  if (turn.turnId && client) {
-    client.retiredTurns ??= new Set();
-    client.retiredTurns.add(turn.turnId);
-  }
   turn.settle({ success, errorMessage });
 }
 
@@ -322,12 +277,12 @@ function settleActiveTurn(success, errorMessage = null) {
 // Turn driving
 // =============================================================================
 
-function waitForTurn(sessionId, normalizer, scope, signal) {
+function waitForTurn(sessionId, normalizer) {
   return new Promise((resolve) => {
     activeTurn = {
       sessionId,
       turnId: null,
-      normalizer, scope, signal, permissions: new Map(),
+      normalizer,
       settle: (outcome) => resolve(outcome),
     };
   });
@@ -435,8 +390,7 @@ function mapAttachments(attachments) {
 /**
  * Send a message on a persistent app-server, streaming markers to stdout.
  */
-export async function sendMessagePersistent(params = {}, signal) {
-  signal?.throwIfAborted();
+export async function sendMessagePersistent(params = {}) {
   const message = String(params.message ?? params.prompt ?? '');
   const cwd = (params.cwd || process.cwd()).trim() || process.cwd();
   const permissionMode = params.permissionMode || 'default';
@@ -450,17 +404,11 @@ export async function sendMessagePersistent(params = {}, signal) {
   if (!sessionId) {
     const created = await cli.request('session/create', { workspace, mode: zcodeMode });
     sessionId = created?.session?.sessionId || created?.sessionId || '';
-    if (typeof sessionId !== 'string' || !sessionId || /[\r\n]/.test(sessionId)) {
-      throw new Error('session/create returned an invalid sessionId');
-    }
+    if (!sessionId) throw new Error('session/create returned no sessionId');
     activatedSessions.add(sessionId);
   } else if (!activatedSessions.has(sessionId)) {
     await resumeSession(cli, sessionId, cwd);
   }
-  if (process.env.CCGUI_VSCODE_CLI === '1' && params.sessionId && sessionModes.get(sessionId) !== zcodeMode) {
-    await cli.request('session/setMode', { sessionId, mode: zcodeMode });
-  }
-  permissionAnswerCache.delete(sessionId);
   recordSessionMode(sessionId, zcodeMode);
   console.log(`[SESSION_ID] ${sessionId}`);
 
@@ -484,18 +432,14 @@ export async function sendMessagePersistent(params = {}, signal) {
     (line) => console.log(line),
     (line) => console.error(line),
   );
-  signal?.throwIfAborted();
-  const turnOutcome = waitForTurn(sessionId, normalizer, params.executionScope, signal);
+  const turnOutcome = waitForTurn(sessionId, normalizer);
 
   const sendParams = { sessionId, content: message };
   const mappedAttachments = mapAttachments(params.attachments);
   if (mappedAttachments) sendParams.attachments = mappedAttachments;
 
   try {
-    await withResumeRetry(cli, sessionId, cwd, () => {
-      signal?.throwIfAborted();
-      return cli.request('session/send', sendParams);
-    });
+    await withResumeRetry(cli, sessionId, cwd, () => cli.request('session/send', sendParams));
   } catch (err) {
     // -32031: a resumed session lost its model config; only a send carrying
     // the full runtimeModel clears the restore warning.
@@ -507,11 +451,9 @@ export async function sendMessagePersistent(params = {}, signal) {
         // CLI 0.16.x needs the inline provider definition to clear the restore
         // warning; 0.18.x rejects the extra key, so fall back to a plain resend.
         try {
-          signal?.throwIfAborted();
           await cli.request('session/send', { ...sendParams, runtimeModel });
         } catch (legacyErr) {
           if (!isStrictParamsError(legacyErr)) throw legacyErr;
-          signal?.throwIfAborted();
           await cli.request('session/send', sendParams);
         }
       } catch (retryErr) {
@@ -627,7 +569,14 @@ export async function resetRuntimePersistent(params = {}) {
       client = null;
       clientCwd = null;
     }
-    clearClientSessions();
+    activatedSessions.clear();
+    subscribedSessions.clear();
+    sessionModes.clear();
+    permissionAnswerCache.clear();
+    sessionModels.clear();
+    sessionRuntimeModels.clear();
+    thoughtLevelCache.clear();
+    resumeInFlight.clear();
   }
   settleActiveTurn(false, 'Runtime reset');
   return { reset: true };
@@ -741,7 +690,13 @@ export const __testing = {
   applyModel,
   getActiveTurn: () => activeTurn,
   resetAll: () => {
-    clearClientSessions();
+    activatedSessions.clear();
+    subscribedSessions.clear();
+    sessionModes.clear();
+    sessionModels.clear();
+    resumeInFlight.clear();
+    permissionAnswerCache.clear();
+    thoughtLevelCache.clear();
     activeTurn = null;
   },
 };

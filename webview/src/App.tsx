@@ -20,6 +20,7 @@ import { DEFAULT_PERMISSION_DIALOG_TIMEOUT_SECONDS } from './utils/permissionDia
 import { createApplyHistoryModel } from './applyHistoryModel';
 import { useAppGlobalEffects } from './useAppGlobalEffects';
 import { useAppChatController } from './useAppChatController';
+import { CodexSkillsProvider } from './contexts/CodexSkillsContext';
 import { SubagentStateContext } from './contexts/SubagentContext';
 import { ModelConfigTogglesContext } from './contexts/ModelConfigTogglesContext';
 import { installChatZoomGestures } from './utils/chatZoomGesture';
@@ -118,10 +119,7 @@ const App = () => {
       <ModelConfigTogglesContext.Provider value={modelConfigTogglesCtxValue}>
       <RequestJournalProvider>
       <ToastContainer messages={toasts} onDismiss={dismissToast} />
-      <CliUpdateProvider provider={model.currentProvider} sessionId={sessionIdCtxValue.currentSessionId}
-        busy={cliUpdateBusy} chat={currentView === 'chat'}>
       <AppHeader
-        currentProvider={model.currentProvider}
         sessionTitle={sessionTitle}
         onNewSession={createNewSession}
         onUpdateHistoryTitle={updateHistoryTitle}
@@ -130,6 +128,9 @@ const App = () => {
         canRegenerateTitle={model.currentProvider === 'claude'}
       />
 
+      <CodexSkillsProvider provider={model.currentProvider} sessionId={sessionIdCtxValue.currentSessionId}>
+      <CliUpdateProvider provider={model.currentProvider} sessionId={sessionIdCtxValue.currentSessionId}
+        busy={cliUpdateBusy} chat={currentView === 'chat'}>
       {currentView === 'settings' ? (
         <AppSettingsOverlay
           currentProvider={model.currentProvider}
@@ -244,6 +245,7 @@ const App = () => {
         />
       )}
       </CliUpdateProvider>
+      </CodexSkillsProvider>
 
       <AppDialogMounts
         showNewSessionConfirm={showNewSessionConfirm}

@@ -16,9 +16,6 @@ const BASIC_TABS: { key: BasicTab; icon: string; labelKey: string }[] = [
 ];
 
 interface BasicConfigSectionProps {
-  onLanguageChange?: (language: string) => void;
-  notifications?: React.ReactNode;
-  environmentHint?: string;
   theme: 'light' | 'dark' | 'system';
   onThemeChange: (theme: 'light' | 'dark' | 'system') => void;
   fontSizeLevel: number;
@@ -132,7 +129,7 @@ interface BasicConfigSectionProps {
 }
 
 const BasicConfigSection = (props: BasicConfigSectionProps) => {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const [activeTab, setActiveTab] = useState<BasicTab>('appearance');
 
   return (
@@ -141,7 +138,7 @@ const BasicConfigSection = (props: BasicConfigSectionProps) => {
       <p className={styles.sectionDesc}>{t('settings.basic.description')}</p>
 
       {/* Tab selector */}
-      <div className={styles.basicTabSelector + ' ccgui-settings-tabs'} lang={i18n.language}>
+      <div className={styles.basicTabSelector}>
         {BASIC_TABS.map((tab) => (
           <button
             key={tab.key}
@@ -157,7 +154,6 @@ const BasicConfigSection = (props: BasicConfigSectionProps) => {
       {/* Tab content */}
       {activeTab === 'appearance' && (
         <AppearanceTab
-          onLanguageChange={props.onLanguageChange}
           theme={props.theme}
           onThemeChange={props.onThemeChange}
           fontSizeLevel={props.fontSizeLevel}
@@ -184,7 +180,6 @@ const BasicConfigSection = (props: BasicConfigSectionProps) => {
 
       {activeTab === 'behavior' && (
         <BehaviorTab
-          notifications={props.notifications}
           sendShortcut={props.sendShortcut}
           onSendShortcutChange={props.onSendShortcutChange}
           streamingEnabled={props.streamingEnabled}
@@ -239,7 +234,6 @@ const BasicConfigSection = (props: BasicConfigSectionProps) => {
 
       {activeTab === 'environment' && (
         <EnvironmentTab
-          environmentHint={props.environmentHint}
           nodePath={props.nodePath}
           onNodePathChange={props.onNodePathChange}
           onSaveNodePath={props.onSaveNodePath}

@@ -69,7 +69,7 @@ export function useNativeEventCapture(options: UseNativeEventCaptureOptions): vo
   // below stay subscribed for the element's lifetime yet never act on props
   // from a render that was interrupted or suspended.
   const onNativeKeyDown = useEffectEvent((ev: KeyboardEvent) => {
-    if (!window.__ccguiPageState && ev.key === '/' && ev.metaKey && !ev.shiftKey && !ev.altKey) {
+    if (ev.key === '/' && ev.metaKey && !ev.shiftKey && !ev.altKey) {
       ev.preventDefault();
       ev.stopPropagation();
       handleEnhancePrompt();

@@ -395,20 +395,12 @@ const CLI_LOGIN_PROVIDER_ID = '__cli_login__';
 const CODEX_CLI_LOGIN_PROVIDER_ID = '__codex_cli_login__';
 const injectedStartupEnvVars = new Map();
 
-function removeStartupValues(env) {
-  for (const [name, value] of injectedStartupEnvVars) {
-    if (env[name] === value) delete env[name];
-  }
-  return env;
-}
-
-/** Copy the shell environment without values injected from another Claude profile. */
-export function sessionBaseEnv(baseEnv) {
-  return removeStartupValues({ ...baseEnv });
-}
-
 function clearInjectedStartupEnvVars() {
-  removeStartupValues(process.env);
+  for (const [varName, injectedValue] of injectedStartupEnvVars.entries()) {
+    if (process.env[varName] === injectedValue) {
+      delete process.env[varName];
+    }
+  }
   injectedStartupEnvVars.clear();
 }
 

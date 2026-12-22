@@ -175,16 +175,8 @@ export function takeQueuedMessageForEdit(
     return { status: 'attachments-blocked' };
   }
   if (target.hasPendingImagePastes?.() === true) return { status: 'images-pending' };
-  const spans: FileTagSpan[] = [];
-  const content = target.getValue(spans);
-  const attachments = target.getAttachments();
   const write = writeQueuedMessageToDraft(target, queued);
-  if (!write.attachmentsApplied && write.queuedAttachmentCount) {
-    target.setValue(content, {}, spans);
-    return { status: 'attachments-blocked' };
-  }
-  if (source.peek(id) === queued && source.take(id)) return { status: 'restored', write };
-  target.setValue(content, {}, spans);
-  if (write.attachmentsApplied) target.setAttachments(attachments);
-  return { status: 'not-found' };
+  if (!write.attachmentsApplied && write.queuedAttachmentCount > 0) return { status: 'attachments-blocked' };
+  source.take(id);
+  return { status: 'restored', write };
 }

@@ -34,7 +34,6 @@ import type { UiFontConfig, CodeFontConfig } from './types/uiFontConfig';
 import { getFontSizeLevel, restoreFontSizeLevel } from './utils/fontSizePreference';
 import { handlePageZoomReset, installChatZoomPageGuard } from './utils/chatZoomPageGuard';
 import { restoreChatZoom } from './utils/chatZoomPreference';
-import { isRecord } from '../../vscode-webview/pageState';
 
 // Silence noisy console output in production (including third-party libs).
 // console.error is preserved so ErrorBoundary and unhandled exceptions still
@@ -633,7 +632,9 @@ if (typeof window !== 'undefined' && !window.updatePermissionDialogTimeout) {
 // Pre-register onModeReceived to avoid losing early backend push before React callbacks are ready.
 if (typeof window !== 'undefined' && !window.onModeReceived) {
   debugLog('[Main] Pre-registering onModeReceived placeholder');
-  window.onModeReceived = (mode: string) => {
+  window.onModeReceived = (mode: string, provider?: string) => {
+    // A buffered mode is later applied only to the initial tab provider.
+    if (provider && provider !== window.__INITIAL_TAB_PROVIDER__) return;
     debugLog('[Main] Storing pending mode:', mode);
     window.__pendingModeReceived = mode;
   };
@@ -747,21 +748,9 @@ if (typeof window !== 'undefined') {
   };
 }
 
-if (window.__ccguiPageState) {
-  function restoreDisplay(display: unknown) {
-    if (!isRecord(display)) return;
-    restoreChatZoom(display.chatZoom, true);
-    restoreFontSizeLevel(display.fontSizeLevel, true);
-  }
-  restoreDisplay('__ccguiDisplay' in window ? window.__ccguiDisplay : undefined);
-  window.addEventListener('message', ({ data }: MessageEvent<unknown>) => {
-    if (isRecord(data) && data.type === 'chat_display') restoreDisplay(data);
-  });
-} else {
-  // If a gesture still changes the page zoom, Java resets it and applies a zoom step.
-  window.onPageZoomReset = handlePageZoomReset;
-  installChatZoomPageGuard();
-}
+// If a gesture still changes the page zoom, Java resets it and the change becomes a zoom step.
+window.onPageZoomReset = handlePageZoomReset;
+installChatZoomPageGuard();
 
 // Render the React application
 ReactDOM.createRoot(document.getElementById('app') as HTMLElement).render(
@@ -790,7 +779,7 @@ waitForBridge(() => {
   debugLog('[Main] Bridge ready, setting up slash commands');
   setupSlashCommandsCallback();
   setupDollarCommandsCallback();
-  if (!window.__ccguiPageState) startBridgeHeartbeat();
+  startBridgeHeartbeat();
 
   // Java replays the session on frontend_ready, so wait for the chat callbacks to mount. A tree
   // that failed to render must still report readiness, as it did before the draft restore.

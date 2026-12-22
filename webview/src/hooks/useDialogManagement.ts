@@ -1,4 +1,3 @@
-import { submitDecision } from '../../../vscode-webview/decisions';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { TFunction } from 'i18next';
 import type { PermissionRequest } from '../components/PermissionDialog';
@@ -117,7 +116,6 @@ function applyForceClose<T extends ForceCloseableRequest>(
   getId: (item: T) => string,
   closeActive: () => void,
 ): void {
-  if (window.__ccguiPageState && (!targetId || !dialogToken)) return;
   rememberClosedDialog(closedTokens, dialogToken);
   if (targetId !== null && dialogToken) clearDialogDraft(kind, targetId, dialogToken);
   const matches = (item: T) => targetId === null
@@ -343,7 +341,6 @@ export function useDialogManagement({ t, addToast }: UseDialogManagementOptions)
   ): false | undefined => {
     if (sendBridgeEvent('codex_interaction_response', JSON.stringify({
       interactionKey: current.codexInteractionKey,
-      deliverySequence: current.deliverySequence,
       channelId: current.channelId,
       dialogToken: current.dialogToken,
       result,
@@ -362,7 +359,6 @@ export function useDialogManagement({ t, addToast }: UseDialogManagementOptions)
   ): false | undefined => {
     if (sendBridgeEvent('codex_interaction_response', JSON.stringify({
       interactionKey: current.codexInteractionKey,
-      deliverySequence: current.deliverySequence,
       dialogToken: current.dialogToken,
       result,
     })) === false) return false;
@@ -420,8 +416,6 @@ export function useDialogManagement({ t, addToast }: UseDialogManagementOptions)
       remember: false,
       rejectMessage: null,
     });
-    if (window.__ccguiPageState) return submitDecision('permission_decision', channelId,
-      currentPermissionRequestRef.current, payload, () => addToast?.(t('chat.bridgeUnavailable'), 'error'));
     if (sendBridgeEvent('permission_decision', payload) === false) return false;
     rememberClosedDialog(closedPermissionTokensRef.current, currentPermissionRequestRef.current?.dialogToken);
     currentPermissionRequestRef.current = null;
@@ -444,8 +438,6 @@ export function useDialogManagement({ t, addToast }: UseDialogManagementOptions)
       remember: true,
       rejectMessage: null,
     });
-    if (window.__ccguiPageState) return submitDecision('permission_decision', channelId,
-      currentPermissionRequestRef.current, payload, () => addToast?.(t('chat.bridgeUnavailable'), 'error'));
     if (sendBridgeEvent('permission_decision', payload) === false) return false;
     rememberClosedDialog(closedPermissionTokensRef.current, currentPermissionRequestRef.current?.dialogToken);
     currentPermissionRequestRef.current = null;
@@ -468,8 +460,6 @@ export function useDialogManagement({ t, addToast }: UseDialogManagementOptions)
       remember: false,
       rejectMessage: t('permission.userDenied'),
     });
-    if (window.__ccguiPageState) return submitDecision('permission_decision', channelId,
-      currentPermissionRequestRef.current, payload, () => addToast?.(t('chat.bridgeUnavailable'), 'error'));
     if (sendBridgeEvent('permission_decision', payload) === false) return false;
     rememberClosedDialog(closedPermissionTokensRef.current, currentPermissionRequestRef.current?.dialogToken);
     currentPermissionRequestRef.current = null;
@@ -492,8 +482,6 @@ export function useDialogManagement({ t, addToast }: UseDialogManagementOptions)
       remember: false,
       rejectMessage: t('permission.userCancelled', 'Permission request cancelled'),
     });
-    if (window.__ccguiPageState) return submitDecision('permission_decision', channelId,
-      currentPermissionRequestRef.current, payload, () => addToast?.(t('chat.bridgeUnavailable'), 'error'));
     if (sendBridgeEvent('permission_decision', payload) === false) return false;
     rememberClosedDialog(closedPermissionTokensRef.current, current?.dialogToken);
     currentPermissionRequestRef.current = null;
@@ -552,8 +540,6 @@ export function useDialogManagement({ t, addToast }: UseDialogManagementOptions)
       dialogToken: currentAskUserQuestionRequestRef.current?.dialogToken,
       answers: withBlankOptionalAnswers(normalizeQuestions(current?.questions), answers),
     });
-    if (window.__ccguiPageState) return submitDecision('ask_user_question_response', requestId,
-      currentAskUserQuestionRequestRef.current, payload, () => addToast?.(t('chat.bridgeUnavailable'), 'error'));
     if (sendBridgeEvent('ask_user_question_response', payload) === false) return false;
     rememberClosedDialog(closedAskUserQuestionTokensRef.current, currentAskUserQuestionRequestRef.current?.dialogToken);
     currentAskUserQuestionRequestRef.current = null;
@@ -579,8 +565,6 @@ export function useDialogManagement({ t, addToast }: UseDialogManagementOptions)
       dialogToken: currentAskUserQuestionRequestRef.current?.dialogToken,
       answers: {},
     });
-    if (window.__ccguiPageState) return submitDecision('ask_user_question_response', requestId,
-      currentAskUserQuestionRequestRef.current, payload, () => addToast?.(t('chat.bridgeUnavailable'), 'error'));
     if (sendBridgeEvent('ask_user_question_response', payload) === false) return false;
     rememberClosedDialog(closedAskUserQuestionTokensRef.current, currentAskUserQuestionRequestRef.current?.dialogToken);
     currentAskUserQuestionRequestRef.current = null;
@@ -596,8 +580,6 @@ export function useDialogManagement({ t, addToast }: UseDialogManagementOptions)
       approved: true,
       targetMode,
     });
-    if (window.__ccguiPageState) return submitDecision('plan_approval_response', requestId,
-      currentPlanApprovalRequestRef.current, payload, () => addToast?.(t('chat.bridgeUnavailable'), 'error'));
     if (sendBridgeEvent('plan_approval_response', payload) === false) return false;
     rememberClosedDialog(closedPlanApprovalTokensRef.current, currentPlanApprovalRequestRef.current?.dialogToken);
     currentPlanApprovalRequestRef.current = null;
@@ -613,8 +595,6 @@ export function useDialogManagement({ t, addToast }: UseDialogManagementOptions)
       targetMode: 'default',
       message: message?.trim() || undefined,
     });
-    if (window.__ccguiPageState) return submitDecision('plan_approval_response', requestId,
-      currentPlanApprovalRequestRef.current, payload, () => addToast?.(t('chat.bridgeUnavailable'), 'error'));
     if (sendBridgeEvent('plan_approval_response', payload) === false) return false;
     rememberClosedDialog(closedPlanApprovalTokensRef.current, currentPlanApprovalRequestRef.current?.dialogToken);
     currentPlanApprovalRequestRef.current = null;

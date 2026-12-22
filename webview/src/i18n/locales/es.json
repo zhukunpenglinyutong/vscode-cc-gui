@@ -361,8 +361,8 @@
       },
       "theme": {
         "label": "Tema de interfaz",
-        "system": "Seguir VS Code",
-        "systemDesc": "Seguir automáticamente el tema de VS Code",
+        "system": "Seguir IDE",
+        "systemDesc": "Seguir automáticamente el tema del IDE",
         "light": "Claro",
         "lightDesc": "Fresco y brillante, adecuado para uso diurno",
         "dark": "Oscuro",
@@ -370,7 +370,7 @@
       },
       "language": {
         "label": "Idioma de interfaz",
-        "followIde": "Seguir VS Code",
+        "followIde": "Seguir IDE",
         "simplifiedChinese": "简体中文",
         "traditionalChinese": "繁體中文",
         "english": "English",
@@ -515,21 +515,21 @@
         "label": "Sonido de alerta por pregunta",
         "enabled": "Activado",
         "disabled": "Desactivado",
-        "hint": "Reproducir un sonido cuando el asistente solicite una respuesta o aprobación."
+        "hint": "Cuando está activado, reproduce el sonido de alerta configurado cuando Claude te hace una pregunta. Usa la selección de sonido y las reglas de foco de abajo."
       },
       "systemNotificationOnlyWhenUnfocused": {
-        "label": "Mostrar notificaciones del sistema solo cuando VS Code no tenga el foco",
+        "label": "Mostrar notificaciones del sistema solo cuando el IDE no tenga el foco",
         "enabled": "Activado",
         "disabled": "Desactivado",
-        "hint": "Cuando está activado, las notificaciones del sistema por tarea completada y pregunta solo se muestran cuando VS Code no tiene el foco."
+        "hint": "Cuando está activado, las notificaciones del sistema por tarea completada y pregunta solo se muestran cuando el IDE no tiene el foco."
       },
       "soundNotification": {
         "label": "Sonido de alerta por tarea completada",
         "enabled": "Activado",
         "disabled": "Desactivado",
         "hint": "Cuando está activado, se reproduce un sonido de notificación cuando la IA completa una tarea, para que lo sepas aunque estés lejos de la pantalla.",
-        "onlyWhenUnfocused": "Reproducir sonidos de alerta solo cuando VS Code no tenga el foco",
-        "onlyWhenUnfocusedHint": "Cuando está activado, los sonidos de alerta por tarea completada y pregunta solo se reproducen cuando VS Code no tiene el foco.",
+        "onlyWhenUnfocused": "Reproducir sonidos de alerta solo cuando el IDE no tenga el foco",
+        "onlyWhenUnfocusedHint": "Cuando está activado, los sonidos de alerta por tarea completada y pregunta solo se reproducen cuando el IDE no tiene el foco.",
         "selectSound": "Sonido de notificación",
         "soundDefault": "Predeterminado",
         "soundChime": "Campanilla",
@@ -1236,7 +1236,7 @@
     },
     "permissionsPanel": {
       "codexSandboxTitle": "Codex Sandbox Mode",
-      "codexSandboxDesc": "Codex usa danger-full-access de forma predeterminada. Puede ejecutar comandos y leer o escribir archivos fuera del espacio de trabajo con los permisos de tu cuenta. Elige workspace-write o read-only para limitar la escritura.",
+      "codexSandboxDesc": "Control system access boundaries when Codex executes commands. Defaults to the safer workspace-write (read/write within the workspace only). Switch to danger-full-access for system-level commands such as adb or docker.",
       "workspaceWriteTitle": "workspace-write",
       "workspaceWriteDesc": "Read/write is limited to the workspace. System-level operations are restricted for safety.",
       "fullAccessTitle": "danger-full-access",
@@ -1707,6 +1707,7 @@
     "source": "Origen",
     "sources": "Orígenes",
     "tokens": "Tokens totales",
+    "switchTokenFormat": "Cambiar el formato del número de tokens",
     "estimate": "Coste estimado",
     "chats": "Chats",
     "chatCount": "{{n}} chats",
@@ -2198,6 +2199,7 @@
     "enableSuccess": "Skill habilitado con éxito: {{name}}",
     "disableSuccess": "Skill deshabilitado con éxito: {{name}}",
     "operationFailed": "Error en la operación: {{error}}",
+    "missingCatalog": "Codex no devolvió la lista de habilidades. Vuelve a intentarlo.",
     "operationError": "Error en la operación de Skill",
     "refreshed": "Lista de Skills actualizada",
     "help": {
@@ -2317,21 +2319,21 @@
         "label": "Sonnet 4.6",
         "description": "Sonnet 4.6 · Modelo recomendado por defecto"
       },
-      "sonnet5": {
-        "label": "Sonnet 5",
-        "description": "Sonnet 5 · Modelo recomendado por defecto"
-      },
       "sonnet55": {
         "label": "Sonnet 5.5",
-        "description": "Sonnet 5.5 · Última mejora de Sonnet"
+        "description": "Sonnet 5.5 · Modelo recomendado por defecto"
+      },
+      "sonnet56": {
+        "label": "Sonnet 5.6",
+        "description": "Sonnet 5.6 · Última mejora de Sonnet"
+      },
+      "opus56": {
+        "label": "Opus 5.6",
+        "description": "Opus 5.6 · Última mejora de Opus"
       },
       "opus55": {
         "label": "Opus 5.5",
-        "description": "Opus 5.5 · Última mejora de Opus"
-      },
-      "opus5": {
-        "label": "Opus 5",
-        "description": "Opus 5 · Generación anterior de Opus"
+        "description": "Opus 5.5 · Generación anterior de Opus"
       },
       "opus46_1m": {
         "label": "Opus 4.6",

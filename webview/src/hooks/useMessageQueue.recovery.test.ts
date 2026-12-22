@@ -1,5 +1,4 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
-import { useLayoutEffect } from 'react';
 import { useMessageQueue } from './useMessageQueue';
 import type { QueuedMessage } from './useMessageQueue';
 import { queueRecoveryRequest } from './queueRecoveryBridge';
@@ -352,33 +351,18 @@ it('does not let a stalled upload rewrite the queue after dispatch overtakes it'
   }
 });
 
-it.each([true, false])('resynchronizes after a lost restore reply without overwriting the host merge (immediate click: %s)', async immediate => {
+it('resynchronizes after a lost restore reply without overwriting the host merge', async () => {
   const original = request.getMockImplementation()!;
   request.mockImplementation(async value => {
     const reply = await original(value);
     if (value.action === 'restore') throw new Error('QUEUE_RESTORE_UNCONFIRMED');
     return reply;
   });
-  let clicked = false;
-  const { result } = renderHook(() => {
-    const queue = useMessageQueue({ isLoading: true, onExecute: () => 'started', recoveryScope: scope });
-    // Click after the candidates render but before passive effects run.
-    useLayoutEffect(() => {
-      if (immediate && !clicked && queue.recovery.candidates.length) {
-        clicked = true;
-        queue.recovery.restore();
-      }
-    }, [queue.recovery]);
-    return queue;
-  });
-  if (!immediate) {
-    await waitFor(() => expect(result.current.recovery.candidates).toHaveLength(1));
-    act(() => result.current.recovery.restore());
-  }
-  await waitFor(() => expect(stored).toHaveLength(2));
-  expect(request.mock.calls.map(([value]) => value.action)).toEqual(['bind', 'restore']);
+  const { result } = renderHook(() => useMessageQueue({ isLoading: true, onExecute: () => 'started', recoveryScope: scope }));
+  await waitFor(() => expect(result.current.recovery.candidates).toHaveLength(1));
+  act(() => result.current.recovery.restore());
   await waitFor(() => expect(result.current.recovery.status).toBe('error'));
-  expect(result.current.queue).toEqual([]);
+  expect(stored).toHaveLength(2);
   request.mockRejectedValueOnce(new Error('QUEUE_BACKUP_TIMEOUT'));
   await act(async () => result.current.recovery.retry());
   expect(result.current.recovery.unconfirmed).toBe(true);

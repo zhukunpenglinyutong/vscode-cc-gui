@@ -16,7 +16,7 @@ export type Row = [
   chats: number,
   reasoningKnown?: number,
 ];
-export type Progress = { total: number; done: number; failed: number; reason?: 'zstd' };
+export type Progress = { total: number; done: number; failed: number };
 export type Update = {
   phase: 'find' | 'read' | 'save' | 'batch' | 'cached' | 'error' | 'done' | 'failed' | 'busy' | 'paused';
   sources?: Partial<Record<Source, Progress>>;
@@ -71,8 +71,9 @@ function empty(label = '') {
   };
 }
 export type Totals = ReturnType<typeof empty>;
-export function usageSummary(title: string, entry: Totals, chatCount?: string) {
-  const summary = amount(entry.n) + ' Token · ' + money(entry);
+export type TokenFormatter = typeof amount;
+export function usageSummary(title: string, entry: Totals, format: TokenFormatter, chatCount?: string) {
+  const summary = format(entry.n) + ' Token · ' + money(entry);
   return title + '\n' + summary + (chatCount ? ' · ' + chatCount : '');
 }
 function add(a: Totals, b: Totals) {

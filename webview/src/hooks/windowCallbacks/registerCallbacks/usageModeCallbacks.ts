@@ -10,17 +10,13 @@
 import type { UseWindowCallbacksOptions } from '../../useWindowCallbacks';
 import type { CodexFastMode, PermissionMode, ReasoningEffort } from '../../../components/ChatInputBox/types';
 import {
-  CODEX_MODELS,
   has1MContextSuffix,
   isValidPermissionMode,
-  normalizeClaudeModelId,
-  strip1MContextSuffix,
 } from '../../../components/ChatInputBox/types';
 import { drainPendingSettings, startInitialSettingsRequest } from '../settingsBootstrap';
 import { clampPermissionDialogTimeoutSeconds } from '../../../utils/permissionDialogTimeout';
-import { readCustomClaudeModelIds } from '../../../utils/customClaudeModels';
-import { normalizeCliPermissionMode } from '../../providers/cliProviders';
-import { DEFAULT_CODEX_EFFORT } from '../../providers/useCodexProvider';
+import { normalizeSessionClaudeModelId } from '../../../utils/customClaudeModels';
+import { isCliOnlyProvider, normalizeCliPermissionMode } from '../../providers/cliProviders';
 
 export function registerUsageModeCallbacks(options: UseWindowCallbacksOptions): void {
   const {
@@ -35,6 +31,7 @@ export function registerUsageModeCallbacks(options: UseWindowCallbacksOptions): 
     setSelectedCodexModel,
     setSelectedGeminiModel,
     setGeminiPermissionMode,
+    cliStateSetters,
     setLongContextEnabled,
     setReasoningEffort,
     setClaudeUltracode,
@@ -108,17 +105,24 @@ export function registerUsageModeCallbacks(options: UseWindowCallbacksOptions): 
         setGeminiPermissionMode?.((prev) => (prev === nextMode ? prev : nextMode));
       } else if (activeProvider === 'claude') {
         setClaudePermissionMode((prev) => (prev === nextMode ? prev : nextMode));
+      } else if (isCliOnlyProvider(activeProvider)) {
+        cliStateSetters?.[activeProvider]?.setPermissionMode(nextMode);
       }
     }
   };
 
   window.onModeChanged = (mode) => updateMode(mode as PermissionMode);
-  window.onModeReceived = (mode) => updateMode(mode as PermissionMode);
+  window.onModeReceived = (mode, provider) => {
+    if (provider && provider !== currentProviderRef.current) return;
+    // A recovery reload reuses the original HTML until Java identifies the current provider.
+    if (window.__CCGUI_RECOVERY_RELOAD__ && !window.__CCGUI_RECOVERY_STATE_APPLIED__) return;
+    updateMode(mode as PermissionMode);
+  };
 
   window.onModelChanged = (modelId) => {
     const provider = currentProviderRef.current;
     if (provider === 'claude') {
-      setSelectedClaudeModel(normalizeClaudeModelId(modelId, readCustomClaudeModelIds()));
+      setSelectedClaudeModel(normalizeSessionClaudeModelId(modelId));
     } else if (provider === 'codex') {
       setSelectedCodexModel(modelId);
     }
@@ -126,7 +130,7 @@ export function registerUsageModeCallbacks(options: UseWindowCallbacksOptions): 
 
   window.onModelConfirmed = (modelId, provider) => {
     if (provider === 'claude') {
-      setSelectedClaudeModel(normalizeClaudeModelId(modelId, readCustomClaudeModelIds()));
+      setSelectedClaudeModel(normalizeSessionClaudeModelId(modelId));
     } else if (provider === 'codex') {
       setSelectedCodexModel(modelId);
     } else if (provider === 'gemini') {
@@ -142,17 +146,7 @@ export function registerUsageModeCallbacks(options: UseWindowCallbacksOptions): 
     try {
       const state = JSON.parse(json) as Record<string, unknown>;
       const provider = state.provider;
-      if (window.__ccguiPageState && provider !== 'claude' && provider !== 'codex') {
-        if (typeof provider !== 'string' || !Object.hasOwn(window.__ccguiCliModes ?? {}, provider)) return;
-        currentProviderRef.current = provider;
-        setCurrentProvider(provider);
-        if (provider === 'gemini') setGeminiSandbox?.(state.geminiSandbox === true);
-        updateMode(typeof state.permissionMode === 'string' ? state.permissionMode : 'default', provider);
-        window.dispatchEvent(new CustomEvent('ccgui-cli-state', { detail: state }));
-        window.__CCGUI_RECOVERY_STATE_APPLIED__ = true;
-        return;
-      }
-      if (provider !== 'claude' && provider !== 'codex' && provider !== 'gemini') {
+      if (typeof provider !== 'string' || (provider !== 'claude' && provider !== 'codex' && !isCliOnlyProvider(provider))) {
         throw new Error('invalid provider');
       }
 
@@ -171,47 +165,50 @@ export function registerUsageModeCallbacks(options: UseWindowCallbacksOptions): 
       currentProviderRef.current = provider;
       setCurrentProvider(provider);
 
-      const codexWorkspace = provider === 'codex' && window.__ccguiPageState;
-      if (codexWorkspace && state.model === '') {
-        setSelectedCodexModel(CODEX_MODELS[0].id);
-      } else if (typeof state.model === 'string' && state.model.length > 0) {
+      if (typeof state.model === 'string' && state.model.length > 0) {
         if (provider === 'claude') {
-          setSelectedClaudeModel(normalizeClaudeModelId(strip1MContextSuffix(state.model), readCustomClaudeModelIds()));
+          setSelectedClaudeModel(normalizeSessionClaudeModelId(state.model));
           setLongContextEnabled(has1MContextSuffix(state.model));
         } else if (provider === 'codex') {
           setSelectedCodexModel(state.model);
-        } else {
+        } else if (provider === 'gemini') {
           setSelectedGeminiModel?.(state.model);
+        } else {
+          cliStateSetters?.[provider]?.setSelectedModel(state.model);
         }
       }
 
-      updateMode(state.permissionMode as PermissionMode | undefined, provider);
-      if (provider === 'gemini') {
-        // Gemini's snapshot only owns its provider, model, mode, and sandbox.
-        window.__CCGUI_RECOVERY_STATE_APPLIED__ = true;
-        return;
+      // A missing or malformed mode must not leave a cached Full Auto value in place.
+      const mode = typeof state.permissionMode === 'string' ? state.permissionMode : undefined;
+      updateMode(mode === 'autoEdit' || isValidPermissionMode(mode) ? mode : 'default', provider);
+      if (provider === 'codex') {
+        options.setCodexCollaborationMode?.(mode === 'plan' ? 'plan' : 'default');
       }
-
-      const reasoningValues: ReasoningEffort[] = ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'];
-      const effort = reasoningValues.find(value => value === state.reasoningEffort);
-      if (effort) setReasoningEffort(effort);
-      else if (codexWorkspace && state.reasoningEffort === '') setReasoningEffort(DEFAULT_CODEX_EFFORT);
-      if (typeof state.claudeUltracode === 'boolean') {
-        setClaudeUltracode?.(state.claudeUltracode);
+      // CLI snapshots do not own Claude or Codex settings.
+      if (provider === 'claude' || provider === 'codex') {
+        const reasoningValues: ReasoningEffort[] = ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'];
+        if (reasoningValues.includes(state.reasoningEffort as ReasoningEffort)) {
+          setReasoningEffort(state.reasoningEffort as ReasoningEffort);
+        }
+        if (typeof state.claudeUltracode === 'boolean') {
+          setClaudeUltracode?.(state.claudeUltracode);
+        }
+        if (state.codexFastMode === 'normal' || state.codexFastMode === 'fast') {
+          setCodexFastMode(state.codexFastMode as CodexFastMode);
+        }
       }
-      if (state.codexFastMode === 'normal' || state.codexFastMode === 'fast') {
-        setCodexFastMode(state.codexFastMode as CodexFastMode);
-      }
-      window.__CCGUI_RECOVERY_STATE_APPLIED__ = true;
+      // React publishes the window marker only when the recovered state has committed.
+      if (options.setTabRecoveryApplied) options.setTabRecoveryApplied(true);
+      else window.__CCGUI_RECOVERY_STATE_APPLIED__ = true;
     } catch (error) {
       console.error('[Frontend] Failed to apply backend tab state:', error);
     }
   };
 
-  if (typeof window.__pendingBackendTabState === 'string') {
-    const pending = window.__pendingBackendTabState;
+  const pendingTabState = window.__pendingBackendTabState;
+  if (typeof pendingTabState === 'string') {
     delete window.__pendingBackendTabState;
-    window.applyBackendTabState(pending);
+    window.applyBackendTabState(pendingTabState);
   }
 
   const providerEventDispatcher = window.updateActiveProvider;
@@ -295,8 +292,12 @@ export function registerUsageModeCallbacks(options: UseWindowCallbacksOptions): 
     }
   };
 
-  // Drain any pending settings that arrived before callback registration
-  drainPendingSettings();
+  drainPendingSettings(mode => {
+    // Recovery supplies the mode and provider together. A buffered mode has no provider of its own.
+    if (pendingTabState !== undefined || window.__CCGUI_RECOVERY_RELOAD__) return;
+    const provider = window.__INITIAL_TAB_PROVIDER__?.trim();
+    if (provider) updateMode(mode as PermissionMode, provider);
+  });
   // Kick off initial settings requests
   startInitialSettingsRequest();
 }

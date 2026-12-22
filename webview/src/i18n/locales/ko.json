@@ -359,8 +359,8 @@
       },
       "theme": {
         "label": "테마",
-        "system": "VS Code 따라가기",
-        "systemDesc": "VS Code 테마를 자동으로 따라갑니다",
+        "system": "IDE 따라가기",
+        "systemDesc": "IDE 테마를 자동으로 따라갑니다",
         "light": "라이트",
         "lightDesc": "밝고 깔끔하며 낮에 사용하기 적합합니다",
         "dark": "다크",
@@ -368,7 +368,7 @@
       },
       "language": {
         "label": "언어",
-        "followIde": "VS Code 따르기",
+        "followIde": "IDE 따르기",
         "simplifiedChinese": "简体中文",
         "traditionalChinese": "繁體中文",
         "english": "English",
@@ -513,13 +513,13 @@
         "label": "질문 알림음",
         "enabled": "활성화",
         "disabled": "비활성화",
-        "hint": "어시스턴트가 답변이나 승인을 요청할 때 알림음을 재생합니다."
+        "hint": "활성화하면 Claude가 질문할 때 설정된 알림음을 재생합니다. 아래의 사운드 선택과 포커스 규칙을 사용합니다."
       },
       "systemNotificationOnlyWhenUnfocused": {
-        "label": "VS Code가 포커스되지 않았을 때만 시스템 알림 표시",
+        "label": "IDE가 포커스되지 않았을 때만 시스템 알림 표시",
         "enabled": "활성화",
         "disabled": "비활성화",
-        "hint": "활성화하면 VS Code가 포커스되지 않았을 때만 작업 완료 및 질문 시스템 알림이 표시됩니다."
+        "hint": "활성화하면 IDE가 포커스되지 않았을 때만 작업 완료 및 질문 시스템 알림이 표시됩니다."
       },
       "sendShortcut": {
         "label": "전송 단축키",
@@ -556,8 +556,8 @@
         "enabled": "활성화",
         "disabled": "비활성화",
         "hint": "활성화하면 AI가 작업을 완료했을 때 알림음이 재생되어, 화면에서 떨어져 있을 때에도 알 수 있습니다.",
-        "onlyWhenUnfocused": "VS Code가 포커스되지 않았을 때만 알림음 재생",
-        "onlyWhenUnfocusedHint": "활성화하면 VS Code가 포커스되지 않았을 때만 작업 완료 및 질문 알림음이 재생됩니다.",
+        "onlyWhenUnfocused": "IDE가 포커스되지 않았을 때만 알림음 재생",
+        "onlyWhenUnfocusedHint": "활성화하면 IDE가 포커스되지 않았을 때만 작업 완료 및 질문 알림음이 재생됩니다.",
         "selectSound": "알림음",
         "soundDefault": "기본",
         "soundChime": "Chime",
@@ -673,7 +673,7 @@
     },
     "permissionsPanel": {
       "codexSandboxTitle": "Codex 샌드박스 모드",
-      "codexSandboxDesc": "Codex의 기본 설정은 danger-full-access입니다. 현재 사용자 권한으로 명령을 실행하고 작업 영역 외부의 파일도 읽고 쓸 수 있습니다. 쓰기를 제한하려면 workspace-write 또는 읽기 전용을 선택하세요.",
+      "codexSandboxDesc": "Codex가 명령을 실행할 때의 시스템 접근 범위를 제어합니다. 기본값은 더 안전한 workspace-write(작업 영역 내 읽기/쓰기만 허용)입니다. adb, docker 등 시스템 수준 명령이 필요하면 danger-full-access로 전환하세요.",
       "workspaceWriteTitle": "workspace-write",
       "workspaceWriteDesc": "읽기/쓰기가 워크스페이스로 제한됩니다. 안전을 위해 시스템 수준 작업이 제한됩니다.",
       "fullAccessTitle": "danger-full-access",
@@ -1790,6 +1790,7 @@
     "source": "소스",
     "sources": "사용 소스",
     "tokens": "총 토큰",
+    "switchTokenFormat": "토큰 수 표시 형식 변경",
     "estimate": "예상 비용",
     "chats": "대화",
     "chatCount": "대화 {{n}}회",
@@ -2277,6 +2278,7 @@
     "enableSuccess": "스킬 활성화됨: {{name}}",
     "disableSuccess": "스킬 비활성화됨: {{name}}",
     "operationFailed": "작업 실패: {{error}}",
+    "missingCatalog": "Codex가 스킬 목록을 반환하지 않았습니다. 다시 시도하세요.",
     "operationError": "스킬 작업 실패",
     "refreshed": "스킬 목록 새로고침됨",
     "help": {
@@ -2396,21 +2398,21 @@
         "label": "Sonnet 4.6",
         "description": "Sonnet 4.6 · 기본 모델 사용"
       },
-      "sonnet5": {
-        "label": "Sonnet 5",
-        "description": "Sonnet 5 · 기본 모델 사용"
-      },
       "sonnet55": {
         "label": "Sonnet 5.5",
-        "description": "Sonnet 5.5 · 최신 Sonnet 업그레이드"
+        "description": "Sonnet 5.5 · 기본 모델 사용"
+      },
+      "sonnet56": {
+        "label": "Sonnet 5.6",
+        "description": "Sonnet 5.6 · 최신 Sonnet 업그레이드"
+      },
+      "opus56": {
+        "label": "Opus 5.6",
+        "description": "Opus 5.6 · 최신 Opus 업그레이드"
       },
       "opus55": {
         "label": "Opus 5.5",
-        "description": "Opus 5.5 · 최신 Opus 업그레이드"
-      },
-      "opus5": {
-        "label": "Opus 5",
-        "description": "Opus 5 · 이전 세대 Opus 모델"
+        "description": "Opus 5.5 · 이전 세대 Opus 모델"
       },
       "opus46_1m": {
         "label": "Opus 4.6",

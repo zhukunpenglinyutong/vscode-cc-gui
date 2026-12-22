@@ -1,5 +1,3 @@
-import { isHumanUserMessage } from '../../../src/bridge/services/historyPrompt';
-import { cachedHistory, commitHistoryPage, requestEarlier } from '../../../vscode-webview/historyPages';
 import { useRequestRecords, RequestRecords } from './RequestJournal';
 import { Fragment, memo, useState, useEffect, useLayoutEffect, useRef, useMemo, useCallback, forwardRef, useImperativeHandle } from 'react';
 import type { TFunction } from 'i18next';
@@ -24,6 +22,25 @@ import {
 const INITIAL_VISIBLE_TURNS = 5;
 const REVEAL_TURN_PAGE_SIZE = 5;
 const HISTORY_DISK_PAGE_SIZE = 30;
+
+function isHumanUserMessage(message: ClaudeMessage): boolean {
+  if (message.type !== 'user') return false;
+
+  const raw = typeof message.raw === 'object' && message.raw !== null ? message.raw : null;
+  const nestedMessage = raw?.message;
+  const rawContent = raw?.content ?? (
+    typeof nestedMessage === 'object' && nestedMessage !== null ? nestedMessage.content : undefined
+  );
+
+  if (message.steered || raw?.steered === true || raw?.isCompactSummary || raw?.isMeta || raw?.toolUseResult) return false;
+  if (Array.isArray(rawContent)) {
+    return rawContent.some((block) => block
+      && typeof block === 'object'
+      && (block.type === 'text' || block.type === 'image'));
+  }
+
+  return message.content !== '[tool_result]';
+}
 
 function getFirstMessageBoundaryKey(message: ClaudeMessage | undefined): string | undefined {
   if (!message) return undefined;
@@ -173,15 +190,14 @@ export const MessageList = memo(forwardRef<MessageListRevealHandle, MessageListP
     setHistoryPageInfo(null);
   }
 
-  const historyProvider = currentProvider === 'codex' || currentProvider === 'claude'
-    || (currentProvider && window.__ccguiCliModes?.[currentProvider]) ? currentProvider : null;
+  const historyProvider = currentProvider === 'codex' || currentProvider === 'claude' ? currentProvider : null;
   useLayoutEffect(() => {
     loadingEarlierHistoryRef.current = false;
     if (!historyProvider || !currentSessionId) return;
 
     // Page info can arrive before the list mounts. Read only the active
     // provider's cache and subscribe to its events before the first paint.
-    const cached = cachedHistory(historyProvider);
+    const cached = historyProvider === 'codex' ? window.__codexHistoryPageInfo : window.__claudeHistoryPageInfo;
     if (cached?.sessionId === currentSessionId) setHistoryPageInfo(cached);
 
     const finishPage = () => {
@@ -202,9 +218,6 @@ export const MessageList = memo(forwardRef<MessageListRevealHandle, MessageListP
       if (info.cursorReset || info.mode === 'replace' || (previous && info.fromTurn > previous.fromTurn)) {
         setDirectoryRevision(value => value + 1);
       }
-      if (window.__ccguiPageState && info.mode === 'prepend') {
-        setRevealedTurnCount(n => n + info.toTurn - info.fromTurn);
-      }
       previous = info;
       setHistoryPageInfo(info);
       finishPage();
@@ -224,8 +237,6 @@ export const MessageList = memo(forwardRef<MessageListRevealHandle, MessageListP
       window.removeEventListener(errorEvent, handlePageError);
     };
   }, [historyProvider, currentSessionId]);
-
-  useLayoutEffect(() => commitHistoryPage(historyPageInfo), [historyPageInfo]);
 
   const committedTurns = useRef<{ sessionIdentity: string; messages: ClaudeMessage[]; indexes: number[] } | null>(null);
   const userTurnStartIndexes = useMemo(() => {
@@ -267,11 +278,15 @@ export const MessageList = memo(forwardRef<MessageListRevealHandle, MessageListP
     loadingEarlierHistoryRef.current = true;
     setLoadingEarlierHistory(true);
     const eventName = `load_${historyProvider}_history_page`;
-    const sent = window.__ccguiPageState ? requestEarlier(historyPageInfo) : sendBridgeEvent(eventName, JSON.stringify({
+    const sent = sendBridgeEvent(eventName, JSON.stringify({
       sessionId: currentSessionId,
       ...(historyProvider === 'codex' && historyPageInfo.source === 'native'
         ? { cursor: historyPageInfo.cursor }
         : { beforeTurn: historyPageInfo.fromTurn }),
+      // File-backed Codex pagination can reset the cursor and replace the whole transcript.
+      ...(historyProvider === 'codex' && historyPageInfo.source !== 'native'
+        ? { sequenceAtRequest: window.__minAcceptedUpdateSequence ?? 0 }
+        : {}),
     }));
     if (!sent) {
       loadingEarlierHistoryRef.current = false;

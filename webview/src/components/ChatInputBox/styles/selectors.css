@@ -483,38 +483,6 @@
   margin-top: 2px;
 }
 
-.codex-approval-options {
-  display: grid;
-  gap: 8px;
-  padding: 8px 12px;
-  font-size: 12px;
-  color: var(--text-primary);
-  white-space: normal;
-}
-
-.codex-approval-options label {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.codex-approval-options select {
-  min-width: 0;
-  padding: 3px 6px;
-  border: 1px solid var(--dropdown-border);
-  border-radius: 4px;
-  background: var(--bg-secondary);
-  color: inherit;
-  font: inherit;
-}
-
-.codex-approval-options [role="status"] {
-  font-size: 11px;
-  color: var(--text-secondary);
-  overflow-wrap: anywhere;
-}
-
 .selector-option.disabled {
   opacity: 0.5;
   cursor: not-allowed !important;
