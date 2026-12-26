@@ -1,0 +1,91 @@
+.ccgui-sdk {
+  max-width: 800px;
+  color: var(--sp-body);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.ccgui-sdk-tool {
+  --logo: 22px;
+  --gap: 6px;
+  padding: 14px 0;
+  border-top: 1px solid var(--sp-line);
+  container: cli / inline-size;
+}
+.ccgui-sdk-tool header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 10px;
+}
+.ccgui-sdk-tool h3 {
+  display: flex;
+  align-items: center;
+  gap: var(--gap);
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 22px;
+  color: var(--sp-text);
+}
+.ccgui-sdk-tool h3 img, .ccgui-sdk-tool h3 svg {
+  display: block;
+  width: var(--logo);
+  height: var(--logo);
+  flex: none;
+}
+/* Place the check button beside the name and give the result its own line. */
+.ccgui-sdk-tool header > div, .ccgui-sdk-tool header > div > div {
+  display: contents;
+}
+.ccgui-sdk-tool [role=status] {
+  flex-basis: 100%;
+  padding-inline-start: calc(var(--logo) + var(--gap));
+  color: var(--sp-sub);
+}
+.ccgui-sdk-manage {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--sp-blue);
+  background: none;
+  border: 0;
+  padding: 4px 0 0 calc(var(--logo) + var(--gap));
+  text-align: start;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.ccgui-sdk-manage:hover { text-decoration: underline; }
+.ccgui-sdk-tool + [data-setting=updates] {
+  border-top: 1px solid var(--sp-line);
+  padding-block: 4px;
+}
+.ccgui-sdk-help {
+  border-top: 1px solid var(--sp-line);
+  font-size: 12px;
+  color: var(--sp-sub);
+}
+.ccgui-sdk-help summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-block: 12px;
+  cursor: pointer;
+  font-size: 13px;
+}
+.ccgui-sdk-help summary:hover { color: var(--sp-text); }
+.ccgui-sdk-help .codicon-chevron-down { margin-inline-start: auto; }
+.ccgui-sdk-help[open] .codicon-chevron-down { transform: rotate(180deg); }
+.ccgui-sdk-help p { margin: 0 0 10px; }
+.ccgui-sdk-help summary:focus-visible, .ccgui-sdk-manage:focus-visible {
+  outline: 2px solid var(--accent-secondary);
+  outline-offset: -2px;
+}
+@container cli (min-width: 336px) {
+  .ccgui-sdk-tool header, .ccgui-sdk-manage { --logo: 26px; --gap: 9px; }
+}
+@container cli (max-width: 230px) {
+  .ccgui-sdk-tool [role=status], .ccgui-sdk-manage { padding-inline-start: 0; }
+}

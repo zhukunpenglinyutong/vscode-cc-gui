@@ -29,6 +29,7 @@ const required = [
   'ai-bridge/services/codex/codex-cli-version.js',
   'ai-bridge/services/codex/codex-appserver-service.js', 'ai-bridge/services/codex/persistent-codex-service.js',
   'runtime/cli-probe.mjs', 'ai-bridge/services/gemini/agy-binary-verifier.js',
+  'ai-bridge/services/codex/codex-steer-ledger.js', 'LICENSE-kubai-icons.txt',
   'LICENSE-jetbrains.txt', 'ai-bridge/config/supplier-revision.js',
   'runtime/usage/job.mjs', 'runtime/usage/scan.mjs', 'runtime/usage/files.mjs',
   'runtime/usage/database.mjs', 'runtime/usage/cache.mjs', 'runtime/usage/native.mjs',

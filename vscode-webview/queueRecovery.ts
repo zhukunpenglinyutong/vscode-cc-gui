@@ -35,9 +35,15 @@ export function isQueueRow(item: unknown): item is QueuedMessage {
   if (item.error !== undefined && typeof item.error !== 'string') return false;
   if (item.fileTags !== undefined && (!Array.isArray(item.fileTags) || !item.fileTags.every((tag: unknown) =>
     isRecord(tag) && typeof tag.displayPath === 'string' && typeof tag.absolutePath === 'string'))) return false;
+  if (item.skills !== undefined && (!Array.isArray(item.skills) || !item.skills.every((skill: unknown) =>
+    isRecord(skill) && isClientId(skill.name) && typeof skill.path === 'string' && !!skill.path))) return false;
+  if (item.steerTarget !== undefined && (!isRecord(item.steerTarget) || !isClientId(item.steerTarget.turnId)
+    || !isClientId(item.steerTarget.runtimeSessionEpoch))) return false;
+  if (item.steerAttemptId !== undefined && item.steerAttemptId !== item.steerId) return false;
+  if (item.steerReason !== undefined && typeof item.steerReason !== 'string') return false;
   if (item.steerId !== undefined && (typeof item.steerId !== 'string' || !item.steerId
     || typeof item.steerSession !== 'string')) return false;
-  return item.status === undefined || item.status === 'queued' || item.status === 'sending' || item.status === 'steered-failed'
+  return item.status === undefined || item.status === 'queued' || item.status === 'sending' || item.status === 'steered-failed' || item.status === 'steered-unconfirmed'
     || (item.status === 'steering' && !!item.steerId);
 }
 
@@ -51,7 +57,7 @@ export function recoverQueue(): QueuedMessage[] {
   if (isQueueRow(handoff)) items.unshift(handoff);
   const seen = new Set<string>();
   return items.filter(item => !seen.has(item.id) && seen.add(item.id))
-    .map(item => ({ ...item, status: item.status === 'sending' ? undefined : item.status, manual: true }));
+    .map(item => ({ ...item, ...(item.steerId && { steerAttemptId: item.steerId }), status: item.status === 'sending' ? undefined : item.status, manual: true }));
 }
 
 // This identity belongs to the edited draft only. A background response

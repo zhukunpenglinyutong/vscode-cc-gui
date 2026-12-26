@@ -1,5 +1,6 @@
 import type { ToastMessage } from '../Toast';
 import type { ProviderManageTab } from './ProviderTabSection';
+import PetSettingsSection from './PetSettingsSection';
 import BasicTab from './BasicTab';
 import ProviderTabSection from './ProviderTabSection';
 import DependencySection from './DependencySection';
@@ -149,11 +150,15 @@ export const OtherPanel = ({ basicActions }: SettingsTabPanelProps) => (
   <OtherSettingsSection
     historyCompletionEnabled={basicActions.historyCompletionEnabled}
     onHistoryCompletionEnabledChange={(enabled) => {
-      localStorage.setItem('historyCompletionEnabled', enabled.toString());
       basicActions.setHistoryCompletionEnabled(enabled);
+      localStorage.setItem('historyCompletionEnabled', enabled.toString());
       window.dispatchEvent(new CustomEvent('historyCompletionChanged', { detail: { enabled } }));
     }}
   />
+);
+
+export const PetsPanel = ({ addToast }: SettingsTabPanelProps) => (
+  <PetSettingsSection addToast={addToast} />
 );
 
 export const CommunityPanel = ({ addToast }: SettingsTabPanelProps) => (

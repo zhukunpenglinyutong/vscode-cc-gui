@@ -12,6 +12,7 @@
   "ccGui.command.hidePanel.title": "Hide CC GUI Panel",
   "ccGui.command.reviewMarkdownSelection.title": "Comment on Markdown Selection…",
   "ccGui.command.exportMarkdownReview.title": "Export Markdown Review Draft…",
+  "ccGui.configuration.selectionActions.enabled.description": "Show CodeLens actions above selected code to add a reference or question to a CC GUI draft.",
   "ccGui.configuration.markdownReview.enabled.description": "Show the Markdown selection command to add a comment to a chosen chat draft. Comments are never sent automatically.",
   "ccGui.command.sendSelection.title": "Send Selection Reference to CC GUI",
   "ccGui.command.copySelectionReference.title": "Copy AI Reference",

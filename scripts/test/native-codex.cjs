@@ -19,8 +19,8 @@ const history = require('./native-history.cjs')(home, cwd);
 const send = value => console.log(JSON.stringify(value));
 let threadId, turnId;
 const notify = (method, params) => send({ method, params: { threadId, turnId, ...params } });
-function complete(text, status = 'completed') {
-  history.complete(text, status);
+function complete(text, status = 'completed', inserted) {
+  history.complete(text, status, inserted);
   if (text) {
     const itemId = randomUUID();
     notify('item/agentMessage/delta', {itemId, delta:text});
@@ -54,6 +54,16 @@ createInterface({input:process.stdin}).on('line', line => {
   if (method === 'thread/settings/update') {
     result({});
     return notify('thread/settings/updated',{...params,settings:params.settings || params});
+  }
+  if (method === 'turn/steer') {
+    if (params.expectedTurnId !== turnId || params.threadId !== threadId) throw Error('wrong target');
+    const clientId = params.clientUserMessageId;
+    if (clientId === 'rpc-refused') return send({ id, error:{ code:-32602, message:'Turn no longer active' } });
+    if (clientId === 'uncertain') return result({ turnId: 'other-turn' });
+    result({ turnId });
+    const item = { id: randomUUID(), type: 'userMessage', clientId, content: params.input };
+    notify('item/completed', { item });
+    return complete('Inserted', 'completed', item);
   }
   if (method === 'turn/interrupt') {
     modes.cancel();

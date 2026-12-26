@@ -5,11 +5,10 @@ type Data = Record<string, unknown>;
 type Row = Data & { type: string; content: string; timestamp: string; raw: Data };
 type Kind = 'text' | 'thinking';
 
-export function userRow(params: Data): Row {
-  const content = typeof params.text === 'string' ? params.text : '';
+export function userContentBlocks(content: string, attachments: unknown): Data[] {
   const blocks: Data[] = [];
-  if (Array.isArray(params.attachments)) {
-    for (const item of params.attachments) {
+  if (Array.isArray(attachments)) {
+    for (const item of attachments) {
       if (!isRecord(item) || typeof item.mediaType !== 'string') continue;
       const { mediaType, fileName, data } = item;
       blocks.push(mediaType.startsWith('image/')
@@ -18,6 +17,12 @@ export function userRow(params: Data): Row {
     }
   }
   if (content) blocks.push({ type: 'text', text: content });
+  return blocks;
+}
+
+export function userRow(params: Data): Row {
+  const content = typeof params.text === 'string' ? params.text : '';
+  const blocks = userContentBlocks(content, params.attachments);
   return {
     type: 'user', content, timestamp: new Date().toISOString(),
     raw: { type: 'user', clientMessageId: params.clientMessageId, message: { content: blocks } },

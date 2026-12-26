@@ -3,6 +3,7 @@ import { isAbsolute } from 'path';
 import { isGuardianReviewThread } from '../../../ai-bridge/services/codex/codex-thread-visibility.js';
 import { inWorkspace } from './ClaudeRuntime';
 import { workspaceImageLoader } from './ClaudeHistoryImages';
+import { mediaTypeForImagePath } from './claudeImageRestore';
 import { normalizeCodexUserTextForHistory } from './codexHistoryUserText';
 import { isRecord } from './fileUndoPlan';
 import { isValidSessionId } from './historyEntrypoint';
@@ -47,11 +48,17 @@ function validTime(value: unknown) {
   if (Number.isFinite(time) && Math.abs(time) <= 8.64e15) return new Date(time).toISOString();
 }
 
-function image(block: Data, root?: string) {
+function image(block: Data, root: string | undefined, inserted: boolean) {
   // Text-only repository previews never read files in another checkout.
   if (!root) return;
   if (block.type === 'localImage' || block.type === 'local_image') {
     if (typeof block.path !== 'string') return;
+    // A steered upload's path belonged to a temporary directory that was
+    // removed at turn end. Never reopen it or expose that path on replay.
+    if (inserted) {
+      const mediaType = mediaTypeForImagePath(block.path);
+      return { type:'attachment', fileName:'image.' + mediaType.slice(6), mediaType };
+    }
     return workspaceImageLoader(root)(block.path) ?? { type: 'text', text: block.path };
   }
   if (block.type !== 'image' && block.type !== 'input_image') return;
@@ -70,7 +77,9 @@ function projectedRaw(raw: unknown, id: string) {
     .every(key => key == null || typeof key === 'string')) throw new Error('Invalid native item');
   const blocks = raw.message.content;
   if (blocks.some(block => typeof block.type !== 'string')) throw new Error('Unknown message block');
-  return { type, clientMessageId, codexItemId, codexThreadId, codexTurnId, uuid, codexItemType, codexPhase,
+  const steerId = type === 'user' && raw.steered === true && typeof raw.steerId === 'string'
+    && clientMessageId === raw.steerId && !blocks.some(block => block.type === 'tool_result') ? raw.steerId : undefined;
+  return { type, ...(steerId && { steered: true, steerId }), clientMessageId, codexItemId, codexThreadId, codexTurnId, uuid, codexItemType, codexPhase,
     codexAuthoritative, codexSnapshot, isCompactSummary, summarizeMetadata, historySource: 'native',
     message: { role: type, content: blocks } };
 }
@@ -101,12 +110,12 @@ export function codexHistoryRows(rows: unknown, id: string, root: string | undef
     const prompt = row.type === 'user' && !blocks.some(block => block.type === 'tool_result');
     const text = blocks.flatMap(block => typeof block.text === 'string' && ['text','input_text','output_text'].includes(String(block.type))
       ? [block.text] : []).join('\n');
-    const content = prompt ? normalizeCodexUserTextForHistory(text) : text;
-    const visible = prompt ? blocks.map(block => image(block, root)).filter(Boolean) : blocks;
+    const content = prompt ? normalizeCodexUserTextForHistory(text, projected.steerId) : text;
+    const visible = prompt ? blocks.map(block => image(block, root, projected.steered === true)).filter(Boolean) : blocks;
     if (prompt && content) visible.push({ type: 'text', text: content });
     if (!visible.length && prompt) continue;
     const raw = { ...projected, message: { role: row.type, content: visible } };
-    result.push({ type: row.type, content, raw, timestamp: validTime(row.timestamp) });
+    result.push({ type: row.type, content, raw, ...(raw.steered && { steered: true, steerId: raw.steerId }), timestamp: validTime(row.timestamp) });
   }
   return result;
 }

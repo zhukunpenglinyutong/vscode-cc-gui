@@ -137,8 +137,8 @@ export class BridgeServer {
   private get _codex() {
     return this._native ??= new CodexRuntime(this._sessions, this._daemons, this.context.extensionPath,
       () => NodeDetector.find(this.context), () => this._claudeStream.nextSequence(),
-      data => this._runtimeContext.enrichSendParams(data, {
-        includeEditorContext: this._settingsStore.getAutoOpenFileEnabled(),
+      (data, referencesOnly) => this._runtimeContext.enrichSendParams(data, {
+        includeEditorContext: !referencesOnly && this._settingsStore.getAutoOpenFileEnabled(),
       }), () => this._settingsStore.getPermissionDialogTimeoutSeconds() * 1000,
       this._fileUndo, this._diffService, () => this._providerStore.isCodexLocalConfigAuthorized(),
       new CodexPreferences(this.context.workspaceState, this._settingsStore));

@@ -7,8 +7,8 @@ const buckets = ['gemini-5h', 'gemini-weekly', 'gemini-argon-wtu-weekly', '3p-5h
 function agyQuota(data: Data, fetchedAt: number) {
   const unavailable = { status: 'unavailable', reasonCode: 'query_failed' };
   if (data.status === 'unavailable') {
-    if (data.reasonCode === 'cli_outdated') return { status: 'unavailable', reasonCode: 'cli_outdated', minimumVersion: '1.1.15' };
-    if (['cli_missing', 'timeout', 'no_quota'].some(code => code === data.reasonCode)) {
+    if (data.reasonCode === 'cli_outdated') return { status: 'unavailable', reasonCode: 'cli_outdated', minimumVersion: '1.5.22' };
+    if (['auth_required', 'cli_missing', 'timeout', 'no_quota'].some(code => code === data.reasonCode)) {
       return { status: 'unavailable', reasonCode: data.reasonCode };
     }
     return unavailable;

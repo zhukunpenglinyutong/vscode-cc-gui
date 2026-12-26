@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
 import manifest from '../package.json' with { type: 'json' };
@@ -434,3 +434,103 @@ for (const event of ['execute_codex_plan', 'codex_review', 'codex_compact']) {
     assert.ok(await other.send('interrupt_session'));
   });
 }
+
+async function steerTarget(p) {
+  assert.ok(await p.send('send_message', { text: 'hold' }));
+  await waitFor('native turn', () => p.events().some(event => event.kind === 'turnStarted'));
+  assert.equal(await p.send('steerCapabilitiesRequest', 'probe-1'), true);
+  const probe = p.events('onSteerCapabilities').at(-1);
+  assert.equal(probe.requestId, 'probe-1');
+  assert.equal(probe.steer, true);
+  const { sessionId, threadId, turnId, runtimeSessionEpoch } = probe;
+  return { provider:'codex', sessionId, threadId, turnId, runtimeSessionEpoch };
+}
+
+test('Codex steer binds the probe and native receipt to the running thread and turn', async t => {
+  const p = await nativePage(t);
+  const target = await steerTarget(p);
+  const { turnId, runtimeSessionEpoch } = target;
+  const input = { ...target, text: 'extra', steerId: 'live' };
+  assert.equal(await p.send('steer_message', { ...input, steerId: 'stale', turnId: 'wrong' }), false);
+  assert.equal(p.events('onSteerReceipt').at(-1).status, 'rejected');
+  assert.equal(p.active().length, 1);
+  assert.equal(await p.send('steer_message', input), true);
+  await p.done();
+  const folded = p.events('onSteerReceipt').filter(row => row.status === 'folded');
+  assert.deepEqual(folded.map(row => [row.steerId, row.turnId, row.runtimeSessionEpoch]), [['live', turnId, runtimeSessionEpoch]]);
+  const rows = p.events('updateMessages').at(-1);
+  assert.equal(rows.filter(row => row.raw?.steerId === 'live' && row.raw.steered).length, 1);
+  assert.equal(rows.some(row => row.raw?.steerId === 'stale'), false);
+  assert.equal(await p.send('steer_message', input), false);
+  assert.equal(p.active().length, 0);
+});
+
+test('Codex distinguishes a native RPC refusal from an ambiguous steer without ending the turn', async t => {
+  const p = await nativePage(t);
+  const target = await steerTarget(p);
+  for (const steerId of ['uncertain', 'rpc-refused']) {
+    assert.ok(await p.send('steer_message', { ...target, steerId, text:'extra' }));
+    await waitFor('steer receipt', () => p.events('onSteerReceipt').some(row => row.steerId === steerId));
+    assert.equal(p.active().length, 1);
+  }
+  await p.send('interrupt_session');
+  await p.done();
+  assert.deepEqual(p.events('onSteerReceipt').map(r => [r.steerId, r.status, r.reason]), [
+    ['uncertain', 'undelivered', 'delivery_unknown'], ['rpc-refused', 'rejected', 'no_active_turn'],
+  ]);
+  assert.ok(!p.events('updateMessages').at(-1).some(row => row.steerId));
+});
+
+async function insertAndRead(p, fields) {
+  const target = await steerTarget(p);
+  const steerId = 'inserted';
+  assert.ok(await p.send('steer_message', { ...target, steerId, ...fields }));
+  await p.done();
+  assert.equal(p.events('onSteerReceipt').at(-1).status, 'folded');
+  const live = p.events('updateMessages').at(-1).filter(row => row.steerId === steerId);
+  const dir = join(process.env.CODEX_HOME, 'demo-turns');
+  const saved = JSON.parse(readFileSync(join(dir, readdirSync(dir)[0]), 'utf8')).saved;
+  const input = saved.items.find(item => item.clientId === steerId).content;
+  const { threadId } = target;
+  assert.ok(await p.send('codex_release_thread', { threadId }));
+  assert.ok(await p.send('codex_native_read_thread', { requestId:'cold', threadId }));
+  const cold = p.events('onCodexNativeData').at(-1).rows.filter(row => row.steerId === steerId);
+  assert.equal(live.length, 1);
+  assert.equal(cold.length, 1);
+  return { live:live[0], cold:cold[0], input };
+}
+
+for (const selected of [false, true]) test('Codex separates referenced files from steer text, selected=' + selected, async t => {
+  const p = await nativePage(t);
+  const file = join(p.cwd, 'one.js');
+  writeFileSync(file, 'const sampleMarker = 1;\n// </ide-context> endMarker');
+  await p.bridge._settingsStore.setAutoOpenFileEnabled('true');
+  p.vscode.window.activeTextEditor = {
+    document: { uri:{scheme:'file', fsPath:selected ? file : join(p.cwd, 'two.js')},
+      getText: () => selected ? 'sampleMarker' : 'unrelatedSelection' },
+    selection: { isEmpty:false, start:{line:0}, end:{line:0} },
+  };
+  const text = 'inspect @one.js\n\nReferenced file: "typed by user"';
+  const { live, cold, input } = await insertAndRead(p, { text, fileTags:[{displayPath:'one.js', absolutePath:file}] });
+  assert.ok(input.some(block => block.text?.includes('sampleMarker')));
+  assert.ok(!input.some(block => block.text?.includes('unrelatedSelection')));
+  for (const row of [live, cold]) {
+    assert.equal(row.content, text);
+    assert.deepEqual(row.raw.message.content, [{type:'text', text}]);
+  }
+});
+
+test('Codex keeps an inserted image after cleanup and shows an attachment on cold read', async t => {
+  const p = await nativePage(t);
+  const data = readFileSync(new URL('../media/icon.png', import.meta.url), 'base64');
+  const { live, cold, input } = await insertAndRead(p, {
+    text:'', attachments:[{fileName:'fixture.png', mediaType:'image/png', data}],
+  });
+  assert.equal(input[0].type, 'localImage');
+  assert.equal(existsSync(input[0].path), false);
+  const [block] = live.raw.message.content;
+  assert.equal(block.type, 'image');
+  assert.equal(block.source.data === data, true);
+  assert.equal(cold.raw.message.content[0].type, 'attachment');
+  assert.ok(!JSON.stringify(cold).includes(input[0].path));
+});

@@ -1,10 +1,11 @@
 import { isHumanUserMessage } from '../../../src/bridge/services/historyPrompt';
 import { cachedHistory, commitHistoryPage, requestEarlier } from '../../../vscode-webview/historyPages';
-import { useRequestRecords, RequestRecords } from './RequestJournal';
+import { FALLBACK_SLOT, useRequestRecords, RequestRecords } from './RequestJournal';
 import { Fragment, memo, useState, useEffect, useLayoutEffect, useRef, useMemo, useCallback, forwardRef, useImperativeHandle } from 'react';
 import type { TFunction } from 'i18next';
 import type { ClaudeMessage, ClaudeContentBlock, CodexHistoryPageInfo, ToolResultBlock } from '../types';
 import { sendBridgeEvent } from '../utils/bridge';
+import { linkAddressForCopy } from '../utils/linkify';
 import { hasSameMessagePrefix } from '../utils/messageTail';
 import { MessageItem } from './MessageItem';
 import type { DirectoryPage } from '../hooks/useHistoryDirectory';
@@ -75,6 +76,7 @@ export interface TurnWindow {
 interface MessageListProps {
   messages: ClaudeMessage[];
   messageKeys: readonly string[];
+  messageScope?: string;
   streamingActive: boolean;
   isThinking: boolean;
   loading: boolean;
@@ -100,6 +102,7 @@ interface MessageListProps {
 export const MessageList = memo(forwardRef<MessageListRevealHandle, MessageListProps>(function MessageList({
   messages,
   messageKeys,
+  messageScope,
   streamingActive,
   isThinking,
   loading,
@@ -162,9 +165,9 @@ export const MessageList = memo(forwardRef<MessageListRevealHandle, MessageListP
 
   // A provider switch can reuse a session ID. Reset both the visible window
   // and the disk cursor before rendering a different conversation.
-  const sessionIdentity = currentSessionId != null
+  const sessionIdentity = messageScope ?? (currentSessionId != null
     ? `session:${currentProvider}:${currentSessionId}`
-    : `boundary:${currentProvider}:${getFirstMessageBoundaryKey(messages[0]) ?? ''}`;
+    : `boundary:${currentProvider}:${getFirstMessageBoundaryKey(messages[0]) ?? ''}`);
   const [prevSessionIdentity, setPrevSessionIdentity] = useState(sessionIdentity);
   if (prevSessionIdentity !== sessionIdentity) {
     setPrevSessionIdentity(sessionIdentity);
@@ -349,7 +352,9 @@ export const MessageList = memo(forwardRef<MessageListRevealHandle, MessageListP
     () => new WeakMap<ClaudeMessage, { messageIndex: number; signature: string }>(),
     [getContentBlocks, findToolResult, currentSessionId],
   );
-  const { records, pendingAt } = useRequestRecords(sessionIdentity, messageKeys.at(-1));
+  const requests = useRequestRecords(
+    sessionIdentity, messageKeys, userTurnStartIndexes, timeline.layouts,
+  );
   let turnAnchor = '';
   return (
     // The root carries the conversation zoom so Ctrl+wheel scales messages only, never the input area.
@@ -364,7 +369,7 @@ export const MessageList = memo(forwardRef<MessageListRevealHandle, MessageListP
             // text selection so right-clicking a link alone still offers it.
             ...(ctxMenu.linkHref ? [{
               label: t('contextMenu.copyLink', 'Copy Link Address'),
-              action: () => copySelection(null, ctxMenu.linkHref ?? ''),
+              action: () => copySelection(null, linkAddressForCopy(ctxMenu.linkHref ?? '')),
             }] : []),
             ...(ctxMenu.selectedText ? [
               { label: t('contextMenu.quote', 'Quote'), action: () => quoteToChatInput(ctxMenu.selectedText) },
@@ -407,6 +412,8 @@ export const MessageList = memo(forwardRef<MessageListRevealHandle, MessageListP
       {visibleMessages.map((message, visibleIndex) => {
         const messageIndex = shouldCollapse ? visibleIndex + collapsedCount : visibleIndex;
         const messageKey = messageKeys[messageIndex];
+        const rowRequests = requests.get(messageKey);
+        const fallback = rowRequests?.get(FALLBACK_SLOT);
         if (message.type === 'user') turnAnchor = messageKey;
         const layout = timeline.layouts.get(messageIndex);
         let cachedSignature = toolSignatureCache.get(message);
@@ -429,6 +436,7 @@ export const MessageList = memo(forwardRef<MessageListRevealHandle, MessageListP
             message={message}
             messageIndex={messageIndex}
             messageKey={messageKey}
+            requests={rowRequests}
             isLast={messageIndex === messages.length - 1}
             streamingActive={streamingActive}
             isThinking={isThinking}
@@ -444,9 +452,7 @@ export const MessageList = memo(forwardRef<MessageListRevealHandle, MessageListP
             currentProvider={currentProvider}
             detailedOutputEnabled={detailedOutputEnabled}
           />
-          {(records.has(messageKey) || pendingAt === messageKey) && (
-            <RequestRecords records={records.get(messageKey)} pending={pendingAt === messageKey} />
-          )}
+          {fallback && <RequestRecords {...fallback} />}
           </Fragment>
         );
       })}

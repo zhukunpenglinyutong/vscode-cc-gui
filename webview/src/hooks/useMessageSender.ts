@@ -1,8 +1,11 @@
+import { isQueueRow } from '../../../vscode-webview/queueRecovery';
 import { isRecord, savePageState } from '../../../vscode-webview/pageState';
 import { useCallback, useEffect, useRef, useMemo, useSyncExternalStore, type RefObject } from 'react';
+import type { QueueMessageMetadata } from '../components/ChatInputBox/types';
 import type { MessageDispatchResult, QueuedMessage } from './useMessageQueue';
 import { hasNativeSideQuestionCommand } from '../components/ChatInputBox/providers/slashCommandProvider';
 import { getSessionTransitionPending, isTabRecoveryPending } from '../utils/sessionTransitionState';
+import { unsupportedCodexAttachment } from '../components/ChatInputBox/utils/codexAttachments';
 import { selectedCodexSkillInputs } from '../components/ChatInputBox/providers/dollarCommandProvider';
 import type { TFunction } from 'i18next';
 import { sendBridgeEvent } from '../utils/bridge';
@@ -80,10 +83,16 @@ function sendFailure(t: TFunction, code?: string) {
  */
 export interface SteerMessageOptions {
   steerId: string;
-  /** Current session id; empty lets Java fill it from the bound session. */
+  /** Codex requires the session id supplied by the current capability reply. */
   sessionId?: string;
-  /** Epoch of the turn the steer targets; empty lets Java fill it in. */
+  /** Required for Codex and captured from the current turn's capability reply. */
   runtimeSessionEpoch?: string;
+  /**
+   * Native thread/turn captured from the capability probe at click time. A
+   * stale pair makes the daemon refuse instead of writing into a later turn.
+   */
+  threadId?: string;
+  turnId?: string;
 }
 
 export interface UseMessageSenderOptions {
@@ -476,7 +485,8 @@ export function useMessageSender({
     agentInfo: { id: string; name: string; prompt?: string } | null,
     fileTagsInfo: { displayPath: string; absolutePath: string }[] | null,
     requestedPermissionMode: PermissionMode,
-    clientMessageId: string
+    clientMessageId: string,
+    skills?: QueueMessageMetadata['skills'],
   ) => {
     const hasAttachments = Array.isArray(attachments) && attachments.length > 0;
     const effectivePermissionMode: PermissionMode = requestedPermissionMode;
@@ -527,7 +537,7 @@ export function useMessageSender({
             collaborationMode: effectivePermissionMode === 'plan' ? 'plan' : codexCollaborationMode,
             approvalPreset: effectivePermissionMode === 'auto' ? 'auto' : savedCodexPreset,
             sandboxSelection: codexSandboxSelection,
-            skills: selectedCodexSkillInputs(text),
+            skills: skills ?? selectedCodexSkillInputs(text),
           },
         } : {}),
       });
@@ -557,7 +567,7 @@ export function useMessageSender({
     attachments?: Attachment[],
     fileReferences?: Record<string, string>,
     permissionModeOverride?: PermissionMode,
-    queued?: QueuedMessage,
+    metadata?: QueueMessageMetadata,
   ): MessageDispatchResult => {
     if (isTabRecoveryPending(tabRecoveryApplied) || getSessionTransitionPending()) return 'blocked';
     // Expand inline quote chips (tokens) into their full Markdown blockquotes.
@@ -616,7 +626,14 @@ export function useMessageSender({
     }
 
     if (window.__ccguiPageState && pending.current) return 'refused';
+    const queued = metadata && 'id' in metadata && 'queuedAt' in metadata && isQueueRow(metadata) ? metadata : undefined;
     const clientMessageId = queued?.id ?? createContextUsageRequestId();
+    const unsupported = currentProvider === 'codex' && unsupportedCodexAttachment(attachments);
+    if (unsupported) {
+      addToast(t('chat.codexImageRequired', { file: unsupported.fileName }), 'warning');
+      return 'blocked';
+    }
+
     // Build user message content blocks
     const userContentBlocks = buildUserContentBlocks(text, attachments);
     if (userContentBlocks.length === 0) return 'handled';
@@ -638,8 +655,7 @@ export function useMessageSender({
     // Arm the pending-stream-start marker: until this turn's [STREAM_START]
     // (or an error snapshot) arrives, late backend cleanup echoes from a just
     // interrupted turn must not reset the loading state (see streamLifecycle.ts).
-    markPendingStreamStart(currentProvider === 'codex'
-      ? clientMessageId : undefined);
+    markPendingStreamStart(currentProvider === 'codex' || currentProvider === 'claude' ? clientMessageId : undefined);
 
     // Scroll to bottom
     userPausedRef.current = false;
@@ -660,9 +676,9 @@ export function useMessageSender({
       prompt: selectedAgent.prompt,
     } : null;
 
-    const fileTags = fileReferences === undefined
+    const fileTags = metadata?.fileTags ?? (fileReferences === undefined
       ? (chatInputRef.current?.getFileTags() ?? []).map(({ displayPath, absolutePath }) => ({ displayPath, absolutePath }))
-      : Object.entries(fileReferences).map(([displayPath, absolutePath]) => ({ displayPath, absolutePath }));
+      : Object.entries(fileReferences).map(([displayPath, absolutePath]) => ({ displayPath, absolutePath })));
 
     // Send message to backend
     const sent = providerSynced && sendMessageToBackend(
@@ -672,6 +688,7 @@ export function useMessageSender({
       fileTags.length ? fileTags : null,
       turnMode,
       clientMessageId,
+      metadata?.skills,
     );
     const refuse = (code?: string) => {
       clearPendingStreamStart();
@@ -750,7 +767,7 @@ export function useMessageSender({
     // tokens are expanded or the quote text becomes an empty string (R2-4).
     restoreQuotes(item.quotes);
     // Same text construction as executeMessage (see above).
-    const text = messageText(item.content, item.fileReferences);
+    const text = messageText(item.content, currentProvider === 'claude' ? item.fileReferences : undefined);
     if (text.length > MAX_STEER_TEXT_CHARS) {
       addToast(t('chat.steer.rejected.message_too_large'), 'warning');
       return 'blocked';
@@ -760,11 +777,24 @@ export function useMessageSender({
 
     if (!text && !hasAttachments) return 'handled';
 
-    // Contract 2.1: only these five fields travel on the bridge. Java fills a
-    // blank sessionId / runtimeSessionEpoch from the bound session, so an
-    // unknown value stays an empty string rather than a guessed one.
+    if (currentProvider === 'codex') {
+      const unsupported = unsupportedCodexAttachment(attachments);
+      if (unsupported) {
+        addToast(t('chat.codexImageRequired', { file: unsupported.fileName }), 'warning');
+        return 'blocked';
+      }
+      // turn/steer acknowledges skill identities without loading the instructions.
+      if (item.skills?.length) {
+        addToast(t('chat.steer.rejected.skill_requires_turn'), 'info');
+        return 'blocked';
+      }
+    }
+    const fileTags = item.fileTags ?? Object.entries(item.fileReferences ?? {})
+      .map(([displayPath, absolutePath]) => ({ displayPath, absolutePath }));
     const payload = JSON.stringify({
       steerId: opts.steerId,
+      ...(currentProvider === 'codex' ? { provider: currentProvider } : {}),
+      ...(currentProvider === 'codex' && fileTags.length ? { fileTags } : {}),
       text,
       ...(hasAttachments ? {
         attachments: attachments!.map(attachment => ({
@@ -775,6 +805,8 @@ export function useMessageSender({
       } : {}),
       sessionId: opts.sessionId ?? '',
       runtimeSessionEpoch: opts.runtimeSessionEpoch ?? '',
+      ...(opts.threadId ? { threadId: opts.threadId } : {}),
+      ...(opts.turnId ? { turnId: opts.turnId } : {}),
     });
     if (!sendBridgeEvent('steer_message', payload)) {
       // Without the bridge no receipt can ever arrive, so fail here instead of
@@ -783,12 +815,12 @@ export function useMessageSender({
       return 'blocked';
     }
     return 'started';
-  }, [addToast, t, tabRecoveryApplied]);
+  }, [addToast, t, currentProvider, tabRecoveryApplied]);
 
   /**
    * Handle message submission (from ChatInputBox)
    */
-  const handleSubmit = useCallback((content: string, attachments?: Attachment[], fileReferences?: Record<string, string>, queued?: QueuedMessage): MessageDispatchResult => {
+  const handleSubmit = useCallback((content: string, attachments?: Attachment[], fileReferences?: Record<string, string>, metadata?: QueueMessageMetadata): MessageDispatchResult => {
     // Native commands such as /review bypass executeMessage, so guard their
     // dispatch too while Java is deciding whether a session swap can commit.
     if (isTabRecoveryPending(tabRecoveryApplied) || getSessionTransitionPending()) return 'blocked';
@@ -809,7 +841,7 @@ export function useMessageSender({
       const body = parsedCommand.body;
       if (body && handleModeSelect) {
         handleModeSelect('plan');
-        return executeMessage(body, attachments, fileReferences, 'plan', queued);
+        return executeMessage(body, attachments, fileReferences, 'plan', metadata);
       }
       return 'blocked';
     }
@@ -817,7 +849,7 @@ export function useMessageSender({
     if (currentProvider === 'codex' && parsedCommand?.kind === 'init') {
       const initPrompt = 'Inspect this repository and create or update AGENTS.md with concise instructions for working in it.'
         + (parsedCommand.body ? `\n\nAdditional instructions: ${parsedCommand.body}` : '');
-      return executeMessage(initPrompt, attachments, fileReferences, undefined, queued);
+      return executeMessage(initPrompt, attachments, fileReferences, undefined, metadata);
     }
 
     const controlResult = checkCodexControlCommand(text);
@@ -833,7 +865,7 @@ export function useMessageSender({
     if (checkUnimplementedCommand(text)) return 'handled';
 
     // Execute message
-    return executeMessage(content, attachments, fileReferences, undefined, queued);
+    return executeMessage(content, attachments, fileReferences, undefined, metadata);
   }, [checkNewSessionCommand, checkLocalCommand, checkContextCommand, checkSideQuestionCommand, checkCodexControlCommand, checkUnimplementedCommand, executeMessage, currentProvider, handleModeSelect, tabRecoveryApplied]);
 
   /**

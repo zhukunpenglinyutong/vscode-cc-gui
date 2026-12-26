@@ -323,7 +323,7 @@ export const ConfigSelect = ({
 
           {/* Streaming Switch Item */}
           <Streaming
-            icon="codicon-sync"
+            preview="stream"
             label={t('settings.basic.streaming.label')}
             value={streamingEnabled}
             defaultChecked
@@ -336,7 +336,7 @@ export const ConfigSelect = ({
 
           {/* Thinking Switch Item */}
           <ConfigSwitchOption
-            icon="codicon-lightbulb"
+            preview="thinking"
             label={codexDisplay ? t('chatPreferences.showThinking', 'Show thinking') : t('common.thinking')}
             value={alwaysThinkingEnabled}
             defaultChecked={false}

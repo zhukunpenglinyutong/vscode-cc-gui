@@ -92,6 +92,9 @@
   }
 }
 @container provider-toolbar (max-width: 315px) {
+  .ccgui-provider-toolbar .ccgui-provider-actions {
+    gap: 4px;
+  }
   .ccgui-provider-actions button:not(.ccgui-import-options button) {
     padding-inline: 5px;
     gap: 3px;

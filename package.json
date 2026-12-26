@@ -2,7 +2,7 @@
   "name": "vscode-cc-gui",
   "displayName": "CCGUI / CC GUI（Claude Codex OpenCode Kimi）",
   "description": "CCGUI / CC GUI — independent open-source GUI for Claude Code, Codex, OpenCode, Kimi, Grok and more (unofficial)",
-  "version": "0.7.2",
+  "version": "0.7.3",
   "publisher": "MossX",
   "author": {
     "name": "MossX"
@@ -257,6 +257,12 @@
     "configuration": {
       "title": "%ccGui.configuration.title%",
       "properties": {
+        "ccGui.selectionActions.enabled": {
+          "type": "boolean",
+          "scope": "resource",
+          "default": true,
+          "description": "%ccGui.configuration.selectionActions.enabled.description%"
+        },
         "ccGui.markdownReview.enabled": {
           "type": "boolean",
           "scope": "window",

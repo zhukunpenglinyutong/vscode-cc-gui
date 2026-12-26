@@ -53,8 +53,34 @@ async function exercise(page) {
   const center = a.locator('.ccgui-center');
   await center.locator('nav [aria-current="page"]').waitFor();
   assert.equal(await center.locator('nav [role=button][aria-disabled]').count(),11);
-  await center.locator('nav .codicon-server').click();
-  await center.locator('main').getByText(/MCP/).first().waitFor();
+  await a.locator('body').press('Control+k');
+  const search = center.locator('input[type=search]').first();
+  await search.fill('Ctrl Enter');
+  await center.locator('[data-preview="shortcut"]').click();
+  const preview = a.locator('dialog[open][data-sample="shortcut"]');
+  await preview.waitFor();
+  await preview.press('Escape');
+  await preview.waitFor({ state: 'detached' });
+  await search.press('Escape');
+  for (const tab of ['skills', 'mcp']) {
+    await center.locator('nav [data-settings-tab="' + tab + '"]').click();
+    const panel = center.locator('main[data-panel="' + tab + '"] .' + tab + '-settings-section');
+    await panel.getByRole('heading', { name: tab === 'mcp' ? /MCP/ : /Skills|技能/i }).first().waitFor();
+    await panel.getByRole('searchbox').waitFor();
+    const id = tab === 'skills' ? 'skill' : 'mcp';
+    const name = tab === 'skills' ? 'sample-skill' : 'sample-server';
+    const row = panel.locator('article[data-expanded]').filter({ hasText: name });
+    const toggle = row.getByRole('switch', { name });
+    await toggle.waitFor();
+    assert.equal(await panel.locator('.eco-card, [data-preview]').count(), 0);
+    await row.getByText(name, { exact: true }).click();
+    await row.locator('[data-preview="' + id + '"]').click();
+    const sample = a.locator('dialog[open][data-sample="' + id + '"]');
+    await sample.waitFor();
+    await sample.press('Escape');
+    await sample.waitFor({ state: 'detached' });
+    assert.equal(await toggle.getAttribute('aria-checked'), String(tab === 'skills'));
+  }
   await center.locator('.codicon-arrow-left').click();
   await draft.waitFor();
   assert.ok((await draft.innerText()).includes('offline draft'));
@@ -75,7 +101,7 @@ export async function checkUi(options) {
     const page = await app.firstWindow({ timeout:30000 });
     page.setDefaultTimeout(15000);
     await exercise(page);
-    console.log('Verified draft, settings navigation, two independent turns and targeted stop');
+    console.log('Verified draft, settings navigation, Skills and MCP previews, two independent turns and targeted stop');
   } finally {
     await app.close();
   }

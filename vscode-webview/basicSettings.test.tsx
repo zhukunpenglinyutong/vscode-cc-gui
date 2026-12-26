@@ -59,15 +59,15 @@ it('G7 applies only host-confirmed behavior changes and aborts dialogs on unmoun
   const { view, last, reply } = setup();
   fireEvent.click(view.getByText('Behavior'));
   expect(view.container.querySelector('.codicon-git-commit')).toBeNull();
-  const button = view.getByText('⌘/Ctrl+Enter to Send');
+  const button = view.getByRole('button', { name: /^(Ctrl|⌘) Enter$/ });
   fireEvent.click(button);
   const save = last();
   expect(save).toMatchObject({ key: 'sendShortcut', value: 'cmdEnter', revision: 'first' });
-  expect(button.parentElement?.querySelector('.codicon-check')).toBeNull();
+  expect(button.getAttribute('aria-pressed')).toBe('false');
   reply({ ...save, key: 'language', values: { ...values, sendShortcut: 'cmdEnter' } });
-  expect(button.parentElement?.querySelector('.codicon-check')).toBeNull();
+  expect(button.getAttribute('aria-pressed')).toBe('false');
   reply({ ...save, values: { ...values, sendShortcut: 'cmdEnter' } });
-  expect(button.parentElement?.querySelector('.codicon-check')).toBeTruthy();
+  expect(button.getAttribute('aria-pressed')).toBe('true');
   fireEvent.click(view.getByText('Environment'));
   fireEvent.click(view.getAllByText('Save')[0]);
   const path = last();
@@ -78,8 +78,8 @@ it('G7 applies only host-confirmed behavior changes and aborts dialogs on unmoun
 it('keeps history preferences in Behavior and retains the confirmed timeout on failure', () => {
   const { view, last, reply } = setup();
   fireEvent.click(view.getByText('Behavior'));
-  expect(view.getByLabelText('Load Session History on Startup')).toHaveProperty('checked', true);
-  expect(view.getByLabelText('Match sessions by Git remote repository')).toHaveProperty('checked', true);
+  expect(view.getByLabelText('Restore chats on startup')).toHaveProperty('checked', true);
+  expect(view.getByLabelText('Find chats across folders')).toHaveProperty('checked', true);
   const timeout = view.getByLabelText('Session History Load Timeout');
   fireEvent.change(timeout, { target: { value: '45' } });
   fireEvent.blur(timeout);
@@ -92,7 +92,8 @@ it('keeps history preferences in Behavior and retains the confirmed timeout on f
 
 it('G7 applies appearance locally and keeps permission timeout unchanged on failed receipt', () => {
   const { view, last, reply } = setup();
-  fireEvent.click(view.getByText('Light'));
+  fireEvent.click(view.getByRole('combobox', { name: 'Theme' }));
+  fireEvent.click(view.getByRole('option', { name: 'Light' }));
   expect(document.documentElement.getAttribute('data-theme')).toBe('light');
   expect(localStorage.getItem('theme')).toBe('light');
   fireEvent.click(view.getByText('Behavior'));
@@ -110,7 +111,7 @@ it('G7 applies appearance locally and keeps permission timeout unchanged on fail
 it('offers Follow VS Code and waits for the host before replacing a manual selection', () => {
   localStorage.setItem('languageSelectionMode', 'manual');
   const { view, last, reply } = setup();
-  const language = view.getAllByRole('combobox')[0];
+  const language = view.getByRole('combobox', { name: 'Language' });
   fireEvent.click(language);
   fireEvent.click(view.getByRole('option', { name:'Follow VS Code' }));
   expect(last()).toMatchObject({key:'language',value:''});
@@ -122,7 +123,7 @@ it('offers Follow VS Code and waits for the host before replacing a manual selec
 
 it('shares the confirmed streaming preference with the quick menu and preserves it on conflict', async () => {
   const { StreamingOption } = await import('./QuickSettings');
-  const view = render(<StreamingOption label="Stream" icon="codicon-sync" defaultChecked onMouseEnter={() => {}} />);
+  const view = render(<StreamingOption label="Stream" preview="stream" defaultChecked onMouseEnter={() => {}} />);
   const latest = () => {
     const raw = sent.mock.calls.at(-1)?.[0] ?? '';
     expect(raw).toMatch(/^basic_settings:/);

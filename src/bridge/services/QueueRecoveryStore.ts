@@ -212,7 +212,10 @@ export class QueueRecoveryStore {
         if (action !== 'discard') {
           if (existing.has(row.id) || (action === 'restore' && (row.dispatching || !selected.has(row.id)))) return true;
           existing.add(row.id);
-          items.push({ ...row, dispatching:false });
+          const restored: QueueRow = { ...row, dispatching:false };
+          delete restored.status;
+          delete restored.steerReason;
+          items.push(restored);
         }
         changed = true;
         return false;

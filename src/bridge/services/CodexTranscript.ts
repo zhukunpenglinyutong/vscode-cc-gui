@@ -1,4 +1,5 @@
 import type { ChatBinding } from './ChatSessions';
+import type { CodexSteer } from './CodexSteer';
 import { callWindowArgs } from '../handlers/helpers';
 import { userRow } from './ClaudeStreamTranscript';
 import { mergeMeasurement } from './UsageStatisticsService';
@@ -108,7 +109,7 @@ export class CodexTranscript {
     }
   }
 
-  line(line: string, thread: string, turn?: string, operation = this.active) {
+  line(line: string, thread: string, turn?: string, operation = this.active, steer?: CodexSteer) {
     if (!operation || (this.active && operation !== this.active) || !line.startsWith('[MESSAGE] ')) return;
     let raw: unknown;
     try { raw = JSON.parse(line.slice(10)); } catch { return; }
@@ -117,8 +118,14 @@ export class CodexTranscript {
     if (raw.type === 'result' || raw.type === 'event_msg') return this.usage(raw, operation);
     if (!this.active || !isRecord(raw.message) || !Array.isArray(raw.message.content)) return;
     if (raw.type !== 'assistant' && raw.type !== 'user' && raw.type !== 'system') return;
-    const blocks = raw.message.content.filter(isRecord);
-    if (raw.type === 'user' && !blocks.some(b => b.type === 'tool_result') && !raw.isCompactSummary) return;
+    const inserted = raw.type === 'user' && raw.steered === true
+      && typeof raw.steerId === 'string' && raw.clientMessageId === raw.steerId;
+    // The native echo contains model context and temporary localImage paths.
+    // Only the originating attempt can supply the user's displayable blocks.
+    const blocks = inserted ? steer?.displayBlocks(raw.steerId, thread, turn) : raw.message.content.filter(isRecord);
+    if (!blocks) return;
+    if (inserted) raw.message = { role:'user', content:blocks };
+    if (raw.type === 'user' && !inserted && !blocks.some(b => b.type === 'tool_result') && !raw.isCompactSummary) return;
     const key = raw.codexItemId ?? raw.uuid ?? blocks[0]?.id;
     if (typeof key !== 'string' || !key) return;
     const position = this.items.get(key) ?? this.rows.length;
@@ -126,7 +133,7 @@ export class CodexTranscript {
     if (isRecord(prior?.raw) && prior.raw.codexAuthoritative && !raw.codexAuthoritative) return;
     const content = blocks.map(b => typeof b.text === 'string' ? b.text : '').join('');
     this.items.set(key, position);
-    this.rows[position] = { type: raw.type, content, raw, timestamp: prior?.timestamp ?? new Date().toISOString() };
+    this.rows[position] = { type: raw.type, content, raw, ...(inserted && { steered: true, steerId: raw.steerId }), timestamp: prior?.timestamp ?? new Date().toISOString() };
     if (raw.type === 'assistant' && !raw.isCompactSummary && (!prior || this.lastAssistant === prior.raw)) {
       if (this.lastAssistant) {
         delete this.lastAssistant.usage;

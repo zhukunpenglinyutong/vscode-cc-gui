@@ -74,14 +74,14 @@ it('keeps a failed permission edit in its labelled rule field', () => {
 
 it('does not mount Codex Pet in the compatibility settings panel', async () => {
   const view = render(<SettingsView initialTab="other" currentProvider="codex" onClose={vi.fn()} />, { wrapper: Providers });
-  expect(await view.findByText('History Input Completion')).toBeTruthy();
+  expect(await view.findByText('Complete from input history')).toBeTruthy();
   expect(view.queryByText('Codex Pet')).toBeNull();
 });
 
 it('persists completion locally without asking a model or reading the history',()=>{
   const view=render(<AdvancedSettings tab="other" currentProvider="codex" />);
   expect(view.queryByText('Codex Pet')).toBeNull();
-  fireEvent.click(view.getByRole('checkbox', { name: 'History Input Completion' }));
+  fireEvent.click(view.getByRole('checkbox', { name: 'Complete from input history' }));
   expect(localStorage.getItem('historyCompletionEnabled')).toBe('false');
   expect(sent).toHaveBeenCalledTimes(0);
 });

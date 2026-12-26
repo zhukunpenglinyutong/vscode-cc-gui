@@ -54,9 +54,9 @@ it('keeps hooks hidden by default, accepts matching source results only, and pre
 it('keeps toggles pending until refresh and cancels native confirmations on unmount', () => {
   const view = render(<HooksSection />);
   reply('get_hooks', { items: [item], sources: [source] });
-  const toggle = view.getByLabelText('settings.hooks.disable');
+  const toggle = view.getByRole('switch', { checked: true });
   fireEvent.click(toggle);
-  expect(toggle.getAttribute('aria-pressed')).toBe('true');
+  expect(toggle.getAttribute('aria-checked')).toBe('true');
   expect(request('toggle_hook')).toMatchObject({ location, enabled: false, sourceId: 'first' });
   const target = {sourceId: 'first', location, enabled: false};
   const initial = request('get_hooks').requestId;
@@ -65,7 +65,7 @@ it('keeps toggles pending until refresh and cancels native confirmations on unmo
   reply('toggle_hook', target);
   expect(request('get_hooks').requestId !== initial).toBe(true);
   reply('get_hooks', { items: [{...item, enabled: false}], sources: [source] });
-  fireEvent.click(view.getByLabelText('settings.hooks.enable'));
+  fireEvent.click(view.getByRole('switch', { checked: false }));
   const pending = request('toggle_hook').requestId;
   view.unmount();
   expect(request('cancel_hook_operation').requestId).toBe(pending);

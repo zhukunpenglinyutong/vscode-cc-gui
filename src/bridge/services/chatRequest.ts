@@ -40,7 +40,7 @@ function methodFor(event: string, provider: RuntimeProviderId) {
   if (event === 'get_context_usage') return provider + '.getContextUsage';
 }
 
-function validSend(data: Record<string, unknown>, multimodal: boolean) {
+export function validSend(data: Record<string, unknown>, multimodal: boolean) {
   const text = data.text ?? data.message;
   if (typeof text !== 'string' || (!multimodal && !text.trim())) return false;
   if (data.model !== undefined && typeof data.model !== 'string') return false;

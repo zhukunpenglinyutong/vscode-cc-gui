@@ -31,7 +31,7 @@ module.exports = function questions(send, notify, complete) {
       return true;
     },
     reply(frame) {
-      if (frame.method === 'turn/steer') {
+      if (frame.method === 'turn/steer' && !frame.params.clientUserMessageId) {
         send({id:frame.id,result:{turnId:frame.params.expectedTurnId}});
         complete('异步已回答');
         return true;

@@ -41,6 +41,16 @@ function setup() {
   writeFileSync(join(cwd,'草稿 draft.md'), 'unsent draft\n');
   const files = [...history, join(cwd,'草稿 draft.md'), join(cwd,'one.js'), join(env.HOME,'.codemoss/config.json'),
     join(env.CLAUDE_CONFIG_DIR,'settings.json'), join(env.CODEX_HOME,'config.toml')];
+  if (process.env.CCGUI_DESKTOP_UI === '1') {
+    const skill = join(cwd, '.claude', 'skills', 'sample-skill', 'SKILL.md');
+    const mcp = join(env.CLAUDE_CONFIG_DIR, '.claude.json');
+    mkdirSync(dirname(skill), { recursive: true });
+    writeFileSync(skill, '---\nname: sample-skill\ndescription: Offline example\n---\nSample only.\n', { flag: 'wx' });
+    writeFileSync(mcp, JSON.stringify({
+      mcpServers: { 'sample-server': { command: 'offline-fixture' } }, disabledMcpServers: ['sample-server'],
+    }), { flag: 'wx' });
+    files.push(skill, mcp);
+  }
   return files.map(file => [file, hash(readFileSync(file))]);
 }
 
