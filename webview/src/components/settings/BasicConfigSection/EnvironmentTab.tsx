@@ -1,8 +1,13 @@
+import LoaderCircle from 'kubai-icons-react/line/icons/loader-circle';
+import TriangleAlertIcon from 'kubai-icons-react/line/icons/triangle-alert';
+import RocketIcon from 'kubai-icons-react/line/icons/rocket';
+import FolderIcon from 'kubai-icons-react/line/icons/folder';
+import InfoIcon from 'kubai-icons-react/line/icons/info';
+import SquareTerminalIcon from 'kubai-icons-react/line/icons/square-terminal';
 import styles from './style.module.less';
 import { useTranslation } from 'react-i18next';
 
 export interface EnvironmentTabProps {
-  environmentHint?: string;
   nodePath: string;
   onNodePathChange: (path: string) => void;
   onSaveNodePath: () => void;
@@ -24,7 +29,6 @@ export interface EnvironmentTabProps {
 }
 
 const EnvironmentTab = ({
-  environmentHint,
   nodePath,
   onNodePathChange,
   onSaveNodePath,
@@ -62,11 +66,10 @@ const EnvironmentTab = ({
 
   return (
     <div className={styles.tabContent}>
-      {environmentHint && <small className={styles.formHint}>{environmentHint}</small>}
       {/* Node.js path configuration */}
       <div className={styles.nodePathSection}>
         <div className={styles.fieldHeader}>
-          <span className="codicon codicon-terminal" />
+          <SquareTerminalIcon size={16} trigger="none" />
           <span className={styles.fieldLabel}>{t('settings.basic.nodePath.label')}</span>
           {nodeVersion && (
             <span className={`${styles.versionBadge} ${isVersionTooLow ? styles.versionBadgeError : styles.versionBadgeOk}`}>
@@ -76,7 +79,7 @@ const EnvironmentTab = ({
         </div>
         {isVersionTooLow && (
           <div className={styles.versionWarning}>
-            <span className="codicon codicon-warning" />
+            <TriangleAlertIcon size={16} trigger="none" />
             {t('settings.basic.nodePath.versionTooLow', { minVersion: minNodeVersion })}
           </div>
         )}
@@ -94,15 +97,13 @@ const EnvironmentTab = ({
             disabled={savingNodePath}
           >
             {savingNodePath && (
-              <span
-                className="codicon codicon-loading codicon-modifier-spin"
-              />
+              <LoaderCircle size={14} trigger="none" className="codicon-modifier-spin" />
             )}
             {t('common.save')}
           </button>
         </div>
         <small className={styles.formHint}>
-          <span className="codicon codicon-info" />
+          <InfoIcon size={16} trigger="none" />
           <span>
             {t('settings.basic.nodePath.hint')} <code>{t('settings.basic.nodePath.hintCommand')}</code> {t('settings.basic.nodePath.hintText')}
           </span>
@@ -112,7 +113,7 @@ const EnvironmentTab = ({
       {/* Custom Claude CLI path */}
       <div className={styles.nodePathSection}>
         <div className={styles.fieldHeader}>
-          <span className="codicon codicon-rocket" />
+          <RocketIcon size={16} trigger="none" />
           <span className={styles.fieldLabel}>{t('settings.basic.claudeCliPath.label')}</span>
         </div>
         <div className={styles.nodePathInputWrapper}>
@@ -129,30 +130,28 @@ const EnvironmentTab = ({
             disabled={savingClaudeCliPath}
           >
             {savingClaudeCliPath && (
-              <span
-                className="codicon codicon-loading codicon-modifier-spin"
-              />
+              <LoaderCircle size={14} trigger="none" className="codicon-modifier-spin" />
             )}
             {t('common.save')}
           </button>
         </div>
-        {!environmentHint && <small className={styles.formHint}>
-          <span className="codicon codicon-info" />
+        <small className={styles.formHint}>
+          <InfoIcon size={16} trigger="none" />
           <span>{t('settings.basic.claudeCliPath.hint')}</span>
-        </small>}
+        </small>
       </div>
 
       {/* Claude config directory */}
       <div className={styles.nodePathSection}>
         <div className={styles.fieldHeader}>
-          <span className="codicon codicon-folder" />
+          <FolderIcon size={16} trigger="none" />
           <span className={styles.fieldLabel}>{t('settings.basic.claudeConfigDir.label')}</span>
         </div>
         <div className={styles.nodePathInputWrapper}>
           <input
             type="text"
             className={styles.nodePathInput}
-            placeholder={environmentHint ? 'CLAUDE_CONFIG_DIR' : t('settings.basic.claudeConfigDir.placeholder')}
+            placeholder={t('settings.basic.claudeConfigDir.placeholder')}
             value={claudeConfigDir}
             onChange={(e) => onClaudeConfigDirChange(e.target.value)}
           />
@@ -162,23 +161,21 @@ const EnvironmentTab = ({
             disabled={savingClaudeConfigDir}
           >
             {savingClaudeConfigDir && (
-              <span
-                className="codicon codicon-loading codicon-modifier-spin"
-              />
+              <LoaderCircle size={14} trigger="none" className="codicon-modifier-spin" />
             )}
             {t('common.save')}
           </button>
         </div>
-        {!environmentHint && <small className={styles.formHint}>
-          <span className="codicon codicon-info" />
+        <small className={styles.formHint}>
+          <InfoIcon size={16} trigger="none" />
           <span>{t('settings.basic.claudeConfigDir.hint')}</span>
-        </small>}
+        </small>
       </div>
 
       {/* Working directory configuration */}
       <div className={styles.workingDirSection}>
         <div className={styles.fieldHeader}>
-          <span className="codicon codicon-folder" />
+          <FolderIcon size={16} trigger="none" />
           <span className={styles.fieldLabel}>{t('settings.basic.workingDirectory.label')}</span>
         </div>
         <div className={styles.nodePathInputWrapper}>
@@ -187,26 +184,25 @@ const EnvironmentTab = ({
             className={styles.nodePathInput}
             placeholder={t('settings.basic.workingDirectory.placeholder')}
             value={workingDirectory}
-            readOnly={!!environmentHint}
             onChange={(e) => onWorkingDirectoryChange(e.target.value)}
           />
-          {!environmentHint && <button
+          <button
             className={styles.saveBtn}
             onClick={onSaveWorkingDirectory}
             disabled={savingWorkingDirectory}
           >
             {savingWorkingDirectory && (
-              <span
-                className="codicon codicon-loading codicon-modifier-spin"
-              />
+              <LoaderCircle size={14} trigger="none" className="codicon-modifier-spin" />
             )}
             {t('common.save')}
-          </button>}
+          </button>
         </div>
-        {!environmentHint && <small className={styles.formHint}>
-          <span className="codicon codicon-info" />
-          <span>{t('settings.basic.workingDirectory.hint')}</span>
-        </small>}
+        <small className={styles.formHint}>
+          <InfoIcon size={16} trigger="none" />
+          <span>
+            {t('settings.basic.workingDirectory.hint')}
+          </span>
+        </small>
       </div>
     </div>
   );

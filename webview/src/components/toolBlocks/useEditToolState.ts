@@ -8,6 +8,7 @@ import { isDryRun, isMcpToolCall, patchFileInProject, readPathInProject, unwrapM
 import { PATCH_TOOL_NAMES, isToolName, normalizeToolName } from '../../utils/toolConstants';
 import { diffLineStats } from '../../utils/sessionFileLedger';
 import { editGroupCollapsePreference as preference } from '../../utils/editGroupCollapsePreference';
+import { toolActivityExpandPreference } from '../../utils/toolActivityExpandPreference';
 import { computeChunkedEditDiff, type DiffResult } from './EditDiffView';
 import type { EditToolItem, EditToolBlockProps } from './EditToolBlock';
 
@@ -234,8 +235,9 @@ function groupEditRows(editItems: EditItem[]): EditRow[] {
 export function useEditToolState({ items, groupKey, autoOpen = true, live = true }: EditToolBlockProps) {
   const choices = useContext(ActivityChoices);
   const collapsed = useSyncExternalStore(preference.subscribe, preference.get);
+  const expandByDefault = useSyncExternalStore(toolActivityExpandPreference.subscribe, toolActivityExpandPreference.get);
   const [manual, setManual] = useState(() => groupKey ? choices?.get(groupKey) : undefined);
-  const expanded = manual ?? (autoOpen && !collapsed);
+  const expanded = manual ?? (!collapsed && (expandByDefault || autoOpen));
   const toggleExpanded = () => {
     if (groupKey) choices?.set(groupKey, !expanded);
     setManual(!expanded);
@@ -247,7 +249,6 @@ export function useEditToolState({ items, groupKey, autoOpen = true, live = true
   const previewKey = preview === undefined && single && defaultDiffOpen() ? rows[0].key : preview;
   const refreshed = useRef(new Map<string, number>());
   useEffect(() => {
-    if (window.__ccguiPageState) return;
     // Providers may reuse or omit IDs. Count successful occurrences without replaying old receipts.
     const completed = new Map<string, number>();
     const paths = new Map<string, string>();

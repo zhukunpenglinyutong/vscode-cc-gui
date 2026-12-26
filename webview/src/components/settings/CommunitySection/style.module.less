@@ -1,5 +1,4 @@
 .configSection {
-  container: community / inline-size;
   max-width: 600px;
   padding-bottom: 24px;
 }
@@ -26,8 +25,6 @@
 }
 
 .qrcodeWrapper {
-  max-width: 100%;
-  box-sizing: border-box;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -40,11 +37,8 @@
 }
 
 .qrcodeImage {
-  max-width: 100%;
-  box-sizing: border-box;
-  aspect-ratio: 1;
   width: 200px;
-  height: auto;
+  height: 200px;
   object-fit: contain;
   border-radius: 4px;
   background: #ffffff;
@@ -73,7 +67,6 @@
 }
 
 .socialRow {
-  position: relative;
   display: flex;
   align-items: center;
   flex-wrap: wrap;
@@ -198,22 +191,6 @@
   text-align: center;
 }
 
-/* Anchor the popover to the whole row when the icons wrap in a sidebar. */
-@container community (max-width: 440px) {
-  .douyinChip {
-    position: static;
-  }
-
-  .douyinPopover {
-    max-width: 100%;
-    box-sizing: border-box;
-
-    &::after {
-      display: none;
-    }
-  }
-}
-
 /* 响应式适配 - 480px */
 @media (max-width: 480px) {
   .sectionTitle {
@@ -236,9 +213,16 @@
 
   .qrcodeImage {
     width: 176px;
+    height: 176px;
   }
 
   .qrcodeTip {
     font-size: 13px;
   }
+}
+
+@container settings (max-width: 450px) {
+  .douyinPopover { left: auto; right: 0; transform: none; }
+  .douyinPopover::after { left: auto; right: 17px; }
+  .douyinChip:hover .douyinPopover, .douyinChip:focus-within .douyinPopover { transform: none; }
 }

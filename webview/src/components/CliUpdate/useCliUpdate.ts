@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { isRecord } from '../../../../vscode-webview/pageState';
 import type { CliToolId } from '../../types/cliTool';
 import { sendBridgeEvent } from '../../utils/bridge';
 
@@ -68,19 +67,8 @@ export function useDismissal(id: CliToolId, version?: string) {
 const pending = new Map<string, (id: string, result: CliUpdate | null) => void>();
 function receive(json: string) {
   try {
-    const reply: unknown = JSON.parse(json);
-    if (!isRecord(reply) || typeof reply.requestId !== 'string' || typeof reply.id !== 'string') return;
-    const { result, id, requestId } = reply;
-    const report = pending.get(requestId);
-    if (result === null) return report?.(id, null);
-    if (!isRecord(result)) return;
-    const { currentVersion, latestVersion, updateAvailable, homebrew } = result;
-    const stable = /^\d{1,9}\.\d{1,9}\.\d{1,9}$/;
-    if (typeof updateAvailable === 'boolean' && typeof homebrew === 'boolean'
-      && typeof currentVersion === 'string' && stable.test(currentVersion)
-      && typeof latestVersion === 'string' && stable.test(latestVersion)) {
-      report?.(id, { currentVersion, latestVersion, updateAvailable, homebrew });
-    }
+    const { requestId, id, result } = JSON.parse(json);
+    pending.get(requestId)?.(id, result);
   } catch {
     // Missing or malformed replies expire with the request.
   }
@@ -109,14 +97,15 @@ export function useCliUpdate(id: CliToolId | undefined, automatic: boolean, paus
     const cleanup = () => {
       clearTimeout(timeout);
       pending.delete(requestId);
-      if (!pending.size && window.onCliUpdateCheck === receive) delete window.onCliUpdateCheck;
       cancel.current = undefined;
     };
     function finish(data: CliUpdate | null) {
       cleanup();
       lastCheck.current = Date.now();
       setChecking(false);
-      setResponse({ id: toolId, data });
+      const valid = data && typeof data.updateAvailable === 'boolean' && typeof data.homebrew === 'boolean'
+        && typeof data.currentVersion === 'string' && typeof data.latestVersion === 'string';
+      setResponse({ id: toolId, data: valid ? data : null });
     }
     cancel.current = cleanup;
     setChecking(true);
@@ -131,11 +120,7 @@ export function useCliUpdate(id: CliToolId | undefined, automatic: boolean, paus
 
   useEffect(() => {
     reset();
-    window.addEventListener('ccgui-binding', reset);
-    return () => {
-      window.removeEventListener('ccgui-binding', reset);
-      cancel.current?.();
-    };
+    return () => cancel.current?.();
   }, [id, reset]);
 
   useEffect(() => {

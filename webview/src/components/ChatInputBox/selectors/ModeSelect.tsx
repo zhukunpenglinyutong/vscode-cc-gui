@@ -1,5 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { accessSnapshot, changeAccess, subscribeAccess } from '../../../../../vscode-webview/codexAccess';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AVAILABLE_MODES, type ModeInfo, type ModelInfo, type PermissionMode } from '../types';
 import { useOmpRoles } from '../../../hooks/providers/useCliModels';
@@ -12,10 +11,8 @@ const DROPDOWN_STYLE: React.CSSProperties = {
   bottom: '100%',
   marginBottom: '4px',
   zIndex: 10000,
-  // Measure the natural width before useDropdownPosition applies the zoom-adjusted viewport limit.
-  width: 'max-content',
+  maxWidth: 'calc(100vw - 16px)',
   overflowX: 'hidden',
-  overflowY: 'auto',
 };
 const MODE_INFO_STYLE: React.CSSProperties = { display: 'flex', flexDirection: 'column', flex: 1, minWidth: 0, overflow: 'hidden' };
 const MODE_TEXT_STYLE: React.CSSProperties = { whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' };
@@ -67,22 +64,13 @@ export const ModeSelect = ({
   codexNativeAutoReviewAvailable = true,
 }: ModeSelectProps) => {
   const { t, i18n } = useTranslation();
-  const [menu, setMenu] = useState<'modes' | 'approvals' | null>(null);
-  const isOpen = menu !== null;
-  const nativeAccess = provider === 'codex' && !!window.__ccguiPageState;
-  if (!nativeAccess && menu === 'approvals') setMenu(null);
-  useEffect(() => {
-    if (!nativeAccess) return;
-    const open = () => setMenu('approvals');
-    window.addEventListener('ccgui-approvals', open);
-    return () => window.removeEventListener('ccgui-approvals', open);
-  }, [nativeAccess]);
+  const [isOpen, setIsOpen] = useState(false);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const dropdownRef = useRef<HTMLDivElement>(null);
   // Dynamic omp model roles (subscribed unconditionally per hook rules; only
   // consumed for provider 'omp'). Static smol/slow/plan until roles load.
   const ompRoles = useOmpRoles();
-  const { positionedStyle, maxHeight, recalculate } = useDropdownPosition({
+  const { positionedStyle, recalculate } = useDropdownPosition({
     buttonRef,
     dropdownRef,
     preferredAlignment: 'right',
@@ -96,8 +84,6 @@ export const ModeSelect = ({
       const roleModes = ompRoles.map(roleToModeInfo);
       return defaultMode ? [defaultMode, ...roleModes] : roleModes;
     }
-    const supported = provider && window.__ccguiCliModes?.[provider];
-    if (supported) return AVAILABLE_MODES.filter(mode => supported.includes(mode.id));
     if (provider === 'codex') {
       return AVAILABLE_MODES.filter((mode) =>
         (mode.id !== 'auto' || codexNativeAutoReviewAvailable)
@@ -158,8 +144,12 @@ export const ModeSelect = ({
    */
   const handleToggle = useCallback((e: React.MouseEvent) => {
     e.stopPropagation();
-    setMenu(current => current ? null : 'modes');
-  }, []);
+    const nextOpen = !isOpen;
+    setIsOpen(nextOpen);
+    if (nextOpen) {
+      recalculate();
+    }
+  }, [isOpen, recalculate]);
 
   /**
    * Select mode
@@ -167,7 +157,7 @@ export const ModeSelect = ({
   const handleSelect = useCallback((mode: PermissionMode, disabled?: boolean) => {
     if (disabled) return; // Disabled options cannot be selected
     onChange(mode);
-    setMenu(null);
+    setIsOpen(false);
   }, [onChange]);
 
   /**
@@ -176,33 +166,38 @@ export const ModeSelect = ({
   useEffect(() => {
     if (!isOpen) return;
 
+    // Delay arming the listener to prevent the opening click from closing it
+    let armed = false;
+    const timer = setTimeout(() => { armed = true; }, 0);
     const handleClickOutside = (e: MouseEvent) => {
-      if (e.target instanceof Node && !dropdownRef.current?.contains(e.target) && !buttonRef.current?.contains(e.target)) {
-        setMenu(null);
+      if (!armed) return;
+      if (
+        dropdownRef.current &&
+        !dropdownRef.current.contains(e.target as Node) &&
+        buttonRef.current &&
+        !buttonRef.current.contains(e.target as Node)
+      ) {
+        setIsOpen(false);
       }
     };
 
     document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener('mousedown', handleClickOutside);
+    };
   }, [isOpen]);
 
   useLayoutEffect(() => {
-    if (!menu || !dropdownRef.current) return;
-    recalculate();
-    const observer = new ResizeObserver(recalculate);
-    observer.observe(dropdownRef.current);
-    window.addEventListener('resize', recalculate);
-    return () => {
-      observer.disconnect();
-      window.removeEventListener('resize', recalculate);
-    };
-  }, [menu, recalculate]);
+    if (isOpen) {
+      recalculate();
+    }
+  }, [isOpen, recalculate]);
 
   return (
     <div style={RELATIVE_INLINE_BLOCK_STYLE}>
       <button
         ref={buttonRef}
-        aria-expanded={isOpen}
         className={`selector-button${value === 'bypassPermissions' ? ' mode-full-auto-active' : ''}`}
         onClick={handleToggle}
         title={getModeText(currentMode.id, 'tooltip') || `${t('chat.currentMode', { mode: getModeText(currentMode.id, 'label') })}`}
@@ -216,9 +211,9 @@ export const ModeSelect = ({
         <div
           ref={dropdownRef}
           className="selector-dropdown"
-          style={{ ...DROPDOWN_STYLE, ...positionedStyle, maxHeight }}
+          style={{ ...DROPDOWN_STYLE, ...positionedStyle }}
         >
-          {menu === 'approvals' ? <CodexApprovals /> : modeOptions.map((mode) => (
+          {modeOptions.map((mode) => (
             <div
               key={mode.id}
               data-testid={`mode-option-${mode.id}`}
@@ -250,38 +245,5 @@ export const ModeSelect = ({
     </div>
   );
 };
-
-function CodexApprovals() {
-  const { t } = useTranslation();
-  const access = useSyncExternalStore(subscribeAccess, accessSnapshot);
-  return (
-    <div className="codex-approval-options">
-      {[
-        { title: t('codexModes.plan.label'), value: access.selection.collaborationMode,
-          event: 'set_codex_collaboration_mode', choices: ['default', 'plan'] },
-        { title: t('modelConfig.approvals'), value: access.selection.approvalPreset,
-          event: 'set_codex_approval_preset', choices: ['request', 'auto', 'sandboxed-auto', 'full-access'] },
-        { title: t('settings.permissionsPanel.codexSandboxTitle'), value: access.selection.sandboxSelection,
-          event: 'set_codex_sandbox_selection', choices: ['read-only', 'workspace-write', 'danger-full-access'] },
-      ].map(row => <label key={row.event}>
-        {row.title}
-        <select disabled={access.pending} value={row.value} onChange={event => {
-          const selection = event.target.value;
-          const payload = row.event === 'set_codex_sandbox_selection'
-            ? JSON.stringify({ selection, source: 'user' }) : selection;
-          void changeAccess(row.event + ':' + payload,
-            () => window.addToast?.(t('toast.codexSettingsUpdateFailed'), 'error'));
-        }}>
-          {row.choices.map(choice => <option key={choice}>{choice}</option>)}
-        </select>
-      </label>)}
-      <span role="status">
-        {access.blocked ? t('settings.permissionsPanel.conflict')
-          : access.effective ? t('settings.permissionsPanel.effective', { mode: access.effective })
-          : t('settings.permissionsPanel.effectiveUnknown')}
-      </span>
-    </div>
-  );
-}
 
 export default ModeSelect;

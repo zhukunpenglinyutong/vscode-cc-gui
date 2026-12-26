@@ -16,8 +16,7 @@ async function boot(page: Page, provider: 'claude' | 'codex', deferCatalog = fal
     bridge.sendToJava = (message: string) => {
       if (message.startsWith('get_session_suppliers:')) {
         const request = JSON.parse(message.slice('get_session_suppliers:'.length));
-        window.onSessionSuppliers?.(JSON.stringify({ ...request, bindingToken: 'test-chat', modelMappingEnv: {},
-          supplierId: 'local', suppliers: [{ id: 'local', name: 'Local settings', available: true }] }));
+        window.onSessionSuppliers?.(JSON.stringify({ ...request, bindingToken: 'test-chat', modelMappingEnv: {} }));
       }
       bridge.__ultraMessages.push(message);
       const respond = (callback: string, payload: unknown) => setTimeout(() => bridge[callback]?.(JSON.stringify(payload)), 0);
@@ -458,4 +457,22 @@ test('opening the model picker must not retry a refused prompt', async ({ page }
   await expect(page.locator('.message-queue-item')).toHaveCount(0);
   expect(await page.evaluate(() => ((window as any).__ultraMessages as string[])
     .filter(line => line.startsWith('send_message:')).length)).toBe(1);
+});
+
+test('Ultracode preview leaves the picker setting intact and Space toggles the actual switch', async ({ page }) => {
+  await boot(page, 'claude');
+  const trigger = page.getByTestId('model-config-trigger');
+  await trigger.click();
+  const control = page.getByTestId('model-config-option-ultracode');
+  await expect(control).toHaveAttribute('aria-checked', 'false');
+  await page.locator('[data-preview=ultra]').click();
+  const dialog = page.locator('dialog[data-sample=ultra]');
+  await dialog.locator('.sp-tabs button').first().click();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await expect(page.locator('[data-preview=ultra]')).toBeFocused();
+  await expect(control).toHaveAttribute('aria-checked', 'false');
+  await control.press('Space');
+  await expect(control).toHaveAttribute('aria-checked', 'true');
+  expect(await latestSend(page)).toBeNull();
 });

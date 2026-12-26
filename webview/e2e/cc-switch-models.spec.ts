@@ -22,8 +22,7 @@ function readCatalog(settings: unknown) {
     }));
     const output = execFileSync(process.execPath, ['channel-manager.js', 'claude', 'listModels'], {
       cwd: bridgeDir, encoding: 'utf8', timeout: 15_000, stdio: ['pipe', 'pipe', 'pipe'],
-      env: { ...process.env, HOME: homeDir, USERPROFILE: homeDir,
-        CLAUDE_CONFIG_DIR: join(homeDir, '.claude'), CLAUDE_USE_STDIN: 'false' },
+      env: { ...process.env, HOME: homeDir, USERPROFILE: homeDir, CLAUDE_USE_STDIN: 'false' },
     });
     return JSON.parse(output.trim().split('\n').at(-1));
   } finally {
@@ -52,7 +51,7 @@ async function bootPicker(page: Page, model: string, longContextEnabled: boolean
       host.replyWithPicker = ids => window.onSessionSuppliers?.(JSON.stringify({
         ...request, bindingToken: 'picker', supplierId: 'local', activeSupplierId: 'local',
         suppliers: [{ id: 'local', name: 'Local settings', available: true }], modelMappingEnv: {},
-        modelCatalog: { replaceBuiltInOptions: ids.length > 0, defaultModel: ids[0] ?? null,
+        modelCatalog: { replaceBuiltInOptions: ids.length > 0, defaultModel: ids[0],
           models: ids.map(id => ({ id, label: 'Pinned ' + id, supports1MContext: longContextEnabled })) },
       }));
     };

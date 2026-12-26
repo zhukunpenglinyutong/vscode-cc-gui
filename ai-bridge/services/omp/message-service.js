@@ -40,6 +40,8 @@ import {
   emitUsage,
   endStream,
   isNonEmptySessionId,
+  normalizeSessionId,
+  rejectInvalidResume,
 } from '../../utils/marker-protocol.js';
 import {
   GROK_IMAGE_ONLY_FALLBACK_TEXT as IMAGE_ONLY_PROMPT,
@@ -363,7 +365,7 @@ export async function runOmpTurn({
     }
     try {
       const stats = await client.request({ type: 'get_session_stats' });
-      if (typeof stats?.sessionId === 'string') pendingSessionId = stats.sessionId.trim();
+      pendingSessionId = normalizeSessionId(stats?.sessionId);
       contextWindow = Number(stats?.contextUsage?.contextWindow) || 0;
     } catch (error) {
       log('get_session_stats failed:', error?.message || error);
@@ -376,8 +378,6 @@ export async function runOmpTurn({
     // runs in the background (/handoff, /compact) answers at once and finishes after
     // stdin closes. Hence no deadline.
     const ack = await client.request(prompt, { timeoutMs: 0 });
-    // The very first event after acknowledgement can be an interactive form.
-    if (process.env.CCGUI_VSCODE_CLI === '1') console.log('[CLI_ACCEPTED]');
     // `agentInvoked: false` is a slash command that finished without a turn; no prompt_result follows.
     finishedLocally = ack?.agentInvoked === false;
     if (!finishedLocally) await settled;
@@ -427,6 +427,7 @@ export async function sendMessage({
   attachments = [],
   approvalMode = '',
 }) {
+  if (rejectInvalidResume(sessionId)) return;
   beginStream();
 
   const { blocks: images, errors: imageErrors } = buildImageBlocks(attachments, { maxBytes: MAX_IMAGE_BYTES });

@@ -35,11 +35,6 @@ export function useProviderSettings({ addToast, t }: UseProviderSettingsOptions)
 
   // Load previously-selected agent on mount, retrying until JCEF bridge is ready.
   useEffect(() => {
-    if (window.__ccguiPageState) {
-      const clear = () => setSelectedAgent(null);
-      window.addEventListener('ccgui-binding', clear);
-      return () => window.removeEventListener('ccgui-binding', clear);
-    }
     let retryCount = 0;
     const MAX_RETRIES = 10;
     let timeoutId: number | undefined;
@@ -63,7 +58,6 @@ export function useProviderSettings({ addToast, t }: UseProviderSettingsOptions)
 
   const handleAgentSelect = useCallback((agent: SelectedAgent | null) => {
     setSelectedAgent(agent);
-    if (window.__ccguiPageState) return;
     if (agent) {
       sendBridgeEvent('set_selected_agent', JSON.stringify({
         id: agent.id,

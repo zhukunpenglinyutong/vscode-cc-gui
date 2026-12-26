@@ -16,13 +16,14 @@ import EditDiffView, { computeTextDiff } from './toolBlocks/EditDiffView';
 export interface PermissionRequest {
   channelId: string;
   toolName: string;
+  /** Claude's transcript call ID survives regrouping of assistant messages. */
+  toolUseId?: string;
   inputs: Record<string, unknown>;
   suggestions?: unknown;
   deadlineMs?: number;
   dialogToken?: string;
   /** Opaque key for a native Codex server request. */
   codexInteractionKey?: string;
-  deliverySequence?: number;
   /** Native method retained so the response adapter can preserve its union. */
   codexMethod?: string;
   provider?: 'claude' | 'codex' | string;

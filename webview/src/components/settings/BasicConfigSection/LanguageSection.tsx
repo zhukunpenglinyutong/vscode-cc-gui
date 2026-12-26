@@ -1,3 +1,4 @@
+import GlobeIcon from 'kubai-icons-react/line/icons/globe';
 import { useState, useEffect } from 'react';
 import styles from './style.module.less';
 import { useTranslation } from 'react-i18next';
@@ -19,7 +20,7 @@ const LANGUAGE_OPTIONS = [
   { value: 'pt-BR', label: 'settings.basic.language.portuguese' },
 ];
 
-const LanguageSection = ({ onLanguageChange }: { onLanguageChange?: (language: string) => void }) => {
+const LanguageSection = () => {
   const { t, i18n } = useTranslation();
   const [languageSelection, setLanguageSelection] = useState(() => (
     localStorage.getItem('languageSelectionMode') === 'followIdea'
@@ -46,7 +47,6 @@ const LanguageSection = ({ onLanguageChange }: { onLanguageChange?: (language: s
   }));
 
   const handleLanguageChange = (language: string) => {
-    if (onLanguageChange) return onLanguageChange(language === FOLLOW_IDEA_LANGUAGE ? '' : language);
     // Optimistic UI update. Java owns the persisted config and pushes the
     // authoritative state back via applyIdeaLanguageConfig, which is the
     // single writer for localStorage language keys.
@@ -68,7 +68,7 @@ const LanguageSection = ({ onLanguageChange }: { onLanguageChange?: (language: s
   return (
     <div className={styles.languageSection}>
       <div className={styles.fieldHeader}>
-        <span className="codicon codicon-globe" />
+        <GlobeIcon size={16} trigger="none" />
         <span className={styles.fieldLabel}>{t('settings.basic.language.label')}</span>
       </div>
       <ListboxSelect

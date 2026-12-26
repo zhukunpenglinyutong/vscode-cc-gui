@@ -4,7 +4,7 @@ import ErrorBoundary from './components/ErrorBoundary';
 import { MessagesProvider } from './contexts/MessagesContext';
 import { SessionProvider } from './contexts/SessionContext';
 import { chatMounted, UIStateProvider } from './contexts/UIStateContext';
-import { pruneClosedDrafts } from './contexts/draftStorage';
+import { completeDraftRestore, pruneClosedDrafts } from './contexts/draftStorage';
 import { DialogProvider } from './contexts/DialogContext';
 import { TaskEventProvider } from './contexts/SubagentContext';
 import './codicon.css';
@@ -34,7 +34,6 @@ import type { UiFontConfig, CodeFontConfig } from './types/uiFontConfig';
 import { getFontSizeLevel, restoreFontSizeLevel } from './utils/fontSizePreference';
 import { handlePageZoomReset, installChatZoomPageGuard } from './utils/chatZoomPageGuard';
 import { restoreChatZoom } from './utils/chatZoomPreference';
-import { isRecord } from '../../vscode-webview/pageState';
 
 // Silence noisy console output in production (including third-party libs).
 // console.error is preserved so ErrorBoundary and unhandled exceptions still
@@ -749,21 +748,9 @@ if (typeof window !== 'undefined') {
   };
 }
 
-if (window.__ccguiPageState) {
-  function restoreDisplay(display: unknown) {
-    if (!isRecord(display)) return;
-    restoreChatZoom(display.chatZoom, true);
-    restoreFontSizeLevel(display.fontSizeLevel, true);
-  }
-  restoreDisplay('__ccguiDisplay' in window ? window.__ccguiDisplay : undefined);
-  window.addEventListener('message', ({ data }: MessageEvent<unknown>) => {
-    if (isRecord(data) && data.type === 'chat_display') restoreDisplay(data);
-  });
-} else {
-  // If a gesture still changes the page zoom, Java resets it and applies a zoom step.
-  window.onPageZoomReset = handlePageZoomReset;
-  installChatZoomPageGuard();
-}
+// If a gesture still changes the page zoom, Java resets it and the change becomes a zoom step.
+window.onPageZoomReset = handlePageZoomReset;
+installChatZoomPageGuard();
 
 // Render the React application
 ReactDOM.createRoot(document.getElementById('app') as HTMLElement).render(
@@ -792,7 +779,7 @@ waitForBridge(() => {
   debugLog('[Main] Bridge ready, setting up slash commands');
   setupSlashCommandsCallback();
   setupDollarCommandsCallback();
-  if (!window.__ccguiPageState) startBridgeHeartbeat();
+  startBridgeHeartbeat();
 
   // Java replays the session on frontend_ready, so wait for the chat callbacks to mount. A tree
   // that failed to render must still report readiness, as it did before the draft restore.
@@ -801,7 +788,7 @@ waitForBridge(() => {
     if (frontendReadySent) return;
     frontendReadySent = true;
     debugLog('[Main] Sending frontend_ready signal');
-    sendBridgeEvent('frontend_ready');
+    if (sendBridgeEvent('frontend_ready')) completeDraftRestore();
   };
   void chatMounted.then(sendFrontendReady);
   window.setTimeout(sendFrontendReady, FRONTEND_READY_FALLBACK_MS);

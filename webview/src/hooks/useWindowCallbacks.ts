@@ -1,4 +1,3 @@
-import { registerHistoryPages } from '../../../vscode-webview/historyPages';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { TFunction } from 'i18next';
 import type { ToastAction } from '../components/Toast';
@@ -23,6 +22,7 @@ import { registerWindowCallbacks } from './windowCallbacks/registerCallbacks';
 import type {
   SteerCallbacksApi,
   SteerQueueApi,
+  SteerTurn,
   SteerSenderApi,
 } from './windowCallbacks/registerCallbacks/steerCallbacks';
 import { sendBridgeEvent } from '../utils/bridge';
@@ -33,7 +33,7 @@ export { OPTIMISTIC_MESSAGE_TIME_WINDOW } from './windowCallbacks/messageSync';
 
 // Steer types are part of this hook's options; re-export them so callers can
 // wire the queue/sender refs without reaching into the callback module.
-export type { SteerCallbacksApi, SteerQueueApi, SteerSenderApi };
+export type { SteerCallbacksApi, SteerQueueApi, SteerSenderApi, SteerTurn };
 
 export interface ContextInfo {
   file: string;
@@ -75,7 +75,6 @@ export interface UseWindowCallbacksOptions {
   cliStateSetters?: Partial<Record<string, {
     setSelectedModel: (model: string) => void;
     setPermissionMode: (mode: PermissionMode) => void;
-    setDshPreset?: (preset: string) => void;
   }>>;
   setLongContextEnabled: React.Dispatch<React.SetStateAction<boolean>>;
   setReasoningEffort: React.Dispatch<React.SetStateAction<ReasoningEffort>>;
@@ -189,12 +188,16 @@ export interface UseWindowCallbacksOptions {
   steerCallbacksRef?: MutableRefObject<SteerCallbacksApi | null>;
   /** Applies a capability answer from `onSteerCapabilities`. */
   applySteerCapabilities?: (capabilities: { steer: boolean }) => void;
+  /**
+   * Native thread/turn the latest capability probe answered for, written by
+   * `onSteerCapabilities` and read when a steer is dispatched (opinion 1).
+   */
+  steerTurnRef?: MutableRefObject<SteerTurn>;
   /** Resets the capability on session/provider switch (no stale `steer:true`). */
   resetSteerCapabilities?: () => void;
 }
 
 export function useWindowCallbacks(options: UseWindowCallbacksOptions): void {
-  useLayoutEffect(() => registerHistoryPages(options), []);
   const { t } = options;
   const [historyRenderCommitEpoch, setHistoryRenderCommitEpoch] = useState(0);
 
@@ -217,8 +220,6 @@ export function useWindowCallbacks(options: UseWindowCallbacksOptions): void {
   // This signal means only that React committed the restored message tree. Native OSR
   // publication is fenced separately by Java using real OnPaint callbacks.
   useLayoutEffect(() => {
-    // VS Code's MessageList acknowledges its specific page ID after commit.
-    if (window.__ccguiPageState) return;
     if (
       historyRenderCommitEpoch > 0
       && window.__historySurfaceRefreshEpoch === historyRenderCommitEpoch

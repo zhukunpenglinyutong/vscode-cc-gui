@@ -84,6 +84,8 @@ import {
   codexCompactPersistent,
   codexReviewPersistent,
   codexPreconnectPersistent,
+  codexSteerPersistent,
+  codexGetCapabilities,
   codexRespondInteractionPersistent,
   codexRespondInteractionErrorPersistent,
   codexAbortTurnPersistent,
@@ -98,7 +100,6 @@ import {
   codexListModelsPersistent,
   codexListSkillsPersistent,
   codexGetMcpStatusPersistent,
-  codexGetRateLimitsPersistent,
   codexReloadMcpPersistent,
   codexShutdownPersistentRuntimes,
   getCodexRuntimeSnapshot,
@@ -570,14 +571,13 @@ async function processRequest(request, signal) {
     } else if (provider === 'grok' && command === 'getUsage') {
       await grokGetUsagePersistent(stdinData);
     } else if (provider === 'grok' && command === 'send') {
-      await grokSendPersistent(stdinData, signal);
+      await grokSendPersistent(stdinData);
     } else if (provider === 'grok' && command === 'preconnect') {
       await grokPreconnectPersistent(stdinData);
     } else if (provider === 'grok' && command === 'resetRuntime') {
       await grokResetRuntimePersistent(stdinData);
     } else if (provider === 'zcode' && command === 'send') {
-      const turn = await zcodeSendPersistent(stdinData, signal);
-      if (turn?.success === false) providerResult = { outcome: 'error', error: 'ZCode send failed' };
+      await zcodeSendPersistent(stdinData);
     } else if (provider === 'zcode' && command === 'preconnect') {
       await zcodePreconnectPersistent(stdinData);
     } else if (provider === 'zcode' && command === 'resetRuntime') {
@@ -729,7 +729,6 @@ async function runDaemonMain() {
   const queuedClaudeSends = new Set();
   const sideQuestions = new Map();
   const geminiSends = new Map();
-  const cliSends = new Map();
   const cancelGeminiSends = () => {
     for (const controller of geminiSends.values()) controller.abort();
   };
@@ -1043,6 +1042,57 @@ async function runDaemonMain() {
       return;
     }
 
+    // Codex steer/capability probes use the same bypass contract as Claude:
+    // no activeRequestId ownership, one explicit done line, no stdout pollution.
+    if (request.method === 'codex.steer') {
+      const steerId = request.id || '0';
+      const params = request.params || {};
+      Promise.resolve()
+        .then(() => codexSteerPersistent(params))
+        .then((result) => writeRawLine({
+          id: steerId,
+          done: true,
+          success: true,
+          result,
+        }))
+        .catch((e) => {
+          _originalStderrWrite(`[daemon] codex.steer error: ${e.message}\n`, 'utf8');
+          writeRawLine({
+            id: steerId,
+            done: true,
+            success: false,
+            result: {
+              accepted: false,
+              steerId: params.steerId,
+              reason: e?.code || e?.message || String(e),
+            },
+          });
+        });
+      return;
+    }
+
+    if (request.method === 'codex.getCapabilities') {
+      const capId = request.id || '0';
+      const params = request.params || {};
+      try {
+        writeRawLine({
+          id: capId,
+          done: true,
+          success: true,
+          result: codexGetCapabilities(params),
+        });
+      } catch (e) {
+        _originalStderrWrite(`[daemon] codex.getCapabilities error: ${e.message}\n`, 'utf8');
+        writeRawLine({
+          id: capId,
+          done: true,
+          success: false,
+          error: e?.message || String(e),
+        });
+      }
+      return;
+    }
+
     if (request.method === 'grok.setPermissionMode') {
       const switchId = request.id || '0';
       if (!request.id) {
@@ -1126,23 +1176,6 @@ async function runDaemonMain() {
       return;
     }
 
-    // VS multiplexes controls separately from the FIFO. A cancelled send can
-    // still be waiting for authentication, before a native turn exists.
-    if (request.method === 'cli.abortTurn') {
-      const { turnId, provider } = request.params || {};
-      const send = cliSends.get(turnId);
-      if (!send || send.method !== provider + '.send') {
-        writeRawLine({ id: request.id, done: true, success: false });
-        return;
-      }
-      send.controller.abort();
-      const stop = provider === 'grok' ? grokAbortCurrentTurn : provider === 'zcode' ? zcodeAbortCurrentTurn : null;
-      Promise.resolve(stop && activeRequestId === turnId ? stop() : undefined)
-        .then(() => writeRawLine({ id: request.id, done: true, success: true }))
-        .catch(() => writeRawLine({ id: request.id, done: true, success: false }));
-      return;
-    }
-
     if (request.method === 'gemini.abortTurn') {
       geminiSends.get(request.params?.turnId)?.abort();
       writeRawLine({ id: request.id || '0', done: true, success: true });
@@ -1223,7 +1256,6 @@ async function runDaemonMain() {
       ['codex.listModels', codexListModelsPersistent],
       ['codex.listSkills', codexListSkillsPersistent],
       ['codex.getMcpStatus', codexGetMcpStatusPersistent],
-      ['codex.getRateLimits', codexGetRateLimitsPersistent],
       ['codex.reloadMcp', codexReloadMcpPersistent],
       ['grok.getPlanUsage', grokGetPlanUsagePersistent],
     ]);
@@ -1251,9 +1283,6 @@ async function runDaemonMain() {
     if (geminiAbortController) {
       geminiSends.set(geminiTurnId, geminiAbortController);
     }
-    const cli = ['grok.send', 'zcode.send', 'gemini.send'].includes(request.method)
-      ? { method: request.method, controller: geminiAbortController || new AbortController() } : null;
-    if (cli) cliSends.set(request.id, cli);
     if (request.method === 'shutdown') cancelGeminiSends();
     pendingCommandCount++;
     commandQueue = commandQueue
@@ -1262,10 +1291,9 @@ async function runDaemonMain() {
           queuedClaudeSends.delete(queuedClaudeSend);
           if (queuedClaudeSend.cancelled) return;
         }
-        return processRequest(request, cli?.controller.signal);
+        return processRequest(request, geminiAbortController?.signal);
       })
       .finally(() => {
-        if (cli && cliSends.get(request.id) === cli) cliSends.delete(request.id);
         if (geminiAbortController && geminiSends.get(geminiTurnId) === geminiAbortController) {
           geminiSends.delete(geminiTurnId);
         }

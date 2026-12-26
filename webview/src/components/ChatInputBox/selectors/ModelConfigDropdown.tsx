@@ -1,4 +1,3 @@
-import GeminiIdleReapCard from '../../settings/CliSection/GeminiIdleReapCard';
 import { useTranslation } from 'react-i18next';
 import type { CodexFastMode, ModelInfo, OmpApprovalMode, ReasoningEffort } from '../types';
 import type { OmpReasoningCatalog } from '../reasoningUtils';
@@ -177,6 +176,7 @@ export const ModelConfigDropdown = ({
       />
 
       <ModelConfigToggleRow
+        preview="ultra"
         visible={showUltracode}
         enabled={claudeUltracode}
         testId="model-config-option-ultracode"
@@ -189,6 +189,7 @@ export const ModelConfigDropdown = ({
       />
 
       <ModelConfigToggleRow
+        preview="sandbox"
         visible={showGeminiSandbox}
         enabled={geminiSandbox}
         testId="model-config-option-gemini-sandbox"
@@ -199,8 +200,6 @@ export const ModelConfigDropdown = ({
         onChange={onGeminiSandboxChange}
         onHover={() => scheduleSubmenu('none')}
       />
-
-      {window.__ccguiPageState && showGeminiSandbox && <GeminiIdleReapCard />}
 
       <ModelConfigSubmenuRow
         visible={showSpeed && !!onCodexFastModeChange}

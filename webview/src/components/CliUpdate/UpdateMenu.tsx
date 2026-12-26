@@ -43,7 +43,8 @@ export function UpdateMenu({ onDetails, onDismiss, onOpenSettings }: Props) {
             if (controller?.tool?.id === 'codex') controller.clearJob();
             setAutoChecks(false);
           })}
-          {!window.__ccguiPageState && <><hr />{item('settings-gear', 'settings', onOpenSettings)}</>}
+          <hr />
+          {item('settings-gear', 'settings', onOpenSettings)}
         </div>
       )}
     </div>

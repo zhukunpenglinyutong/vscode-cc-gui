@@ -35,5 +35,5 @@ export function startupHistoryStateForSession(
   sessionId: string | null,
 ): StartupHistoryLoadState | null {
   if (!previous) return null;
-  return previous.sessionId === (sessionId ?? '') || (!sessionId && previous.status === 'missing') ? previous : null;
+  return previous.sessionId === sessionId || (!sessionId && previous.status === 'missing') ? previous : null;
 }

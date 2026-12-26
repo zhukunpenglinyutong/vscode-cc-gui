@@ -173,9 +173,7 @@ function ensureSessionService(stdinData, { nativeEnvironmentDependencies = {} } 
   // Controls and catalog reads carry only routing data. Preserve the launch
   // configuration captured by send until an explicit field replaces it.
   stdinData = { ...(existing?.launchData ?? {}), ...stdinData };
-  const supplier = buildSessionCodexConfig(stdinData.supplierId, {
-    baseEnv: pristineBaseEnv ?? process.env, expectedRevision: stdinData.supplierRevision,
-  });
+  const supplier = buildSessionCodexConfig(stdinData.supplierId, { baseEnv: pristineBaseEnv ?? process.env });
   if (supplier) {
     stdinData = { ...stdinData, apiKey: null, baseUrl: null, providerLabel: null, httpHeaders: null, ...supplier };
   }
@@ -189,7 +187,7 @@ function ensureSessionService(stdinData, { nativeEnvironmentDependencies = {} } 
     headers: stdinData?.httpHeaders || null,
     codexHome: stdinData?.codexHome || null,
     developerInstructions: stdinData?.developerInstructions ?? null,
-    providerRevision: stdinData?.supplierRevision ?? stdinData?.providerRevision ?? null,
+    providerRevision: stdinData?.providerRevision ?? null,
     cliSource: stdinData?.codexCliPath || (Array.isArray(stdinData?.codexCommandPrefix)
       ? JSON.stringify(stdinData.codexCommandPrefix) : null),
     projectDocFallbackFilenames: Array.isArray(stdinData?.projectDocFallbackFilenames)
@@ -389,10 +387,6 @@ function recordBaseAccessSettings(entry, source, selectedSandbox) {
   if (source.approvalsReviewer !== undefined) entry.baseAccessSettings.approvalsReviewer = source.approvalsReviewer;
 }
 
-function boundModel(input, model) {
-  return resolveSessionCodexModel(input.supplierId, model, { expectedRevision: input.supplierRevision });
-}
-
 /**
  * Translate one turn's stdin payload into native app-server settings.
  *
@@ -404,7 +398,7 @@ function boundModel(input, model) {
 export function buildTurnSettings(stdinData, { enforceManualReview = true } = {}) {
   const settings = {};
   const model = stdinData?.supplierId
-    ? boundModel(stdinData, stdinData.model) : stdinData?.model;
+    ? resolveSessionCodexModel(stdinData.supplierId, stdinData.model) : stdinData?.model;
   const permissionMode = normalizePermissionMode(stdinData?.permissionMode);
   if (permissionMode) {
     if (!stdinData?.approvalPolicy) {
@@ -472,7 +466,7 @@ export function buildTurnSettings(stdinData, { enforceManualReview = true } = {}
         && typeof stdinData.collaborationMode?.settings?.model === 'string') {
       settings.collaborationMode = { ...stdinData.collaborationMode, settings: {
         ...stdinData.collaborationMode.settings,
-        model: boundModel(stdinData, stdinData.collaborationMode.settings.model),
+        model: resolveSessionCodexModel(stdinData.supplierId, stdinData.collaborationMode.settings.model),
       } };
     }
   }
@@ -907,19 +901,6 @@ export async function codexListSkillsPersistent(stdinData) {
   return await codexReadOnlyPersistent('skills/list', stdinData);
 }
 
-// A managed endpoint can coexist with an unrelated OAuth login. Never
-// read that account's subscription as the active provider's quota.
-export async function codexGetRateLimitsPersistent(stdinData) {
-  const { service, sessionKey } = ensureSessionService(stdinData);
-  const { launchOptions } = sessionServices.get(sessionKey);
-  if (launchOptions.authMode !== 'cli_login') return { reasonCode: 'api_key_mode' };
-  const response = await service.readOnly('account/rateLimits/read');
-  if (sessionServices.get(sessionKey)?.launchOptions !== launchOptions) {
-    throw new Error('Codex account changed during quota lookup');
-  }
-  return response;
-}
-
 export async function codexGetMcpStatusPersistent(stdinData) {
   return await codexReadOnlyPersistent('mcpServerStatus/list', stdinData);
 }
@@ -949,6 +930,78 @@ function serviceAwaitingReply(stdinData) {
     throw interactionNotPending('Codex is no longer waiting for this answer');
   }
   return service;
+}
+
+/**
+ * A steer refusal the host can act on.
+ *
+ * The reason is part of the steer receipt contract the webview localizes, so
+ * it must name the outcome (no live turn, dead runtime) instead of an internal
+ * error code.
+ */
+function steerRejected(reason, message) {
+  const error = new Error(message);
+  error.code = reason;
+  return error;
+}
+
+/** Control operation (bypasses queue): inject a message into the active turn. */
+export async function codexSteerPersistent(stdinData) {
+  const service = getServiceOrNull(stdinData);
+  if (!service) {
+    throw steerRejected('runtime_closed', 'codex runtime is not connected for this session');
+  }
+  const steerKey = stdinData.steerId?.trim();
+  if (!steerKey || !stdinData.sessionEpoch || !stdinData.sessionId || stdinData.sessionId !== stdinData.threadId
+      || !stdinData.turnId || stdinData.sessionEpoch !== service.sessionEpoch) {
+    throw steerRejected('no_active_turn', 'Incomplete or stale Codex steer target');
+  }
+  if (stdinData.skills != null && (!Array.isArray(stdinData.skills) || stdinData.skills.length)) {
+    throw steerRejected('skill_requires_turn', 'Codex skills require a new turn');
+  }
+  const attachments = stdinData.attachments ?? [];
+  if (!Array.isArray(attachments) || attachments.some(file => typeof file?.path !== 'string' || !file.path.trim())) {
+    throw steerRejected('attachment_failed', 'Invalid Codex image attachment');
+  }
+  let steered;
+  try {
+    steered = await service.steerActiveTurn({
+      threadId: typeof stdinData?.threadId === 'string' ? stdinData.threadId.trim() : '',
+      turnId: typeof stdinData?.turnId === 'string' ? stdinData.turnId.trim() : '',
+      text: stdinData?.message,
+      attachments,
+      steerUuid: steerKey,
+      sessionId: stdinData?.sessionId,
+    });
+  } catch (error) {
+    if (error?.phase === 'notWritten' || error?.code === 'RPC_ERROR') {
+      throw steerRejected('no_active_turn', 'Codex refused the steer');
+    }
+    // A lost response may follow a successful write. Never retry it automatically.
+    return { accepted: true, steerId: steerKey, steerUuid: steerKey, deliveryUnconfirmed: true };
+  }
+  if (!steered) {
+    throw steerRejected('no_active_turn', 'Codex has no active turn that can accept a steer');
+  }
+  // Delivery is reported separately by the scoped native item or the turn terminal.
+  return { accepted: true, steerId: steerKey, steerUuid: steerKey };
+}
+
+/** Capability probe (bypasses queue): only an active native turn can steer. */
+export function codexGetCapabilities(stdinData) {
+  const service = getServiceOrNull(stdinData);
+  const active = !!(service && service.canSteerActiveTurn({
+    threadId: stdinData?.sessionId || stdinData?.threadId || '',
+    turnId: typeof stdinData?.turnId === 'string' ? stdinData.turnId.trim() : '',
+  }));
+  // The probe answers name the active turn, so the webview can tell a fresh
+  // answer from a stale one that arrives after the turn changed.
+  const operation = service?.activeOperationId ? service.operations?.get(service.activeOperationId) : null;
+  return {
+    steer: active,
+    threadId: operation?.threadId ?? '',
+    turnId: operation?.nativeTurnId ?? '',
+  };
 }
 
 /** Control operation (bypasses queue): reply to a native interaction. */
@@ -996,9 +1049,9 @@ export async function codexUpdateSettingsPersistent(stdinData) {
   const entry = sessionServices.get(sessionKey);
   const overrides = stdinData?.settings && typeof stdinData.settings === 'object' ? structuredClone(stdinData.settings) : {};
   if (stdinData?.supplierId) {
-    if (typeof overrides.model === 'string') overrides.model = boundModel(stdinData, overrides.model);
+    if (typeof overrides.model === 'string') overrides.model = resolveSessionCodexModel(stdinData.supplierId, overrides.model);
     if (typeof overrides.collaborationMode?.settings?.model === 'string') {
-      overrides.collaborationMode.settings.model = boundModel(stdinData, overrides.collaborationMode.settings.model);
+      overrides.collaborationMode.settings.model = resolveSessionCodexModel(stdinData.supplierId, overrides.collaborationMode.settings.model);
     }
   }
   const explicitPermissionMode = normalizePermissionMode(overrides.permissionMode ?? stdinData?.permissionMode);

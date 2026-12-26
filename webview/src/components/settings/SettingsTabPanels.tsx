@@ -12,6 +12,7 @@ import PromptSection from './PromptSection';
 import CommitSection from './CommitSection';
 import PromptEnhancerSection from './PromptEnhancerSection';
 import OtherSettingsSection from './OtherSettingsSection';
+import PetSettingsSection from './PetSettingsSection';
 import { SkillsSettingsSection } from '../skills/SkillsSettingsSection';
 import HooksSettingsSection from './HooksSettingsSection';
 import type {
@@ -149,11 +150,16 @@ export const OtherPanel = ({ basicActions }: SettingsTabPanelProps) => (
   <OtherSettingsSection
     historyCompletionEnabled={basicActions.historyCompletionEnabled}
     onHistoryCompletionEnabledChange={(enabled) => {
-      localStorage.setItem('historyCompletionEnabled', enabled.toString());
       basicActions.setHistoryCompletionEnabled(enabled);
+      localStorage.setItem('historyCompletionEnabled', enabled.toString());
+      // Dispatch custom event for same-tab sync (localStorage 'storage' event only fires for cross-tab)
       window.dispatchEvent(new CustomEvent('historyCompletionChanged', { detail: { enabled } }));
     }}
   />
+);
+
+export const PetsPanel = ({ addToast }: SettingsTabPanelProps) => (
+  <PetSettingsSection addToast={addToast} />
 );
 
 export const CommunityPanel = ({ addToast }: SettingsTabPanelProps) => (

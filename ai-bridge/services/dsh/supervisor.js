@@ -8,7 +8,7 @@
  * can stop it via the recorded pid.
  */
 
-import { closeSync, existsSync, mkdirSync, readdirSync, readFileSync, openSync, writeFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, openSync, writeFileSync, rmSync } from 'node:fs';
 import { spawn, spawnSync } from 'node:child_process';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -26,7 +26,7 @@ import {
   readDshPresetFile,
   resolveDshPresetDir,
 } from './preset-overlay.js';
-import { DshTransportError, originFromHostPort } from './host.js';
+import { DshTransportError, isConnectionRefused, originFromHostPort } from './host.js';
 import { negotiateWire } from './negotiate.js';
 import { resolveDshHome } from './wire.js';
 
@@ -311,10 +311,6 @@ function spawnDshWeb(bin, host, port, preset = '') {
       console.error(`[DEBUG][DSH] preset=${preset} failed: ${error?.message || error}`);
     }
   }
-  if (process.env.CCGUI_VSCODE_CLI === '1' && preset && !args.includes('--patch')) {
-    if (logFd !== 'ignore') closeSync(logFd);
-    throw new DshTransportError('Cannot apply this DSH preset. Check its installation before starting the host.');
-  }
   const invocation = resolveCliSpawn(bin, args, {
     detached: true,
     stdio: ['ignore', logFd === 'ignore' ? 'ignore' : logFd, logFd === 'ignore' ? 'ignore' : logFd],
@@ -369,7 +365,7 @@ async function waitForDescribe(settings, logFile, timeoutMs) {
     }
   }
   if (lastError) {
-    throw new DshTransportError(describeProbeError(lastError), { cause: lastError });
+    throw lastError;
   }
   throw new DshTransportError(`dsh host did not become ready at ${origin}`);
 }
@@ -395,8 +391,10 @@ export async function ensureHost(settings) {
   let reloaded = false;
   try {
     existing = await connectExisting(settings);
-  } catch {
-    // Host not up yet — fall through.
+  } catch (error) {
+    // A host that failed negotiation can still own the port. Starting a
+    // second process would overwrite its state and hide the real failure.
+    if (!isConnectionRefused(error)) throw error;
   }
 
   if (existing) {
@@ -407,12 +405,6 @@ export async function ensureHost(settings) {
       && remembered.origin === origin
       && isPidAlive(remembered.pid)
       && isDshHostProcess(remembered.pid, remembered.bin);
-    // A send from one VS Code page may not stop a shared host, or run a
-    // requested preset under a different host configuration.
-    if (process.env.CCGUI_VSCODE_CLI === '1'
-        && (ownedRunning ? presetNeedsReload(remembered, requestedPreset) : requestedPreset !== '')) {
-      throw new DshTransportError('Preset mismatch. Stop the DSH host explicitly after its other sessions finish.');
-    }
     if (!ownedRunning || !presetNeedsReload(remembered, requestedPreset)) {
       // A preset only takes effect on hosts this bridge spawns (it is applied
       // via --patch at boot). An adopted/external host keeps whatever
@@ -454,8 +446,8 @@ export async function ensureHost(settings) {
         SPAWN_READY_TIMEOUT_MS
       );
       return { ...handle, ownership: 'spawned' };
-    } catch {
-      // recorded spawn never became healthy — respawn below
+    } catch (error) {
+      if (!isConnectionRefused(error)) throw error;
     }
   }
 
@@ -490,7 +482,8 @@ export async function ensureHost(settings) {
     let logTail = '';
     try {
       const content = readFileSync(logFile, 'utf8');
-      logTail = content.slice(-1024).trim();
+      // Redact launch URLs before truncating so even a partial token stays private.
+      logTail = content.replace(/([?&]token=|dsh-auth-[\w-]+=)[^\s&;]+/gi, '$1[redacted]').slice(-1024).trim();
     } catch {
       // no log
     }
@@ -542,8 +535,10 @@ export async function collectDshStatus(settings) {
       base.remembered && base.remembered.origin === base.origin && isPidAlive(base.remembered.pid)
         ? 'spawned'
         : 'adopted';
-  } catch {
-    // host down — leave hostRunning false
+  } catch (error) {
+    if (!isConnectionRefused(error)) {
+      result.error = describeProbeError(error);
+    }
   }
   return result;
 }

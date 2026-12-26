@@ -1,4 +1,3 @@
-import { isRecord } from '../../../vscode-webview/pageState';
 import { BRIDGE_READY_EVENT } from '../utils/bridgeStartup';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { bindSideQuestionSession } from '../utils/sideQuestionStore';
@@ -20,8 +19,6 @@ interface SupplierSnapshot {
   requestId: string;
   sessionId?: string | null;
   bindingToken?: string;
-  previousBindingToken?: string;
-  runtimeSessionEpoch?: string;
   supplierId?: string;
   activeSupplierId?: string;
   busy?: boolean;
@@ -30,26 +27,6 @@ interface SupplierSnapshot {
   modelCatalog?: SessionClaudeModelCatalog;
   thinkingEnabled?: boolean;
   error?: string;
-}
-
-function supplierReply(value: unknown): value is SupplierSnapshot {
-  if (!isRecord(value) || typeof value.provider !== 'string' || typeof value.requestId !== 'string') return false;
-  if (value.error) return typeof value.error === 'string';
-  const catalog = value.modelCatalog;
-  if (catalog !== undefined && (!isRecord(catalog) || !Array.isArray(catalog.models)
-    || typeof catalog.replaceBuiltInOptions !== 'boolean' || (catalog.defaultModel !== null && typeof catalog.defaultModel !== 'string')
-    || !catalog.models.every((model: unknown) => isRecord(model) && typeof model.id === 'string'
-      && typeof model.label === 'string' && typeof model.supports1MContext === 'boolean'))) return false;
-  return (value.runtimeSessionEpoch === undefined || typeof value.runtimeSessionEpoch === 'string')
-    && typeof value.bindingToken === 'string' && !!value.bindingToken
-    && (value.previousBindingToken === undefined || typeof value.previousBindingToken === 'string')
-    && (value.sessionId == null || typeof value.sessionId === 'string')
-    && (value.busy === undefined || typeof value.busy === 'boolean')
-    && (value.thinkingEnabled === undefined || typeof value.thinkingEnabled === 'boolean')
-    && (value.supplierId === undefined || typeof value.supplierId === 'string')
-    && (value.activeSupplierId === undefined || typeof value.activeSupplierId === 'string')
-    && Array.isArray(value.suppliers) && value.suppliers.every((entry: unknown) => isRecord(entry)
-      && typeof entry.id === 'string' && typeof entry.name === 'string' && typeof entry.available === 'boolean');
 }
 
 declare global {
@@ -72,6 +49,8 @@ export interface SessionSupplierState {
   bindingToken?: string;
   pending: boolean;
   busy: boolean;
+  /** The chat remains mounted while history is visible. */
+  chatVisible?: boolean;
   error: boolean;
   missing: boolean;
   deferred: boolean;
@@ -176,9 +155,10 @@ export function useSessionSuppliers(provider: string, busy: boolean): SessionSup
     let retriedMismatch = false;
     const receive = (payload: string) => {
       if (currentSessionIdRef && currentSessionIdRef.current !== currentSessionId) return;
-      let reply: unknown;
-      try { reply = JSON.parse(payload); } catch { return; }
-      if (transcript !== getTranscriptIdentity() || !pendingRef.current || !supplierReply(reply) || reply.provider !== provider || reply.requestId !== requestRef.current) return;
+      if (!pendingRef.current) return;
+      let reply: SupplierSnapshot;
+      try { reply = JSON.parse(payload) as SupplierSnapshot; } catch { return; }
+      if (!reply || transcript !== getTranscriptIdentity() || reply.provider !== provider || reply.requestId !== requestRef.current) return;
       setError(Boolean(reply.error));
       if (reply.error) {
         finishRequest(false);
@@ -200,8 +180,8 @@ export function useSessionSuppliers(provider: string, busy: boolean): SessionSup
         return;
       }
       retriedMismatch = false;
-      // A successful VS selection rotates the menu token and echoes its predecessor.
-      if (selectionBinding.current && selectionBinding.current !== (reply.previousBindingToken ?? reply.bindingToken)) {
+      if (provider === 'claude' && (!reply.bindingToken
+        || (selectionBinding.current && selectionBinding.current !== reply.bindingToken))) {
         finishRequest(false);
         setError(true);
         return;
@@ -216,8 +196,8 @@ export function useSessionSuppliers(provider: string, busy: boolean): SessionSup
         if (reply.bindingToken && (reply.sessionId ?? null) === currentSessionId) {
           bindSideQuestionSession({
             sessionId: reply.sessionId ?? null,
-            runtimeSessionEpoch: reply.runtimeSessionEpoch ?? reply.bindingToken,
-            supplierId: reply.activeSupplierId || null,
+            runtimeSessionEpoch: reply.bindingToken,
+            supplierId: reply.activeSupplierId ?? null,
           });
         }
         setSessionClaudeModelMapping(parseClaudeModelMappingEnv(reply.modelMappingEnv));
@@ -252,8 +232,6 @@ export function useSessionSuppliers(provider: string, busy: boolean): SessionSup
       window.clearTimeout(timer);
       window.clearTimeout(responseTimer.current);
       requestRef.current = '';
-      retriedMismatch = false;
-      refusedReads.current = 0;
       finishRequest(false);
       refreshAfterPending.current = false;
       snapshotRef.current = null;
@@ -263,25 +241,24 @@ export function useSessionSuppliers(provider: string, busy: boolean): SessionSup
       setSessionClaudeModelCatalog(null);
       request();
     };
-    window.addEventListener('ccgui-binding', resetBinding);
+    const cancelRetry = () => window.clearTimeout(retryTimer.current);
+    window.addEventListener('pagehide', cancelRetry);
     window.addEventListener(BRIDGE_READY_EVENT, onReady);
     window.addEventListener('focus', refresh);
     window.addEventListener('session-suppliers-refresh', refresh);
     window.addEventListener('session-supplier-binding-changed', resetBinding);
-    const dispose = () => {
+    return () => {
       window.clearTimeout(timer);
       window.clearTimeout(responseTimer.current);
-      window.clearTimeout(retryTimer.current);
+      cancelRetry();
       refusedReads.current = 0;
-      window.removeEventListener('ccgui-binding', resetBinding);
-      window.removeEventListener('pagehide', dispose);
+      window.removeEventListener('pagehide', cancelRetry);
       window.removeEventListener(BRIDGE_READY_EVENT, onReady);
       window.removeEventListener('focus', refresh);
       window.removeEventListener('session-suppliers-refresh', refresh);
       window.removeEventListener('session-supplier-binding-changed', resetBinding);
       if (window.onSessionSuppliers === receive) delete window.onSessionSuppliers;
       requestRef.current = '';
-      selectionBinding.current = undefined;
       pendingRef.current = false;
       completeRequest.current?.(false);
       completeRequest.current = null;
@@ -289,8 +266,6 @@ export function useSessionSuppliers(provider: string, busy: boolean): SessionSup
       setSessionClaudeModelMapping(null);
       setSessionClaudeModelCatalog(null);
     };
-    window.addEventListener('pagehide', dispose);
-    return dispose;
   }, [provider, currentSessionId, currentView, transcript, request, supported, finishRequest]);
 
   // A same-provider history switch can render before the effect requests the next binding.
@@ -318,9 +293,10 @@ export function useSessionSuppliers(provider: string, busy: boolean): SessionSup
       provider, suppliers, supplierId, activeSupplierId: current?.activeSupplierId,
       bindingToken: current?.bindingToken, pending, error,
       busy: Boolean(busy || current?.busy),
+      chatVisible: currentView === 'chat',
       missing: !suppliers.some(entry => entry.id === supplierId && entry.available),
       deferred: Boolean((busy || current?.busy) && current?.activeSupplierId !== supplierId),
       refresh, selectSupplier, thinkingSettings,
     };
-  }, [provider, current, pending, error, busy, refresh, selectSupplier, thinkingSettings]);
+  }, [provider, current, pending, error, busy, currentView, refresh, selectSupplier, thinkingSettings]);
 }
