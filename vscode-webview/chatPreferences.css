@@ -7,6 +7,7 @@
 .ccgui-center .ccgui-settings-tabs {
   container: settings-tabs / inline-size;
   overflow-x: auto;
+  overflow-y: hidden;
 }
 .ccgui-center .ccgui-settings-tabs > button {
   min-width: max-content;
@@ -18,6 +19,10 @@
   gap: clamp(3px, 3vw - 4px, 16px);
   padding-inline: clamp(3px, 3vw - 4px, 16px);
   justify-content: space-evenly;
+}
+/* Keep the full active underline inside the horizontal scroll area. */
+.ccgui-basic .ccgui-settings-tabs > button::after {
+  bottom: 0;
 }
 @container settings-tabs (max-width: 250px) {
   .ccgui-center .ccgui-settings-tabs > button {

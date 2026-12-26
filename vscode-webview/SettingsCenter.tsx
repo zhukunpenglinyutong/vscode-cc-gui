@@ -47,7 +47,9 @@ export default function SettingsCenter(props: AppSettingsOverlayProps) {
     <div className={styles.settingsMain}>
       <SettingsSidebar hiddenTabs={hiddenTabs} currentTab={currentTab} onTabChange={navigate}
         isCollapsed={isCollapsed} onToggleCollapse={page.toggleManualCollapse} />
-      <main ref={main} className={styles.settingsContent + (usage ? ' ' + styles.usageContent : '')}>
+      {/* BasicConfigSection scrolls its own body. VS Code's Skills and MCP lists scroll in main. */}
+      <main ref={main} data-panel={currentTab === 'basic' ? 'basic' : undefined}
+        className={styles.settingsContent + (usage ? ' ' + styles.usageContent : '')}>
         <SearchContext.Provider value={{ query: query?.trim() ?? '', navigate, destination, hiddenTabs, isCodex: props.currentProvider === 'codex' }}>
         <Suspense key={currentTab} fallback={null}>
           {currentTab === 'basic' && <Basic {...props} />}

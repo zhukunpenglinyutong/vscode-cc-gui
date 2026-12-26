@@ -83,10 +83,32 @@ async function checkTabs(page, selector) {
     const overflow = await tabs.first().evaluate(button => {
       const bar = button.parentElement;
       const main = button.closest('main');
-      return { tabs: bar.scrollWidth - bar.clientWidth, page: main.scrollWidth - main.clientWidth };
+      return {
+        tabs: bar.scrollWidth - bar.clientWidth,
+        vertical: bar.scrollHeight - bar.clientHeight,
+        page: main.scrollWidth - main.clientWidth,
+      };
     });
+    assert.equal(overflow.vertical, 0, 'Unexpected vertical scrollbar in ' + selector + ' at ' + width);
     assert.ok(overflow.page <= 1 && overflow.tabs <= 1, JSON.stringify({ width, overflow }));
   }
+}
+
+async function checkBodyScroll(page, marker) {
+  const main = page.locator('.ccgui-center main');
+  const tabs = main.locator('.ccgui-settings-tabs');
+  const bar = await tabs.isVisible() ? await tabs.boundingBox() : null;
+  await main.hover();
+  const top = await page.locator(marker).evaluate(el => el.getBoundingClientRect().top);
+  await page.mouse.wheel(0, 180);
+  await page.waitForFunction(({ marker, top }) =>
+    document.querySelector(marker).getBoundingClientRect().top < top, { marker, top });
+  if (bar) assert.deepEqual(await tabs.boundingBox(), bar, 'Tabs must stay in place when scrolling');
+  assert.equal(await main.evaluate(el => el.scrollHeight - el.clientHeight), 0,
+    'Only the content below the tabs should scroll');
+  await page.mouse.wheel(0, -180);
+  await page.waitForFunction(({ marker, top }) =>
+    document.querySelector(marker).getBoundingClientRect().top === top, { marker, top });
 }
 
 async function checkSettingsPanels(page) {
@@ -123,6 +145,27 @@ async function checkSettingsPanels(page) {
   }
 }
 
+async function openBasicSettings(page) {
+  await page.goto('https://layout.test/index.html');
+  await page.locator('[data-tooltip] .codicon-settings-gear').first().click();
+  await page.locator('.ccgui-basic [aria-busy="false"]').waitFor();
+}
+
+async function checkLargeText(page) {
+  await page.evaluate(() => localStorage.setItem('fontSizeLevel', '6'));
+  await page.setViewportSize({ width: 250, height: 600 });
+  await openBasicSettings(page);
+  await page.locator('[data-basic-tab=behavior]').click();
+  const body = page.locator('.ccgui-basic .ccgui-settings-tabs + div');
+  assert.equal(await body.evaluate(el => el.scrollWidth - el.clientWidth), 0, 'Unexpected horizontal scrollbar');
+  for (const id of ['shortcut', 'permission', 'history']) {
+    const row = body.locator('[data-setting="' + id + '"]');
+    assert.ok(await row.evaluate(el => el.scrollWidth <= el.clientWidth + 1
+      && el.querySelector('[data-preview]').clientWidth >= el.clientWidth / 2), 'Collapsed setting at 250px: ' + id);
+  }
+  await checkBodyScroll(page, '[data-setting=shortcut]');
+}
+
 async function verify(browser, language, theme) {
   const page = await browser.newPage({ viewport: { width: 372, height: 780 } });
   page.setDefaultTimeout(5000);
@@ -133,12 +176,18 @@ async function verify(browser, language, theme) {
     return request.fulfill({ path: file });
   });
   await page.addInitScript(installMockHost, { language, theme });
-  await page.goto('https://layout.test/index.html');
-  await page.locator('[data-tooltip] .codicon-settings-gear').first().click();
-  await page.locator('.ccgui-basic [aria-busy="false"]').waitFor();
+  await openBasicSettings(page);
   await checkTabs(page, '.ccgui-basic .ccgui-settings-tabs > button');
+  await page.setViewportSize({ width: 372, height: 360 });
+  for (const tab of ['behavior', 'appearance', 'environment']) {
+    await page.locator('[data-basic-tab="' + tab + '"]').click();
+    await checkBodyScroll(page, '.ccgui-basic .ccgui-settings-tabs + div > :first-child');
+  }
   await page.keyboard.press('Control+k');
   const search = page.locator('.ccgui-center input[type=search]').first();
+  await search.fill('a');
+  await checkBodyScroll(page, '.ccgui-basic [role=status]');
+  await page.setViewportSize({ width: 640, height: 780 });
   await search.fill('Ctrl Enter');
   const shortcut = page.locator('[data-setting="shortcut"]');
   const selected = await shortcut.locator('[aria-pressed=true]').innerText();
@@ -174,15 +223,16 @@ async function verify(browser, language, theme) {
   await page.locator('button:has(.codicon-arrow-left)').first().click();
   await page.getByTestId('model-config-trigger').click();
   await page.getByTestId('model-selector-dropdown').getByText('custom-example', { exact: true }).waitFor();
+  await checkLargeText(page);
   await page.close();
 }
 
-const browser = await chromium.launch({ executablePath: process.env.CHROME });
+const browser = await chromium.launch({ executablePath: process.env.CHROME, ignoreDefaultArgs: ['--hide-scrollbars'] });
 try {
   for (const language of ['zh', 'en']) {
     for (const theme of ['dark', 'light']) await verify(browser, language, theme);
   }
-  console.log('Verified settings tab bars, six settings panels and the custom model picker in Chinese and English, light and dark.');
+  console.log('Verified settings scrolling, tab bars, six settings panels and the custom model picker in Chinese and English, light and dark.');
 } finally {
   await browser.close();
 }
