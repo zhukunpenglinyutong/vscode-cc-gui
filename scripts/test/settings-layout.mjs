@@ -138,7 +138,7 @@ async function checkSettingsPanels(page) {
       const toolbar = main.getByRole('searchbox');
       const position = await toolbar.boundingBox();
       const summary = await main.locator('footer').boundingBox();
-      await checkBodyScroll(page, selector);
+      await checkBodyScroll(page, selector + '[data-expanded=true]');
       assert.deepEqual(await toolbar.boundingBox(), position, 'Search must stay visible');
       assert.deepEqual(await main.locator('footer').boundingBox(), summary, 'Counts must stay visible');
     }

@@ -67,7 +67,19 @@ async function exercise(page) {
     const panel = center.locator('main[data-panel="' + tab + '"] .' + tab + '-settings-section');
     await panel.getByRole('heading', { name: tab === 'mcp' ? /MCP/ : /Skills|技能/i }).first().waitFor();
     await panel.getByRole('searchbox').waitFor();
+    const id = tab === 'skills' ? 'skill' : 'mcp';
+    const name = tab === 'skills' ? 'sample-skill' : 'sample-server';
+    const row = panel.locator('article[data-expanded]').filter({ hasText: name });
+    const toggle = row.getByRole('switch', { name });
+    await toggle.waitFor();
     assert.equal(await panel.locator('.eco-card, [data-preview]').count(), 0);
+    await row.getByText(name, { exact: true }).click();
+    await row.locator('[data-preview="' + id + '"]').click();
+    const sample = a.locator('dialog[open][data-sample="' + id + '"]');
+    await sample.waitFor();
+    await sample.press('Escape');
+    await sample.waitFor({ state: 'detached' });
+    assert.equal(await toggle.getAttribute('aria-checked'), String(tab === 'skills'));
   }
   await center.locator('.codicon-arrow-left').click();
   await draft.waitFor();
@@ -89,7 +101,7 @@ export async function checkUi(options) {
     const page = await app.firstWindow({ timeout:30000 });
     page.setDefaultTimeout(15000);
     await exercise(page);
-    console.log('Verified draft, settings navigation, two independent turns and targeted stop');
+    console.log('Verified draft, settings navigation, Skills and MCP previews, two independent turns and targeted stop');
   } finally {
     await app.close();
   }
