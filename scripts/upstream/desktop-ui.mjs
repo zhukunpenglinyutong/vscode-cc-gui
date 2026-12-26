@@ -57,8 +57,10 @@ async function exercise(page) {
   const search = center.locator('input[type=search]').first();
   await search.fill('Ctrl Enter');
   await center.locator('[data-preview="shortcut"]').click();
-  await center.locator('dialog[open]').waitFor();
-  await center.locator('dialog[open]').press('Escape');
+  const preview = a.locator('dialog[open][data-sample="shortcut"]');
+  await preview.waitFor();
+  await preview.press('Escape');
+  await preview.waitFor({ state: 'detached' });
   await search.press('Escape');
   await center.locator('nav [data-settings-tab="mcp"]').click();
   await center.locator('main').getByText(/MCP/).first().waitFor();
