@@ -8,13 +8,13 @@ import styles from '../../settings/shared/grouped-list.module.less';
 import { getServerStatusInfo, getStatusLabel, isServerEnabled } from '../utils';
 import type { McpServer, McpServerStatusInfo } from '../../../types/mcp';
 import type { ServerToolsState, McpTool } from '../types';
-import { ServerCard } from '../ServerCard';
+import { ServerCard, type ServerAccess } from '../ServerCard';
 
 const statuses = ['connected', 'needs-auth', 'failed', 'pending', 'unknown', 'disabled'] as const;
 type Status = typeof statuses[number];
 type StatusFilter = 'all' | Status;
 
-export interface McpServerListProps {
+export type McpServerListProps = {
   servers: McpServer[];
   loading: boolean;
   expandedServers: Set<string>;
@@ -27,32 +27,19 @@ export interface McpServerListProps {
   onToggleServer: (server: McpServer, enabled: boolean) => void;
   onEdit: (server: McpServer) => void;
   onDelete: (server: McpServer) => void;
+} & ({ accessFor: (server: McpServer) => ServerAccess } | {
   onCopyConfig: (server: McpServer) => void;
   onLoadTools: (server: McpServer, forceRefresh: boolean) => void;
   onCopyUrl: (url: string) => void;
   onToolHover: (tool: McpTool | null, position: { x: number; y: number } | undefined, serverId: string) => void;
-}
+});
 
-export function McpServerList({
-  servers,
-  loading,
-  expandedServers,
-  isCodexMode,
-  serverStatus,
-  header,
-  serverTools,
-  t,
-  onToggleExpand,
-  onToggleServer,
-  onEdit,
-  onDelete,
-  onCopyConfig,
-  onLoadTools,
-  onCopyUrl,
-  onToolHover,
-}: McpServerListProps) {
+export function McpServerList(props: McpServerListProps) {
+  const { servers, loading, expandedServers, isCodexMode, serverStatus, header, serverTools, t,
+    onToggleExpand, onToggleServer, onEdit, onDelete } = props;
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<StatusFilter>('all');
+  const scoped = 'accessFor' in props;
   const groups = useMemo(() => {
     const needle = query.trim().toLocaleLowerCase();
     const matches = (text?: string) => typeof text === 'string' && text.toLocaleLowerCase().includes(needle);
@@ -61,7 +48,7 @@ export function McpServerList({
       const tools = serverTools[server.id]?.tools;
       if (needle && ![server.id, server.name, server.description].some(matches)
         && !tools?.some(tool => matches(tool.name))) continue;
-      const info = getServerStatusInfo(server, serverStatus);
+      const info = scoped ? serverStatus.get(server.id) : getServerStatusInfo(server, serverStatus);
       const statusFromBridge = info?.status;
       let status: Status = statusFromBridge && statuses.includes(statusFromBridge) ? statusFromBridge : 'unknown';
       // A pending handshake can already have a successful tool response.
@@ -72,7 +59,7 @@ export function McpServerList({
       result.set(status, group);
     }
     return result;
-  }, [query, servers, serverTools, serverStatus, isCodexMode]);
+  }, [query, servers, serverTools, serverStatus, isCodexMode, scoped]);
   const count = (status: Status) => groups.get(status)?.length ?? 0;
   const total = statuses.reduce((sum, status) => sum + count(status), 0);
   const visible = filter === 'all' ? total : count(filter);
@@ -104,10 +91,13 @@ export function McpServerList({
               onToggleServer={enabled => onToggleServer(server, enabled)}
               onEdit={() => onEdit(server)}
               onDelete={() => onDelete(server)}
-              onCopy={() => onCopyConfig(server)}
-              onLoadTools={forceRefresh => onLoadTools(server, forceRefresh)}
-              onCopyUrl={onCopyUrl}
-              onToolHover={(tool, position) => onToolHover(tool, position, server.id)}
+              {...('accessFor' in props ? { access: props.accessFor(server) } : {
+                onCopy: () => props.onCopyConfig(server),
+                onLoadTools: (forceRefresh: boolean) => props.onLoadTools(server, forceRefresh),
+                onCopyUrl: props.onCopyUrl,
+                onToolHover: (tool: McpTool | null, position?: { x: number; y: number }) =>
+                  props.onToolHover(tool, position, server.id),
+              })}
             />
           ))}
         </ListGroup>;

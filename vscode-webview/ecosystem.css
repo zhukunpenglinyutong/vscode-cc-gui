@@ -12,43 +12,7 @@
 .ccgui-eco .skills-page-header { margin-bottom: 4px; }
 .ccgui-eco button:disabled { opacity: .55; cursor: default; }
 .ccgui-eco button:focus-visible { outline: 2px solid var(--accent-primary); outline-offset: 1px; }
-.ccgui-eco .mcp-provider-tabs {
-  display: flex;
-  box-sizing: border-box;
-  gap: 0;
-  padding: 4px;
-  width: 100%;
-  border: 1px solid var(--border-primary);
-  border-radius: 6px;
-  background: var(--bg-secondary);
-}
-
-.ccgui-eco .mcp-provider-tabs button {
-  display: inline-flex;
-  flex: 1;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  min-height: 30px;
-  padding: 6px 12px;
-  border: 0;
-  border-radius: 4px;
-  background: transparent;
-  color: var(--text-secondary);
-  cursor: pointer;
-  font-size: 13px;
-}
-
-.ccgui-eco .mcp-provider-tabs button:hover {
-  background: var(--bg-hover);
-  color: var(--text-primary);
-}
-
-.ccgui-eco .mcp-provider-tabs button.active {
-  background: var(--button-primary-background, var(--accent-primary));
-  color: var(--text-white);
-}
-.eco-scope, .eco-markets, .eco-actions, .eco-toolbar, .eco-row, .eco-summary {
+.eco-scope, .eco-actions, .eco-toolbar, .eco-row, .eco-summary {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -59,7 +23,7 @@
   gap: 16px;
   margin-top: 6px;
 }
-.eco-scope button, .eco-markets button, .eco-card .eco-actions button {
+.eco-scope button, .eco-card .eco-actions button {
   display: inline-flex;
   align-items: center;
   gap: 5px;
@@ -76,11 +40,8 @@
   white-space: nowrap;
 }
 .eco-scope button[aria-pressed=true] { color: var(--text-primary); border-color: var(--accent-primary); font-weight: 600; }
-.eco-scope button:hover:enabled, .eco-markets button { color: var(--accent-primary); }
+.eco-scope button:hover:enabled { color: var(--accent-primary); }
 .eco-toolbar { justify-content: flex-end; flex-wrap: wrap; }
-.eco-markets { flex-wrap: wrap; gap: 6px 16px; margin-top: -6px; }
-.eco-markets button { padding: 4px 0; }
-.eco-markets button:hover:enabled { text-decoration: underline; }
 .ccgui-eco .eco-card { display: block; padding: 0; }
 .eco-card:focus-within { border-color: var(--accent-primary); }
 .eco-row { gap: 0; }
@@ -138,16 +99,12 @@
 .ccgui-eco [role=status] { display: flex; align-items: center; gap: 8px; }
 
 @container catalog (max-width: 260px) {
-  .ccgui-eco .mcp-provider-tabs button { padding-inline: 4px; gap: 4px; }
   .eco-toolbar { gap: 4px; }
   .eco-row .eco-summary { gap: 7px; padding-inline: 8px; }
-  .eco-row > [role=switch] { margin-left: 8px; }
   .eco-card .eco-actions button { padding-inline: 4px; }
   .eco-scope { gap: 8px; }
 }
 @container catalog (max-width: 215px) {
-  .eco-row > [role=switch] + .eco-summary > :first-child,
-  .ccgui-eco .mcp-provider-tabs .codicon { display: none; }
   .eco-toolbar label.eco-search { flex-basis: 100%; }
 }
 
@@ -168,4 +125,20 @@
   border: 0;
   color: var(--text-primary);
   background: transparent;
+}
+
+.catalog-draft {
+  padding: 14px;
+  height: 100%;
+  overflow: auto;
+  box-sizing: border-box;
+}
+:is(.skills-settings-section, .mcp-settings-section, .catalog-draft) :is(p[role=status], p[role=alert]) {
+  margin: 4px 14px;
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+:is(.skills-settings-section, .mcp-settings-section, .catalog-draft) p[role=alert] {
+  color: var(--vscode-errorForeground, var(--color-error));
 }

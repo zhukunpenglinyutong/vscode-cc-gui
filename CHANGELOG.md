@@ -8,7 +8,7 @@ English:
 - **Insert instructions while Codex is working.** Choose “Insert into the running turn” on a queued message. Confirmed insertions appear in the conversation. Check the thread before retrying an unconfirmed message.
 - Use the actions above a code selection to add a reference or draft a question. Turn them off for a workspace with `ccGui.selectionActions.enabled`.
 - Expand tool groups by default, including in past chats. Messages and compaction summaries now show local dates when available. Copying a local link preserves spaces and non-ASCII characters.
-- Browse collapsible Skills, MCP and Hooks lists. Compare installed and target Claude SDK versions, with confirmation before rollback or removal.
+- Filter compact Skills and MCP lists, expand a row to preview it, and collapse Hooks by event. Compare installed and target Claude SDK versions, with confirmation before rollback or removal.
 - OpenCode separates reasoning from replies and marks failed tools. Antigravity pauses automatic quota checks when sign-in is required. DSH reports connection failures without starting another host. Restoring a session with a line break in its ID now fails safely. Claude keeps answers next to their requests, and question dialogs follow your interface language.
 
 中文：
@@ -17,7 +17,7 @@ English:
 - **在 Codex 回复时补充指令。** 在排队消息上选择「插入当前回合」。确认送达后，对话中会显示插入标记。未确认时，请先检查对话，再决定是否重试。
 - 选中代码后，可从选区上方添加引用或起草问题。可在工作区关闭 `ccGui.selectionActions.enabled`。
 - 可默认展开工具分组，对历史会话同样生效。消息和压缩摘要有时间记录时显示本地日期。复制本地链接会保留空格和中文。
-- Skills、MCP 和 Hooks 列表支持分组折叠。Claude SDK 的已安装版本和目标版本并排显示，回退或卸载前需要确认。
+- Skills 和 MCP 改用紧凑列表，可筛选状态、展开预览，Hooks 可按事件折叠。Claude SDK 的已安装版本和目标版本并排显示，回退或卸载前需要确认。
 - OpenCode 分开展示推理与回复，并标记失败的工具调用。Antigravity 需要登录时暂停自动查询额度。DSH 连接失败会报告原因，避免重复启动服务。拒绝恢复 ID 含换行符的会话。Claude 的回答紧跟对应请求，提问对话框使用当前界面语言。
 
 ---

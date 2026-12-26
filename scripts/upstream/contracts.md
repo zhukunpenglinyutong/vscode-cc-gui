@@ -56,6 +56,7 @@
 ### v0.7.3 的消息变化
 
 - 新增 `retry_gemini_plan_usage`。Webview 在手动重试时发送。CliSessionHandler 只接受当前 Antigravity 绑定，按查询号返回 `updateGeminiPlanUsage`。收到需要登录的结果后暂停自动查询，成功后恢复。
-- 上游新增 `retry_mcp_server`。VS 的配置列表按启用状态分组，读取和编辑经 `ecosystem_settings` 核对版本。Codex 运行状态通过 `codex_native_mcp_status` 获取，可用 `codex_native_mcp_reload` 重载。VS 没有 Java 的单服务重连入口。
+- 上游新增 `retry_mcp_server`。VS 对当前 Codex 渠道用 `codex_native_mcp_status` 获取运行状态并按同名服务分组，可用 `codex_native_mcp_reload` 重载。其他渠道和缺失回执的已启用项显示未知。VS 没有 Java 的单服务重连入口。
 - `steerCapabilitiesRequest` 和 `steer_message` 增加 Codex 分派。CodexRuntime 核对活动操作，CodexSteer 校验原生会话、回合和运行时标识，经 `onSteerCapabilities` 和 `onSteerReceipt` 返回。送达不明的行保留在队列，重载后的拒绝回执不触发自动发送。
+- `ecosystem_settings` 对 Skills、Claude MCP 支持 `includeProject: true`，主结果为全局范围，`project` 独立返回条目、版本或错误。每次保存都只提交选中范围的版本，宿主校验工作区、渠道、范围与文件内容。未取得版本的范围禁写。
 - `queue_recovery` 保留插入状态、技能与文件引用。MCP 编辑保留打开表单时的版本，刷新后不得拿旧草稿配新版本提交。选区操作走 VS Code CodeLens，提示音预览走 `test_sound`，无需新增持久化消息。

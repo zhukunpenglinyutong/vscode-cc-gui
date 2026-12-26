@@ -26,60 +26,6 @@
   }
 }
 
-.toggleButton {
-  display: flex;
-  width: 32px;
-  height: 32px;
-  flex: 0 0 32px;
-  align-items: center;
-  justify-content: center;
-  margin-left: 12px;
-  padding: 0;
-  border: 2px solid transparent;
-  border-radius: 8px;
-  background: var(--bg-tertiary);
-  color: var(--text-tertiary);
-  cursor: pointer;
-  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
-}
-
-.toggleButton :global(.codicon) {
-  font-size: 14px;
-}
-
-.toggleButtonEnabled {
-  border-color: color-mix(in srgb, var(--color-success) 40%, transparent);
-  background: color-mix(in srgb, var(--color-success) 20%, transparent);
-  color: var(--color-success);
-}
-
-.toggleButtonEnabled:hover:not(:disabled) {
-  border-color: var(--color-success);
-  background: color-mix(in srgb, var(--color-success) 30%, transparent);
-}
-
-.toggleButtonDisabled {
-  border-color: color-mix(in srgb, var(--text-tertiary) 30%, transparent);
-  background: color-mix(in srgb, var(--text-tertiary) 15%, transparent);
-  color: var(--text-tertiary);
-}
-
-.toggleButtonDisabled:hover:not(:disabled) {
-  border-color: var(--text-tertiary);
-  background: color-mix(in srgb, var(--text-tertiary) 25%, transparent);
-  color: var(--text-secondary);
-}
-
-.toggleButton:focus-visible {
-  outline: 2px solid var(--accent-primary);
-  outline-offset: 2px;
-}
-
-.toggleButton:disabled {
-  cursor: wait;
-  opacity: 0.7;
-}
-
 .iconButton {
   display: inline-flex;
   width: 30px;

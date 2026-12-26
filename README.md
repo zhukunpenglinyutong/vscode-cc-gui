@@ -141,7 +141,7 @@ The dashboard reads six local log sources, **Codex, Claude, Antigravity, DSH, Ge
 | Add a diagnostic to a draft | Choose **Fix with CC GUI** from the editor’s quick fixes. Review the prompt before sending. |
 | Label parallel tasks | Run **CC GUI: Rename Active Chat Tab** from the Command Palette. |
 | Adjust appearance and input | Open **Basic Configuration** for theme, language, fonts, send shortcuts and notifications. |
-| Extend a tool | Check Settings for Agents, Skills, MCP servers and Hooks supported by the current tool. |
+| Extend a tool | Open Settings for Agents and Hooks. Filter Skills by scope or MCP servers by connection status. Expand a row to preview it, or use the switch on the right to enable or disable it. |
 
 <details>
 <summary><strong>Preview limitations and rollback</strong></summary>

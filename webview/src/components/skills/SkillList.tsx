@@ -2,10 +2,11 @@ import { useTranslation } from 'react-i18next';
 import { FilterEmpty, ListGroup, ListSummary } from '../settings/shared/GroupedList';
 import styles from '../settings/shared/grouped-list.module.less';
 import type { Skill } from '../../types/skill';
-import { SkillListItem } from './SkillListItem';
+import { SkillListItem, type SkillAccess } from './SkillListItem';
 
 interface SkillListProps {
   skills: Skill[];
+  accessFor?: (skill: Skill) => SkillAccess;
   filtered: boolean;
   onReset: () => void;
   loading: boolean;
@@ -18,7 +19,7 @@ interface SkillListProps {
 }
 
 export function SkillList({
-  skills, filtered, onReset,
+  skills, filtered, onReset, accessFor,
   loading,
   expandedSkills,
   togglingSkills,
@@ -37,7 +38,7 @@ export function SkillList({
         return items.length > 0 && (
           <ListGroup key={scope} title={t(`skills.${scope}`)} count={items.length}>
             {items.map(skill => (
-              <SkillListItem key={skill.id} skill={skill}
+              <SkillListItem key={skill.id} skill={skill} access={accessFor?.(skill)}
                 expanded={expandedSkills.has(skill.id)}
                 toggling={togglingSkills.has(skill.id)}
                 onToggleExpand={onToggleExpand} onToggle={onToggle}

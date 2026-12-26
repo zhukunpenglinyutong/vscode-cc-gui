@@ -8,7 +8,7 @@ import { isRecord } from './pageState';
 vi.mock('../webview/src/i18n/config', () => ({ default: { t: (key: string) => key } }));
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({
-    t: (key: string, opts?: { defaultValue: string }) => opts?.defaultValue ?? key,
+    t: (key: string, opts?: { defaultValue: string }) => opts?.defaultValue ?? new Map([['common.delete', 'Delete'], ['chat.refresh', 'Refresh'], ['common.edit', 'Edit']]).get(key) ?? key,
     i18n: { language: 'en' },
   })
 }));
@@ -23,7 +23,8 @@ function request(type = 'ecosystem_settings') {
 function reply(data: object) {
   act(() => window.dispatchEvent(new MessageEvent('message', {
     data: {
-      type: 'ecosystem_settings_result', requestId: request().requestId, success: true, ...data,
+      type: 'ecosystem_settings_result', requestId: request().requestId, success: true,
+      ...(request().includeProject === true && { project: { version:'other-scope', rows:[] } }), ...data,
     }
   })));
 }
@@ -47,17 +48,18 @@ it('collapses enabled MCP entries independently without changing the configurati
   const view = render(<EcosystemSettings tab="mcp" currentProvider="codex" />);
   reply({ rows: [{ id:'a', name:'Alpha', enabled:true }, { id:'b', name:'Beta', enabled:false }], version:'one' });
   const before = request();
-  fireEvent.click(view.getByRole('button', { name:/Enabled/ }));
+  fireEvent.click(view.getByRole('button', { name: /mcp.statusUnknown/, expanded: true }));
   expect(view.queryByRole('switch', { name:'Alpha' })).toBeNull();
   expect(view.getByRole('switch', { name:'Beta' }).getAttribute('aria-checked')).toBe('false');
   expect(request()).toEqual(before);
 });
 
-it('market selection opens a draft and unmount revokes a pending request', () => {
+it('market selection opens a draft and unmount revokes a pending request', async () => {
   const view = render(<EcosystemSettings tab="mcp" currentProvider="codex" />);
   expect(request()).toMatchObject({ engine: 'codex', scope: 'global' });
   reply({ rows: [], version: 'one' });
-  fireEvent.click(view.getByText('Marketplace'));
+  fireEvent.click(view.getByRole('button', { name: 'mcp.add' }));
+  fireEvent.click(await view.findByText('Marketplace'));
   reply({ market: [{ id: 'a', name: 'sample', body: '{"command":"local"}' }] });
   fireEvent.click(view.getByText('sample'));
   expect(request().action).toBe('market');
@@ -71,7 +73,8 @@ it('imports local skill text into an unsaved draft only, with browsing hidden of
   const view = render(<EcosystemSettings tab="skills" currentProvider="claude" />);
   reply({ version: 'v', rows: [], online: false });
   expect(view.queryByText(/Browse online/)).toBeNull();
-  fireEvent.click(view.getByRole('button', { name: 'Add' }));
+  fireEvent.click(view.getByRole('button', { name: 'settings.lists.import' }));
+  fireEvent.click(await view.findByText('skills.importGlobalSkill'));
   const field = view.container.querySelector('input[type="file"]');
   if (!field) throw new Error('missing import');
   await act(async () => { fireEvent.change(field, { target: { files: [new File(['local sample'], 'SKILL.md')] } }); });
@@ -81,24 +84,23 @@ it('imports local skill text into an unsaved draft only, with browsing hidden of
 
 it('keeps skill switches named and unchanged until the host confirms the selected scope', () => {
   const view = render(<EcosystemSettings tab="skills" currentProvider="claude" />);
-  reply({ version: 'v', rows: [] });
-  fireEvent.click(view.getByRole('button', { name: 'Project' }));
-  expect(request()).toMatchObject({ tab: 'skills', engine: 'claude', scope: 'project' });
   const rows = [{ id: 'a', name: 'review', enabled: true }, { id: 'b', name: 'design', enabled: false }];
-  reply({ version: 'p', rows });
-  fireEvent.click(view.getByRole('button', { name: 'Claude' }));
-  expect(view.getByRole('button', { name: 'Project', pressed: true })).toBeTruthy();
-  fireEvent.change(view.getByRole('searchbox', { name: 'Search by name' }), { target: { value: 'Rev' } });
+  reply({ version: 'v', rows: [], project: { version: 'p', rows } });
+  const before = request();
+  fireEvent.click(view.getByRole('button', { name: /skills.local/, pressed: false }));
+  expect(view.getByRole('button', { name: /skills.local/, pressed: true })).toBeTruthy();
+  expect(request()).toEqual(before);
+  fireEvent.change(view.getByRole('searchbox'), { target: { value: 'Rev' } });
   expect(view.queryByText('design')).toBeNull();
   const toggle = view.getByRole('switch', { name: 'review' });
   fireEvent.click(toggle);
   expect(request()).toMatchObject({ action: 'toggle', id: 'a', enabled: false, scope: 'project', version: 'p' });
   expect(toggle.getAttribute('aria-checked')).toBe('true');
-  expect(view.getByRole('button', { name: 'Codex' }).hasAttribute('disabled')).toBe(true);
+  expect(toggle.hasAttribute('disabled')).toBe(true);
   reply({ success: false, error: 'cancelled' });
   expect(toggle.getAttribute('aria-checked')).toBe('true');
   fireEvent.click(toggle);
-  reply({ version: 'q', rows: [{ ...rows[0], enabled: false }, rows[1]] });
+  reply({ version: 'v', rows: [], project: { version: 'q', rows: [{ ...rows[0], enabled: false }, rows[1]] } });
   expect(toggle.getAttribute('aria-checked')).toBe('false');
 });
 
@@ -213,10 +215,11 @@ it('drops prior workspace skills and ignores both late refresh results after swi
   expect(view.getByRole('alert').textContent).toContain('Authorize');
 });
 
-it('never retargets an open Skills draft after a workspace change', () => {
+it('never retargets an open Skills draft after a workspace change', async () => {
   const view = render(<EcosystemSettings tab="skills" currentProvider="claude" />);
   reply({ version: 'one', rows: [] });
-  fireEvent.click(view.getByRole('button', { name: 'Add' }));
+  fireEvent.click(view.getByRole('button', { name: 'settings.lists.import' }));
+  fireEvent.click(await view.findByText('skills.importGlobalSkill'));
   fireEvent.change(view.getByPlaceholderText('example-name'), { target: { value: 'private-draft' } });
   act(() => { window.dispatchEvent(new Event('ccgui-binding')); });
   reply({ version: 'two', rows: [] });
@@ -314,4 +317,58 @@ it.each([true, false])('retires stale native paths after a Codex supplier switch
   nativeSkillReply([previous], pending);
   expect(view.queryByText(previous.name)).toBeNull();
   expect((await dollarCommandProvider('', new AbortController().signal)).map(row => row.label)).toEqual(['$current']);
+});
+
+it('shows the shared Skills list and keeps the preview inside expanded rows', () => {
+  const view = render(<EcosystemSettings tab="skills" currentProvider="claude" />);
+  expect(request()).toMatchObject({ includeProject: true, scope: 'global' });
+  reply({ version:'g', rows:[{ id:'global', name:'Same', enabled:true }],
+    project: { version:'p', rows:[{ id:'project', name:'Same', enabled:false }] } });
+  const panel = view.container.querySelector('.skills-settings-section');
+  expect(panel?.querySelectorAll('article.skill-card')).toHaveLength(2);
+  expect(panel?.querySelector('[data-preview]')).toBeNull();
+  expect(panel?.querySelector('footer')).toBeTruthy();
+  const head = view.getAllByRole('button', {name: 'Same', expanded: false})[0];
+  fireEvent.click(head);
+  expect(panel?.querySelector('.skill-card [data-preview=skill]')).toBeTruthy();
+  fireEvent.click(view.getAllByRole('switch')[0]);
+  expect(request()).toMatchObject({ action:'toggle', scope:'project', version:'p', id:'project', enabled:true });
+  reply({ success:false, error:'cancelled' });
+  expect(head.getAttribute('aria-expanded')).toBe('true');
+  expect(view.getAllByRole('switch')[0].getAttribute('aria-checked')).toBe('false');
+});
+
+it('groups by the native server status and keeps disabled and unknown servers separate', () => {
+  const view = render(<EcosystemSettings tab="mcp" currentProvider="codex" />);
+  reply({ version: 'v', rows: [{ id: 'a', name: 'Alpha', enabled:true }, { id:'b', name:'Beta', enabled:false },
+    { id:'c', name:'Other', enabled:true }] });
+  const requestType = 'codex_native_mcp_status';
+  act(() => window.dispatchEvent(new CustomEvent('codex-native-data', { detail: {
+    requestType, requestId: request(requestType).requestId,
+    data: [{ name:'Alpha', runtimeStatus:'connected', tools:['hello'] }, { name:'Beta', runtimeStatus:'connected' }],
+  } })));
+  expect(view.container.querySelectorAll('article.server-card')).toHaveLength(3);
+  expect(view.getByText('mcp.statusUnknown')).toBeTruthy();
+  expect(view.getByText('mcp.disabled')).toBeTruthy();
+  expect(view.container.querySelector('[data-preview]')).toBeNull();
+  fireEvent.change(view.getByRole('searchbox'), {target:{value:'hello'}});
+  expect(view.container.querySelectorAll('.server-card')).toHaveLength(1);
+  fireEvent.click(view.getByText('Alpha'));
+  expect(view.container.querySelector('.server-card [data-preview=mcp]')).toBeTruthy();
+  expect(request().action).toBe('list');
+});
+
+it('never reuses a global grant for a failed project or accepts a malformed refresh', () => {
+  const view = render(<EcosystemSettings tab="mcp" currentProvider="claude" />);
+  reply({ version: 'g', rows: [{ id: 'a', name: 'Alpha', enabled: true }], project: { error: 'unsafe' } });
+  expect(view.getByRole('alert')).toBeTruthy();
+  const toggle = view.getByRole('switch', { name: 'Alpha' });
+  fireEvent.click(toggle);
+  expect(request()).toMatchObject({ version: 'g', action: 'toggle', scope: 'global' });
+  reply({ success: false, error: 'cancelled' });
+  fireEvent.click(view.getByRole('button', { name: 'mcp.refreshStatus' }));
+  reply({ version: 'b', rows: [{ id: 'b', name: 'Invalid' }] });
+  expect(view.queryByText('Invalid')).toBeNull();
+  expect(toggle.getAttribute('aria-checked')).toBe('true');
+  expect(toggle.hasAttribute('disabled')).toBe(true);
 });

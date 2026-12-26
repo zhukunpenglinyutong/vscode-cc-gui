@@ -1,7 +1,7 @@
 {
   "raw": "cd557498fd9d7ea3c0c5964d0ee50bc2b93cc483",
   "patched": {
-    "webview": "9efb1cf09f9bdad829eff9ade7e53a56abedc16a",
+    "webview": "c8f327dbf51fdc615f246608a295090d4d7b7f0c",
     "ai-bridge": "a620a383be63d72e16d8dac24e4555a7789833f8"
   },
   "samples": {
@@ -531,6 +531,20 @@
       ],
       "tests": "settings-layout、settings-preview、interactions",
       "retireWhen": "上游可注入设置项、资源和声音播放方式"
+    },
+    {
+      "responsibility": "Skills 与 MCP 共用上游紧凑列表、预览和筛选，按 VS Code 宿主返回的权限控制各行和导入入口",
+      "paths": [
+        "webview/src/components/mcp/McpSettingsSection/McpHeader.tsx",
+        "webview/src/components/mcp/McpSettingsSection/McpServerList.tsx",
+        "webview/src/components/mcp/ServerCard.tsx",
+        "webview/src/components/settings/shared/GroupedList.tsx",
+        "webview/src/components/skills/SkillList.tsx",
+        "webview/src/components/skills/SkillListItem.tsx",
+        "webview/src/components/skills/SkillToolbar.tsx"
+      ],
+      "tests": "ecosystem.test.tsx、ecosystem-plus.test.mjs、settings-layout.mjs、desktop-ui.mjs",
+      "retireWhen": "上游列表可注入宿主行权限、只读信息和可用操作，支持同名服务按作用域隔离"
     }
   ]
 }

@@ -62,8 +62,13 @@ async function exercise(page) {
   await preview.press('Escape');
   await preview.waitFor({ state: 'detached' });
   await search.press('Escape');
-  await center.locator('nav [data-settings-tab="mcp"]').click();
-  await center.locator('main').getByText(/MCP/).first().waitFor();
+  for (const tab of ['skills', 'mcp']) {
+    await center.locator('nav [data-settings-tab="' + tab + '"]').click();
+    const panel = center.locator('main[data-panel="' + tab + '"] .' + tab + '-settings-section');
+    await panel.getByRole('heading', { name: tab === 'mcp' ? /MCP/ : /Skills|技能/i }).first().waitFor();
+    await panel.getByRole('searchbox').waitFor();
+    assert.equal(await panel.locator('.eco-card, [data-preview]').count(), 0);
+  }
   await center.locator('.codicon-arrow-left').click();
   await draft.waitFor();
   assert.ok((await draft.innerText()).includes('offline draft'));

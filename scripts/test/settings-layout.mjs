@@ -43,7 +43,9 @@ function installMockHost({ language, theme }) {
       if (tab !== 'agents') row.enabled = true;
       if (tab !== 'mcp') row.body = 'Example';
       window.postMessage({ requestId, type: 'ecosystem_settings_result', success: true,
-        rows: [row], version: 'one', online: true }, '*');
+        rows: tab === 'agents' ? [row] : Array.from({ length: 32 }, (_, i) =>
+          ({ ...row, id: 'row-' + i, name: row.name + '-' + i })),
+        version: 'one', project: { version: 'two', rows: [] }, online: true }, '*');
     }
     if (line.startsWith('get_hooks:')) {
       const { requestId } = JSON.parse(line.slice(line.indexOf(':') + 1));
@@ -114,7 +116,7 @@ async function checkBodyScroll(page, marker) {
 async function checkSettingsPanels(page) {
   const main = page.locator('main');
   const panels = {
-    agents: '.eco-summary', skills: '.eco-summary', mcp: '.eco-summary',
+    agents: '.eco-summary', skills: 'article.skill-card', mcp: 'article.server-card',
     hooks: 'input[type=search]', permissions: 'textarea', other: 'input[type=checkbox]',
   };
   for (const [icon, selector] of Object.entries(panels)) {
@@ -122,6 +124,24 @@ async function checkSettingsPanels(page) {
     const field = main.locator(selector).first();
     await field.waitFor();
     if (selector === '.eco-summary') await field.click();
+    if (icon === 'skills' || icon === 'mcp') {
+      assert.equal(await main.getAttribute('data-panel'), icon);
+      assert.equal(await main.locator('.eco-card, [data-preview]').count(), 0);
+      await main.locator('footer').waitFor();
+      await field.locator('button[aria-expanded=false]:not([aria-haspopup])').click();
+      const id = icon === 'skills' ? 'skill' : 'mcp';
+      await field.locator('[data-preview="' + id + '"]').click();
+      const preview = page.locator('dialog[open][data-sample="' + id + '"]');
+      await preview.waitFor();
+      await preview.press('Escape');
+      await preview.waitFor({ state: 'detached' });
+      const toolbar = main.getByRole('searchbox');
+      const position = await toolbar.boundingBox();
+      const summary = await main.locator('footer').boundingBox();
+      await checkBodyScroll(page, selector);
+      assert.deepEqual(await toolbar.boundingBox(), position, 'Search must stay visible');
+      assert.deepEqual(await main.locator('footer').boundingBox(), summary, 'Counts must stay visible');
+    }
     if (icon === 'other') assert.doesNotMatch(await main.innerText(), /Codex (宠物|Pet)/i);
     for (const width of [250, 320, 372, 422, 640]) {
       await page.setViewportSize({ width, height: 780 });
@@ -130,6 +150,14 @@ async function checkSettingsPanels(page) {
         if (element.scrollWidth > element.clientWidth + 1) errors.push('horizontal overflow');
         const search = element.querySelector('input[type=search]');
         if (search && search.clientWidth < 56) errors.push('collapsed search');
+        const entry = element.querySelector('article[data-expanded]');
+        if (entry) {
+          const name = entry.querySelector('button[aria-expanded=true]').getBoundingClientRect();
+          const toggle = entry.querySelector('[role=switch]').getBoundingClientRect();
+          if (toggle.left < name.right - 1 || toggle.right > element.getBoundingClientRect().right + 1) {
+            errors.push('switch must fit to the right of the name');
+          }
+        }
         const selected = element.querySelector('button[aria-pressed=true]');
         const inactive = selected?.parentElement.querySelector('button[aria-pressed=false]');
         if (inactive && getComputedStyle(selected).backgroundColor === getComputedStyle(inactive).backgroundColor
