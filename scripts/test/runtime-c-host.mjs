@@ -98,7 +98,8 @@ export function activatePreview(t, packaged, legacy = false, installCli) {
     inspect: () => ({}),
   });
   vscode.env = { language: 'en' };
-  vscode.languages = { registerCodeActionsProvider: subscribe };
+  vscode.languages = { registerCodeActionsProvider: subscribe, registerCodeLensProvider: subscribe };
+  vscode.EventEmitter = class { event = subscribe; fire() {} dispose() {} };
   vscode.CodeActionKind = { QuickFix: 'quickfix' };
   const commands = new Map(), providers = new Map(), serializers = new Map();
   vscode.window.registerWebviewPanelSerializer = (id, serializer) => { serializers.set(id, serializer); return subscribe(); };

@@ -3,11 +3,14 @@ function record(value: unknown): value is Record<string, unknown> {
 }
 
 /** The host index and React's visible turn window must have identical boundaries. */
-export function isHumanUserMessage(message: { type?: unknown; raw?: unknown; content?: unknown; steered?: unknown }) {
-  if (message.type !== 'user' || message.steered) return false;
+export function isHumanUserMessage(message: { type?: unknown; raw?: unknown; content?: unknown; steered?: unknown;
+  steerId?: unknown; steerDeferred?: unknown; steerPending?: unknown; steerUnconfirmed?: unknown }) {
+  if (message.type !== 'user') return false;
   const raw = record(message.raw) ? message.raw : {};
-  if (raw.steered === true || raw.isCompactSummary || raw.isMeta || raw.toolUseResult) return false;
+  if (!message.steerDeferred && raw.steered !== false && (message.steered || raw.steered === true
+      || message.steerId || raw.steerId || message.steerPending || message.steerUnconfirmed)) return false;
+  if (raw.isCompactSummary || raw.isMeta || raw.toolUseResult) return false;
   const content = raw.content ?? (record(raw.message) ? raw.message.content : undefined);
   if (!Array.isArray(content)) return message.content !== '[tool_result]';
-  return content.some(block => record(block) && (block.type === 'text' || block.type === 'image'));
+  return content.some(block => record(block) && (block.type === 'text' || block.type === 'image' || block.type === 'attachment'));
 }

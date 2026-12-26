@@ -7,11 +7,13 @@ import { useCodexMcpConfig } from './useCodexMcpConfig';
 import './CodexMcpMenu.css';
 
 function CodexMcpPanel({ close }: { close: () => void }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const dialog = useRef<HTMLDialogElement>(null);
   const catalog = useCodexNativeCatalog('codex', '', true, 'mcp');
   const { config, pending, outcome, write, refresh } = useCodexMcpConfig(catalog.reloadMcp);
-  const [editing, setEditing] = useState<string>();
+  const [draft, setDraft] = useState<{ id: string; version: string }>();
+  const editing = draft?.id;
+  const stale = !!draft && draft.version !== config.version;
   const [invalid, setInvalid] = useState(false);
   const runtime = new Map(catalog.mcpServers.flatMap(server =>
     typeof server.name === 'string' ? [[server.name, server] as const] : []));
@@ -25,7 +27,7 @@ function CodexMcpPanel({ close }: { close: () => void }) {
   }, []);
 
   function edit(id?: string) {
-    setEditing(id);
+    setDraft(id !== undefined && config.version ? { id, version: config.version } : undefined);
     setInvalid(false);
   }
 
@@ -47,12 +49,12 @@ function CodexMcpPanel({ close }: { close: () => void }) {
       const tools: unknown = status?.tools;
       return <section key={name}>
         <div>
-          {row && <input type="checkbox" aria-label={name} checked={row.enabled} disabled={!config.version || busy}
+          {row && <input type="checkbox" aria-label={name} checked={row.enabled} disabled={!config.version || busy || !!draft}
             onChange={() => void write('toggle', name, { enabled: !row.enabled })} />}
           <strong>{name}</strong>
           {row?.editable && <>
-            <button disabled={!config.version || busy} onClick={() => edit(name)}>{t('mcp.edit')}</button>
-            <button disabled={!config.version || busy} onClick={() => void write('delete', name)}>{t('mcp.delete')}</button>
+            <button disabled={!config.version || busy || !!draft} onClick={() => edit(name)}>{t('mcp.edit')}</button>
+            <button disabled={!config.version || busy || !!draft} onClick={() => void write('delete', name)}>{t('mcp.delete')}</button>
           </>}
         </div>
         <small>{t('mcp.nativeRuntime.' + (status?.runtimeStatus ?? (row?.enabled ? 'notStarted' : 'disabled')))}</small>
@@ -66,6 +68,7 @@ function CodexMcpPanel({ close }: { close: () => void }) {
       ? config.version && <button disabled={busy} onClick={() => edit('')}>{t('mcp.add')}</button>
       : <form key={editing} onSubmit={event => {
           event.preventDefault();
+          if (stale || busy) return;
           const values = new FormData(event.currentTarget);
           const name = editing || String(values.get('name')).trim();
           let server: unknown;
@@ -79,9 +82,12 @@ function CodexMcpPanel({ close }: { close: () => void }) {
           <label>{t('mcp.transportHint')}
             <textarea required name="spec" rows={4} placeholder='{"command":"fixture","args":[]}' />
           </label>
+          {stale && <p role="alert">{t('vscode.ecosystem.staleDraft', { defaultValue: i18n.language.startsWith('zh')
+            ? '配置已刷新。请复制草稿，取消编辑并重新核对配置。'
+            : 'The configuration was refreshed. Copy your draft, cancel editing and review the latest configuration.' })}</p>}
           {invalid && <p role="alert">{t('mcp.writeError')}</p>}
           <div>
-            <button type="submit" disabled={busy || !config.version}>{t('common.save')}</button>
+            <button type="submit" disabled={busy || !config.version || stale}>{t('common.save')}</button>
             <button type="button" disabled={pending} onClick={() => edit()}>{t('mcp.cancel')}</button>
           </div>
         </form>}

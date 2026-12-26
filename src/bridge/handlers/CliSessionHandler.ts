@@ -22,6 +22,7 @@ function validMinutes(value: unknown): value is number {
 const quotaEvents = new Map([
   ['get_grok_plan_usage', 'updateGrokPlanUsage'],
   ['get_omp_plan_usage', 'updateOmpPlanUsage'],
+  ['retry_gemini_plan_usage', 'updateGeminiPlanUsage'],
   ['get_gemini_plan_usage', 'updateGeminiPlanUsage'],
 ]);
 
@@ -40,6 +41,7 @@ function validPreset(value: unknown): value is string {
 
 export class CliSessionHandler {
   private changingIdle = false;
+  private readonly loginRequired = new WeakSet<ChatBinding>();
   private readonly quotaJobs = new WeakMap<ChatBinding, symbol>();
   private readonly paths = new WeakMap<ChatBinding, string>();
   constructor(private readonly context: vscode.ExtensionContext, private readonly sessions: ChatSessions,
@@ -135,8 +137,9 @@ export class CliSessionHandler {
   private async quota(binding: ChatBinding, message: BridgeMessage, callback: string) {
     const { provider, model } = binding;
     const { content, webview } = message;
+    const retry = provider === 'gemini' && message.event === 'retry_gemini_plan_usage';
     if (!cliEnabled(provider) || !getCliToolDefinition(provider)?.quota
-      || message.event !== 'get_' + provider + '_plan_usage') return false;
+      || (!retry && message.event !== 'get_' + provider + '_plan_usage')) return false;
     if (provider === 'gemini' && !/^\d{1,16}$/.test(content)) return false;
     if (provider === 'omp' && content !== model) return false;
     const token = Symbol();
@@ -146,9 +149,14 @@ export class CliSessionHandler {
     const path = this.paths.get(binding) ?? await this.verify(binding, provider);
     if (!current()) return false;
     if (path) this.bind(binding, path);
-    const result = await this.runtime.quota(binding, path ?? '');
+    const result = !retry && this.loginRequired.has(binding)
+      ? { status: 'unavailable', reasonCode: 'auth_required' } : await this.runtime.quota(binding, path ?? '');
     if (!current()) return false;
     this.quotaJobs.delete(binding);
+    if (provider === 'gemini') {
+      if (result.reasonCode === 'auth_required') this.loginRequired.add(binding);
+      else if (result.status === 'ok') this.loginRequired.delete(binding);
+    }
     if (provider === 'gemini') callWindowArgs(webview, callback, [content, JSON.stringify(result)]);
     else callWindowFunction(webview, callback, result);
     return true;

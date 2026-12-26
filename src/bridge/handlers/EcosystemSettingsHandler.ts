@@ -30,9 +30,31 @@ function marketplace() {
 
 interface Session {
   owner: object;
-  grant?: { version: string; hash: string };
+  grants?: Map<string, string>;
   active?: string;
   cancel?: () => void;
+}
+
+// One refresh authorizes at most the two visible scopes. The revision includes
+// the workspace, engine, tab and scope, even when both read the same file.
+function readCatalogs(state: Session, source: Source, combined: boolean) {
+  const grants = new Map<string, string>();
+  const read = (target: Source) => {
+    try {
+      const catalog = load(target);
+      const version = randomUUID();
+      grants.set(version, revision(target, catalog));
+      return { version, rows: catalog.rows };
+    } catch (error) {
+      if (!combined) throw error;
+      return { error: error instanceof CatalogError ? error.message : 'failed' };
+    }
+  };
+  const global = read(combined ? { ...source, project: false } : source);
+  const project = combined ? read({ ...source, project: true }) : undefined;
+  state.grants = grants;
+  if (!grants.size) throw new CatalogError(global.error ?? 'failed');
+  return { ...global, project };
 }
 
 function workspace(binding: ChatBinding) {
@@ -119,6 +141,8 @@ export class EcosystemSettingsHandler {
     state.active = requestId;
     try {
       const source = sourceOf(data, workspace(binding));
+      const combined = data.includeProject === true;
+      if (combined) ensure(source.tab === 'skills' || (source.tab === 'mcp' && source.engine === 'claude'));
       if (data.action === 'market') {
         ensure(source.tab === 'mcp');
         await reply({ success: true, market: marketplace() });
@@ -128,11 +152,9 @@ export class EcosystemSettingsHandler {
         await this.write(state, source, data, () => current() && workspace(binding) === source.workspace);
         ensure(current(), 'cancelled');
       }
-      const catalog = load(source);
-      const version = randomUUID();
-      state.grant = { version, hash: revision(source, catalog) };
+      const catalogs = readCatalogs(state, source, combined);
       const online = process.env.CCGUI_OFFLINE !== '1' && !process.env.CCGUI_OFFLINE_PREVIEW;
-      await reply({ success: true, version, rows: catalog.rows, online });
+      await reply({ success: true, ...catalogs, online });
       return true;
     } catch (error) {
       await reply({ success: false, error: error instanceof CatalogError ? error.message : 'failed' });
@@ -143,11 +165,11 @@ export class EcosystemSettingsHandler {
   }
 
   private async write(state: Session, source: Source, data: Input, current: () => boolean) {
-    const grant = state.grant;
-    ensure(grant && grant.version === data.version, 'conflict');
+    const hash = typeof data.version === 'string' && state.grants?.get(data.version);
+    ensure(hash, 'conflict');
     const plan = () => {
       const catalog = load(source);
-      ensure(grant.hash === revision(source, catalog), 'conflict');
+      ensure(hash === revision(source, catalog), 'conflict');
       const mutation = catalog.change(data);
       writable(mutation.target, source, mutation.global);
       if (mutation.destination) writable(mutation.destination, source);
@@ -158,7 +180,7 @@ export class EcosystemSettingsHandler {
     ensure(current(), 'cancelled');
     const latest = plan();
     ensure(initial.target === latest.target && initial.detail === latest.detail, 'conflict');
-    state.grant = undefined;
+    state.grants = undefined;
     await latest.commit();
   }
 }

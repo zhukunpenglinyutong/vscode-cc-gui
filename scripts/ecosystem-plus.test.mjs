@@ -238,3 +238,61 @@ test('G9 the combined skill byte budget is checked before replacing a declaratio
   assert.equal(reply.error,'large');
   assert.equal(fs.readFileSync(file,'utf8'),'keep');
 });
+
+test('the combined skills list binds each grant to its scope and rechecks the target during confirmation', async t => {
+  const f = fixture(t);
+  const global = f.file('home/.claude/skills/demo/SKILL.md', 'global');
+  const project = f.file('P/.claude/skills/demo/SKILL.md', 'project');
+  const tab = { tab: 'skills', scope: 'global', includeProject: true };
+  const latest = await f.send(tab);
+  assert.equal(latest.rows[0].body, 'global');
+  assert.equal(latest.project.rows[0].body, 'project');
+  const edit = { ...tab, scope: 'project', action: 'edit', name: 'demo',
+    id: latest.project.rows[0].id, body: 'new', version: latest.project.version };
+  assert.equal((await f.send({ ...edit, version: latest.version })).error, 'conflict');
+  const changed = await f.send(edit);
+  assert.equal(changed.project.rows[0].body, 'new');
+  assert.equal(changed.rows[0].body, 'global');
+  assert.equal((await f.send(edit)).error, 'conflict');
+  f.window.showWarningMessage = async (_title, _opts, accept) => {
+    fs.writeFileSync(project, 'external');
+    return accept;
+  };
+  assert.equal((await f.send({ ...edit, version: changed.project.version })).error, 'conflict');
+  assert.equal(fs.readFileSync(project, 'utf8'), 'external');
+  assert.equal(fs.readFileSync(global, 'utf8'), 'global');
+});
+
+test('the combined MCP list preserves same-name scopes and never authorizes a Codex project', async t => {
+  const f = fixture(t);
+  const path = f.file('home/.claude/.claude.json', JSON.stringify({
+    mcpServers: { demo: { command: 'global-private' } },
+    projects: { [f.project]: { mcpServers: { demo: { command: 'local-private' } } } },
+  }));
+  const tab = { tab: 'mcp', scope: 'global', includeProject: true };
+  const state = await f.send(tab);
+  assert.equal(state.project.rows.length, 1);
+  assert.doesNotMatch(JSON.stringify(state), /-private/);
+  const change = { ...tab, action: 'toggle', id: 'demo', enabled: false, version: state.project.version };
+  assert.equal((await f.send(change)).error, 'conflict');
+  const result = await f.send({ ...change, scope: 'project' });
+  assert.equal(result.rows[0].enabled, true);
+  assert.equal(result.project.rows[0].enabled, false);
+  assert.equal(JSON.parse(fs.readFileSync(path, 'utf8')).disabledMcpServers, undefined);
+  assert.equal((await f.send({ ...tab, engine: 'codex' })).success, false);
+});
+
+test('an unsafe project cannot hide global skills or borrow their grants', async t => {
+  const f = fixture(t);
+  const global = f.file('home/.claude/skills/demo/SKILL.md', 'keep');
+  fs.symlinkSync(join(f.home, '.claude'), join(f.project, '.claude'), 'junction');
+  const tab = { tab: 'skills', scope: 'global', includeProject: true };
+  const state = await f.send(tab);
+  assert.equal(state.rows[0].name, 'demo');
+  assert.equal(state.project.error, 'unsafe');
+  assert.equal(state.project.version, undefined);
+  const write = await f.send({ ...tab, scope: 'project', action: 'toggle',
+    id: state.rows[0].id, enabled: false, version: state.version });
+  assert.equal(write.success, false);
+  assert.equal(fs.readFileSync(global, 'utf8'), 'keep');
+});

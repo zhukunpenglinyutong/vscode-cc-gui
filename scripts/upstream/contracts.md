@@ -52,3 +52,11 @@
 - 页面直连由 BridgeServer 按归属分派。评审交接、历史分页及恢复、CLI 目录、进程、用量、设置的分组回执见 [分阶段证据](v0.7-events.md)。新增加的两个 VS 声明是声音和失焦策略的读取。debug_log 只接受固定诊断标记。
 - 进程控制由 DaemonPool 和各渠道运行时判断。codex_event、idle_shutdown_request 和流回放分别见 codex-runtime-d、daemon-pool、stream.integration。相同请求号不能跨页生效。
 - `contracts.test.mjs` 从上表取停用的旧入口，经实际页面通道验拒收和状态不变。它不替代各渠道和新版协议的成功路径。上游额外 107 项由 [原始表](v0.7-events.md#jetbrains-独有的-107-个声明) 维护，IDE 专属 3 项和宠物 20 项不纳入产品。
+
+### v0.7.3 的消息变化
+
+- 新增 `retry_gemini_plan_usage`。Webview 在手动重试时发送。CliSessionHandler 只接受当前 Antigravity 绑定，按查询号返回 `updateGeminiPlanUsage`。收到需要登录的结果后暂停自动查询，成功后恢复。
+- 上游新增 `retry_mcp_server`。VS 对当前 Codex 渠道用 `codex_native_mcp_status` 获取运行状态并按同名服务分组，可用 `codex_native_mcp_reload` 重载。其他渠道和缺失回执的已启用项显示未知。VS 没有 Java 的单服务重连入口。
+- `steerCapabilitiesRequest` 和 `steer_message` 增加 Codex 分派。CodexRuntime 核对活动操作，CodexSteer 校验原生会话、回合和运行时标识，经 `onSteerCapabilities` 和 `onSteerReceipt` 返回。送达不明的行保留在队列，重载后的拒绝回执不触发自动发送。
+- `ecosystem_settings` 对 Skills、Claude MCP 支持 `includeProject: true`，主结果为全局范围，`project` 独立返回条目、版本或错误。每次保存都只提交选中范围的版本，宿主校验工作区、渠道、范围与文件内容。未取得版本的范围禁写。
+- `queue_recovery` 保留插入状态、技能与文件引用。MCP 编辑保留打开表单时的版本，刷新后不得拿旧草稿配新版本提交。选区操作走 VS Code CodeLens，提示音预览走 `test_sound`，无需新增持久化消息。

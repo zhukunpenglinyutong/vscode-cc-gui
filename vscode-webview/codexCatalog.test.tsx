@@ -212,3 +212,26 @@ it('does not restart unrelated MCP reads on skill recovery or supplier snapshots
   });
   expect(payload(event)).toBe(first);
 });
+
+it('keeps a conflicting MCP draft without submitting it against a fresh snapshot', async () => {
+  const view = render(<ContextToolsRight currentProvider="codex" hasMessages={false} statusPanelExpanded={false} />);
+  const button = view.container.querySelector('[data-codex-mcp]');
+  if (!button) throw new Error('No Codex MCP entry');
+  fireEvent.click(button);
+  const rows = [{ name: 'demo', enabled: true, editable: true }];
+  receive('codex_native_mcp_status', []);
+  receive('get_codex_mcp_servers', rows, { version: 'v1' });
+  fireEvent.click(view.getByRole('button', { name: /edit/i }));
+  const spec = view.getByRole('textbox', { name: /JSON/i });
+  const draft = '{"command":"unchanged"}';
+  fireEvent.change(spec, { target: { value: draft } });
+  const save = view.getByRole('button', { name: /save/i });
+  sent.mockResolvedValueOnce(false);
+  await act(async () => { fireEvent.click(save); });
+  expect(sent.mock.calls[0][0]).toContain('"version":"v1"');
+  receive('get_codex_mcp_servers', rows, { version: 'v2' });
+  expect(spec).toHaveProperty('value', draft);
+  expect(save).toHaveProperty('disabled', true);
+  await act(async () => { fireEvent.click(save); });
+  expect(sent).toHaveBeenCalledTimes(1);
+});

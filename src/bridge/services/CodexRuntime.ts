@@ -13,6 +13,7 @@ import { isSend, type ChatBinding, type ChatSessions } from './ChatSessions';
 import { chatRequest, requestObject } from './chatRequest';
 import { claudeAttachments, trustedClaudeDirectory } from './ClaudeRuntime';
 import { CodexInteractions } from './CodexInteractions';
+import { CodexSteer } from './CodexSteer';
 import { CodexTranscript } from './CodexTranscript';
 import { CodexModes, effectiveSettings } from './CodexModes';
 import { CodexPreferences, validCodexEffort } from './CodexPreferences';
@@ -43,6 +44,7 @@ interface Operation {
 
 interface Runtime {
   dialogs: CodexInteractions;
+  steer: CodexSteer;
   epoch: string;
   generation: number;
   probe?: Promise<CodexProbe>;
@@ -121,7 +123,8 @@ export class CodexRuntime {
   private state(binding: ChatBinding) {
     let state = this.runtimes.get(binding);
     if (!state) {
-      state = { dialogs: new CodexInteractions(binding, this.call, this.dialogTimeout()), epoch: randomUUID(), generation: 0, pending: new Map() };
+      const epoch = randomUUID();
+      state = { steer: new CodexSteer(binding, this.call, epoch), dialogs: new CodexInteractions(binding, this.call, this.dialogTimeout()), epoch, generation: 0, pending: new Map() };
       this.runtimes.set(binding, state);
     }
     return state;
@@ -149,9 +152,13 @@ export class CodexRuntime {
     if (binding.provider !== 'codex' || this.sessions.get(binding.webview) !== binding) throw new Error('stale_binding');
     const state = this.state(binding);
     // Controls must still reach a running child after its supplier is deleted.
-    const control = ['codex.releaseThread','codex.abortTurn','codex.respondInteraction','codex.respondInteractionError'].includes(method);
+    const steer = method === 'codex.steer' || method === 'codex.getCapabilities';
+    const active = state.active;
+    const control = steer || ['codex.releaseThread','codex.abortTurn','codex.respondInteraction','codex.respondInteractionError'].includes(method);
     const route = control ? {} : state.active ? binding.activeSupplier : supplierForTurn(binding);
     const launch = await this.launch(binding, state);
+    if (steer && (!active || state.active !== active || active.turnId !== params.turnId
+        || this.sessions.request(active.id)?.phase !== 'running')) throw new Error('stale_turn');
     if (route && !control && route.supplierId !== (state.active ? binding.activeSupplier?.supplierId : binding.supplierId || undefined)) {
       throw new Error('supplier_changed');
     }
@@ -169,7 +176,7 @@ export class CodexRuntime {
       const timer = setTimeout(complete, method === 'codex.abortTurn' ? 10000 : 20000);
       state.pending.set(id, complete);
       const payload = { threadId: binding.sessionId || undefined, ...params, ...launch, ...route };
-      if (!this.pool.write(binding, {id, method, params: payload})) complete();
+      if (!this.pool.write(binding, {id, method, params: payload}, !steer)) complete();
     });
   };
 
@@ -256,6 +263,7 @@ export class CodexRuntime {
   restore(binding: ChatBinding) {
     this.options(binding);
     this.transcript(binding).restore();
+    this.runtimes.get(binding)?.steer.restore();
   }
 
   handle(message: BridgeMessage, binding: ChatBinding) {
@@ -263,6 +271,22 @@ export class CodexRuntime {
     if (this.modes.supports(event)) return this.modes.handle(message, binding);
     const cwd = trustedClaudeDirectory(binding.workspace, binding.cwd, vscode.workspace.isTrusted);
     if (!cwd) return;
+    if (event === 'steerCapabilitiesRequest' || event === 'steer_message') {
+      const state = this.runtimes.get(binding);
+      const op = state?.active;
+      if (!state || !op?.prompt || op.id !== turnId || this.sessions.request(op.id)?.phase !== 'running') return false;
+      if (event === 'steerCapabilitiesRequest') return state.steer.query(content, op.turnId);
+      if (!op.operationId) return false;
+      return state.steer.submit(content, op.operationId, op.turnId, data => {
+        const context: Data = { text: data.text, fileTags: data.fileTags };
+        if (Array.isArray(data.fileTags) && data.fileTags.length) this.enrich(context);
+        const files = isRecord(context.openedFiles) ? context.openedFiles.vscodeContext : undefined;
+        const message = files ? data.text + '\n\n' + files : data.text;
+        const input: Data = { message, attachments: data.attachments };
+        this.prepareImages(input, op);
+        return input;
+      });
+    }
     if (this.catalog.supports(event)) return this.catalog.handle(message, binding, cwd);
     const dialogs = this.state(binding).dialogs;
     if (dialogs.supports(event)) return dialogs.handle(message);
@@ -397,10 +421,14 @@ export class CodexRuntime {
         agent_prompt: { kind: 'application', value: prompt },
       };
     }
+    this.prepareImages(params, op);
+  }
+
+  private prepareImages(params: Data, op: Operation) {
     if (params.attachments === undefined) return;
     const files = claudeAttachments(params.attachments);
     if (!files || files.some(item => item.vscodeContent)) throw new Error('unsupported_attachment');
-    const root = mkdtempSync(join(tmpdir(), 'ccgui-input-'));
+    const root = op.temporary ?? mkdtempSync(join(tmpdir(), 'ccgui-input-'));
     op.temporary = root;
     params.attachments = files.map(file => {
       const path = join(root, randomUUID() + '.' + file.mediaType.slice(6));
@@ -413,6 +441,7 @@ export class CodexRuntime {
     const op = state.active;
     if (!op) return;
     if (binding.activeSupplier?.supplierId !== binding.supplierId) this.catalog.invalidate(binding);
+    state.steer.finish();
     state.active = undefined;
     state.dialogs.finish(result === true);
     clearTimeout(op.timeout);
@@ -487,6 +516,7 @@ export class CodexRuntime {
       if (!op || op.operationId || typeof clientOperationId !== 'string') return;
       op.operationId = clientOperationId;
     }
+    if (kind === 'steerResult') return state.steer.receive(event, payload);
     if (clientOperationId && clientOperationId !== op?.operationId) return;
     if (threadId && typeof threadId !== 'string') return;
     if (kind === 'threadStarted' && op && typeof threadId === 'string') {
@@ -500,7 +530,10 @@ export class CodexRuntime {
       return;
     }
     if (rootThreadId && rootThreadId !== binding.sessionId) return;
-    if (kind === 'turnStarted' && op && clientOperationId && typeof turnId === 'string' && !op.turnId) op.turnId = turnId;
+    if (kind === 'turnStarted' && op && clientOperationId && typeof turnId === 'string' && !op.turnId) {
+      op.turnId = turnId;
+      void state.steer.start(turnId);
+    }
     if (kind === 'interactionResolved') return state.dialogs.observe(event);
     if (turnId && turnId !== op?.turnId) return;
     this.modes.observe(binding, event);

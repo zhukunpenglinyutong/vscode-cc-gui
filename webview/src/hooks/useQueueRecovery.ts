@@ -138,11 +138,11 @@ export function useQueueRecovery(scope?: QueueRecoveryScope) {
           attachments.push({ id: attachment.id, fileName: attachment.fileName, mediaType: attachment.mediaType, blobHash });
         }
         // A steer can already belong to the live turn when the IDE closes.
-        // Recover it as uncertain until the user explicitly retries it.
-        const { status: deliveryStatus, ...task } = item;
-        const needsReview = item.manual || deliveryStatus === 'sending' || deliveryStatus === 'steering' || deliveryStatus === 'steered-failed';
-        transportItems.push({ ...task, verifyPending: true, dispatching: task.dispatching || needsReview || undefined,
-          attachments: task.attachments ? attachments : undefined });
+        // Delivery state survives a restart until an explicit retry.
+        const deliveryStatus = item.status;
+        const needsReview = item.manual || (deliveryStatus !== undefined && deliveryStatus !== 'queued');
+        transportItems.push({ ...item, verifyPending: true, dispatching: item.dispatching || needsReview || undefined,
+          attachments: item.attachments ? attachments : undefined });
       }
       const reply = await queueRecoveryRequest({ action, ...binding.scope, owner: binding.owner,
         revision, items: transportItems, sourceOwners, itemId, requestedIds });

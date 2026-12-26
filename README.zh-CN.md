@@ -141,12 +141,12 @@ Codex 可分别设置协作模式、审批策略和沙箱范围。是否弹出�
 | 把编辑器诊断带进草稿 | 在编辑器的快速修复菜单中选择 **Fix with CC GUI**，发送前先检查内容 |
 | 区分并行任务 | 在命令面板运行 **CC GUI: 重命名当前聊天页签** |
 | 调整显示和输入 | 在「基础配置」中设置主题、界面语言、字体、发送快捷键和通知 |
-| 扩展工具能力 | 在设置中查看当前工具支持的 Agents、Skills、MCP 服务器和 Hooks |
+| 扩展工具能力 | 在设置中查看 Agents 和 Hooks。按范围筛选 Skills，按连接状态筛选 MCP 服务器，展开条目可预览，右侧开关控制启停 |
 
 <details>
 <summary><strong>预览版限制与回退</strong></summary>
 
-本版同步自 [JetBrains v0.7.2](https://github.com/zhukunpenglinyutong/jetbrains-cc-gui/releases/tag/v0.7.2)。可选 Claude Opus 5.6 和 Sonnet 5.6，默认使用 Sonnet 5.5。切换 CLI 会保留未发送的文字、文件引用和截图。点击使用统计中的「Token 总数」可切换数字格式。
+本版同步自 [JetBrains v0.7.3](https://github.com/zhukunpenglinyutong/jetbrains-cc-gui/releases/tag/v0.7.3)。在设置中按 **Ctrl+K** 或 **⌘K** 搜索，点击设置项名称可预览效果。Codex 回复时，可将排队消息插入当前回合。送达状态未确认时，请先核对对话再重试。
 
 在同一工作区重新打开已保存的会话，可以恢复排队消息和附件。发送状态不明的消息需要逐条确认重试。未活动的本地备份保留七天。使用支持旁问的 Claude Agent SDK 时，可通过 `/btw` 在独立面板里提问。
 

@@ -74,7 +74,8 @@ export type QueuedEditResult =
   /** The target cannot take attachments, so the message stays queued. */
   | { status: 'attachments-blocked' }
   /** A pasted image has not reached the draft yet; writing now would drop it. */
-  | { status: 'images-pending' };
+  | { status: 'images-pending' }
+  | { status: 'skills-blocked' };
 
 /**
  * Build the input-draft payload for editing a queued message.
@@ -167,6 +168,7 @@ export function takeQueuedMessageForEdit(
   target: QueuedDraftTarget | null | undefined,
   source: QueuedEditSource,
   id: string,
+  restoreSkills?: (skills: NonNullable<QueuedMessage['skills']>, draft: string) => boolean,
 ): QueuedEditResult {
   if (!target) return { status: 'no-target' };
   const queued = source.peek(id);
@@ -178,6 +180,9 @@ export function takeQueuedMessageForEdit(
   const spans: FileTagSpan[] = [];
   const content = target.getValue(spans);
   const attachments = target.getAttachments();
+  if (queued.skills?.length && !restoreSkills?.(queued.skills, target.getValue())) {
+    return { status: 'skills-blocked' };
+  }
   const write = writeQueuedMessageToDraft(target, queued);
   if (!write.attachmentsApplied && write.queuedAttachmentCount) {
     target.setValue(content, {}, spans);

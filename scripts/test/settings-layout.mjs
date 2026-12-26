@@ -43,7 +43,9 @@ function installMockHost({ language, theme }) {
       if (tab !== 'agents') row.enabled = true;
       if (tab !== 'mcp') row.body = 'Example';
       window.postMessage({ requestId, type: 'ecosystem_settings_result', success: true,
-        rows: [row], version: 'one', online: true }, '*');
+        rows: tab === 'agents' ? [row] : Array.from({ length: 32 }, (_, i) =>
+          ({ ...row, id: 'row-' + i, name: row.name + '-' + i })),
+        version: 'one', project: { version: 'two', rows: [] }, online: true }, '*');
     }
     if (line.startsWith('get_hooks:')) {
       const { requestId } = JSON.parse(line.slice(line.indexOf(':') + 1));
@@ -83,24 +85,64 @@ async function checkTabs(page, selector) {
     const overflow = await tabs.first().evaluate(button => {
       const bar = button.parentElement;
       const main = button.closest('main');
-      return { tabs: bar.scrollWidth - bar.clientWidth, page: main.scrollWidth - main.clientWidth };
+      return {
+        tabs: bar.scrollWidth - bar.clientWidth,
+        vertical: bar.scrollHeight - bar.clientHeight,
+        page: main.scrollWidth - main.clientWidth,
+      };
     });
+    assert.equal(overflow.vertical, 0, 'Unexpected vertical scrollbar in ' + selector + ' at ' + width);
     assert.ok(overflow.page <= 1 && overflow.tabs <= 1, JSON.stringify({ width, overflow }));
   }
+}
+
+async function checkBodyScroll(page, marker) {
+  const main = page.locator('.ccgui-center main');
+  const tabs = main.locator('.ccgui-settings-tabs');
+  const bar = await tabs.isVisible() ? await tabs.boundingBox() : null;
+  await main.hover();
+  const top = await page.locator(marker).evaluate(el => el.getBoundingClientRect().top);
+  await page.mouse.wheel(0, 180);
+  await page.waitForFunction(({ marker, top }) =>
+    document.querySelector(marker).getBoundingClientRect().top < top, { marker, top });
+  if (bar) assert.deepEqual(await tabs.boundingBox(), bar, 'Tabs must stay in place when scrolling');
+  assert.equal(await main.evaluate(el => el.scrollHeight - el.clientHeight), 0,
+    'Only the content below the tabs should scroll');
+  await page.mouse.wheel(0, -180);
+  await page.waitForFunction(({ marker, top }) =>
+    document.querySelector(marker).getBoundingClientRect().top === top, { marker, top });
 }
 
 async function checkSettingsPanels(page) {
   const main = page.locator('main');
   const panels = {
-    robot: '.eco-summary', book: '.eco-summary', server: '.eco-summary',
-    'symbol-event': 'input[type=search]', shield: 'textarea', ellipsis: 'input[type=checkbox]',
+    agents: '.eco-summary', skills: 'article.skill-card', mcp: 'article.server-card',
+    hooks: 'input[type=search]', permissions: 'textarea', other: 'input[type=checkbox]',
   };
   for (const [icon, selector] of Object.entries(panels)) {
-    await page.locator('nav [role=button]:has(.codicon-' + icon + ')').click();
+    await page.locator('nav [data-settings-tab="' + icon + '"]').click();
     const field = main.locator(selector).first();
     await field.waitFor();
     if (selector === '.eco-summary') await field.click();
-    if (icon === 'ellipsis') assert.doesNotMatch(await main.innerText(), /Codex (宠物|Pet)/i);
+    if (icon === 'skills' || icon === 'mcp') {
+      assert.equal(await main.getAttribute('data-panel'), icon);
+      assert.equal(await main.locator('.eco-card, [data-preview]').count(), 0);
+      await main.locator('footer').waitFor();
+      await field.locator('button[aria-expanded=false]:not([aria-haspopup])').click();
+      const id = icon === 'skills' ? 'skill' : 'mcp';
+      await field.locator('[data-preview="' + id + '"]').click();
+      const preview = page.locator('dialog[open][data-sample="' + id + '"]');
+      await preview.waitFor();
+      await preview.press('Escape');
+      await preview.waitFor({ state: 'detached' });
+      const toolbar = main.getByRole('searchbox');
+      const position = await toolbar.boundingBox();
+      const summary = await main.locator('footer').boundingBox();
+      await checkBodyScroll(page, selector + '[data-expanded=true]');
+      assert.deepEqual(await toolbar.boundingBox(), position, 'Search must stay visible');
+      assert.deepEqual(await main.locator('footer').boundingBox(), summary, 'Counts must stay visible');
+    }
+    if (icon === 'other') assert.doesNotMatch(await main.innerText(), /Codex (宠物|Pet)/i);
     for (const width of [250, 320, 372, 422, 640]) {
       await page.setViewportSize({ width, height: 780 });
       const issues = await main.evaluate(element => {
@@ -108,9 +150,19 @@ async function checkSettingsPanels(page) {
         if (element.scrollWidth > element.clientWidth + 1) errors.push('horizontal overflow');
         const search = element.querySelector('input[type=search]');
         if (search && search.clientWidth < 56) errors.push('collapsed search');
+        const entry = element.querySelector('article[data-expanded]');
+        if (entry) {
+          const name = entry.querySelector('button[aria-expanded=true]').getBoundingClientRect();
+          const toggle = entry.querySelector('[role=switch]').getBoundingClientRect();
+          if (toggle.left < name.right - 1 || toggle.right > element.getBoundingClientRect().right + 1) {
+            errors.push('switch must fit to the right of the name');
+          }
+        }
         const selected = element.querySelector('button[aria-pressed=true]');
         const inactive = selected?.parentElement.querySelector('button[aria-pressed=false]');
-        if (inactive && getComputedStyle(selected).backgroundColor === getComputedStyle(inactive).backgroundColor) {
+        if (inactive && getComputedStyle(selected).backgroundColor === getComputedStyle(inactive).backgroundColor
+            && !(getComputedStyle(selected).color !== getComputedStyle(inactive).color
+              && getComputedStyle(selected, '::after').height === '2px')) {
           errors.push('indistinguishable provider selection');
         }
         return errors;
@@ -119,6 +171,27 @@ async function checkSettingsPanels(page) {
     }
     await page.setViewportSize({ width: 372, height: 780 });
   }
+}
+
+async function openBasicSettings(page) {
+  await page.goto('https://layout.test/index.html');
+  await page.locator('[data-tooltip] .codicon-settings-gear').first().click();
+  await page.locator('.ccgui-basic [aria-busy="false"]').waitFor();
+}
+
+async function checkLargeText(page) {
+  await page.evaluate(() => localStorage.setItem('fontSizeLevel', '6'));
+  await page.setViewportSize({ width: 250, height: 600 });
+  await openBasicSettings(page);
+  await page.locator('[data-basic-tab=behavior]').click();
+  const body = page.locator('.ccgui-basic .ccgui-settings-tabs + div');
+  assert.equal(await body.evaluate(el => el.scrollWidth - el.clientWidth), 0, 'Unexpected horizontal scrollbar');
+  for (const id of ['shortcut', 'permission', 'history']) {
+    const row = body.locator('[data-setting="' + id + '"]');
+    assert.ok(await row.evaluate(el => el.scrollWidth <= el.clientWidth + 1
+      && el.querySelector('[data-preview]').clientWidth >= el.clientWidth / 2), 'Collapsed setting at 250px: ' + id);
+  }
+  await checkBodyScroll(page, '[data-setting=shortcut]');
 }
 
 async function verify(browser, language, theme) {
@@ -131,12 +204,28 @@ async function verify(browser, language, theme) {
     return request.fulfill({ path: file });
   });
   await page.addInitScript(installMockHost, { language, theme });
-  await page.goto('https://layout.test/index.html');
-  await page.locator('[data-tooltip] .codicon-settings-gear').first().click();
-  await page.locator('.ccgui-basic [aria-busy="false"]').waitFor();
+  await openBasicSettings(page);
   await checkTabs(page, '.ccgui-basic .ccgui-settings-tabs > button');
+  await page.setViewportSize({ width: 372, height: 360 });
+  for (const tab of ['behavior', 'appearance', 'environment']) {
+    await page.locator('[data-basic-tab="' + tab + '"]').click();
+    await checkBodyScroll(page, '.ccgui-basic .ccgui-settings-tabs + div > :first-child');
+  }
+  await page.keyboard.press('Control+k');
+  const search = page.locator('.ccgui-center input[type=search]').first();
+  await search.fill('a');
+  await checkBodyScroll(page, '.ccgui-basic [role=status]');
+  await page.setViewportSize({ width: 640, height: 780 });
+  await search.fill('Ctrl Enter');
+  const shortcut = page.locator('[data-setting="shortcut"]');
+  const selected = await shortcut.locator('[aria-pressed=true]').innerText();
+  await shortcut.locator('[data-preview="shortcut"]').click();
+  await page.locator('dialog[open]').waitFor();
+  await page.keyboard.press('Escape');
+  assert.equal(await shortcut.locator('[aria-pressed=true]').innerText(), selected);
+  await search.press('Escape');
   await checkSettingsPanels(page);
-  await page.locator('nav [role=button]:has(.codicon-vm-connect)').click();
+  await page.locator('nav [data-settings-tab="providers"]').click();
   await page.getByRole('tab', { name: 'Codex' }).click();
   await page.getByText('Example', { exact: true }).waitFor();
   await checkTabs(page, '.ccgui-provider-settings [role=tab]');
@@ -162,15 +251,16 @@ async function verify(browser, language, theme) {
   await page.locator('button:has(.codicon-arrow-left)').first().click();
   await page.getByTestId('model-config-trigger').click();
   await page.getByTestId('model-selector-dropdown').getByText('custom-example', { exact: true }).waitFor();
+  await checkLargeText(page);
   await page.close();
 }
 
-const browser = await chromium.launch({ executablePath: process.env.CHROME });
+const browser = await chromium.launch({ executablePath: process.env.CHROME, ignoreDefaultArgs: ['--hide-scrollbars'] });
 try {
   for (const language of ['zh', 'en']) {
     for (const theme of ['dark', 'light']) await verify(browser, language, theme);
   }
-  console.log('Verified settings tab bars, six settings panels and the custom model picker in Chinese and English, light and dark.');
+  console.log('Verified settings scrolling, tab bars, six settings panels and the custom model picker in Chinese and English, light and dark.');
 } finally {
   await browser.close();
 }

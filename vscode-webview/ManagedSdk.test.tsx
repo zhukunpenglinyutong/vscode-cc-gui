@@ -29,7 +29,7 @@ function setup() {
   return { view, last, reply, versions, calls };
 }
 
-it('G8 SDK renders only matching status and releases an outstanding request on unmount', () => {
+it('G8 SDK renders only matching status and releases an outstanding request on unmount', async () => {
   const { view, last, reply, versions } = setup();
   expect(last().action).toBe('read');
   reply({ requestId:last().requestId });
@@ -40,7 +40,10 @@ it('G8 SDK renders only matching status and releases an outstanding request on u
   reply({ requestId:'not-this-page', version:'0.3.311' });
   expect(view.queryByRole('button',{name:/uninstall/i})).toBeNull();
   reply({ requestId:request.requestId, version:'0.3.311', revision:'r2' });
-  fireEvent.click(view.getByRole('button',{name:/uninstall/i}));
+  fireEvent.click(view.getByRole('button', { name:'More actions' }));
+  fireEvent.click(await view.findByRole('menuitem', { name:'Uninstall' }));
+  expect(last().action).toBe('install');
+  fireEvent.click(view.getByRole('button', { name:'Uninstall' }));
   const removal = last();
   expect(removal).toMatchObject({ action:'remove', revision:'r2' });
   view.unmount();
@@ -52,7 +55,7 @@ it('G8 SDK shows offline status and disables writes', () => {
   reply({ requestId:last().requestId, offline:true, version:'0.3.182' });
   expect(last().action).toBe('read');
   expect(view.queryByText(/Latest stable/i)).toBeNull();
-  expect(view.getByRole('button',{name:/uninstall/i}).hasAttribute('disabled')).toBe(true);
+  expect(view.getByRole('button',{name:'More actions'}).hasAttribute('disabled')).toBe(true);
   expect(view.getByText(/offline/i)).toBeTruthy();
 });
 
@@ -71,7 +74,7 @@ it('keeps Claude Code SDK visible without write actions on verification failure 
   reply({ requestId:retry.requestId, version:'0.3.182' });
   expect(view.queryByRole('alert')).toBeNull();
   expect(view.getByRole('button', {name:'Target v0.3.182'})).toBeTruthy();
-  expect(view.getByRole('button', {name:/uninstall/i})).toBeTruthy();
+  expect(view.getByRole('button', {name:'More actions'})).toBeTruthy();
 });
 
 it('discards the old revision if a refresh cannot reach the host', () => {
@@ -84,29 +87,27 @@ it('discards the old revision if a refresh cannot reach the host', () => {
   expect(view.getByRole('alert')).toBeTruthy();
 });
 
-it('shows the local SDK immediately, then offers the verified latest release without preselecting an update', () => {
+it('shows the local SDK immediately, then offers the verified latest release as the default update', async () => {
   const { view, last, reply, versions } = setup();
-  expect(view.getByText(/Installation issues/i)).toBeTruthy();
+  expect(last().action).toBe('read');
   reply({ requestId:last().requestId, version:'0.3.311' });
-  expect(view.getByText('Installed v0.3.311')).toBeTruthy();
+  expect(view.getByTitle('Installed v0.3.311')).toBeTruthy();
   expect(view.getByRole('button', {name:'Target v0.3.311'}).hasAttribute('disabled')).toBe(true);
   versions('0.3.311', '0.3.351');
-  expect(view.getByText('Latest stable v0.3.351')).toBeTruthy();
-  expect(view.getByText('→ v0.3.351')).toBeTruthy();
-  expect(view.getByText('Update available')).toBeTruthy();
-  expect(view.getByRole('button', {name:'Current version'}).hasAttribute('disabled')).toBe(true);
-  fireEvent.click(view.getByRole('button', {name:'Target v0.3.311'}));
-  fireEvent.click(view.getByRole('option', {name:'v0.3.351'}));
+  expect(view.getByTitle('Latest stable v0.3.351')).toBeTruthy();
+  expect(last().action).toBe('versions');
   fireEvent.click(view.getByRole('button', {name:/update.*0.3.351/i}));
   expect(last()).toMatchObject({ action:'install', version:'0.3.351', revision:'checked' });
-  expect(view.getByText('Installed v0.3.311')).toBeTruthy();
+  expect(view.getByTitle('Installed v0.3.311')).toBeTruthy();
   reply({requestId:last().requestId, version:'0.3.351', revision:'installed', source:'remote',
     versions:['0.3.351','0.3.311'], latestVersion:'0.3.351'});
   expect(view.queryByText('Update available')).toBeNull();
-  expect(view.getByText('Installed v0.3.351')).toBeTruthy();
+  expect(view.getByTitle('Installed v0.3.351')).toBeTruthy();
   fireEvent.click(view.getByRole('button', {name:'Target v0.3.351'}));
-  fireEvent.click(view.getByRole('option', {name:'v0.3.311'}));
-  expect(view.getByText(/rollback operation/i)).toBeTruthy();
+  fireEvent.click(await view.findByText('v0.3.311'));
+  fireEvent.click(view.getByRole('button', {name:/rollback.*0.3.311/i}));
+  expect(last().version).toBe('0.3.351');
+  expect(view.getByRole('dialog').textContent).toMatch(/rollback operation/i);
 });
 
 it('keeps an unlisted local version selected on fallback and ignores a late result after retry', () => {
@@ -142,7 +143,7 @@ it('defaults a new install to latest and cancels a slow download before reading 
     expect(calls.mock.calls.at(-2)?.[0]).toContain('"target":"' + install.requestId + '"');
     expect(last().action).toBe('read');
     reply({requestId:install.requestId, version:'0.3.351'});
-    expect(view.queryByText('Installed v0.3.351')).toBeNull();
+    expect(view.queryByTitle('Installed v0.3.351')).toBeNull();
     reply({requestId:last().requestId});
     versions(null, '0.3.351');
     expect(view.queryByRole('button', {name:/uninstall/i})).toBeNull();
@@ -164,12 +165,10 @@ it('explains a missing native runtime without reporting the requested version as
   const { view, last, reply, versions } = setup();
   reply({requestId:last().requestId, version:'0.3.311'});
   versions('0.3.311', '0.3.351');
-  fireEvent.click(view.getByRole('button', {name:'Target v0.3.311'}));
-  fireEvent.click(view.getByRole('option', {name:'v0.3.351'}));
   fireEvent.click(view.getByRole('button', {name:/update.*0.3.351/i}));
   reply({requestId:last().requestId, status:'runtime'});
   expect(view.getByRole('alert').textContent).toMatch(/Claude executable.*unchanged/i);
-  expect(view.queryByText('Installed v0.3.351')).toBeNull();
+  expect(view.queryByTitle('Installed v0.3.351')).toBeNull();
   fireEvent.click(view.getByRole('button', {name:'Refresh'}));
   expect(last().action).toBe('read');
 });

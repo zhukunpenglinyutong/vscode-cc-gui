@@ -434,3 +434,27 @@ for (const event of ['execute_codex_plan', 'codex_review', 'codex_compact']) {
     assert.ok(await other.send('interrupt_session'));
   });
 }
+
+test('Codex steer binds the probe and native receipt to the running thread and turn', async t => {
+  const p = await nativePage(t);
+  assert.ok(await p.send('send_message', { text: 'hold' }));
+  await waitFor('native turn', () => p.events().some(event => event.kind === 'turnStarted'));
+  assert.equal(await p.send('steerCapabilitiesRequest', 'probe-1'), true);
+  const probe = p.events('onSteerCapabilities').at(-1);
+  assert.equal(probe.requestId, 'probe-1');
+  assert.equal(probe.steer, true);
+  const { sessionId, threadId, turnId, runtimeSessionEpoch } = probe;
+  const input = { provider: 'codex', sessionId, threadId, turnId, runtimeSessionEpoch, text: 'extra', steerId: 'live' };
+  assert.equal(await p.send('steer_message', { ...input, steerId: 'stale', turnId: 'wrong' }), false);
+  assert.equal(p.events('onSteerReceipt').at(-1).status, 'rejected');
+  assert.equal(p.active().length, 1);
+  assert.equal(await p.send('steer_message', input), true);
+  await p.done();
+  const folded = p.events('onSteerReceipt').filter(row => row.status === 'folded');
+  assert.deepEqual(folded.map(row => [row.steerId, row.turnId, row.runtimeSessionEpoch]), [['live', turnId, runtimeSessionEpoch]]);
+  const rows = p.events('updateMessages').at(-1);
+  assert.equal(rows.filter(row => row.raw?.steerId === 'live' && row.raw.steered).length, 1);
+  assert.equal(rows.some(row => row.raw?.steerId === 'stale'), false);
+  assert.equal(await p.send('steer_message', input), false);
+  assert.equal(p.active().length, 0);
+});

@@ -1,3 +1,4 @@
+import { ToggleSetting } from '../settings/preview/SettingRow';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { CLI_TOOL_DEFINITIONS, type CliToolDefinition } from '../../types/cliTool';
@@ -176,17 +177,14 @@ export function CliUpdateNotice({ onOpenSettings }: { onOpenSettings?: () => voi
     recheck={() => current.check(true)} onOpenSettings={onOpenSettings} />;
 }
 
-export function AutoCheckChoice({ className }: { className?: string }) {
+export function AutoCheckChoice() {
   const { t } = useTranslation();
   const controller = useUpdateController();
   const enabled = useAutoChecks();
-  return <label className={className}>
-    <span>{t('settings.cli.update.auto')}</span>
-    <input type="checkbox" checked={enabled} onChange={event => {
-      if (!event.target.checked && controller?.job?.status === 'queued') controller.clearJob();
-      setAutoChecks(event.target.checked);
-    }} />
-  </label>;
+  return <ToggleSetting id="updates" ariaLabel={t('settings.cli.update.auto')} checked={enabled} onChange={next => {
+    if (!next && controller?.job?.status === 'queued') controller.clearJob();
+    setAutoChecks(next);
+  }} />;
 }
 
 export function CliUpdateControl({ tool }: { tool: CliToolDefinition }) {

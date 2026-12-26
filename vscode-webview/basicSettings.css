@@ -1,7 +1,13 @@
+.ccgui-basic {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+.ccgui-basic > [aria-busy] {
+  flex: 1;
+  min-height: 0;
+}
 .ccgui-basic-error {
-  position: sticky;
-  top: 0;
-  z-index: 3;
   padding: 8px;
   margin-bottom: 12px;
   background: var(--bg-secondary);
@@ -17,4 +23,25 @@
 .ccgui-basic [aria-busy=true] {
   cursor: progress;
   opacity: 0.8;
+}
+
+/* At large font sizes the timeout controls can take the entire row. */
+@container (max-width: 200px) {
+  .ccgui-basic [data-setting]:has(input[type=number]) {
+    display: block;
+  }
+  .ccgui-basic [data-setting] > label:has(input[type=number]) {
+    width: fit-content;
+    max-width: 100%;
+    padding-inline-end: 4px;
+    gap: 4px;
+  }
+  .ccgui-basic [data-setting] > [role=group] {
+    max-width: 100%;
+    flex-wrap: wrap;
+  }
+  .ccgui-basic [data-setting] > [role=group] button {
+    flex: auto;
+    padding-inline: 4px;
+  }
 }

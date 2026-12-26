@@ -203,7 +203,7 @@ const CliSection = ({ addToast, activeProvider }: CliSectionProps) => {
           </button>
         </div>
         <p className={styles.headerHint}>{t('settings.cli.hint')}</p>
-        <AutoCheckChoice className={styles.autoChecks} />
+        <AutoCheckChoice />
       </div>
 
       <CliUpdateNotice />

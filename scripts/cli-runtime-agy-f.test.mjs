@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { activatePreview, openPage, waitFor } from './test/runtime-c-host.mjs';
 import { installCliF } from './test/cli-f.mjs';
@@ -14,7 +14,7 @@ async function fixture(t, {legacy=false,fail=false} = {}) {
   await page.reload();
   assert.equal(await page.send('create_new_session',{provider:'gemini',transitionToken:'agy'}),!legacy);
   const records = ()=>readFileSync(join(env.HOME,'fixture.jsonl'),'utf8').trim().split('\n').map(line=>JSON.parse(line));
-  return {page,records};
+  return {page,records,home:env.HOME};
 }
 
 test('Antigravity refuses an outdated agy before switching the current conversation',async t=>{
@@ -44,6 +44,9 @@ test('Antigravity scopes the sandbox to this page and supports Auto, subagents, 
   const quota = page.messages.findLast(msg=>msg.name==='updateGeminiPlanUsage');
   assert.equal(quota.args[0],'15');
   assert.equal(JSON.parse(quota.args[1]).windows[0].remainingPercent,42);
+  assert.equal(await page.send('retry_gemini_plan_usage','bad'),false);
+  assert.equal(await page.send('retry_gemini_plan_usage','16'),true);
+  assert.equal(page.messages.findLast(msg=>msg.name==='updateGeminiPlanUsage').args[0],'16');
   assert.equal(await page.send('set_mode','default'),true);
   assert.equal(await page.send('send_message',{text:'approve'}),true);
   await waitFor('agy approval',()=>page.dialogs().length===1);
@@ -70,4 +73,23 @@ test('Antigravity refuses a failed sandbox restart without any print fallback or
   assert.equal(page.active().length,0);
   assert.equal(page.binding().sessionId,id);
   assert.deepEqual(records().filter(item=>item.op==='prompt' || item.op==='print').map(item=>item.sandbox),[false]);
+});
+
+test('Antigravity pauses automatic usage queries until a manual retry confirms login', async t => {
+  const {page,records,home} = await fixture(t);
+  const marker = join(home, 'login-required');
+  const calls = () => records().filter(row => row.op === 'usage').length;
+  const result = () => JSON.parse(page.messages.findLast(row => row.name === 'updateGeminiPlanUsage').args[1]);
+  writeFileSync(marker, '');
+  assert.equal(await page.send('get_gemini_plan_usage', '101'), true);
+  assert.equal(result().reasonCode, 'auth_required');
+  unlinkSync(marker);
+  assert.equal(await page.send('get_gemini_plan_usage', '102'), true);
+  assert.equal(result().reasonCode, 'auth_required');
+  assert.equal(calls(), 1);
+  assert.equal(await page.send('retry_gemini_plan_usage', '103'), true);
+  assert.equal(result().status, 'ok');
+  assert.equal(await page.send('get_gemini_plan_usage', '104'), true);
+  assert.equal(calls(), 3);
+  assert.equal(page.active().length, 0);
 });

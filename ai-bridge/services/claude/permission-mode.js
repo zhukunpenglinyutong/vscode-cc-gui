@@ -1,7 +1,7 @@
 import { lstatSync, realpathSync } from 'node:fs';
 import { basename, dirname, resolve } from 'node:path';
 import { collectToolInputPaths } from '../../permission-safety.js';
-import { canUseTool, requestPlanApproval, SAFE_ALWAYS_ALLOW_TOOLS, EDIT_TOOLS, EXECUTION_TOOLS } from '../../permission-handler.js';
+import { canUseTool, requestPlanApproval, SAFE_ALWAYS_ALLOW_TOOLS, EXECUTION_TOOLS } from '../../permission-handler.js';
 import { debugLog } from '../../permission-ipc.js';
 import { isKnownStaticSkill, projectHasAutoApproveRules } from './project-permission-rules.js';
 
@@ -30,7 +30,7 @@ function invokedSkillName(toolName, toolInput) {
  * Matches CLI behavior:
  * - SAFE_ALWAYS_ALLOW_TOOLS are auto-approved (handled before this check)
  * - WebFetch/WebSearch are allowed for exploration (read-only in practice)
- * - Write/Edit require canUseTool (plan file writes only)
+ * - Only plan file writes skip the edit permission prompt
  * - Bash requires canUseTool
  * - ExitPlanMode triggers plan approval dialog
  */
@@ -73,8 +73,7 @@ function isReadOnlyMcpTool(toolName) {
   return typeof toolName === 'string' && READ_ONLY_MCP_TOOLS.has(toolName);
 }
 
-const PLAN_FILE_NAME = 'PLAN.md';
-
+// Neither sibling directories nor links to unrelated files inherit the plan exemption.
 function isPlanFilePath(filePath, cwd) {
   if (!filePath || typeof filePath !== 'string') return false;
   // Only the working root's own plan gets implicit approval. A lexical
@@ -125,14 +124,20 @@ export function createPreToolUseHook(permissionModeState, cwd = null, onModeChan
     }
     return normalizePermissionMode(permissionModeState);
   };
-  const updatePermissionMode = async (mode) => {
+  const updatePermissionMode = async (mode, approval) => {
     const normalized = normalizePermissionMode(mode);
     if (typeof onModeChange === 'function') {
-      // The runtime owns SDK acknowledgements and concurrent transitions. A
-      // superseded hook must not roll back the mode that the SDK already accepted.
-      await onModeChange(normalized);
+      const previous = readPermissionMode();
+      const applied = await onModeChange(normalized, approval);
+      if (approval && applied === false) return null;
+      // A simple mode setter may not support transactional confirmation.
+      if (approval && readPermissionMode() === normalized && !approval.confirm()) {
+        await onModeChange(previous);
+        return null;
+      }
       return readPermissionMode();
     }
+    if (approval && !approval.confirm()) return null;
     if (permissionModeState && typeof permissionModeState === 'object') {
       permissionModeState.value = normalized;
     }
@@ -143,7 +148,7 @@ export function createPreToolUseHook(permissionModeState, cwd = null, onModeChan
   const sessionId = (input) => (typeof input?.session_id === 'string' && input.session_id ? input.session_id : null);
   const hasInvokedUnvettedSkill = (input) => invokedUnvettedSkill || sessionsWithUnvettedSkills.has(sessionId(input));
 
-  return async (input) => {
+  return async (input, toolUseID = input?.tool_use_id, { signal } = {}) => {
     const isSubagent = typeof input?.agent_id === 'string' && input.agent_id.length > 0;
     // Workers can retain a different mode while the parent changes modes. Using
     // the parent's state here would force 'ask' ahead of a worker's auto reviewer.
@@ -204,10 +209,11 @@ export function createPreToolUseHook(permissionModeState, cwd = null, onModeChan
       // because ExitPlanMode is in SAFE_ALWAYS_ALLOW_TOOLS but needs special handling here)
       if (toolName === 'ExitPlanMode') {
         try {
-          const result = await requestPlanApproval(input?.tool_input);
+          const scope = permissionModeState?.executionScope;
+          const result = await requestPlanApproval(input?.tool_input, toolUseID, signal, (mode, confirm) =>
+            normalizePermissionMode(mode) === mode ? updatePermissionMode(mode, { signal, scope, confirm }) : null);
           if (result?.approved) {
             const nextMode = result.targetMode || 'default';
-            currentPermissionMode = await updatePermissionMode(nextMode);
             return {
               hookSpecificOutput: {
                 hookEventName: 'PreToolUse',
@@ -255,8 +261,8 @@ export function createPreToolUseHook(permissionModeState, cwd = null, onModeChan
       }
 
       // Step 4: Edit/Write tools allow PLAN.md only; other writes require permission.
-      if (toolName === 'Edit' || toolName === 'Write' || toolName === 'MultiEdit' ||
-          toolName === 'NotebookEdit') {
+      const isEdit = toolName === 'Edit' || toolName === 'Write' || toolName === 'MultiEdit' || toolName === 'NotebookEdit';
+      if (isEdit) {
         // MultiEdit may contain multiple file paths — check ALL of them
         const filePaths = collectToolInputPaths(toolName, input?.tool_input);
         const allArePlanFiles = filePaths.length > 0 &&
@@ -269,39 +275,12 @@ export function createPreToolUseHook(permissionModeState, cwd = null, onModeChan
             }
           };
         }
-        try {
-          const result = await canUseTool(toolName, input?.tool_input);
-          if (result?.behavior === 'allow') {
-            return {
-              hookSpecificOutput: {
-                hookEventName: 'PreToolUse',
-                permissionDecision: 'allow',
-                updatedInput: result.updatedInput ?? input?.tool_input
-              }
-            };
-          }
-          return {
-            hookSpecificOutput: {
-              hookEventName: 'PreToolUse',
-              permissionDecision: 'deny'
-            },
-            reason: result?.message || `Cannot edit non-plan files in plan mode. Only ${PLAN_FILE_NAME} can be edited.`
-          };
-        } catch (error) {
-          return {
-            hookSpecificOutput: {
-              hookEventName: 'PreToolUse',
-              permissionDecision: 'deny'
-            },
-            reason: 'Permission check failed: ' + (error?.message || String(error))
-          };
-        }
       }
 
-      if (toolName === 'Bash') {
+      if (isEdit || toolName === 'Bash') {
         try {
-          const result = await canUseTool(toolName, input?.tool_input);
-          if (result?.behavior === 'allow') {
+          const result = await canUseTool(toolName, input?.tool_input, { toolUseID, signal });
+          if (result.behavior === 'allow') {
             return {
               hookSpecificOutput: {
                 hookEventName: 'PreToolUse',
@@ -315,7 +294,7 @@ export function createPreToolUseHook(permissionModeState, cwd = null, onModeChan
               hookEventName: 'PreToolUse',
               permissionDecision: 'deny'
             },
-            reason: result?.message || 'Permission denied'
+            reason: result.message
           };
         } catch (error) {
           return {

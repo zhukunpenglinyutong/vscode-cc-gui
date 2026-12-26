@@ -204,3 +204,23 @@ test('a replacement page can recover the last commit after losing page state wit
   assert.deepEqual(current.items.map(item => item.id), ['ready']);
   assert.equal(current.candidates[0].items[0].dispatching, true);
 });
+
+test('Codex backup keeps references and skills, and a retry clears only its own delivery state', async t => {
+  const { binding, queue, bridge } = await page(t);
+  binding.provider = 'codex';
+  binding.sessionId = 'native-codex';
+  const { owner } = await queue('bind');
+  const row = { id:'queued', content:'$review @one', queuedAt:3, status:'steered-unconfirmed',
+    fileTags:[{ displayPath:'one', absolutePath:'/p/one' }], skills:[{ name:'review', path:'/p/review/SKILL.md' }] };
+  assert.ok((await queue('write', { owner, revision:1, items:[row] })).ok);
+  assert.equal((await queue('write', { owner, revision:2, items:[{ ...row, skills:[null] }] })).ok, false);
+  bridge._queues.release(binding);
+  const next = await queue('bind');
+  const saved = next.candidates[0].items[0];
+  assert.equal(saved.dispatching, true);
+  assert.equal(saved.status, row.status);
+  const retried = await queue('retryItem', { owner:next.owner, revision:1, items:[], sourceOwners:[owner], itemId:row.id });
+  assert.equal(retried.items[0].status, undefined);
+  assert.deepEqual(retried.items[0].fileTags, row.fileTags);
+  assert.deepEqual(retried.items[0].skills, row.skills);
+});

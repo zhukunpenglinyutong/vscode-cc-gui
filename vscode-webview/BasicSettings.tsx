@@ -59,6 +59,8 @@ export default function BasicSettings({ currentProvider }: AppSettingsOverlayPro
         onCommitGenerationEnabledChange={value => send('commitGenerationEnabled', value)}
         sessionGitRepositoryMatchingEnabled={values?.sessionGitRepositoryMatchingEnabled}
         onSessionGitRepositoryMatchingEnabledChange={value => send('sessionGitRepositoryMatchingEnabled', value)}
+        toolActivityExpandedByDefault={local.toolActivityExpandedByDefault}
+        onToolActivityExpandedByDefaultChange={local.handleToolActivityExpandedByDefaultChange}
         diffExpandedByDefault={local.diffExpandedByDefault} onDiffExpandedByDefaultChange={local.setDiffExpandedByDefault}
         bashGroupCollapsedByDefault={local.bashGroupCollapsedByDefault}
         onBashGroupCollapsedByDefaultChange={local.handleBashGroupCollapsedByDefaultChange}
