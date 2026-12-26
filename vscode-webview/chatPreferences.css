@@ -14,10 +14,10 @@
   padding-inline: clamp(4px, 5cqi - 12px, 16px);
   transition-property: background-color, color;
 }
-@container settings-tabs (max-width: 298px) {
-  .ccgui-basic .ccgui-settings-tabs:not(:lang(zh)) > button > .codicon {
-    display: none;
-  }
+.ccgui-basic .ccgui-settings-tabs {
+  gap: clamp(3px, 3vw - 4px, 16px);
+  padding-inline: clamp(3px, 3vw - 4px, 16px);
+  justify-content: space-evenly;
 }
 @container settings-tabs (max-width: 250px) {
   .ccgui-center .ccgui-settings-tabs > button {

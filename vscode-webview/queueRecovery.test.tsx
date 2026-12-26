@@ -48,5 +48,5 @@ it('does not auto-send a recovered insertion when its late rejection arrives', (
   act(() => page.result.current.markSteeredRejected('item', 'stale'));
   page.rerender(false);
   expect(page.result.current.queue).toMatchObject([{ id: 'item', manual: true, steerReason: 'stale' }]);
-  expect(onExecute).not.toHaveBeenCalled();
+  expect(onExecute).toHaveBeenCalledTimes(0);
 });

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Synthetic CLI boundary. Only anonymous metadata goes to the fixture log.
 const { createHash, randomUUID } = require('node:crypto');
-const { appendFileSync } = require('node:fs');
+const { appendFileSync, existsSync } = require('node:fs');
 const { basename, join } = require('node:path');
 const readline = require('node:readline');
 if (process.env.CCGUI_OFFLINE !== '1') process.exit(2);
@@ -14,9 +14,13 @@ const versions = {grok:'1.0.1', zcode:'0.18.0', kimi:'1.8.0', opencode:'1.18.32'
   omp:'15.0.1', dsh:'0.1.0', minimax:'0.7.5', mcode:'0.7.5', agy:process.env.CCGUI_AGY_VERSION};
 if (args.includes('--version') || args.includes('-v')) return console.log(versions[binary]);
 if (args.includes('--help')) return console.log('Antigravity CLI --conversation --effort --sandbox models');
-if (binary === 'agy' && args.join(' ') === 'usage --json') return emit({status:'SUCCESS',command:{name:'usage',data:{groups:[
-  {buckets:[{id:'gemini-5h',remaining_fraction:0.42}]},
-]}}});
+if (binary === 'agy' && args.join(' ') === 'usage --json') {
+  record({op:'usage'});
+  if (existsSync(join(process.env.HOME, 'login-required'))) return emit({status:'ERROR', code:'UNAUTHENTICATED'});
+  return emit({status:'SUCCESS',command:{name:'usage',data:{groups:[
+    {buckets:[{id:'gemini-5h',remaining_fraction:0.42}]},
+  ]}}});
+}
 if (args[0] === 'models') {
   if (binary === 'omp') return emit({models:[{selector:'offline/sample',input:['image']}]});
   return console.log(binary === 'agy' ? 'gemini-3.7-flash-high\tOffline' : 'offline/sample');
