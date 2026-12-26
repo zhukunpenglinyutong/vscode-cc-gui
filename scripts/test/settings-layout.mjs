@@ -267,6 +267,24 @@ async function openSettingsPage(browser, language, theme, provider) {
   return page;
 }
 
+async function checkSearchDrafts(page) {
+  for (const tab of ['skills', 'mcp', 'agents']) {
+    await page.locator('nav [data-settings-tab="' + tab + '"]').click();
+    const card = page.locator('main .skill-card, main .server-card, main .eco-card').first();
+    await card.locator('button[aria-expanded=false]:not([aria-haspopup])').click();
+    await card.getByRole('button', { name: 'Edit', exact: true }).click();
+    const draft = page.locator('main textarea');
+    await draft.fill('unsaved ' + tab);
+    await draft.press('Control+k');
+    const search = page.locator('.ccgui-center input[type=search]').first();
+    await search.fill('Ctrl Enter');
+    await page.locator('[data-setting="shortcut"]').waitFor();
+    await search.press('Escape');
+    await page.locator('main[data-panel="' + tab + '"]').waitFor();
+    assert.equal(await draft.inputValue(), 'unsaved ' + tab);
+  }
+}
+
 async function verify(browser, language, theme) {
   const page = await openSettingsPage(browser, language, theme, 'claude');
   await checkTabs(page, '.ccgui-basic .ccgui-settings-tabs > button');
@@ -289,6 +307,7 @@ async function verify(browser, language, theme) {
   assert.equal(await shortcut.locator('[aria-pressed=true]').innerText(), selected);
   await search.press('Escape');
   await checkSettingsPanels(page);
+  if (language === 'en' && theme === 'light') await checkSearchDrafts(page);
   await page.locator('nav [data-settings-tab="providers"]').click();
   await page.getByRole('tab', { name: 'Codex' }).click();
   await page.getByText('Example', { exact: true }).waitFor();

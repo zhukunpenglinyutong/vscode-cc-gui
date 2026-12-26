@@ -1,4 +1,18 @@
-export function normalizeCodexUserTextForHistory(text: string): string {
+// turn/steer accepts text and images but no additionalContext. Bind the
+// appended block to the recorded client ID so pasted delimiters stay visible.
+function steerBoundary(id: string) {
+  return '\n\n<ide-context>\n<!-- ccgui-steer:' + id + ' -->\n';
+}
+
+export function codexSteerText(text: string, id: string, files: unknown) {
+  return typeof files === 'string' && files ? text + steerBoundary(id) + files + '\n</ide-context>' : text;
+}
+
+export function normalizeCodexUserTextForHistory(text: string, steerId?: string) {
+  if (steerId) {
+    const boundary = text.indexOf(steerBoundary(steerId));
+    return boundary >= 0 ? text.slice(0, boundary) : text;
+  }
   const trimmed = String(text || '').trim();
   if (!trimmed) return '';
 

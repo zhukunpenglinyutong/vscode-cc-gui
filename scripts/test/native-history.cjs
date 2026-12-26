@@ -95,11 +95,12 @@ module.exports = function historyPeer(home, cwd) {
       return true;
     },
     begin(threadId, id, text) { pending = { threadId, id, text }; },
-    complete(text, status) {
+    complete(text, status, inserted) {
       if (!pending) return;
       const { threadId, id, text: input } = pending;
       pending = undefined;
       const saved = { ...turn(id, prompt(input)), status };
+      if (inserted) saved.items.push(inserted);
       if (text) saved.items.push(message('reply', text));
       check();
       const path = join(dir, randomUUID());

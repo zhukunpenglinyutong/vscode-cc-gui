@@ -100,7 +100,7 @@ export class CodexRuntime {
 
   constructor(private readonly sessions: ChatSessions, private readonly pool: DaemonPool,
     private readonly extension: string, private readonly node: () => string | undefined,
-    private readonly sequence: () => number, private readonly enrich: (data: Data) => void,
+    private readonly sequence: () => number, private readonly enrich: (data: Data, referencesOnly?: boolean) => void,
     private readonly dialogTimeout: () => number, undo: FileUndoService, diff: DiffService, authorized: () => boolean,
     preferences: CodexPreferences) {
     this.modes = new CodexModes(this.call, this.run.bind(this), undo, diff, preferences);
@@ -170,7 +170,10 @@ export class CodexRuntime {
         if (!state.pending.delete(id)) return;
         clearTimeout(timer);
         this.pool.expireRead(binding, id);
-        if (packet?.success) resolve(packet.result);
+        // The daemon sends an explicit steer refusal in the failure envelope.
+        // CodexSteer validates the attempt and reason before reporting it.
+        if (packet?.success || (method === 'codex.steer' && packet?.success === false
+          && isRecord(packet.result) && packet.result.accepted === false)) resolve(packet.result);
         else reject(new Error(packet?.code ?? (packet ? 'native_failure' : 'delivery_unconfirmed')));
       };
       const timer = setTimeout(complete, method === 'codex.abortTurn' ? 10000 : 20000);
@@ -279,10 +282,11 @@ export class CodexRuntime {
       if (!op.operationId) return false;
       return state.steer.submit(content, op.operationId, op.turnId, data => {
         const context: Data = { text: data.text, fileTags: data.fileTags };
-        if (Array.isArray(data.fileTags) && data.fileTags.length) this.enrich(context);
+        // This operation has no separate selection block. Resolve every
+        // explicit tag, independent of the active editor and its selection.
+        if (Array.isArray(data.fileTags) && data.fileTags.length) this.enrich(context, true);
         const files = isRecord(context.openedFiles) ? context.openedFiles.vscodeContext : undefined;
-        const message = files ? data.text + '\n\n' + files : data.text;
-        const input: Data = { message, attachments: data.attachments };
+        const input = { files, attachments: data.attachments };
         this.prepareImages(input, op);
         return input;
       });
@@ -497,7 +501,7 @@ export class CodexRuntime {
     const op = state.active;
     if (!op || packet.id !== op.id) return;
     if (packet.done) this.finish(binding, state, packet.cancelled ? 'cancelled' : !!packet.success);
-    else if (packet.line) this.transcript(binding).line(packet.line, binding.sessionId, op.turnId, op.id);
+    else if (packet.line) this.transcript(binding).line(packet.line, binding.sessionId, op.turnId, op.id, state.steer);
   }
 
   private event(binding: ChatBinding, state: Runtime, event: Data) {

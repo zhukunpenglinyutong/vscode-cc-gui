@@ -1,5 +1,6 @@
 import { act, fireEvent, render } from '@testing-library/react';
-import './testPage';
+import { Providers } from './testPage';
+import SettingsCenter from './SettingsCenter';
 import { CodexSkillsProvider } from '../webview/src/contexts/CodexSkillsContext';
 import { dollarCommandProvider, rememberNativeCodexSkill, selectedCodexSkillInputs } from '../webview/src/components/ChatInputBox/providers/dollarCommandProvider';
 import EcosystemSettings from './EcosystemSettings';
@@ -28,6 +29,27 @@ function reply(data: object) {
     }
   })));
 }
+
+it('cancelling settings search keeps the editor and its original write revision', async () => {
+  const view = render(<SettingsCenter currentProvider="claude" />, { wrapper: Providers });
+  fireEvent.click(await view.findByRole('button', { name:'settings.agents' }));
+  await view.findByText('settings.agents', { selector:'h3' });
+  const before = request();
+  reply({ rows:[{id:'A', name:'First', body:'draft'}], version:'original' });
+  fireEvent.click(view.getByRole('button', { name:'First', expanded:false }));
+  fireEvent.click(view.getByRole('button', { name:'Edit' }));
+  fireEvent.change(view.getByDisplayValue('draft'), { target:{value:'unsaved'} });
+  fireEvent.keyDown(document, { key:'k', ctrlKey:true });
+  const search = view.getByRole('searchbox', { name:'preview.search' });
+  fireEvent.change(search, { target:{value:'Ctrl Enter'} });
+  expect(view.queryByRole('button', { name:'Save' })).toBeNull();
+  fireEvent.keyDown(search, { key:'Escape' });
+  expect(request()).toEqual(before);
+  fireEvent.click(view.getByText('Save'));
+  expect(request()).toMatchObject({ action:'edit', version:'original', id:'A', body:'unsaved' });
+  reply({ success:false, error:'conflict' });
+  expect(view.getByDisplayValue('unsaved')).toBeTruthy();
+});
 
 it('matches catalog replies and protects drafts from delayed or failed writes', () => {
   const view = render(<EcosystemSettings tab="agents" currentProvider="claude" />);

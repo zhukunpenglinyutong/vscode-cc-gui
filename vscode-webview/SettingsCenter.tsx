@@ -28,7 +28,9 @@ export default function SettingsCenter(props: AppSettingsOverlayProps) {
   const { isCollapsed, handleTabChange, usageReturnTab } = page;
   const [query, setQuery] = useState<string | null>(null);
   const [destination, setDestination] = useState<SearchDestination>();
-  const currentTab = query?.trim() ? 'basic' : page.currentTab;
+  const currentTab = page.currentTab;
+  const showSearch = currentTab !== 'basic' && !!query?.trim();
+  const visibleTab = showSearch ? 'basic' : currentTab;
   function navigate(tab: SettingsTab, target?: SearchDestination) {
     if (hiddenTabs.includes(tab)) return;
     setQuery(null);
@@ -43,27 +45,30 @@ export default function SettingsCenter(props: AppSettingsOverlayProps) {
 
   return <div className={styles.settingsPage + ' ccgui-center'}>
     <SettingsHeader usage={usage} query={query} onQuery={setQuery}
-      groupedList={['mcp', 'skills', 'hooks'].includes(currentTab)} onClose={() => usage ? handleTabChange(usageReturnTab) : setCurrentView('chat')} />
+      groupedList={['mcp', 'skills', 'hooks'].includes(visibleTab)} onClose={() => usage ? handleTabChange(usageReturnTab) : setCurrentView('chat')} />
     <div className={styles.settingsMain}>
-      <SettingsSidebar hiddenTabs={hiddenTabs} currentTab={currentTab} onTabChange={navigate}
+      <SettingsSidebar hiddenTabs={hiddenTabs} currentTab={visibleTab} onTabChange={navigate}
         isCollapsed={isCollapsed} onToggleCollapse={page.toggleManualCollapse} />
-      {/* Basic settings and grouped lists scroll their own bodies under fixed toolbars. */}
-      <main ref={main} data-panel={currentTab}
-        className={styles.settingsContent + (usage ? ' ' + styles.usageContent : '')}>
-        <SearchContext.Provider value={{ query: query?.trim() ?? '', navigate, destination, hiddenTabs, isCodex: props.currentProvider === 'codex' }}>
-        <Suspense key={currentTab} fallback={null}>
-          {currentTab === 'basic' && <Basic {...props} />}
-          {currentTab === 'providers' && <Providers currentProvider={props.currentProvider} initialSubTab={destination === 'cli' ? 'cli' : settingsProviderSubTab} />}
-          {currentTab === 'dependencies' && <ManagedSdk />}
-          {(currentTab === 'agents' || currentTab === 'prompts' || currentTab === 'mcp' || currentTab === 'skills') &&
-            <Ecosystem currentProvider={props.currentProvider} tab={currentTab} />}
-          {(currentTab === 'commit' || currentTab === 'promptEnhancer' || currentTab === 'permissions'
-            || currentTab === 'other' || currentTab === 'community') && <Advanced {...props} tab={currentTab} />}
-          {currentTab === 'usage' && <Usage />}
-          {currentTab === 'hooks' && <Hooks />}
-        </Suspense>
-        </SearchContext.Provider>
-      </main>
+      <SearchContext.Provider value={{ query: query?.trim() ?? '', navigate, destination, hiddenTabs, isCodex: props.currentProvider === 'codex' }}>
+        {/* Search is temporary. Keep the editor, its original revision and pending replies together. */}
+        <main hidden={showSearch} ref={main} data-panel={currentTab}
+          className={styles.settingsContent + (usage ? ' ' + styles.usageContent : '')}>
+          <Suspense key={currentTab} fallback={null}>
+            {currentTab === 'basic' && <Basic {...props} />}
+            {currentTab === 'providers' && <Providers currentProvider={props.currentProvider} initialSubTab={destination === 'cli' ? 'cli' : settingsProviderSubTab} />}
+            {currentTab === 'dependencies' && <ManagedSdk />}
+            {(currentTab === 'agents' || currentTab === 'prompts' || currentTab === 'mcp' || currentTab === 'skills') &&
+              <Ecosystem currentProvider={props.currentProvider} tab={currentTab} />}
+            {(currentTab === 'commit' || currentTab === 'promptEnhancer' || currentTab === 'permissions'
+              || currentTab === 'other' || currentTab === 'community') && <Advanced {...props} tab={currentTab} />}
+            {currentTab === 'usage' && <Usage />}
+            {currentTab === 'hooks' && <Hooks />}
+          </Suspense>
+        </main>
+        {showSearch && <main data-panel="basic" className={styles.settingsContent}>
+          <Suspense fallback={null}><Basic {...props} /></Suspense>
+        </main>}
+      </SearchContext.Provider>
     </div>
   </div>;
 }

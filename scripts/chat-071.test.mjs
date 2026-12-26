@@ -205,6 +205,43 @@ test('a replacement page can recover the last commit after losing page state wit
   assert.equal(current.candidates[0].items[0].dispatching, true);
 });
 
+for (const provider of ['codex', 'claude']) test(provider + ' cold backup keeps an in-flight steer separate from unsent rows', async t => {
+  const { isQueueRow } = loadHost('vscode-webview/queueRecovery.ts');
+  const { binding, queue, bridge } = await page(t);
+  binding.provider = provider;
+  binding.sessionId = 'native-session';
+  const { owner } = await queue('bind');
+  const items = [
+    { id:'a', content:'insert', queuedAt:1, status:'steering', dispatching:true, steerId:'attempt',
+      steerAttemptId:'attempt', steerSession:binding.sessionId },
+    { id:'b', content:'unsent', queuedAt:2 },
+  ];
+  assert.ok((await queue('write', { owner, revision:1, items })).ok);
+  bridge._queues.release(binding);
+  const next = await queue('bind');
+  const saved = next.candidates[0].items;
+  assert.ok(saved.every(isQueueRow), 'Webview must accept the complete backup');
+  assert.equal(saved[0].status, 'steered-unconfirmed');
+  assert.equal(saved[0].dispatching, true);
+  const restored = await queue('restore', { owner:next.owner, revision:1, items:[], sourceOwners:[owner], requestedIds:['a','b'] });
+  assert.deepEqual(restored.items.map(item => item.content), ['unsent']);
+  assert.deepEqual(restored.candidates[0].items, [saved[0]]);
+});
+
+test('legacy disk rows without steer IDs require review and malformed status is still rejected', () => {
+  const { queueRows } = loadHost('src/bridge/services/queueRows.ts');
+  const { isQueueRow } = loadHost('vscode-webview/queueRecovery.ts');
+  const legacy = { id:'old', content:'insert', queuedAt:1, status:'steering', dispatching:true };
+  assert.equal(isQueueRow(legacy), false);
+  for (const status of ['steering','steered']) {
+    const [row] = queueRows([{ ...legacy, status }]);
+    assert.equal(isQueueRow(row), true);
+    assert.equal(row.dispatching, true);
+    assert.equal(row.status, 'steered-unconfirmed');
+  }
+  assert.throws(() => queueRows([{ ...legacy, status:'unknown' }]), /INVALID_REQUEST/);
+});
+
 test('Codex backup keeps references and skills, and a retry clears only its own delivery state', async t => {
   const { binding, queue, bridge } = await page(t);
   binding.provider = 'codex';

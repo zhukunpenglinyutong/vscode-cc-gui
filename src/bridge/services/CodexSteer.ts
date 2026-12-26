@@ -2,12 +2,17 @@ import { callWindowFunction } from '../handlers/helpers';
 import type { ChatBinding } from './ChatSessions';
 import type { CodexCall } from './CodexRuntime';
 import { validSteerId } from './ClaudeSteer';
+import { userContentBlocks } from './ClaudeStreamTranscript';
+import { codexSteerText } from './codexHistoryUserText';
 import { requestObject, validSend } from './chatRequest';
 import { isRecord } from './fileUndoPlan';
 
 type Data = Record<string, unknown>;
 type Target = { sessionId: string; threadId: string; turnId: string; runtimeSessionEpoch: string };
-type Attempt = { target: Target; operation: string; receipt?: Data };
+type Attempt = { target: Target; operation: string; receipt?: Data; blocks?: Data[] };
+type Prepared = { files: unknown; attachments: unknown };
+
+const refusals = new Set(['no_active_turn', 'runtime_closed', 'skill_requires_turn', 'attachment_failed']);
 
 export class CodexSteer {
   private attempts = new Map<string, Attempt>();
@@ -38,7 +43,7 @@ export class CodexSteer {
     return true;
   }
 
-  submit(content: string, operation: string, turn: string | undefined, prepare: (data: Data) => Data) {
+  submit(content: string, operation: string, turn: string | undefined, prepare: (data: Data) => Prepared) {
     const data = requestObject(content);
     if (!data || !validSteerId(data.steerId) || this.attempts.has(data.steerId)) return false;
     const { steerId } = data;
@@ -61,18 +66,31 @@ export class CodexSteer {
       if (!settled) return reject('refused');
       this.attempts.delete(settled[0]);
     }
-    let input: Data;
+    let input: Prepared;
     try { input = prepare(data); } catch { return reject('attachment_failed'); }
-    const attempt = { target, operation };
+    const attempt: Attempt = { target, operation, blocks: userContentBlocks(data.text, data.attachments) };
     this.attempts.set(steerId, attempt);
-    void this.call(this.binding, 'codex.steer', { ...input, ...target, steerId }).then(result => {
-      if (isRecord(result) && result.steerId === steerId && result.accepted === false) {
-        this.settle(steerId, 'rejected', 'no_active_turn');
-      } else if (!isRecord(result) || result.steerId !== steerId || !result.accepted || result.deliveryUnconfirmed) {
-        this.settle(steerId, 'undelivered', 'delivery_unknown');
-      }
-    }, () => this.settle(steerId, 'undelivered', 'delivery_unknown'));
+    const message = codexSteerText(data.text, steerId, input.files);
+    void this.call(this.binding, 'codex.steer', { message, attachments:input.attachments, ...target, steerId })
+      .catch(() => undefined).then(result => this.acknowledge(steerId, attempt, result));
     return true;
+  }
+
+  private acknowledge(id: string, attempt: Attempt, result: unknown) {
+    if (this.attempts.get(id) !== attempt) return;
+    if (isRecord(result) && result.steerId === id
+        && (result.deliveryUnconfirmed === undefined || result.deliveryUnconfirmed === false)) {
+      if (result.accepted === true) return; // Only the native item confirms delivery.
+      if (result.accepted === false && typeof result.reason === 'string' && refusals.has(result.reason)) {
+        return this.settle(id, 'rejected', result.reason);
+      }
+    }
+    this.settle(id, 'undelivered', 'delivery_unknown');
+  }
+
+  displayBlocks(id: unknown, thread: string, turn?: string) {
+    const item = validSteerId(id) ? this.attempts.get(id) : undefined;
+    if (item && item.target.threadId === thread && item.target.turnId === turn) return item.blocks;
   }
 
   receive(event: Data, payload: Data) {
@@ -88,6 +106,7 @@ export class CodexSteer {
     const item = this.attempts.get(steerId);
     if (!item || (item.receipt && (item.receipt.reason !== 'delivery_unknown' || status === 'undelivered'))) return;
     item.receipt = { ...item.target, steerId, status, reason, atResult: false };
+    if (status === 'rejected') delete item.blocks;
     callWindowFunction(this.binding.page.view, 'onSteerReceipt', item.receipt);
   }
 
@@ -101,6 +120,7 @@ export class CodexSteer {
     this.enabled = undefined;
     this.probe = undefined;
     for (const [id, item] of this.attempts) {
+      delete item.blocks;
       if (!item.receipt) this.settle(id, 'undelivered', 'delivery_unknown');
     }
   }

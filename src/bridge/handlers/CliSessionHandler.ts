@@ -42,7 +42,7 @@ function validPreset(value: unknown): value is string {
 export class CliSessionHandler {
   private changingIdle = false;
   private readonly loginRequired = new WeakSet<ChatBinding>();
-  private readonly quotaJobs = new WeakMap<ChatBinding, symbol>();
+  private readonly quotaJobs = new WeakMap<vscode.Webview, Set<string>>();
   private readonly paths = new WeakMap<ChatBinding, string>();
   constructor(private readonly context: vscode.ExtensionContext, private readonly sessions: ChatSessions,
     private readonly runtime: CliRuntime, private readonly release: (binding: ChatBinding) => void) {}
@@ -142,24 +142,37 @@ export class CliSessionHandler {
       || (!retry && message.event !== 'get_' + provider + '_plan_usage')) return false;
     if (provider === 'gemini' && !/^\d{1,16}$/.test(content)) return false;
     if (provider === 'omp' && content !== model) return false;
-    const token = Symbol();
-    this.quotaJobs.set(binding, token);
-    const current = () => this.sessions.get(webview) === binding && this.quotaJobs.get(binding) === token
-      && (provider !== 'omp' || binding.model === model);
-    const path = this.paths.get(binding) ?? await this.verify(binding, provider);
-    if (!current()) return false;
-    if (path) this.bind(binding, path);
-    const result = !retry && this.loginRequired.has(binding)
-      ? { status: 'unavailable', reasonCode: 'auth_required' } : await this.runtime.quota(binding, path ?? '');
-    if (!current()) return false;
-    this.quotaJobs.delete(binding);
-    if (provider === 'gemini') {
-      if (result.reasonCode === 'auth_required') this.loginRequired.add(binding);
-      else if (result.status === 'ok') this.loginRequired.delete(binding);
+    // The Antigravity menu and context bar have independent request IDs.
+    // A bar refresh during login retry must share its result, even while paused.
+    const pending = this.quotaJobs.get(webview);
+    if (provider === 'gemini' && pending) {
+      pending.add(content);
+      return true;
     }
-    if (provider === 'gemini') callWindowArgs(webview, callback, [content, JSON.stringify(result)]);
-    else callWindowFunction(webview, callback, result);
-    return true;
+    if (provider === 'gemini' && !retry && this.loginRequired.has(binding)) {
+      callWindowArgs(webview, callback, [content, JSON.stringify({ status:'unavailable', reasonCode:'auth_required' })]);
+      return true;
+    }
+    const requests = new Set([content]);
+    this.quotaJobs.set(webview, requests);
+    const current = () => this.sessions.get(webview) === binding && this.quotaJobs.get(webview) === requests
+      && (provider !== 'omp' || binding.model === model);
+    try {
+      const path = this.paths.get(binding) ?? await this.verify(binding, provider);
+      if (!current()) return false;
+      if (path) this.bind(binding, path);
+      const result = await this.runtime.quota(binding, path ?? '');
+      if (!current()) return false;
+      if (provider === 'gemini') {
+        if (result.reasonCode === 'auth_required') this.loginRequired.add(binding);
+        else if (result.status === 'ok') this.loginRequired.delete(binding);
+        const snapshot = JSON.stringify(result);
+        for (const id of requests) callWindowArgs(webview, callback, [id, snapshot]);
+      } else callWindowFunction(webview, callback, result);
+      return true;
+    } finally {
+      if (this.quotaJobs.get(webview) === requests) this.quotaJobs.delete(webview);
+    }
   }
 
   handle(message: BridgeMessage, binding: ChatBinding) {

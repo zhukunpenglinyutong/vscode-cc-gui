@@ -32,7 +32,9 @@ function deliveryFields(value: Data, result: QueueRow) {
   if (status !== undefined && status !== 'queued') {
     requireQueue(status === 'sending' || status === 'steering' || status === 'steered-unconfirmed'
       || status === 'steered-failed' || status === 'steered');
-    result.status = status;
+    // A disk backup has no live turn to receive a receipt. Apply the same
+    // conversion on read for older backups that already lost their steer ID.
+    result.status = status === 'steering' || status === 'steered' ? 'steered-unconfirmed' : status;
     result.dispatching = true;
   }
   if (steerReason !== undefined) {
