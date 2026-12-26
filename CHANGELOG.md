@@ -4,21 +4,21 @@
 
 English:
 
-- **Find settings with Ctrl+K or ⌘K.** Settings opens on Appearance. Click a setting’s name to try shortcuts, notification sounds or tool group layouts without changing your preferences.
-- **Insert instructions while Codex is working.** Choose “Insert into the running turn” on a queued message. Confirmed insertions appear in the conversation. Check the thread before retrying an unconfirmed message.
-- Use the actions above a code selection to add a reference or draft a question. Turn them off for a workspace with `ccGui.selectionActions.enabled`.
-- Expand tool groups by default, including in past chats. Messages and compaction summaries now show local dates when available. Copying a local link preserves spaces and non-ASCII characters.
-- Filter compact Skills and MCP lists, expand a row to preview it, and collapse Hooks by event. Compare installed and target Claude SDK versions, with confirmation before rollback or removal.
-- OpenCode separates reasoning from replies and marks failed tools. Antigravity pauses automatic quota checks when sign-in is required. DSH reports connection failures without starting another host. Restoring a session with a line break in its ID now fails safely. Claude keeps answers next to their requests, and question dialogs follow your interface language.
+- **Find settings with Ctrl+K or ⌘K.** Settings opens on Appearance. Click a setting’s name to preview shortcuts, sounds, tool groups or CLI update reminders without changing your preferences. Cancelling a search preserves unsaved edits. Tabs stay visible as you scroll in narrow sidebars.
+- **Insert instructions while Codex is working.** Choose “Insert into the running turn” on a queued message. You can include file references and images. Messages with skills wait for the next turn. A non-image attachment blocks sending but leaves your draft intact. Confirmed insertions stay marked in history. After a reload, unconfirmed messages aren’t automatically resent. Check the thread before retrying.
+- **Ask about selected code.** In trusted workspaces, use the actions above selected code in a local file to add a reference or draft a question. Disable them with `ccGui.selectionActions.enabled`. Copied local links preserve spaces and non-ASCII characters. Tool groups can start expanded even in past chats. Messages, compaction summaries and rewind points show local dates when available.
+- Filter Skills by scope or enabled status and MCP servers by connection status. Expand a row in either compact list to preview it. In Codex, find MCP servers by tool name. If another window changes the configuration, the MCP editor keeps your draft and blocks the conflicting save. Collapse Hooks by event.
+- Compare installed and target Claude SDK versions side by side. Updates default to the latest stable release. Rollback and removal require confirmation. The SDK page links directly to **Provider Management → CLI** for Codex. CLI update results stay visible in narrow sidebars.
+- Claude keeps answers and approvals beside their requests and restores plan mode if you cancel approval during a permission change. Codex, DSH and Grok question dialogs follow your interface language. OpenCode separates reasoning from replies and marks failed tools. Antigravity pauses automatic quota checks until you sign in and retry successfully. DSH reports connection failures without starting another host. Session IDs containing line breaks are rejected on restore.
 
 中文：
 
-- **按 Ctrl+K 或 ⌘K 搜索设置。** 设置默认打开「外观」。点击设置项名称可试用发送快捷键、试听提示音或比较工具分组的显示方式，已保存的偏好保持不变。
-- **在 Codex 回复时补充指令。** 在排队消息上选择「插入当前回合」。确认送达后，对话中会显示插入标记。未确认时，请先检查对话，再决定是否重试。
-- 选中代码后，可从选区上方添加引用或起草问题。可在工作区关闭 `ccGui.selectionActions.enabled`。
-- 可默认展开工具分组，对历史会话同样生效。消息和压缩摘要有时间记录时显示本地日期。复制本地链接会保留空格和中文。
-- Skills 和 MCP 改用紧凑列表，可筛选状态、展开预览，Hooks 可按事件折叠。Claude SDK 的已安装版本和目标版本并排显示，回退或卸载前需要确认。
-- OpenCode 分开展示推理与回复，并标记失败的工具调用。Antigravity 需要登录时暂停自动查询额度。DSH 连接失败会报告原因，避免重复启动服务。拒绝恢复 ID 含换行符的会话。Claude 的回答紧跟对应请求，提问对话框使用当前界面语言。
+- **按 Ctrl+K 或 ⌘K 搜索设置。** 设置默认打开「外观」。点击设置项名称可试用发送快捷键、试听提示音，或预览工具分组和 CLI 更新提醒，不会改变已保存的偏好。取消搜索时保留未保存的修改。在窄侧栏中滚动设置内容时，标签栏保持可见。
+- **在 Codex 回复时补充指令。** 在排队消息上选择「插入当前回合」，可一并发送文件引用和图片。含技能的消息留到下一回合发送。若附件不是图片，Codex 会提示并保留草稿。确认送达后，历史会话中也能看到插入标记。重新加载后，未确认送达的消息不会自动重发，请先核对对话再决定是否重试。
+- **选中代码后直接提问。** 在受信任的工作区中，选中本地文件里的代码，即可从选区上方添加引用或起草问题。可通过 `ccGui.selectionActions.enabled` 关闭。复制本地链接会保留空格和中文。工具分组可默认展开，对历史会话同样生效。消息、压缩摘要和回溯点有时间记录时显示本地日期。
+- Skills 可按作用域或启用状态筛选，MCP 服务可按连接状态筛选。两个紧凑列表都可展开条目预览。Codex 支持按工具名搜索 MCP 服务。若其他窗口修改了 MCP 配置，编辑器会保留草稿，阻止覆盖新配置。Hooks 可按事件折叠。
+- Claude SDK 的已安装版本和目标版本并排显示，更新时默认选择最新稳定版，回退或卸载前需要确认。可从 SDK 页面直接前往「供应商管理 → CLI」管理 Codex。窄侧栏中也能看到 CLI 更新结果。
+- Claude 的回答和审批记录紧跟对应请求，切换权限时取消审批会恢复计划模式。Codex、DSH 和 Grok 的提问对话框跟随界面语言。OpenCode 分开展示推理与回复，并标记失败的工具调用。Antigravity 需要登录时暂停自动查询额度，登录并手动重试成功后恢复。DSH 连接失败会报告原因，避免重复启动服务。拒绝恢复 ID 含换行符的会话。
 
 ---
 
