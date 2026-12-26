@@ -8,14 +8,14 @@ import { join } from 'node:path';
 const { chromium } = createRequire(new URL('../../webview/package.json', import.meta.url))('playwright');
 const dist = fileURLToPath(new URL('../../webview/dist/', import.meta.url));
 
-function installMockHost({ language, theme }) {
+function installMockHost({ language, theme, provider }) {
   localStorage.setItem('language', language);
   localStorage.setItem('theme', theme);
   let state = {};
   window.__ccguiPageState = { getState: () => state, setState: next => { state = structuredClone(next); } };
   window.__ccguiBinding = 1;
   window.__CCGUI_DRAFT_CACHE_KEY__ = 'sample';
-  window.__INITIAL_TAB_PROVIDER__ = 'claude';
+  window.__INITIAL_TAB_PROVIDER__ = provider;
   window.__CCGUI_PAGE_CONTEXT_READY__ = true;
   window.__ccguiRequest = async line => {
     if (line.startsWith('advanced_settings:')) {
@@ -37,6 +37,20 @@ function installMockHost({ language, theme }) {
     return true;
   };
   window.sendToJava = line => {
+    if (line.startsWith('managed_sdk:')) {
+      const { action, requestId } = JSON.parse(line.slice(line.indexOf(':') + 1));
+      if (action === 'read' || action === 'versions') {
+        window.postMessage({ type: 'managed_sdk_result', requestId, status: 'success', revision: 'test',
+          version: '0.3.358', versions: ['0.3.358', '0.3.311'], source: 'remote', latestVersion: '0.3.358',
+          offline: false, busy: false }, '*');
+      }
+    }
+    if (line.startsWith('check_cli_update:')) {
+      const { id, requestId } = JSON.parse(line.slice(line.indexOf(':') + 1));
+      queueMicrotask(() => window.onCliUpdateCheck?.(JSON.stringify({ id, requestId, result: {
+        currentVersion: '0.180.0', latestVersion: '0.180.0', updateAvailable: false, homebrew: false,
+      } })));
+    }
     if (line.startsWith('ecosystem_settings:')) {
       const { requestId, tab } = JSON.parse(line.slice(line.indexOf(':') + 1));
       const row = { id: 'one', name: 'long-entry-name-for-testing-narrow-sidebars' };
@@ -194,7 +208,52 @@ async function checkLargeText(page) {
   await checkBodyScroll(page, '[data-setting=shortcut]');
 }
 
-async function verify(browser, language, theme) {
+async function checkSdkLayout(browser, language, theme) {
+  const page = await openSettingsPage(browser, language, theme, 'codex');
+  await page.locator('nav [data-settings-tab="dependencies"]').click();
+  const main = page.locator('main[data-panel=dependencies]');
+  await main.getByText('v0.3.358', { exact: true }).first().waitFor();
+  const check = main.getByRole('button', { name: language === 'zh' ? '检查更新' : 'Check for updates' });
+  await check.click();
+  await main.getByRole('status').filter({ hasText: '0.180.0' }).waitFor();
+  for (const width of [387, 250, 320, 480, 640]) {
+    await page.setViewportSize({ width, height: 680 });
+    const issues = await main.evaluate(panel => {
+      const errors = [];
+      const title = [...panel.querySelectorAll('h3')].find(h => h.textContent === 'Codex CLI');
+      const refresh = panel.querySelector('.codicon-refresh');
+      const preview = panel.querySelector('[data-preview=updates]');
+      const label = preview.querySelector('span').getBoundingClientRect();
+      const hint = preview.querySelector('small').getBoundingClientRect();
+      const name = document.createRange();
+      name.selectNodeContents(title.lastChild);
+      if (new Set(Array.from(name.getClientRects(), rect => rect.top)).size !== 1) errors.push('CLI name wraps');
+      const result = panel.querySelector('[role=status]').getBoundingClientRect();
+      if (result.top < title.getBoundingClientRect().bottom) errors.push('CLI status must follow the heading');
+      if (!refresh?.getBoundingClientRect().width) errors.push('SDK refresh icon hidden');
+      if (Math.abs(label.left - hint.left) > 1 || Math.abs(label.left - preview.getBoundingClientRect().left) > 1) {
+        errors.push('Update label and hint must align at the left edge');
+      }
+      if (panel.scrollWidth > panel.clientWidth + 1) errors.push('Horizontal overflow');
+      return errors;
+    });
+    assert.deepEqual(issues, [], 'SDK layout at ' + width);
+  }
+  const auto = main.getByRole('checkbox');
+  const enabled = await auto.isChecked();
+  await main.locator('[data-preview=updates]').click();
+  const preview = page.locator('dialog[open][data-sample=updates]');
+  await preview.press('Escape');
+  await preview.waitFor({ state: 'detached' });
+  assert.equal(await auto.isChecked(), enabled);
+  await main.locator('details > summary').click();
+  await main.getByText(/npm install -g @openai\/codex/).waitFor();
+  await main.getByRole('button', { name: /已移至|Moved to/ }).click();
+  await page.locator('.ccgui-provider-settings #panel-cli').waitFor();
+  await page.close();
+}
+
+async function openSettingsPage(browser, language, theme, provider) {
   const page = await browser.newPage({ viewport: { width: 372, height: 780 } });
   page.setDefaultTimeout(5000);
   await page.route('**/*', request => {
@@ -203,8 +262,13 @@ async function verify(browser, language, theme) {
     if (url.origin !== 'https://layout.test' || !file.startsWith(dist) || !existsSync(file)) return request.abort();
     return request.fulfill({ path: file });
   });
-  await page.addInitScript(installMockHost, { language, theme });
+  await page.addInitScript(installMockHost, { language, theme, provider });
   await openBasicSettings(page);
+  return page;
+}
+
+async function verify(browser, language, theme) {
+  const page = await openSettingsPage(browser, language, theme, 'claude');
   await checkTabs(page, '.ccgui-basic .ccgui-settings-tabs > button');
   await page.setViewportSize({ width: 372, height: 360 });
   for (const tab of ['behavior', 'appearance', 'environment']) {
@@ -258,9 +322,12 @@ async function verify(browser, language, theme) {
 const browser = await chromium.launch({ executablePath: process.env.CHROME, ignoreDefaultArgs: ['--hide-scrollbars'] });
 try {
   for (const language of ['zh', 'en']) {
-    for (const theme of ['dark', 'light']) await verify(browser, language, theme);
+    for (const theme of ['dark', 'light']) {
+      await checkSdkLayout(browser, language, theme);
+      await verify(browser, language, theme);
+    }
   }
-  console.log('Verified settings scrolling, tab bars, six settings panels and the custom model picker in Chinese and English, light and dark.');
+  console.log('Verified settings scrolling, tab bars, SDK and CLI updates, six other settings panels and the custom model picker in Chinese and English, light and dark.');
 } finally {
   await browser.close();
 }

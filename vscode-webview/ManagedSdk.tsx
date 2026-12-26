@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { isSdkVersion, sdkConfirmationTimeoutMs, sdkDownloadTimeoutMs, type SdkCatalog } from '../src/bridge/managedSdkProtocol';
 import SdkRow from '../webview/src/components/settings/DependencySection/SdkRow';
@@ -8,7 +8,11 @@ import styles from '../webview/src/components/settings/DependencySection/style.m
 import { sendBridgeEvent } from '../webview/src/utils/bridge';
 import { AutoCheckChoice, CliUpdateControl, CliUpdateNotice } from '../webview/src/components/CliUpdate';
 import { useUpdateController } from '../webview/src/components/CliUpdate/CliUpdateProvider';
+import { SearchContext } from '../webview/src/components/settings/preview/SearchResults';
+import { ProviderModelIcon } from '../webview/src/components/shared/ProviderModelIcon';
+import codex from '../webview/src/components/UsageStatistics/logos/codex.svg?inline';
 import { isRecord } from './pageState';
+import './managedSdk.css';
 
 type Action = 'read' | 'versions' | 'install' | 'remove';
 type Job = { requestId: string; timer: number; action: Action; version?: string };
@@ -153,23 +157,51 @@ function useSdkLabels() {
   return { t, message };
 }
 
-// Keep manual checks reachable even if the full provider catalog cannot be probed.
-function CurrentCli() {
-  const {t} = useTranslation();
-  const controller = useUpdateController();
-  if (!controller?.tool) return null;
-  return <section className={styles.dependencySection}>
-    <div className={styles.heading}>
-      <h3>{t(controller.tool.nameKey)}</h3>
-      <CliUpdateControl tool={controller.tool} />
-    </div>
-    <AutoCheckChoice />
-    <CliUpdateNotice />
-  </section>;
+// Keep manual checks reachable even when the provider catalog is unavailable.
+function CliSettings() {
+  const { t } = useTranslation();
+  const settings = useContext(SearchContext);
+  const tool = useUpdateController()?.tool;
+  return <>
+    <section className="ccgui-sdk-tool">
+      <header>
+        <h3><img src={codex} alt="" />{t('settings.cli.tools.codex.name')}</h3>
+        {tool?.id === 'codex' && <CliUpdateControl tool={tool} />}
+      </header>
+      <button type="button" className="ccgui-sdk-manage" onClick={() => settings?.navigate('providers', 'cli')}>
+        {t('settings.dependency.codexMigratedTitle')}
+        <span aria-hidden="true" className="codicon codicon-chevron-right" />
+      </button>
+    </section>
+    {tool && tool.id !== 'codex' && <section className="ccgui-sdk-tool">
+      <header>
+        <h3>
+          <span aria-hidden="true"><ProviderModelIcon providerId={tool.id} size={22} /></span>
+          {t(tool.nameKey)}
+        </h3>
+        <CliUpdateControl tool={tool} />
+      </header>
+    </section>}
+    {tool && <><AutoCheckChoice /><CliUpdateNotice /></>}
+  </>;
 }
 
 export default function ManagedSdk() {
-  return <><SdkPanel /><CurrentCli /></>;
+  const { t } = useTranslation();
+  return <div className="ccgui-sdk">
+    <SdkPanel />
+    <CliSettings />
+    <details className="ccgui-sdk-help">
+      <summary>
+        <span aria-hidden="true" className="codicon codicon-question" />
+        {t('settings.dependency.installHelp')}
+        <span aria-hidden="true" className="codicon codicon-chevron-down" />
+      </summary>
+      <p>{t('settings.dependency.description')}</p>
+      <p>{t('settings.dependency.installPolicyTip')}</p>
+      <p>{t('settings.dependency.codexMigratedDesc')}</p>
+    </details>
+  </div>;
 }
 
 function SdkPanel() {
@@ -186,13 +218,8 @@ function SdkPanel() {
         ? <button type="button" className={styles.quiet} onClick={cancelInstall}>{t('common.cancel')}</button>
         : <button type="button" className={styles.quiet} onClick={refresh} disabled={!!action}
           aria-label={t('chat.refresh')} title={t('chat.refresh')}>
-          <span aria-hidden="true" className="codicon codicon-refresh" />
+          <i aria-hidden="true" className="codicon codicon-refresh" />
         </button>}
-    </div>
-    <p>{t('settings.dependency.description')}</p>
-    <div className={styles.hint}>
-      <span aria-hidden="true" className="codicon codicon-info" />
-      <span>{t('settings.dependency.installPolicyTip')}</span>
     </div>
     <div>
       {snapshot ? <SdkRow name={t(sdk.nameKey)} key={snapshot.revision}
@@ -215,13 +242,6 @@ function SdkPanel() {
       {notice && <div className={styles.hint} role={snapshot ? 'status' : 'alert'}>
         {message(notice)} {snapshot?.backup}
       </div>}
-    </div>
-    <div className={styles.footer}>
-      <span className="codicon codicon-arrow-right" />
-      <div>
-        <strong>{t('settings.dependency.codexMigratedTitle')}</strong>
-        <p>{t('settings.dependency.codexMigratedDesc')}</p>
-      </div>
     </div>
   </section>;
 }

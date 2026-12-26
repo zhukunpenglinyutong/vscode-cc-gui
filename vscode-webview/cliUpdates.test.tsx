@@ -38,6 +38,27 @@ it('offers manual update checks for the current CLI without opening provider set
   expect(sent.mock.calls.some(([line]) => line.startsWith('install_cli_update:'))).toBe(false);
 });
 
+it('keeps the manual check bound to Kimi beside the Codex management link', async () => {
+  window.__INITIAL_TAB_PROVIDER__ = 'kimi';
+  const view = render(<App />, { wrapper: Providers });
+  fireEvent.click(await view.findByRole('button', { name: i18n.t('common.settings') }));
+  fireEvent.click(await view.findByRole('button', { name: i18n.t('settings.dependencies') }));
+  const check = await view.findByRole('button', { name: i18n.t('settings.cli.update.check') });
+  expect(view.getByRole('heading', { name: 'Kimi CLI' })).toBeTruthy();
+  const auto = view.getByRole('checkbox', { name: i18n.t('settings.cli.update.auto') });
+  const checked = auto.matches(':checked');
+  const calls = vi.fn<(line: string) => boolean>().mockReturnValue(true);
+  window.sendToJava = calls;
+  fireEvent.click(check);
+  expect(calls).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(/^check_cli_update:/));
+  const request = parse(calls.mock.calls[0][0]);
+  expect(request).toMatchObject({ id: 'kimi', manual: true });
+  act(() => window.onCliUpdateCheck?.(JSON.stringify({ ...request, result: null })));
+  expect(view.getByText(i18n.t('settings.cli.update.failed'))).toBeTruthy();
+  expect(auto.matches(':checked')).toBe(checked);
+  expect(calls).toHaveBeenCalledTimes(1);
+});
+
 it('sends a bound update request and retires progress and queued jobs with their binding', async () => {
   vi.useFakeTimers();
   try {
