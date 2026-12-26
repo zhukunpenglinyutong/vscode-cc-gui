@@ -146,7 +146,7 @@ The dashboard reads six local log sources, **Codex, Claude, Antigravity, DSH, Ge
 <details>
 <summary><strong>Preview limitations and rollback</strong></summary>
 
-This build follows [JetBrains v0.7.2](https://github.com/zhukunpenglinyutong/jetbrains-cc-gui/releases/tag/v0.7.2). Choose Claude Opus 5.6 or Sonnet 5.6, or keep the new Sonnet 5.5 default. Switching CLIs preserves unsent text, file references and screenshots. Click **Total tokens** in Usage Statistics to change number formats.
+This build follows [JetBrains v0.7.3](https://github.com/zhukunpenglinyutong/jetbrains-cc-gui/releases/tag/v0.7.3). Press **Ctrl+K** or **⌘K** in Settings to search. Click a setting’s name to preview it. During a Codex reply, insert a queued message into the running turn. Check the conversation before retrying an unconfirmed insertion.
 
 Reopen a saved conversation in the same workspace to restore pending messages and attachments. Review uncertain deliveries individually before retrying. Local backups expire after seven days of inactivity. In Claude chats, use `/btw` to ask a text question in a separate panel with a compatible Claude Agent SDK.
 

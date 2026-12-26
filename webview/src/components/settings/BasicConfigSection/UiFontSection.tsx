@@ -46,7 +46,7 @@ const UiFontSection = ({
       setSelectedUiFontOption('customFile');
     }
     setCustomFontPathDraft(uiFontConfig?.customFontPath || '');
-  }, [uiFontConfig]);
+  }, [uiFontConfig?.mode, uiFontConfig?.customFontPath]);
 
   const hasSavedCustomFont = Boolean(uiFontConfig?.customFontPath);
   const isCustomUiFontSelected = selectedUiFontOption === 'customFile';
@@ -56,16 +56,20 @@ const UiFontSection = ({
     ? uiFontConfig.customFontPath.split(/[\\/]/).pop()
     : '';
   const localizedUiFontWarning = uiFontConfig?.warningCode === 'fontUnavailable'
-      ? t('settings.basic.editorFont.warningUnavailable')
+      ? t(window.__ccguiPageState ? 'settings.basic.codeFont.warningUnavailable' : 'settings.basic.editorFont.warningUnavailable')
       : uiFontConfig?.warning;
   const uiFontHint = localizedUiFontWarning
     || (uiFontConfig?.effectiveMode === 'customFile'
       ? t('settings.basic.editorFont.statusCustom', { font: currentUiFontDisplayName })
-      : t('settings.basic.editorFont.statusFollowEditor', {
+      : t(window.__ccguiPageState ? 'settings.basic.codeFont.statusFollowEditor' : 'settings.basic.editorFont.statusFollowEditor', {
         font: uiFontConfig?.fontFamily || currentUiFontDisplayName,
       }));
 
   const handleUiFontSelectionChange = (nextSelection: string) => {
+    if (window.__ccguiPageState && nextSelection === 'followEditor' && hasSavedCustomFont) {
+      onUiFontSelectionChange(nextSelection);
+      return;
+    }
     setSelectedUiFontOption(nextSelection);
 
     if (nextSelection === 'customFile') {
@@ -99,7 +103,9 @@ const UiFontSection = ({
         options={[
           {
             value: 'followEditor',
-            label: t('settings.basic.editorFont.followOption', { font: uiFontConfig?.fontFamily || '-' }),
+            label: window.__ccguiPageState
+              ? t('settings.basic.codeFont.followOption', { font: editorFontConfig?.fontFamily || '-' })
+              : t('settings.basic.editorFont.followOption', { font: uiFontConfig?.fontFamily || '-' }),
           },
           {
             value: 'customFile',

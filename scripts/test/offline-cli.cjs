@@ -14,7 +14,7 @@ const versions = {grok:'1.0.1', zcode:'0.18.0', kimi:'1.8.0', opencode:'1.18.32'
   omp:'15.0.1', dsh:'0.1.0', minimax:'0.7.5', mcode:'0.7.5', agy:process.env.CCGUI_AGY_VERSION};
 if (args.includes('--version') || args.includes('-v')) return console.log(versions[binary]);
 if (args.includes('--help')) return console.log('Antigravity CLI --conversation --effort --sandbox models');
-if (args.includes('/usage')) return emit({status:'SUCCESS',command:{name:'usage',data:{groups:[
+if (binary === 'agy' && args.join(' ') === 'usage --json') return emit({status:'SUCCESS',command:{name:'usage',data:{groups:[
   {buckets:[{id:'gemini-5h',remaining_fraction:0.42}]},
 ]}}});
 if (args[0] === 'models') {

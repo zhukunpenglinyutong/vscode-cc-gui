@@ -10,7 +10,8 @@ test('preview commands hide Codex templates and cannot overwrite them with a sam
   const vscode = mockVscode(process.cwd());
   const subscribe = () => ({ dispose() {} });
   vscode.commands.registerCommand = (name, callback) => { commands.set(name, callback); return subscribe(); };
-  vscode.languages = { registerCodeActionsProvider: subscribe };
+  vscode.languages = { registerCodeActionsProvider: subscribe, registerCodeLensProvider: subscribe };
+  vscode.EventEmitter = class { event = subscribe; fire() {} dispose() {} };
   vscode.CodeActionKind = { QuickFix: 'quickfix' };
   vscode.env = { language: 'en' };
   Object.assign(vscode.window, {

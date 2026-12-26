@@ -25,8 +25,8 @@ export function HistoryLoadTimeoutSetting({
 
   const commit = () => {
     const bounded = clampHistoryLoadTimeoutSeconds(input);
-    setInput(String(bounded));
-    if (input !== String(seconds)) onChange(bounded);
+    setInput(String(window.__ccguiPageState ? seconds : bounded));
+    if (seconds !== bounded) onChange(bounded);
   };
 
   return (

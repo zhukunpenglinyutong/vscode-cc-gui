@@ -43,6 +43,16 @@ it('matches catalog replies and protects drafts from delayed or failed writes', 
   expect(view.getByRole('alert')).toBeTruthy();
 });
 
+it('collapses enabled MCP entries independently without changing the configuration', () => {
+  const view = render(<EcosystemSettings tab="mcp" currentProvider="codex" />);
+  reply({ rows: [{ id:'a', name:'Alpha', enabled:true }, { id:'b', name:'Beta', enabled:false }], version:'one' });
+  const before = request();
+  fireEvent.click(view.getByRole('button', { name:/Enabled/ }));
+  expect(view.queryByRole('switch', { name:'Alpha' })).toBeNull();
+  expect(view.getByRole('switch', { name:'Beta' }).getAttribute('aria-checked')).toBe('false');
+  expect(request()).toEqual(before);
+});
+
 it('market selection opens a draft and unmount revokes a pending request', () => {
   const view = render(<EcosystemSettings tab="mcp" currentProvider="codex" />);
   expect(request()).toMatchObject({ engine: 'codex', scope: 'global' });

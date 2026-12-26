@@ -245,6 +245,13 @@ export function MessageQueue({
               </div>
             )}
             <span className="message-queue-number">{queuePosition}</span>
+            {item.status === 'sending' && <span className="codicon codicon-loading codicon-modifier-spin" title={t('common.loading')} />}
+            {queuedRow && item.manual && <span className="codicon codicon-debug-pause" title={t('chat.queue.sendNow')} />}
+            {window.__ccguiPageState && !!item.attachments?.length && (
+              <span className="codicon codicon-attach" title={item.attachments.map(file => file.fileName).join('\n')}>
+                {item.attachments.length}
+              </span>
+            )}
             <span className="message-queue-content" title={item.content}>
               {item.content || item.attachments?.map(attachment => attachment.fileName).join(', ')}
             </span>
@@ -310,7 +317,7 @@ export function MessageQueue({
                 rejected receipt re-insert it at the head and auto-send it. An
                 orphan row restored from a cold-restart backup has no attempt
                 left, so the user may still discard it (opinion 5). */}
-            {(item.status !== 'steering' || isOrphanSteeringRow(item)) && (
+            {item.status !== 'sending' && (item.status !== 'steering' || isOrphanSteeringRow(item)) && (
               <button
                 type="button"
                 className="message-queue-remove"

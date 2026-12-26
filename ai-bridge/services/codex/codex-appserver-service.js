@@ -2519,7 +2519,7 @@ export class CodexAppServerService extends EventEmitter {
   async readOnly(method, params = {}) {
     const allowed = new Set([
       'thread/list', 'thread/read', 'thread/turns/list', 'thread/items/list',
-      'model/list', 'skills/list', 'mcpServerStatus/list', 'config/mcpServer/reload',
+      'model/list', 'skills/list', 'mcpServerStatus/list', 'config/mcpServer/reload', 'account/rateLimits/read',
     ]);
     if (!allowed.has(method)) {
       throw new ClassifiedError('UNSUPPORTED', `unsupported Codex read-only method: ${method}`);

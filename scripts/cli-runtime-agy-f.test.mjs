@@ -44,6 +44,9 @@ test('Antigravity scopes the sandbox to this page and supports Auto, subagents, 
   const quota = page.messages.findLast(msg=>msg.name==='updateGeminiPlanUsage');
   assert.equal(quota.args[0],'15');
   assert.equal(JSON.parse(quota.args[1]).windows[0].remainingPercent,42);
+  assert.equal(await page.send('retry_gemini_plan_usage','bad'),false);
+  assert.equal(await page.send('retry_gemini_plan_usage','16'),true);
+  assert.equal(page.messages.findLast(msg=>msg.name==='updateGeminiPlanUsage').args[0],'16');
   assert.equal(await page.send('set_mode','default'),true);
   assert.equal(await page.send('send_message',{text:'approve'}),true);
   await waitFor('agy approval',()=>page.dialogs().length===1);

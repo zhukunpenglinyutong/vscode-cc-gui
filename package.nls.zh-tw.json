@@ -12,6 +12,7 @@
   "ccGui.command.hidePanel.title": "隱藏 CC GUI 面板",
   "ccGui.command.reviewMarkdownSelection.title": "批註 Markdown 選取範圍…",
   "ccGui.command.exportMarkdownReview.title": "匯出 Markdown 審查草稿…",
+  "ccGui.configuration.selectionActions.enabled.description": "選取程式碼時，在選取範圍上方顯示 CodeLens 操作，可將參照或問題加入 CC GUI 草稿。",
   "ccGui.configuration.markdownReview.enabled.description": "在 Markdown 選取範圍選單中顯示批註命令。批註僅加入所選對話的草稿，需要手動傳送。",
   "ccGui.command.sendSelection.title": "傳送選取範圍引用到 CC GUI",
   "ccGui.command.copySelectionReference.title": "複製 AI 引用",

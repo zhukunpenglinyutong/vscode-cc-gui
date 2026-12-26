@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import i18n from '../i18n/config';
 import * as bridge from '../utils/bridge';
-import { subscribeActiveCodexProvider } from '../utils/runtimeProviderCapabilities';
+import { codexSessionSupplier, subscribeCodexIdentity } from '../../../vscode-webview/codexIdentity';
+import { isRecord } from '../../../vscode-webview/pageState';
 
 export interface CodexNativeCatalogState {
   models: Record<string, unknown>[];
@@ -79,6 +80,7 @@ export function useCodexNativeCatalog(
   const [loading, setLoading] = useState(false);
   const [skillRequestId, setSkillRequestId] = useState<string>();
   const [hasSkillResult, setHasSkillResult] = useState(false);
+  const waitingForSupplier = useRef(false);
   const lastCompleteSkills = useRef<Record<string, unknown>[] | null>(null);
   const applySkillChange = useCallback((path: string, enabled?: boolean) => {
     const update = (rows: Record<string, unknown>[]) => enabled === undefined
@@ -122,7 +124,7 @@ export function useCodexNativeCatalog(
   }, [cwd, restoreSkills]);
 
   const refreshCatalog = useCallback((forceReload = true) => {
-    if (provider !== 'codex' || !enabled) return;
+    if (provider !== 'codex' || !enabled || waitingForSupplier.current) return;
     setLoading(true);
     setError(null);
     clearPending();
@@ -146,6 +148,7 @@ export function useCodexNativeCatalog(
     // Runtime notifications can invalidate a request, but cannot override its destination.
     let confirmedCwd = cwd;
     let explicitCwd = false;
+    waitingForSupplier.current = false;
     lastCompleteSkills.current = null;
     setHasSkillResult(false);
     setError(null);
@@ -229,6 +232,8 @@ export function useCodexNativeCatalog(
       setLoading(pendingRef.current.size > 0);
       if (envelope.requestType === 'codex_native_mcp_reload' && !envelope.error) refresh();
     };
+    let runtime: 'online' | 'offline' | 'resumed' = 'online';
+    let supplierId: string | undefined;
     let refreshScheduled = false;
     let forceScheduled = false;
     const resetWorkspace = () => {
@@ -246,7 +251,7 @@ export function useCodexNativeCatalog(
         refreshScheduled = false;
         const force = forceScheduled;
         forceScheduled = false;
-        if (live) refreshCatalog(force);
+        if (live && runtime !== 'offline') refreshCatalog(force);
       });
     };
     const onWorkingDirectoryChanged = (event?: Event) => {
@@ -259,29 +264,70 @@ export function useCodexNativeCatalog(
       }
       scheduleRefresh();
     };
+    const clearSupplier = () => {
+      supplierId = undefined;
+      waitingForSupplier.current = false;
+    };
+    const onSupplier = (event: Event) => {
+      const snapshot = codexSessionSupplier(event);
+      if (!snapshot) return;
+      // The first snapshot describes the initial read. Menu tokens also rotate on
+      // expiry and when an anonymous conversation gets its first thread ID.
+      if (supplierId !== undefined && supplierId !== snapshot.supplierId) {
+        waitingForSupplier.current = true;
+        resetWorkspace();
+        setLoading(false);
+      }
+      supplierId = snapshot.supplierId;
+      // A running turn still routes catalog reads to its original supplier.
+      if (waitingForSupplier.current && !snapshot.busy) {
+        waitingForSupplier.current = false;
+        scheduleRefresh();
+      }
+    };
     const onRuntime = (event: Event) => {
-      const detail = (event as CustomEvent<{ kind?: string; threadId?: string; rootThreadId?: string;
-        payload?: { method?: string; cwd?: string; settings?: { cwd?: string } } }>).detail;
+      const detail: unknown = event instanceof CustomEvent ? event.detail : undefined;
+      if (!isRecord(detail)) return;
+      const payload = isRecord(detail.payload) ? detail.payload : undefined;
+      // An in-process CLI restart reports ready without a daemon reconnect.
+      if (runtime === 'offline' && catalog === 'skills'
+          && detail.kind === 'runtimeStateChanged' && payload?.state === 'ready') {
+        runtime = 'resumed';
+        scheduleRefresh();
+        return;
+      }
       // A forced list itself emits skills/changed. Do not replace its request or force another scan.
-      if (detail?.payload?.method === 'skills/changed' && catalog !== 'mcp'
+      if (payload?.method === 'skills/changed' && catalog !== 'mcp'
           && !pendingRef.current.has('codex_native_list_skills')) scheduleRefresh(false);
-      if (detail?.kind === 'runtimeReset') {
+      if (detail.kind === 'runtimeReset' && !window.__ccguiPageState) {
         resetWorkspace();
         scheduleRefresh();
         return;
       }
-      if ((detail?.kind ?? detail?.payload?.method) !== 'thread/settings/updated'
-          || !detail.threadId || detail.threadId !== detail.rootThreadId
+      if ((detail.kind ?? payload?.method) !== 'thread/settings/updated'
+          || typeof detail.threadId !== 'string' || !detail.threadId || detail.threadId !== detail.rootThreadId
           || !isCurrentThread(detail.threadId)) return;
-      const nextCwd = detail.payload?.settings?.cwd ?? detail.payload?.cwd;
-      if (!explicitCwd && nextCwd && nextCwd !== confirmedCwd) onWorkingDirectoryChanged();
+      const settings = isRecord(payload?.settings) ? payload.settings : undefined;
+      const nextCwd = settings?.cwd ?? payload?.cwd;
+      if (!explicitCwd && typeof nextCwd === 'string' && nextCwd && nextCwd !== confirmedCwd) onWorkingDirectoryChanged();
     };
     window.addEventListener('codex-native-data', onData);
     window.addEventListener('codex-runtime-event', onRuntime);
     window.addEventListener('codex-working-directory-changed', onWorkingDirectoryChanged);
-    const unsubscribeProvider = subscribeActiveCodexProvider(() => {
+    if (catalog === 'skills' && window.__ccguiPageState) {
+      window.addEventListener('session-supplier-snapshot', onSupplier);
+      window.addEventListener('ccgui-binding', clearSupplier);
+    }
+    const unsubscribeProvider = subscribeCodexIdentity(disconnected => {
+      // A reconnect may follow the same runtime's ready notification.
+      const resumed = runtime === 'resumed' && disconnected === false;
+      runtime = disconnected ? 'offline' : 'online';
+      if (resumed) return;
       resetWorkspace();
-      refresh();
+      setModels([]);
+      setMcpServers([]);
+      if (disconnected) setLoading(false);
+      else refresh();
     });
     refresh();
     return () => {
@@ -291,6 +337,8 @@ export function useCodexNativeCatalog(
       window.removeEventListener('codex-native-data', onData);
       window.removeEventListener('codex-runtime-event', onRuntime);
       window.removeEventListener('codex-working-directory-changed', onWorkingDirectoryChanged);
+      window.removeEventListener('session-supplier-snapshot', onSupplier);
+      window.removeEventListener('ccgui-binding', clearSupplier);
     };
   }, [catalog, clearPending, cwd, enabled, provider, refresh, refreshCatalog, restoreSkills, workspaceKey]);
 

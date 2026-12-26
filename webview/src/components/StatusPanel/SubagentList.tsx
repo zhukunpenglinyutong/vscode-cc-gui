@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import type { SubagentHistoryResponse, SubagentInfo } from '../../types';
 import { sendBridgeEvent } from '../../utils/bridge';
-import { hasSubagentTranscript, isSubagentHistoryCurrent } from '../../utils/subagentResult';
+import { supportsSubagentHistory, hasSubagentTranscript, isSubagentHistoryCurrent } from '../../utils/subagentResult';
 import { subagentStatusIconMap } from './types';
 import SubagentProcessDetails from './SubagentProcessDetails';
 
@@ -102,7 +102,7 @@ const SubagentList = memo(({ subagents, histories = EMPTY_HISTORIES, currentSess
   const expandedStatus = subagents.find((item) => item.id === expandedId)?.status;
 
   useEffect(() => {
-    if (!expandedId) return;
+    if (!supportsSubagentHistory(currentProvider) || !expandedId) return;
     const subagent = subagentsRef.current.find((item) => item.id === expandedId);
     if (!subagent || !currentSessionId) return;
     const candidate = historiesRef.current[expandedId]
@@ -126,7 +126,7 @@ const SubagentList = memo(({ subagents, histories = EMPTY_HISTORIES, currentSess
     setExpandedId((prev) => (prev === id ? null : id));
   }, []);
 
-  const canLoad = Boolean(currentSessionId);
+  const canLoad = supportsSubagentHistory(currentProvider) && Boolean(currentSessionId);
 
   if (subagents.length === 0) {
     return <div className="status-panel-empty">{t('statusPanel.noSubagents')}</div>;

@@ -1,3 +1,85 @@
+.sources {
+  min-width: 0;
+  font-size: 12px;
+  color: var(--text-secondary);
+  summary {
+    cursor: pointer;
+    padding: 4px 0;
+    color: var(--text-secondary);
+    &:hover { color: var(--accent-primary); }
+  }
+  &[open] summary { margin-bottom: 4px; }
+  button {
+    display: grid;
+    gap: 4px;
+    width: 100%;
+    padding: 8px 4px;
+    background: transparent;
+    border: 0;
+    border-bottom: 1px solid var(--border-secondary);
+    text-align: start;
+    color: inherit;
+    overflow-wrap: anywhere;
+    cursor: pointer;
+    &:disabled { cursor: default; opacity: .7; }
+    &:enabled:hover { background: var(--bg-hover); }
+  }
+}
+
+.toggleButton {
+  display: flex;
+  width: 32px;
+  height: 32px;
+  flex: 0 0 32px;
+  align-items: center;
+  justify-content: center;
+  margin-left: 12px;
+  padding: 0;
+  border: 2px solid transparent;
+  border-radius: 8px;
+  background: var(--bg-tertiary);
+  color: var(--text-tertiary);
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.toggleButton :global(.codicon) {
+  font-size: 14px;
+}
+
+.toggleButtonEnabled {
+  border-color: color-mix(in srgb, var(--color-success) 40%, transparent);
+  background: color-mix(in srgb, var(--color-success) 20%, transparent);
+  color: var(--color-success);
+}
+
+.toggleButtonEnabled:hover:not(:disabled) {
+  border-color: var(--color-success);
+  background: color-mix(in srgb, var(--color-success) 30%, transparent);
+}
+
+.toggleButtonDisabled {
+  border-color: color-mix(in srgb, var(--text-tertiary) 30%, transparent);
+  background: color-mix(in srgb, var(--text-tertiary) 15%, transparent);
+  color: var(--text-tertiary);
+}
+
+.toggleButtonDisabled:hover:not(:disabled) {
+  border-color: var(--text-tertiary);
+  background: color-mix(in srgb, var(--text-tertiary) 25%, transparent);
+  color: var(--text-secondary);
+}
+
+.toggleButton:focus-visible {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: 2px;
+}
+
+.toggleButton:disabled {
+  cursor: wait;
+  opacity: 0.7;
+}
+
 .iconButton {
   display: inline-flex;
   width: 30px;
@@ -506,6 +588,29 @@
   .footerActions .primaryButton {
     flex: 1;
   }
+}
+
+@container hook-list (max-width: 350px) {
+  .toolbarActions {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 42%) 30px;
+    gap: 6px;
+  }
+
+  .scopeFilter { min-width: 0; padding-inline: 6px; }
+  .providerFilterButton { padding-inline: 4px; gap: 3px; }
+  .hookCardMain { padding-inline: 8px; gap: 8px; }
+  .toggleButton { margin-left: 8px; }
+}
+
+@container hook-list (max-width: 315px) {
+  .toolbarActions { grid-template-columns: minmax(0, 1fr) 30px; }
+  .searchField { grid-column: 1 / -1; }
+}
+
+@container hook-list (max-width: 265px) {
+  .providerFilterButton { flex-direction: column; gap: 1px; padding: 3px; }
+  .providerIcon { display: none; }
 }
 
 @media (prefers-reduced-motion: reduce) {

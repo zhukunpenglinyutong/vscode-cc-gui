@@ -57,11 +57,14 @@ export function useQueueRecovery(scope?: QueueRecoveryScope) {
 
   useEffect(pruneQueuePending, []);
   useEffect(() => {
-    if (!provider || transitioning) return;
-    let cancelled = false;
-    let timer: ReturnType<typeof setTimeout> | undefined;
     setCandidates([]);
     setWriteFailed(false);
+    if (!provider || transitioning) {
+      setStatus('unbound');
+      return;
+    }
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     setStatus('saving');
     const bind = async () => {
       try {
@@ -135,13 +138,10 @@ export function useQueueRecovery(scope?: QueueRecoveryScope) {
           attachments.push({ id: attachment.id, fileName: attachment.fileName, mediaType: attachment.mediaType, blobHash });
         }
         // A steer can already belong to the live turn when the IDE closes.
-        // Keep the row's delivery status (and its failure reason) in the backup:
-        // dropping it would turn a settled steer into a fresh queued message
-        // that auto-sends again after reopening. Any non-queued row is also
-        // recovered as needing explicit review until the user retries it.
-        const hasDeliveryStatus = item.status !== undefined && item.status !== 'queued';
-        transportItems.push({ ...item, verifyPending: true,
-          dispatching: item.dispatching || hasDeliveryStatus || undefined,
+        // Delivery state survives a restart until an explicit retry.
+        const deliveryStatus = item.status;
+        const needsReview = item.manual || (deliveryStatus !== undefined && deliveryStatus !== 'queued');
+        transportItems.push({ ...item, verifyPending: true, dispatching: item.dispatching || needsReview || undefined,
           attachments: item.attachments ? attachments : undefined });
       }
       const reply = await queueRecoveryRequest({ action, ...binding.scope, owner: binding.owner,

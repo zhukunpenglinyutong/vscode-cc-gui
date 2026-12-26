@@ -12,7 +12,42 @@
 .ccgui-eco .skills-page-header { margin-bottom: 4px; }
 .ccgui-eco button:disabled { opacity: .55; cursor: default; }
 .ccgui-eco button:focus-visible { outline: 2px solid var(--accent-primary); outline-offset: 1px; }
-.ccgui-eco .mcp-provider-tabs { box-sizing: border-box; }
+.ccgui-eco .mcp-provider-tabs {
+  display: flex;
+  box-sizing: border-box;
+  gap: 0;
+  padding: 4px;
+  width: 100%;
+  border: 1px solid var(--border-primary);
+  border-radius: 6px;
+  background: var(--bg-secondary);
+}
+
+.ccgui-eco .mcp-provider-tabs button {
+  display: inline-flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 30px;
+  padding: 6px 12px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+  font-size: 13px;
+}
+
+.ccgui-eco .mcp-provider-tabs button:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.ccgui-eco .mcp-provider-tabs button.active {
+  background: var(--button-primary-background, var(--accent-primary));
+  color: var(--text-white);
+}
 .eco-scope, .eco-markets, .eco-actions, .eco-toolbar, .eco-row, .eco-summary {
   display: flex;
   align-items: center;
@@ -42,7 +77,7 @@
 }
 .eco-scope button[aria-pressed=true] { color: var(--text-primary); border-color: var(--accent-primary); font-weight: 600; }
 .eco-scope button:hover:enabled, .eco-markets button { color: var(--accent-primary); }
-.eco-toolbar { justify-content: flex-end; }
+.eco-toolbar { justify-content: flex-end; flex-wrap: wrap; }
 .eco-markets { flex-wrap: wrap; gap: 6px 16px; margin-top: -6px; }
 .eco-markets button { padding: 4px 0; }
 .eco-markets button:hover:enabled { text-decoration: underline; }
@@ -113,6 +148,24 @@
 @container catalog (max-width: 215px) {
   .eco-row > [role=switch] + .eco-summary > :first-child,
   .ccgui-eco .mcp-provider-tabs .codicon { display: none; }
-  .eco-toolbar { flex-wrap: wrap; }
-  .eco-toolbar label { flex-basis: 100%; }
+  .eco-toolbar label.eco-search { flex-basis: 100%; }
+}
+
+.eco-toolbar .eco-search {
+  display: flex;
+  align-items: center;
+  flex: 1;
+  min-width: 104px;
+  gap: 6px;
+  padding: 5px 8px;
+  color: var(--text-tertiary);
+  border: 1px solid var(--border-primary);
+  border-radius: 6px;
+}
+.eco-search input {
+  width: 100%;
+  min-width: 0;
+  border: 0;
+  color: var(--text-primary);
+  background: transparent;
 }

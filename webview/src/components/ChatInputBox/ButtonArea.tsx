@@ -5,10 +5,10 @@ import { DEFAULT_CLAUDE_MODEL_ID, strip1MContextSuffix } from './types';
 import { ConfigSelect, ModeSelect, ModelConfigSelect, ProviderSelect } from './selectors';
 import { STORAGE_KEYS, validateCodexCustomModels } from '../../types/provider';
 import { readClaudeModelMapping } from '../../utils/claudeModelMapping';
-import { normalizeSessionClaudeModelId, readCustomClaudeModels } from '../../utils/customClaudeModels';
+import { readCustomClaudeModels } from '../../utils/customClaudeModels';
 import { useCliModels, useOmpRoles } from '../../hooks/providers/useCliModels';
 import { useToolbarSelectorCompact } from './hooks/useToolbarSelectorCompact';
-import { resolveProviderModels } from './resolveProviderModels';
+import { resolveProviderModels, resolveSessionClaudeModel } from './resolveProviderModels';
 import { resolveVanishedGeminiSelection } from './geminiCatalog';
 import { useModelConfigToggles } from '../../contexts/ModelConfigTogglesContext';
 
@@ -141,35 +141,13 @@ export const ButtonArea = ({
 
   // When a dynamic model catalog arrives, ensure selection is a real entry.
   useEffect(() => {
-    if (currentProvider === 'claude' && cliModelsLoaded && !cliModelsLoading && !cliModelsError) {
-      const migrated = normalizeSessionClaudeModelId(selectedModel);
-      if (migrated !== strip1MContextSuffix(selectedModel) && availableModels.some(model => model.id === migrated)) {
-        onModelSelect?.(migrated);
-        return;
-      }
-    }
-    if (currentProvider === 'claude' && cliModelsLoaded && !cliModelsLoading && !cliModelsError
-      && selectedModel.startsWith('ccs-claude-')
-      && !availableModels.some(model => model.id === selectedModel)) {
-      // A member was removed, or cc-switch left aggregation mode. Wait for the
-      // real picker before replacing the saved route with a valid default.
-      onModelSelect?.(cliDefaultModel ?? DEFAULT_CLAUDE_MODEL_ID);
+    if (currentProvider === 'claude') {
+      if (!cliModelsLoaded || cliModelsLoading || cliModelsError) return;
+      const next = resolveSessionClaudeModel(selectedModel, availableModels);
+      if (next !== strip1MContextSuffix(selectedModel)) onModelSelect?.(next);
       return;
     }
-    // Switching from a provider with its own picker (e.g. DeepSeek) to one with the built-in
-    // Claude list leaves that provider's model selected; sending it to Anthropic fails.
-    // Snap a non-Claude id that is not in the list (built-ins + custom models) back to the default.
-    if (currentProvider === 'claude' && cliModelsLoaded && !cliModelsLoading && !cliModelsReplaceBuiltIns
-      && availableModels.length > 0 && onModelSelect) {
-      const id = strip1MContextSuffix(selectedModel).trim().toLowerCase();
-      const looksClaude = id.startsWith('claude-') || /^(opus|sonnet|haiku|fable|default|best|opusplan)$/.test(id);
-      if (id && !looksClaude && !availableModels.some(model => strip1MContextSuffix(model.id) === strip1MContextSuffix(selectedModel))) {
-        onModelSelect(cliDefaultModel ?? DEFAULT_CLAUDE_MODEL_ID);
-        return;
-      }
-    }
-    const isDynamicProvider = (currentProvider === 'claude' && cliModelsReplaceBuiltIns)
-      || currentProvider === 'kimi' || currentProvider === 'minimax'
+    const isDynamicProvider = currentProvider === 'kimi' || currentProvider === 'minimax'
       || currentProvider === 'zcode'
       || currentProvider === 'opencode'
       || currentProvider === 'pi' || currentProvider === 'codex'
@@ -215,7 +193,6 @@ export const ButtonArea = ({
     selectedModel,
     cliDefaultModel,
     cliCatalogHasEntries,
-    cliModelsReplaceBuiltIns,
     cliModelsLoaded,
     cliModelsError,
     cliModelsLoading,
@@ -326,6 +303,7 @@ export const ButtonArea = ({
     >
       {/* Left side: selectors */}
       <div ref={buttonAreaLeftRef} className="button-area-left">
+        {(!window.__ccguiPageState || currentProvider === 'claude' || currentProvider === 'codex') && <>
         <ConfigSelect
           alwaysThinkingEnabled={alwaysThinkingEnabled}
           onToggleThinking={onToggleThinking}
@@ -336,6 +314,7 @@ export const ButtonArea = ({
           onOpenAgentSettings={onOpenAgentSettings}
           currentProvider={currentProvider}
         />
+        </>}
         <ProviderSelect
           value={currentProvider}
           onChange={handleProviderSelect}
@@ -359,7 +338,7 @@ export const ButtonArea = ({
           onRetry={() => refreshCliModels(currentProvider)}
           // Codex's catalog changes server-side without a CLI update; re-ask on every open.
           onOpen={currentProvider === 'codex' ? () => refreshCliModels('codex', { quiet: true }) : undefined}
-          onAddModel={onAddModel}
+          onAddModel={window.__ccguiPageState ? undefined : onAddModel}
           longContextEnabled={longContextEnabled}
           onLongContextChange={onLongContextChange}
           reasoningEffort={reasoningEffort}
@@ -380,7 +359,7 @@ export const ButtonArea = ({
         <div className="button-divider" />
 
         {/* Enhance prompt button */}
-        <button
+        {!window.__ccguiPageState && <button
           className="enhance-prompt-button has-tooltip"
           onClick={handleEnhanceClick}
           disabled={disabled || !hasInputContent || isLoading || isEnhancing}
@@ -388,7 +367,7 @@ export const ButtonArea = ({
           aria-label={t('promptEnhancer.tooltip')}
         >
           <span className={`codicon ${isEnhancing ? 'codicon-loading codicon-modifier-spin' : 'codicon-sparkle'}`} />
-        </button>
+        </button>}
 
         {/* Send/Stop button */}
         {isLoading || backgroundStopLabel ? (

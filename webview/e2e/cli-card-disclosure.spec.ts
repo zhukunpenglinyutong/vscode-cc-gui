@@ -95,7 +95,7 @@ test('CLI settings can retry a manual Codex update with chat reminders off', asy
     window.sendToJava = message => {
       if (message === 'get_cli_status:') {
         queueMicrotask(() => window.updateCliStatus?.(JSON.stringify({
-          codex: { id: 'codex', installed: true, version: '0.177.1', path: '/opt/homebrew/bin/codex' },
+          codex: { id: 'codex', installed: true, version: attempts >= 2 ? '0.177.4' : '0.177.1', path: '/opt/homebrew/bin/codex' },
         })));
       } else if (message.startsWith('check_cli_update:')) {
         const request = JSON.parse(message.slice('check_cli_update:'.length));

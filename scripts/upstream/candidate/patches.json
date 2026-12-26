@@ -1,8 +1,8 @@
 {
-  "raw": "2040588055794d4d2eca6316a6b0bb89754feccc",
+  "raw": "cd557498fd9d7ea3c0c5964d0ee50bc2b93cc483",
   "patched": {
-    "webview": "67bd89dd041819cc0d6d6438bf1e23779ceed840",
-    "ai-bridge": "a9e190f926f6598c18d1f9a34325b21ec3d6588f"
+    "webview": "8a468a629942124eccb76519563223868d6e02a2",
+    "ai-bridge": "a620a383be63d72e16d8dac24e4555a7789833f8"
   },
   "samples": {
     "path": "docs/opencode/samples/opencode-1.18.32",
@@ -344,10 +344,8 @@
         "webview/src/components/AppSettingsOverlay.tsx",
         "webview/src/components/settings/index.tsx",
         "webview/src/components/settings/OtherSettingsSection/index.tsx",
-        "webview/src/components/settings/OtherSettingsSection/style.module.less",
         "webview/src/components/settings/SettingsSidebar/index.tsx",
-        "webview/src/components/settings/SettingsTabPanels.tsx",
-        "webview/src/components/skills/SkillListItemParts.tsx"
+        "webview/src/components/settings/SettingsTabPanels.tsx"
       ],
       "tests": "preview、usage、settings-center-plus、advancedSettings、ecosystem、scripts/test/settings-layout.mjs",
       "retireWhen": "上游支持 VS 页面绑定切换、按需分组与键盘导航"
@@ -364,7 +362,6 @@
         "webview/src/components/settings/BasicConfigSection/MarkdownReviewSettings.tsx",
         "webview/src/components/settings/BasicConfigSection/NotificationSettingsGroup.tsx",
         "webview/src/components/settings/BasicConfigSection/PermissionDialogTimeoutSetting.tsx",
-        "webview/src/components/settings/BasicConfigSection/ToggleSettingSection.tsx",
         "webview/src/components/settings/BasicConfigSection/UiFontSection.tsx",
         "webview/src/components/settings/BasicConfigSection/index.tsx",
         "webview/src/components/settings/BasicConfigSection/style.module.less"
@@ -412,8 +409,6 @@
       "paths": [
         "webview/src/components/settings/CommunitySection/index.tsx",
         "webview/src/components/settings/CommunitySection/style.module.less",
-        "webview/src/components/settings/CourseBanner/style.module.less",
-        "webview/src/components/settings/DependencySection/style.module.less",
         "webview/src/i18n/locales/es.json",
         "webview/src/i18n/locales/fr.json",
         "webview/src/i18n/locales/hi.json",
@@ -450,7 +445,6 @@
       "responsibility": "快捷菜单、进程、渠道可见性与 Codex 偏好",
       "paths": [
         "webview/src/components/ChatInputBox/selectors/AgentMenuItem.tsx",
-        "webview/src/components/ChatInputBox/selectors/ConfigSwitchOption.tsx",
         "webview/src/components/ChatInputBox/selectors/NodeProcessList.tsx",
         "webview/src/components/ChatInputBox/selectors/NodeProcessSelect.tsx",
         "webview/src/components/ChatInputBox/selectors/NodeProcessesMenuItem.tsx",
@@ -509,6 +503,34 @@
       ],
       "tests": "settingsBootstrap.integration、settingsBootstrap.delayed、usageModeCallbacks",
       "retireWhen": "上游支持按页面和请求号确认启动读取，忽略已卸载页面的迟到结果"
+    },
+    {
+      "responsibility": "浏览器用例根据宿主更新后的 CLI 目录及试听回执验收",
+      "paths": [
+        "webview/e2e/cli-card-disclosure.spec.ts",
+        "webview/e2e/settings-preview.spec.ts"
+      ],
+      "tests": "cli-card-disclosure、settings-preview",
+      "retireWhen": "共享测试同时支持宿主刷新目录和本地通知试听"
+    },
+    {
+      "responsibility": "SDK 行和版本菜单复用 VS 托管安装、回退及卸载能力",
+      "paths": [
+        "webview/src/components/settings/DependencySection/SdkActions.tsx",
+        "webview/src/components/settings/DependencySection/SdkRow.tsx"
+      ],
+      "tests": "ManagedSdk、sdk-dependencies",
+      "retireWhen": "上游菜单支持宿主按能力提供操作"
+    },
+    {
+      "responsibility": "按 VS Code 已开放的选项搜索并通过页面请求试听本地提示音",
+      "paths": [
+        "webview/src/components/settings/preview/AlertDemo.tsx",
+        "webview/src/components/settings/preview/SearchResults.tsx",
+        "webview/src/components/settings/preview/SoundDemo.tsx"
+      ],
+      "tests": "settings-layout、settings-preview、interactions",
+      "retireWhen": "上游可注入设置项、资源和声音播放方式"
     }
   ]
 }

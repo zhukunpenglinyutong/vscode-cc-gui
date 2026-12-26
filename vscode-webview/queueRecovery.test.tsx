@@ -1,4 +1,5 @@
-import { renderHook, waitFor } from '@testing-library/react';
+import { useMessageQueue } from '../webview/src/hooks/useMessageQueue';
+import { act, renderHook, waitFor } from '@testing-library/react';
 import './testPage';
 import { recoverQueue } from './queueRecovery';
 import { useQueueRecovery } from '../webview/src/hooks/useQueueRecovery';
@@ -36,4 +37,16 @@ it('cleans up in-flight attachment requests when the page closes', async () => {
   const request = queueRecoveryRequest({ ...scope, action:'putAttachment' });
   window.dispatchEvent(new Event('pagehide'));
   await expect(request).rejects.toThrow('STALE_BINDING');
+});
+
+it('does not auto-send a recovered insertion when its late rejection arrives', () => {
+  const pending = { ...row, status: 'steering', steerId: 'attempt', steerSession: 'one' };
+  window.__ccguiPageState?.setState({ ccguiChat: { key: 'P', generation: 1, queue: [pending] } });
+  const onExecute = vi.fn();
+  const page = renderHook((isLoading: boolean) => useMessageQueue({ isLoading, onExecute }), { initialProps: true });
+  expect(page.result.current.queue).toMatchObject([{ id: 'item', manual: true }]);
+  act(() => page.result.current.markSteeredRejected('item', 'stale'));
+  page.rerender(false);
+  expect(page.result.current.queue).toMatchObject([{ id: 'item', manual: true, steerReason: 'stale' }]);
+  expect(onExecute).not.toHaveBeenCalled();
 });

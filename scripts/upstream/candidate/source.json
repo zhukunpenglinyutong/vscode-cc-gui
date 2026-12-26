@@ -1,17 +1,17 @@
 {
   "repository": "zhukunpenglinyutong/jetbrains-cc-gui",
   "candidate": {
-    "tag": "v0.7.2",
-    "sha": "d4bfc26a0bbffd22627a81b74100208249536fce",
-    "committed": "2026-12-22T11:40:42+08:00",
+    "tag": "v0.7.3",
+    "sha": "9471654b7c648e7a528557a001c8b90682650dd1",
+    "committed": "2026-12-26T03:56:10-08:00",
     "trees": {
-      "webview": "542dd34f511a33a61af166e75ad0c3202a92e4d9",
-      "ai-bridge": "35b23b4d541fd64fb107ef0f58009bc0fe0da433"
+      "webview": "441abef7c6c9cd3f3083bcffce789504544c5a6b",
+      "ai-bridge": "65341ff5988863241568356e1d4bbdbc0ba4f651"
     },
     "license": "LICENSE-jetbrains.txt",
     "entry": "npm run package",
-    "version": "0.7.2",
-    "pullRequest": 2218
+    "version": "0.7.3",
+    "pullRequest": 2230
   },
   "local": "95e2d43897b91abd94c1e73b0eb568a1e47fda48",
   "nextObserved": "768d91f6e379ffccdf7acd849314568cbff7574c",

@@ -110,7 +110,7 @@ const PlanApprovalDialog = ({
       const draft = readDialogDraft<PlanApprovalDraft>('planApproval', request.requestId, request.deadlineMs, request.dialogToken);
       const restoredMode = draft?.selectedMode;
       const selectedModeIsValid = EXECUTION_MODES.some((mode) => mode.id === restoredMode);
-      setSelectedMode(selectedModeIsValid ? restoredMode! : 'default');
+      setSelectedMode(selectedModeIsValid && typeof restoredMode === 'string' ? restoredMode : 'default');
       setIsCollapsed(draft?.isCollapsed === true);
       setRevising(draft?.revising === true);
       setFeedback(typeof draft?.feedback === 'string' ? draft.feedback : '');

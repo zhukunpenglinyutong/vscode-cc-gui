@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { isSdkVersion, sdkConfirmationTimeoutMs, sdkDownloadTimeoutMs, type SdkCatalog } from '../src/bridge/managedSdkProtocol';
-import SdkCard from '../webview/src/components/settings/DependencySection/SdkCard';
+import SdkRow from '../webview/src/components/settings/DependencySection/SdkRow';
 import { SDK_DEFINITIONS } from '../webview/src/components/settings/DependencySection/useDependencySection';
 import { compareVersions } from '../webview/src/components/settings/DependencySection/versioning';
 import styles from '../webview/src/components/settings/DependencySection/style.module.less';
@@ -45,7 +45,6 @@ function valid(data: unknown, job: Job): data is Snapshot {
 
 function useManagedSdk() {
   const [snapshot, setSnapshot] = useState<Snapshot>();
-  const [selected, setSelected] = useState('');
   const [action, setAction] = useState<Action>();
   const [notice, setNotice] = useState('');
   const pending = useRef<Job | null>(null);
@@ -93,7 +92,6 @@ function useManagedSdk() {
         return;
       }
       setSnapshot(data);
-      setSelected(data.version ?? data.latestVersion ?? data.versions[0]);
       if (job.action === 'read' && !data.offline) {
         send('versions', data.revision);
         return;
@@ -116,7 +114,7 @@ function useManagedSdk() {
   }, [send, cancel]);
 
   const disabled = !!action || !snapshot || snapshot.busy || snapshot.offline;
-  function install() {
+  function install(selected: string) {
     if (!disabled && selected !== snapshot.version && snapshot.versions.includes(selected)) send('install', snapshot.revision, selected);
   }
   function remove() {
@@ -127,7 +125,7 @@ function useManagedSdk() {
     cancel();
     send('read');
   }
-  return { snapshot, selected, setSelected, notice, disabled, action, install, remove, cancelInstall, refresh: () => send('read') };
+  return { snapshot, notice, disabled, action, install, remove, cancelInstall, refresh: () => send('read') };
 }
 
 function useSdkLabels() {
@@ -160,8 +158,8 @@ function CurrentCli() {
   const {t} = useTranslation();
   const controller = useUpdateController();
   if (!controller?.tool) return null;
-  return <section className={styles.cliPreferences}>
-    <div className={styles.cliHeading}>
+  return <section className={styles.dependencySection}>
+    <div className={styles.heading}>
       <h3>{t(controller.tool.nameKey)}</h3>
       <CliUpdateControl tool={controller.tool} />
     </div>
@@ -176,56 +174,53 @@ export default function ManagedSdk() {
 
 function SdkPanel() {
   const { t, message } = useSdkLabels();
-  const { snapshot, selected, setSelected, notice, disabled, action, install, remove, cancelInstall, refresh } = useManagedSdk();
+  const { snapshot, notice, disabled, action, install, remove, cancelInstall, refresh } = useManagedSdk();
   const installedVersion = snapshot?.version ?? undefined;
   const installed = !!installedVersion;
   const latestVersion = snapshot?.latestVersion;
   const sdk = SDK_DEFINITIONS[0];
   return <section className={styles.dependencySection} aria-busy={!!action}>
-    <div className={styles.sdkHeading}>
-      <h3 className={styles.sectionTitle}>{t('settings.dependency.title')}</h3>
+    <div className={styles.heading}>
+      <h3>{t('settings.dependency.title')}</h3>
       {action === 'install'
-        ? <button type="button" className={styles.retryButton} onClick={cancelInstall}>{t('common.cancel')}</button>
-        : <button type="button" className={styles.sdkRefresh} onClick={refresh} disabled={!!action}
+        ? <button type="button" className={styles.quiet} onClick={cancelInstall}>{t('common.cancel')}</button>
+        : <button type="button" className={styles.quiet} onClick={refresh} disabled={!!action}
           aria-label={t('chat.refresh')} title={t('chat.refresh')}>
           <span aria-hidden="true" className="codicon codicon-refresh" />
         </button>}
     </div>
-    <p className={styles.sectionDesc}>{t('settings.dependency.description')}</p>
-    <div className={styles.sdkWarningBar}>
+    <p>{t('settings.dependency.description')}</p>
+    <div className={styles.hint}>
       <span aria-hidden="true" className="codicon codicon-info" />
-      <span className={styles.warningText}>{t('settings.dependency.installPolicyTip')}</span>
+      <span>{t('settings.dependency.installPolicyTip')}</span>
     </div>
-    <div className={styles.sdkList}>
-      {snapshot ? <SdkCard sdk={sdk}
+    <div>
+      {snapshot ? <SdkRow name={t(sdk.nameKey)} key={snapshot.revision}
         info={{
           id: sdk.id, name: t(sdk.nameKey), status: installed ? 'installed' : 'not_installed',
           installedVersion, latestVersion, hasUpdate: compareVersions(installedVersion, latestVersion) < 0,
         }}
-        versionInfo={snapshot.source === 'builtin' ? undefined : {
-          sdkId: sdk.id, versions: snapshot.versions, source: snapshot.source, latestVersion, error: snapshot.error,
+        versionInfo={{
+          sdkId: sdk.id, versions: snapshot.versions, source: snapshot.source === 'builtin' ? 'fallback' : snapshot.source, latestVersion, error: snapshot.error,
         }}
-        selectedVersion={selected} onVersionChange={setSelected}
-        isVersionLoading={action === 'versions'} isAnyOperationInProgress={disabled}
-        isInstalling={!installed && action === 'install'} isUpdating={installed && action === 'install'}
-        isUninstalling={action === 'remove'} nodeAvailable={null}
-        onInstall={install} onUpdate={install} onUninstall={remove} onRetryVersions={refresh} />
-        : <div className={styles.sdkCard}>
-          <div className={styles.sdkName}>
+        loading={action === 'versions'} busy={disabled} failed={false} progress="" nodeAvailable={null}
+        onApply={install} onUninstall={remove} onRetry={refresh} />
+        : <div className={styles.sdk}>
+          <div className={styles.row}>
             <span aria-hidden="true" className="codicon codicon-package" />
             <span>{t(sdk.nameKey)}</span>
           </div>
-          {action === 'read' && <p className={styles.sdkNotice} role="status">{t('settings.dependency.loading')}</p>}
+          {action === 'read' && <p className={styles.hint} role="status">{t('settings.dependency.loading')}</p>}
         </div>}
-      {notice && <div className={styles.sdkNotice} role={snapshot ? 'status' : 'alert'}>
+      {notice && <div className={styles.hint} role={snapshot ? 'status' : 'alert'}>
         {message(notice)} {snapshot?.backup}
       </div>}
     </div>
-    <div className={styles.sdkMigrationNote}>
+    <div className={styles.footer}>
       <span className="codicon codicon-arrow-right" />
-      <div className={styles.migrationBody}>
-        <span className={styles.migrationTitle}>{t('settings.dependency.codexMigratedTitle')}</span>
-        <span className={styles.migrationDesc}>{t('settings.dependency.codexMigratedDesc')}</span>
+      <div>
+        <strong>{t('settings.dependency.codexMigratedTitle')}</strong>
+        <p>{t('settings.dependency.codexMigratedDesc')}</p>
       </div>
     </div>
   </section>;

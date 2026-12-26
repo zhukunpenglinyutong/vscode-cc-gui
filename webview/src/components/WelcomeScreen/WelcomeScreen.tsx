@@ -32,15 +32,7 @@ export const WelcomeScreen = memo(function WelcomeScreen({
   onProviderChange,
   onVersionClick,
 }: WelcomeScreenProps): React.ReactElement {
-  const providerLabels: Record<string, string> = {
-    claude: t('providers.claude.label'),
-    codex: t('providers.codex.label'),
-    grok: t('providers.grok.label'),
-    kimi: t('providers.kimi.label'),
-    opencode: t('providers.opencode.label'),
-    pi: t('providers.pi.label'),
-    dsh: t('providers.dsh.label'),
-  };
+  const provider = t(`providers.${currentProvider}.label`, { defaultValue: currentProvider });
 
   return (
     <div style={ROOT_STYLE}>
@@ -54,11 +46,11 @@ export const WelcomeScreen = memo(function WelcomeScreen({
           onClick={onVersionClick}
           onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') onVersionClick?.(); }}
         >
-          v{APP_VERSION}
+          {APP_VERSION}
         </span>
       </div>
       <div>
-        <AnimatedText text={t('chat.sendMessage', { provider: providerLabels[currentProvider] ?? currentProvider })} />
+        <AnimatedText text={t('chat.sendMessage', { provider })} />
       </div>
     </div>
   );

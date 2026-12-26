@@ -596,8 +596,8 @@
       },
       "theme": {
         "label": "Tema",
-        "system": "Seguir IDE",
-        "systemDesc": "Seguir automaticamente o tema da IDE",
+        "system": "Seguir VS Code",
+        "systemDesc": "Seguir automaticamente o tema do VS Code",
         "light": "Claro",
         "lightDesc": "Fresco e brilhante, adequado para uso diurno",
         "dark": "Escuro",
@@ -605,7 +605,7 @@
       },
       "language": {
         "label": "Idioma",
-        "followIde": "Seguir IDE",
+        "followIde": "Seguir VS Code",
         "simplifiedChinese": "简体中文",
         "traditionalChinese": "繁體中文",
         "english": "English",
@@ -762,13 +762,13 @@
         "label": "Som de alerta de pergunta",
         "enabled": "Ativado",
         "disabled": "Desativado",
-        "hint": "Quando ativado, reproduz o som de alerta configurado quando o Claude faz uma pergunta. Usa a seleção de som e as regras de foco abaixo."
+        "hint": "Reproduzir um som quando o assistente solicitar uma resposta ou aprovação."
       },
       "systemNotificationOnlyWhenUnfocused": {
-        "label": "Mostrar notificações do sistema somente quando a IDE não estiver em foco",
+        "label": "Mostrar notificações do sistema somente quando o VS Code não estiver em foco",
         "enabled": "Ativado",
         "disabled": "Desativado",
-        "hint": "Quando ativado, as notificações do sistema de conclusão de tarefa e pergunta aparecem somente quando a IDE não estiver em foco."
+        "hint": "Quando ativado, as notificações do sistema de conclusão de tarefa e pergunta aparecem somente quando o VS Code não estiver em foco."
       },
       "sendShortcut": {
         "label": "Atalho de Envio",
@@ -816,8 +816,8 @@
         "enabled": "Ativado",
         "disabled": "Desativado",
         "hint": "Quando ativado, um som de notificação será reproduzido quando a IA concluir uma tarefa, para você saber mesmo estando longe da tela.",
-        "onlyWhenUnfocused": "Reproduzir sons de alerta apenas quando a IDE não estiver em foco",
-        "onlyWhenUnfocusedHint": "Quando ativado, os sons de alerta de conclusão de tarefa e pergunta são reproduzidos somente quando a IDE não estiver em foco.",
+        "onlyWhenUnfocused": "Reproduzir sons de alerta apenas quando o VS Code não estiver em foco",
+        "onlyWhenUnfocusedHint": "Quando ativado, os sons de alerta de conclusão de tarefa e pergunta são reproduzidos somente quando o VS Code não estiver em foco.",
         "selectSound": "Som de Notificação",
         "soundDefault": "Padrão",
         "soundChime": "Chime",
@@ -958,7 +958,7 @@
     "codexPermissionsDesc": "Gerenciar permissões e políticas de sandbox do Codex",
     "permissionsPanel": {
       "codexSandboxTitle": "Modo Sandbox do Codex",
-      "codexSandboxDesc": "Controlar os limites de acesso ao sistema quando o Codex executa comandos. O padrão é o workspace-write mais seguro (leitura/escrita apenas no espaço de trabalho). Mude para danger-full-access para comandos de nível de sistema como adb ou docker.",
+      "codexSandboxDesc": "Por padrão, o Codex usa danger-full-access. Ele pode executar comandos e ler ou gravar arquivos fora do espaço de trabalho com as permissões da sua conta. Escolha workspace-write ou read-only para restringir a gravação.",
       "workspaceWriteTitle": "workspace-write",
       "workspaceWriteDesc": "Leitura/escrita limitada ao workspace. Operações de nível de sistema são restritas por segurança.",
       "fullAccessTitle": "danger-full-access",

@@ -92,15 +92,15 @@ async function checkTabs(page, selector) {
 async function checkSettingsPanels(page) {
   const main = page.locator('main');
   const panels = {
-    robot: '.eco-summary', book: '.eco-summary', server: '.eco-summary',
-    'symbol-event': 'input[type=search]', shield: 'textarea', ellipsis: 'input[type=checkbox]',
+    agents: '.eco-summary', skills: '.eco-summary', mcp: '.eco-summary',
+    hooks: 'input[type=search]', permissions: 'textarea', other: 'input[type=checkbox]',
   };
   for (const [icon, selector] of Object.entries(panels)) {
-    await page.locator('nav [role=button]:has(.codicon-' + icon + ')').click();
+    await page.locator('nav [data-settings-tab="' + icon + '"]').click();
     const field = main.locator(selector).first();
     await field.waitFor();
     if (selector === '.eco-summary') await field.click();
-    if (icon === 'ellipsis') assert.doesNotMatch(await main.innerText(), /Codex (宠物|Pet)/i);
+    if (icon === 'other') assert.doesNotMatch(await main.innerText(), /Codex (宠物|Pet)/i);
     for (const width of [250, 320, 372, 422, 640]) {
       await page.setViewportSize({ width, height: 780 });
       const issues = await main.evaluate(element => {
@@ -110,7 +110,9 @@ async function checkSettingsPanels(page) {
         if (search && search.clientWidth < 56) errors.push('collapsed search');
         const selected = element.querySelector('button[aria-pressed=true]');
         const inactive = selected?.parentElement.querySelector('button[aria-pressed=false]');
-        if (inactive && getComputedStyle(selected).backgroundColor === getComputedStyle(inactive).backgroundColor) {
+        if (inactive && getComputedStyle(selected).backgroundColor === getComputedStyle(inactive).backgroundColor
+            && !(getComputedStyle(selected).color !== getComputedStyle(inactive).color
+              && getComputedStyle(selected, '::after').height === '2px')) {
           errors.push('indistinguishable provider selection');
         }
         return errors;
@@ -135,8 +137,18 @@ async function verify(browser, language, theme) {
   await page.locator('[data-tooltip] .codicon-settings-gear').first().click();
   await page.locator('.ccgui-basic [aria-busy="false"]').waitFor();
   await checkTabs(page, '.ccgui-basic .ccgui-settings-tabs > button');
+  await page.keyboard.press('Control+k');
+  const search = page.locator('.ccgui-center input[type=search]').first();
+  await search.fill('Ctrl Enter');
+  const shortcut = page.locator('[data-setting="shortcut"]');
+  const selected = await shortcut.locator('[aria-pressed=true]').innerText();
+  await shortcut.locator('[data-preview="shortcut"]').click();
+  await page.locator('dialog[open]').waitFor();
+  await page.keyboard.press('Escape');
+  assert.equal(await shortcut.locator('[aria-pressed=true]').innerText(), selected);
+  await search.press('Escape');
   await checkSettingsPanels(page);
-  await page.locator('nav [role=button]:has(.codicon-vm-connect)').click();
+  await page.locator('nav [data-settings-tab="providers"]').click();
   await page.getByRole('tab', { name: 'Codex' }).click();
   await page.getByText('Example', { exact: true }).waitFor();
   await checkTabs(page, '.ccgui-provider-settings [role=tab]');

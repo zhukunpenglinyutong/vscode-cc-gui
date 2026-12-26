@@ -2,7 +2,8 @@ import { useState, useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { sendBridgeEvent } from '../webview/src/utils/bridge';
 import { useCodexSkills } from '../webview/src/contexts/CodexSkillsContext';
-import { SkillIcon } from '../webview/src/components/skills/SkillListItemParts';
+import { ListGroup } from '../webview/src/components/settings/shared/GroupedList';
+import { PreviewTrigger } from '../webview/src/components/settings/preview/SettingRow';
 import agents from '../webview/src/components/settings/AgentSection/style.module.less';
 import controls from '../webview/src/components/settings/HooksSettingsSection/style.module.less';
 import { useEcosystem, type Row, type Tab } from './useEcosystem';
@@ -176,7 +177,7 @@ function CatalogRow({ row, tab, lib, edit }: EntryProps) {
       <button className="eco-summary" aria-label={name} aria-expanded={canExpand ? expanded : undefined}
         disabled={!canExpand} title={row.skillPath || name} onClick={() => setExpanded(!expanded)}>
         {tab === 'skills' && row.enabled !== undefined
-          ? <SkillIcon skill={{ id: row.id, enabled: row.enabled }} />
+          ? <span className="codicon codicon-folder" aria-hidden="true" />
           : <span className={agents.agentIcon} aria-hidden="true">
             <span className={'codicon codicon-' + (prompt ? 'robot' : 'server')} />
           </span>}
@@ -227,7 +228,7 @@ function Toolbar({ tab, lib, edit, query, setQuery }: {
   const external = tab === 'skills' || tab === 'mcp';
   return <>
     <div className="eco-toolbar">
-      {rows.length > 0 && <label className={controls.searchField}>
+      {rows.length > 0 && <label className="eco-search">
         <span aria-hidden="true" className="codicon codicon-search" />
         <input type="search" value={query} aria-label={filter} placeholder={filter} onChange={e => setQuery(e.target.value)} />
       </label>}
@@ -277,7 +278,21 @@ function Catalog({ tab, engine, scope, setLocked, native }: CatalogProps & { nat
   };
   const close = () => { setLocked(false); setDraft(undefined); setError(''); };
   const visible = rows.filter(row => (row.nativeName || row.name).toLowerCase().includes(query.trim().toLowerCase()));
+  const groups = new Map<string, typeof rows>();
+  for (const row of visible) {
+    let title = '';
+    if (tab === 'skills') {
+      title = scope === 'global' ? l('global', '全局', 'Global') : l('project', '当前项目', 'Project');
+    } else if (tab === 'mcp') {
+      // A configured server can be enabled while the runtime is disconnected.
+      title = row.enabled ? l('on', '已启用', 'Enabled') : l('off', '已停用', 'Disabled');
+    }
+    if (!groups.has(title)) groups.set(title, []);
+    groups.get(title)?.push(row);
+  }
   return <>
+    {!draft && (tab === 'skills' || tab === 'mcp') &&
+      <PreviewTrigger id={tab === 'skills' ? 'skill' : 'mcp'} label={t('settings.lists.preview')} />}
     {!draft && <Toolbar {...{ tab, lib, edit, query, setQuery }} />}
     {!draft && lib.refreshed && <p role="status">{t('skills.refreshed')}</p>}
     {error && <p role="alert">{errorText(error, l)}</p>}
@@ -288,7 +303,10 @@ function Catalog({ tab, engine, scope, setLocked, native }: CatalogProps & { nat
         <span className="codicon codicon-inbox" aria-hidden="true" />
         {l('empty', '此范围没有匹配的条目', 'No matching entries in this scope')}
       </div>}
-      {visible.map(row => <CatalogRow key={row.id} {...{ row, tab, lib, edit }} />)}
+      {Array.from(groups, ([title, items]) => {
+        const cards = items.map(row => <CatalogRow key={row.id} {...{ row, tab, lib, edit }} />);
+        return title ? <ListGroup key={title} title={title} count={items.length}>{cards}</ListGroup> : cards;
+      })}
     </div>}
   </>;
 }

@@ -1,5 +1,6 @@
 import type { ToastMessage } from '../Toast';
 import type { ProviderManageTab } from './ProviderTabSection';
+import PetSettingsSection from './PetSettingsSection';
 import BasicTab from './BasicTab';
 import ProviderTabSection from './ProviderTabSection';
 import DependencySection from './DependencySection';
@@ -12,7 +13,6 @@ import PromptSection from './PromptSection';
 import CommitSection from './CommitSection';
 import PromptEnhancerSection from './PromptEnhancerSection';
 import OtherSettingsSection from './OtherSettingsSection';
-import PetSettingsSection from './PetSettingsSection';
 import { SkillsSettingsSection } from '../skills/SkillsSettingsSection';
 import HooksSettingsSection from './HooksSettingsSection';
 import type {
@@ -152,7 +152,6 @@ export const OtherPanel = ({ basicActions }: SettingsTabPanelProps) => (
     onHistoryCompletionEnabledChange={(enabled) => {
       basicActions.setHistoryCompletionEnabled(enabled);
       localStorage.setItem('historyCompletionEnabled', enabled.toString());
-      // Dispatch custom event for same-tab sync (localStorage 'storage' event only fires for cross-tab)
       window.dispatchEvent(new CustomEvent('historyCompletionChanged', { detail: { enabled } }));
     }}
   />

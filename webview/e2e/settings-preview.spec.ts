@@ -143,7 +143,7 @@ for (const width of [320, 360, 400]) {
           await expect(dialog).toHaveAttribute('data-sample', id);
           await expect(dialog.locator('h2')).toHaveText(/.+/);
           if (id === 'askSound' || id === 'doneSound' || id === 'quiet') {
-            await expect(dialog.getByRole('combobox')).toBeVisible();
+            await expect(dialog.getByRole('button', { name: zh.preview.listen })).toBeVisible();
           }
           const tabs = dialog.locator('.sp-tabs button');
           if (await tabs.count() === 2) {
@@ -213,18 +213,15 @@ test('real controls, keyboard, drafts, sound and scroll stay independent', async
 
   await page.locator('[data-preview=ask]').click();
   await dialog.getByRole('button', { name: zh.preview.audio }).click();
-  await dialog.getByRole('combobox').click();
-  await dialog.getByRole('option').nth(1).click();
-  const heard = page.evaluate(() => new Promise<boolean>(resolve => {
-    const originalPlay = HTMLMediaElement.prototype.play;
-    HTMLMediaElement.prototype.play = function () {
-      this.addEventListener('error', () => resolve(false), { once: true });
-      this.addEventListener('playing', () => resolve(this.src.startsWith('data:audio/')), { once: true });
-      return originalPlay.call(this);
+  await page.evaluate(() => {
+    window.__ccguiRequest = async payload => {
+      sessionStorage.setItem('previewSound', payload);
+      return payload === 'test_sound:';
     };
-  }));
+  });
   await dialog.getByRole('button', { name: zh.preview.listen }).click();
-  expect(await heard).toBe(true);
+  expect(await page.evaluate(() => sessionStorage.getItem('previewSound'))).toBe('test_sound:');
+  await expect(dialog.getByRole('alert')).toHaveCount(0);
   await page.keyboard.press('Escape');
   expect(await snapshot(page)).toEqual(before);
 

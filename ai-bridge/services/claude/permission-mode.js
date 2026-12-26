@@ -1,5 +1,5 @@
-import { lstatSync } from 'node:fs';
-import { relative, resolve } from 'node:path';
+import { lstatSync, realpathSync } from 'node:fs';
+import { basename, dirname, resolve } from 'node:path';
 import { collectToolInputPaths } from '../../permission-safety.js';
 import { canUseTool, requestPlanApproval, SAFE_ALWAYS_ALLOW_TOOLS, EXECUTION_TOOLS } from '../../permission-handler.js';
 import { debugLog } from '../../permission-ipc.js';
@@ -75,9 +75,19 @@ function isReadOnlyMcpTool(toolName) {
 
 // Neither sibling directories nor links to unrelated files inherit the plan exemption.
 function isPlanFilePath(filePath, cwd) {
-  const target = resolve(cwd, filePath);
-  return relative(cwd, target).toLowerCase() === 'plan.md'
-    && !lstatSync(target, { throwIfNoEntry: false })?.isSymbolicLink();
+  if (!filePath || typeof filePath !== 'string') return false;
+  // Only the working root's own plan gets implicit approval. A lexical
+  // parent traversal can resolve differently across symlink boundaries.
+  if (basename(filePath).toLowerCase() !== 'plan.md' || filePath.split(/[\\/]/).includes('..')) return false;
+  try {
+    const root = realpathSync(cwd);
+    const target = resolve(root, filePath);
+    if (realpathSync(dirname(target)) !== root) return false;
+    const file = lstatSync(target, { throwIfNoEntry: false });
+    return !file || (file.isFile() && file.nlink === 1);
+  } catch {
+    return false;
+  }
 }
 
 const INTERACTIVE_TOOLS = new Set(['AskUserQuestion']);

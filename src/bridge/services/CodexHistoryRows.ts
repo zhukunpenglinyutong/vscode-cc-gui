@@ -70,7 +70,9 @@ function projectedRaw(raw: unknown, id: string) {
     .every(key => key == null || typeof key === 'string')) throw new Error('Invalid native item');
   const blocks = raw.message.content;
   if (blocks.some(block => typeof block.type !== 'string')) throw new Error('Unknown message block');
-  return { type, clientMessageId, codexItemId, codexThreadId, codexTurnId, uuid, codexItemType, codexPhase,
+  const inserted = type === 'user' && raw.steered === true && typeof raw.steerId === 'string'
+    && clientMessageId === raw.steerId && !blocks.some(block => block.type === 'tool_result');
+  return { type, ...(inserted && { steered: true, steerId: raw.steerId }), clientMessageId, codexItemId, codexThreadId, codexTurnId, uuid, codexItemType, codexPhase,
     codexAuthoritative, codexSnapshot, isCompactSummary, summarizeMetadata, historySource: 'native',
     message: { role: type, content: blocks } };
 }
@@ -106,7 +108,7 @@ export function codexHistoryRows(rows: unknown, id: string, root: string | undef
     if (prompt && content) visible.push({ type: 'text', text: content });
     if (!visible.length && prompt) continue;
     const raw = { ...projected, message: { role: row.type, content: visible } };
-    result.push({ type: row.type, content, raw, timestamp: validTime(row.timestamp) });
+    result.push({ type: row.type, content, raw, ...(raw.steered && { steered: true, steerId: raw.steerId }), timestamp: validTime(row.timestamp) });
   }
   return result;
 }

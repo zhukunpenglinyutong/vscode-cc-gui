@@ -1,3 +1,4 @@
+import { buildSelectionReference, registerSelectionActions } from './selectionActions';
 import * as vscode from 'vscode';
 import { CcGuiPanel } from './panel';
 import { BridgeServer } from './bridge';
@@ -11,6 +12,7 @@ export function activate(context: vscode.ExtensionContext) {
   const panel = new CcGuiPanel(context, bridge);
   const sessionTemplates = new SessionTemplateService(context, bridge, panel, true);
   context.subscriptions.push(bridge);
+  registerSelectionActions(context, text => bridge.insertIntoChat(text));
 
   const unavailable = () => vscode.window.showWarningMessage('This command is disabled in the Claude preview.');
 
@@ -142,18 +144,6 @@ export function activate(context: vscode.ExtensionContext) {
 }
 
 export function deactivate() {}
-
-function buildSelectionReference(editor: vscode.TextEditor): string {
-  const filePath = editor.document.uri.fsPath;
-  const startLine = editor.selection.start.line + 1;
-  let endLine = editor.selection.end.line + 1;
-  if (endLine > startLine && editor.selection.end.character === 0) {
-    endLine -= 1;
-  }
-  return startLine === endLine
-    ? `@${filePath}#L${startLine}`
-    : `@${filePath}#L${startLine}-${endLine}`;
-}
 
 function resolveCommandFilePaths(args: unknown[]): string[] {
   const paths: string[] = [];

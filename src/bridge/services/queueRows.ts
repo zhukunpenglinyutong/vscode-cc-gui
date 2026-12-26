@@ -27,6 +27,34 @@ function reference(value: unknown): AttachmentRef {
   return { ...attachment(value), blobHash:value.blobHash };
 }
 
+function deliveryFields(value: Data, result: QueueRow) {
+  const { status, steerReason, skills, fileTags } = value;
+  if (status !== undefined && status !== 'queued') {
+    requireQueue(status === 'sending' || status === 'steering' || status === 'steered-unconfirmed'
+      || status === 'steered-failed' || status === 'steered');
+    result.status = status;
+    result.dispatching = true;
+  }
+  if (steerReason !== undefined) {
+    requireQueue(queueId(steerReason));
+    result.steerReason = steerReason;
+  }
+  if (skills !== undefined) {
+    requireQueue(Array.isArray(skills));
+    result.skills = skills.map((skill: unknown) => {
+      requireQueue(isRecord(skill) && typeof skill.name === 'string' && skill.name && typeof skill.path === 'string' && skill.path);
+      return { name: skill.name, path: skill.path };
+    });
+  }
+  if (fileTags !== undefined) {
+    requireQueue(Array.isArray(fileTags));
+    result.fileTags = fileTags.map((tag: unknown) => {
+      requireQueue(isRecord(tag) && typeof tag.displayPath === 'string' && typeof tag.absolutePath === 'string');
+      return { displayPath: tag.displayPath, absolutePath: tag.absolutePath };
+    });
+  }
+}
+
 function row(value: unknown): QueueRow {
   requireQueue(isRecord(value) && queueId(value.id) && typeof value.content === 'string'
     && typeof value.queuedAt === 'number' && Number.isSafeInteger(value.queuedAt));
@@ -35,6 +63,7 @@ function row(value: unknown): QueueRow {
     requireQueue(typeof value.dispatching === 'boolean');
     result.dispatching = value.dispatching;
   }
+  deliveryFields(value, result);
   if (value.attachments !== undefined) {
     requireQueue(Array.isArray(value.attachments));
     result.attachments = value.attachments.map(reference);

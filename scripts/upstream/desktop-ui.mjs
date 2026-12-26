@@ -53,7 +53,14 @@ async function exercise(page) {
   const center = a.locator('.ccgui-center');
   await center.locator('nav [aria-current="page"]').waitFor();
   assert.equal(await center.locator('nav [role=button][aria-disabled]').count(),11);
-  await center.locator('nav .codicon-server').click();
+  await a.locator('body').press('Control+k');
+  const search = center.locator('input[type=search]').first();
+  await search.fill('Ctrl Enter');
+  await center.locator('[data-preview="shortcut"]').click();
+  await center.locator('dialog[open]').waitFor();
+  await center.locator('dialog[open]').press('Escape');
+  await search.press('Escape');
+  await center.locator('nav [data-settings-tab="mcp"]').click();
   await center.locator('main').getByText(/MCP/).first().waitFor();
   await center.locator('.codicon-arrow-left').click();
   await draft.waitFor();

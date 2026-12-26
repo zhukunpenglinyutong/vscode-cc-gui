@@ -55,6 +55,13 @@ createInterface({input:process.stdin}).on('line', line => {
     result({});
     return notify('thread/settings/updated',{...params,settings:params.settings || params});
   }
+  if (method === 'turn/steer') {
+    if (params.expectedTurnId !== turnId || params.threadId !== threadId) throw Error('wrong target');
+    result({ turnId });
+    notify('item/completed', { item: { id: randomUUID(), type: 'userMessage',
+      clientId: params.clientUserMessageId, content: params.input } });
+    return complete('Inserted');
+  }
   if (method === 'turn/interrupt') {
     modes.cancel();
     result({});

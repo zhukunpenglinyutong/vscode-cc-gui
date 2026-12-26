@@ -278,6 +278,9 @@ export function useChatComputations({
       }
       for (const id of extracted.ids) {
         if (seen.has(id)) repeated.add(id);
+        // A page can begin with a receipt whose call is outside the window.
+        // It cannot complete the first later invocation bearing the same ID.
+        else entries.delete(id);
         seen.add(id);
       }
       for (const entry of extracted.results) {

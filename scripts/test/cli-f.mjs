@@ -24,7 +24,7 @@ export function installCliF(home, workspace, legacy = false) {
     env[key] = path;
   }
   env.GROK_BIN = env.GROK_CLI_PATH;
-  env.CCGUI_AGY_VERSION = legacy ? '1.1.14' : '1.5.0';
+  env.CCGUI_AGY_VERSION = legacy ? '1.1.14' : '1.5.22';
   writeFileSync(join(home,'.kimi-code/config.toml'), 'default_model = "offline"\n[models."offline"]\ndisplay_name = "Offline"\n');
   return env;
 }

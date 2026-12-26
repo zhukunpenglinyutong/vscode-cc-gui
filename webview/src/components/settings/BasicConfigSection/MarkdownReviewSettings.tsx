@@ -39,18 +39,23 @@ export function MarkdownReviewSettings() {
     if (!window.sendToJava) { setError(true); return; }
     setPending(true);
     setError(false);
-    window.sendToJava('set_markdown_review_config:' + JSON.stringify({ [key]: value }));
+    const message = 'set_markdown_review_config:' + JSON.stringify({ [key]: value });
+    if (!window.__ccguiPageState) return window.sendToJava(message);
+    const receive = window.setMarkdownReviewConfig;
+    void window.__ccguiRequest?.(message).catch(() => false).then(ok => {
+      if (!ok && receive === window.setMarkdownReviewConfig) { setError(true); setPending(false); }
+    });
   };
 
   const toggles = { enabled: 'review', autoAddToChat: 'draft', autoDeleteAffected: 'orphan', persist: 'keep' } as const;
   return <SettingsGroup group="markdown" icon={FileText}>
-    {(Object.keys(toggles) as Array<keyof typeof toggles>).map(key => (
+    {(Object.keys(toggles) as Array<keyof typeof toggles>).filter(key => !window.__ccguiPageState || key === 'enabled').map(key => (
       <ToggleSetting key={key} id={toggles[key]} ariaLabel={t(`markdownReview.settings.${key}.label`)}
         checked={config[key]} disabled={pending} onChange={value => change(key, value)} />
     ))}
-    <SendShortcutSection id="reviewKey" disabled={pending}
+    {!window.__ccguiPageState && <SendShortcutSection id="reviewKey" disabled={pending}
       sendShortcut={config.submitShortcut === 'ctrlEnter' ? 'cmdEnter' : 'enter'}
-      onSendShortcutChange={key => change('submitShortcut', key === 'cmdEnter' ? 'ctrlEnter' : 'enter')} />
+      onSendShortcutChange={key => change('submitShortcut', key === 'cmdEnter' ? 'ctrlEnter' : 'enter')} />}
     {!versionSupported && <p className={styles.sectionDesc} role="note">{t('markdownReview.settings.versionRequired')}</p>}
     {error && <p role="alert">{t('markdownReview.settings.error')}</p>}
   </SettingsGroup>;

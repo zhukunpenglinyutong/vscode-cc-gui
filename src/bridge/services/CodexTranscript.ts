@@ -118,7 +118,8 @@ export class CodexTranscript {
     if (!this.active || !isRecord(raw.message) || !Array.isArray(raw.message.content)) return;
     if (raw.type !== 'assistant' && raw.type !== 'user' && raw.type !== 'system') return;
     const blocks = raw.message.content.filter(isRecord);
-    if (raw.type === 'user' && !blocks.some(b => b.type === 'tool_result') && !raw.isCompactSummary) return;
+    const inserted = raw.steered === true && typeof raw.steerId === 'string' && raw.clientMessageId === raw.steerId;
+    if (raw.type === 'user' && !inserted && !blocks.some(b => b.type === 'tool_result') && !raw.isCompactSummary) return;
     const key = raw.codexItemId ?? raw.uuid ?? blocks[0]?.id;
     if (typeof key !== 'string' || !key) return;
     const position = this.items.get(key) ?? this.rows.length;
@@ -126,7 +127,7 @@ export class CodexTranscript {
     if (isRecord(prior?.raw) && prior.raw.codexAuthoritative && !raw.codexAuthoritative) return;
     const content = blocks.map(b => typeof b.text === 'string' ? b.text : '').join('');
     this.items.set(key, position);
-    this.rows[position] = { type: raw.type, content, raw, timestamp: prior?.timestamp ?? new Date().toISOString() };
+    this.rows[position] = { type: raw.type, content, raw, ...(inserted && { steered: true, steerId: raw.steerId }), timestamp: prior?.timestamp ?? new Date().toISOString() };
     if (raw.type === 'assistant' && !raw.isCompactSummary && (!prior || this.lastAssistant === prior.raw)) {
       if (this.lastAssistant) {
         delete this.lastAssistant.usage;

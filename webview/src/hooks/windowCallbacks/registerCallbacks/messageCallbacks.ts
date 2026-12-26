@@ -14,6 +14,7 @@ import type { ContextUsageData } from '../../../components/ContextUsageDialog';
 import { isStartupHistoryLoadState } from '../../../types/startupHistory';
 import { sendBridgeEvent } from '../../../utils/bridge';
 import { historyForProvider } from '../../../utils/historyProvider';
+import { acceptCliHistory, hasCliHistory } from '../../../../../vscode-webview/cliHistory';
 import { debugError } from '../../../utils/debug';
 import { deepEqual } from '../../../utils/deepEqual';
 import { assistantRaw } from '../../../utils/rawMessage';
@@ -813,6 +814,7 @@ export function registerMessageCallbacks(
       setHistoryData(data);
       return;
     }
+    if (hasCliHistory(provider) && !acceptCliHistory(data)) return;
     const scoped = historyForProvider(data, provider);
     if (scoped) setHistoryData(scoped.provider ? scoped : { ...scoped, provider });
   };

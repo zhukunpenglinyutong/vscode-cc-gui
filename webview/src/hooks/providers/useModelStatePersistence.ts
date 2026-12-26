@@ -36,6 +36,12 @@ const STORAGE_KEY = 'model-selection-state';
 const REASONING_VALUES = ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'] as const;
 const CODEX_FAST_MODE_VALUES = ['normal', 'fast'] as const;
 
+export function readInitialTabProvider(): string | undefined {
+  const value = window.__INITIAL_TAB_PROVIDER__;
+  const id = typeof value === 'string' ? value.trim() : '';
+  return id === 'claude' || id === 'codex' || isCliOnlyProvider(id) ? id : undefined;
+}
+
 const isReasoningEffort = (value: unknown): value is ReasoningEffort =>
   typeof value === 'string' && (REASONING_VALUES as readonly string[]).includes(value);
 
@@ -231,22 +237,17 @@ export function useModelStatePersistence(options: UseModelStatePersistenceOption
     let syncTimer: number | undefined;
     let syncCancelled = false;
     try {
-      const saved = localStorage.getItem(STORAGE_KEY);
+      const saved = window.__ccguiPageState ? null : localStorage.getItem(STORAGE_KEY);
       // Per-tab restore (issue #1353): when the Java backend has loaded a saved
       // session for this specific tab, it injects __INITIAL_TAB_PROVIDER__ /
       // __INITIAL_TAB_MODEL__ into the HTML before React boots. Those values
       // win over the global localStorage snapshot, which is shared across every
       // tab in the JCEF process and would otherwise cause every CC tab on
       // restart to be set to whichever provider was last saved by ANY tab.
-      const initialTabProvider = typeof window.__INITIAL_TAB_PROVIDER__ === 'string'
-        ? window.__INITIAL_TAB_PROVIDER__.trim()
-        : '';
+      const initialTabProvider = readInitialTabProvider();
       const initialTabModel = typeof window.__INITIAL_TAB_MODEL__ === 'string'
         ? window.__INITIAL_TAB_MODEL__.trim()
         : '';
-      const hasBackendProvider = initialTabProvider === 'claude'
-        || initialTabProvider === 'codex'
-        || isCliOnlyProvider(initialTabProvider);
       const hasBackendModel = initialTabModel.length > 0;
 
       let restoredProvider = 'claude';
@@ -352,15 +353,11 @@ export function useModelStatePersistence(options: UseModelStatePersistenceOption
       if (saved) {
         const state = JSON.parse(saved);
         restoredCodexSettings = migrateCodexSettingsSnapshot(state);
-        setCodexCollaborationMode?.(restoredCodexSettings.collaborationMode);
-        setCodexApprovalPreset?.(restoredCodexSettings.approvalPreset);
-        setCodexSandboxSelection?.(restoredCodexSettings.sandboxSelection);
-        setCodexSandboxSource?.(restoredCodexSettings.sandboxSource);
 
         // Backend-supplied provider wins. We still fall through the rest of the
         // hydration so non-provider preferences (permission mode, reasoning
         // effort, codex fast mode, …) are restored from localStorage.
-        const providerCandidate = hasBackendProvider ? initialTabProvider : state.provider;
+        const providerCandidate = initialTabProvider ?? state.provider;
         if (['claude', 'codex'].includes(providerCandidate) || isCliOnlyProvider(providerCandidate)) {
           restoredProvider = providerCandidate;
           setCurrentProvider(providerCandidate);
@@ -496,7 +493,7 @@ export function useModelStatePersistence(options: UseModelStatePersistenceOption
           ? initialTabModel
           : state.geminiModel;
         applyGeminiModel(geminiModelCandidate);
-      } else if (hasBackendProvider) {
+      } else if (initialTabProvider) {
         // No localStorage yet (fresh user) but backend supplied a provider:
         // honor it so the tab starts with the right provider.
         restoredProvider = initialTabProvider;
@@ -514,6 +511,9 @@ export function useModelStatePersistence(options: UseModelStatePersistenceOption
           else if (initialTabProvider === 'dsh') applyDshModel(initialTabModel);
           else if (initialTabProvider === 'gemini') applyGeminiModel(initialTabModel);
         }
+      }
+      // VS Code supplies the complete Codex access snapshot for the active workspace.
+      if (!window.__ccguiPageState && (saved || initialTabProvider)) {
         setCodexCollaborationMode?.(restoredCodexSettings.collaborationMode);
         setCodexApprovalPreset?.(restoredCodexSettings.approvalPreset);
         setCodexSandboxSelection?.(restoredCodexSettings.sandboxSelection);
@@ -574,7 +574,7 @@ export function useModelStatePersistence(options: UseModelStatePersistenceOption
                       ? restoredGeminiPermissionMode
                       : restoredClaudePermissionMode;
       setClaudePermissionMode(restoredClaudePermissionMode);
-      setCodexPermissionMode(restoredCodexPermissionMode);
+      if (!window.__ccguiPageState) setCodexPermissionMode(restoredCodexPermissionMode);
       setGrokPermissionMode(restoredGrokPermissionMode);
       setKimiPermissionMode(restoredKimiPermissionMode);
       setMiniMaxPermissionMode(restoredMiniMaxPermissionMode);
@@ -584,7 +584,7 @@ export function useModelStatePersistence(options: UseModelStatePersistenceOption
       setOmpPermissionMode(restoredOmpPermissionMode);
       setDshPermissionMode(restoredDshPermissionMode);
       setGeminiPermissionMode(restoredGeminiPermissionMode);
-      setPermissionMode(initialPermissionMode);
+      if (!window.__ccguiPageState || restoredProvider !== 'codex') setPermissionMode(initialPermissionMode);
 
       let syncRetryCount = 0;
       const MAX_SYNC_RETRIES = 30;
@@ -593,7 +593,7 @@ export function useModelStatePersistence(options: UseModelStatePersistenceOption
         // The retry loop used to outlive the component: a pending timer fired
         // after teardown/unmount and touched `window` on a disposed page
         // (vitest reports it as an unhandled "window is not defined" error).
-        if (syncCancelled) {
+        if (syncCancelled || window.__ccguiPageState) {
           return;
         }
         if (window.sendToJava) {
@@ -675,6 +675,7 @@ export function useModelStatePersistence(options: UseModelStatePersistenceOption
     let retryCount = 0;
 
     const persistWhenPageContextIsReady = () => {
+      if (window.__ccguiPageState) return;
       const pageContextPending = window.__CCGUI_PAGE_CONTEXT_READY__ !== true;
       const recoveryStatePending = window.__CCGUI_RECOVERY_RELOAD__ === true
         && window.__CCGUI_RECOVERY_STATE_APPLIED__ !== true;
