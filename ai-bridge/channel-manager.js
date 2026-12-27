@@ -38,7 +38,6 @@ import { handleGrokCommand } from './channels/grok-channel.js';
 import { handleKimiCommand } from './channels/kimi-channel.js';
 import { handleOpenCodeCommand } from './channels/opencode-channel.js';
 import { handlePiCommand } from './channels/pi-channel.js';
-import { withExecutionScope } from './utils/execution-scope.js';
 import { handleOmpCommand } from './channels/omp-channel.js';
 import { handleDshCommand } from './channels/dsh-channel.js';
 import { handleGeminiCommand } from './channels/gemini-channel.js';
@@ -196,7 +195,7 @@ const providerHandlers = {
     // Dispatch to the appropriate provider handler
     console.error('[DIAG-EXEC] Dispatching to handler:', provider);
     const handler = providerHandlers[provider];
-    await withExecutionScope(stdinData?.executionScope, () => handler(command, args, stdinData));
+    await handler(command, args, stdinData);
     console.error('[DIAG-EXEC] Handler completed successfully');
 
     // IMPORTANT: Do not use process.exit(0) here -- it terminates the process

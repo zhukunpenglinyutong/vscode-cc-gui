@@ -1,5 +1,4 @@
-import { useEffect, useState } from 'react';
-import { hasCliHistory, loadCliHistory } from '../../../vscode-webview/cliHistory';
+import { useEffect } from 'react';
 import { sendBridgeEvent } from '../utils/bridge';
 import type { HistoryData, HistorySessionSummary } from '../types';
 import { isGuardianReviewThread } from '../utils/codexThreadVisibility';
@@ -23,26 +22,11 @@ export interface UseHistoryLoaderOptions {
 
 export function useHistoryLoader(options: UseHistoryLoaderOptions): void {
   const { currentView, currentProvider } = options;
-  const [refresh, setRefresh] = useState(0);
-  useEffect(() => {
-    const reload = () => setRefresh(value => value + 1);
-    window.addEventListener('ccgui-refresh-history', reload);
-    if (currentView === 'history' && hasCliHistory(currentProvider)) {
-      window.addEventListener('ccgui-binding', reload);
-      window.addEventListener('ccgui-workspace-changed', reload);
-    }
-    return () => {
-      window.removeEventListener('ccgui-refresh-history', reload);
-      window.removeEventListener('ccgui-binding', reload);
-      window.removeEventListener('ccgui-workspace-changed', reload);
-    };
-  }, [currentView, currentProvider]);
 
   useEffect(() => {
     if (currentView !== 'history') {
       return;
     }
-    if (hasCliHistory(currentProvider)) return loadCliHistory(currentProvider);
 
     let historyRetryCount = 0;
     const MAX_HISTORY_RETRIES = 30;
@@ -51,7 +35,6 @@ export function useHistoryLoader(options: UseHistoryLoaderOptions): void {
     let nativeCursor: unknown = null;
     let nativePartial = false;
     let nativePublished = false;
-    let firstPageTimer: ReturnType<typeof setTimeout> | undefined;
     let nativeStopped = false;
     let nativeRowSequence = 0;
     const requestId = `history-${crypto.randomUUID()}`;
@@ -93,7 +76,6 @@ export function useHistoryLoader(options: UseHistoryLoaderOptions): void {
           if (!previous || !current) return [session];
           return [{ ...session,
             title: current.title !== previous.title ? current.title : session.title,
-            hasCustomTitle: current.hasCustomTitle ?? session.hasCustomTitle,
             isFavorited: current.isFavorited,
             favoritedAt: current.favoritedAt,
           }];
@@ -180,8 +162,6 @@ export function useHistoryLoader(options: UseHistoryLoaderOptions): void {
       const isPage = payload.requestType === 'codex_native_list_threads_page';
       if (payload.requestId && payload.requestId !== (isPage ? pendingPage?.requestId : requestId)) return;
       if (nativeStopped) return;
-      if (window.__ccguiPageState && (!payload.requestId || (!isPage && nativePublished))) return;
-      clearTimeout(firstPageTimer);
       const nativeError = typeof payload.error === 'string' ? payload.error : null;
       clearPage();
       if (isPage) {
@@ -237,12 +217,9 @@ export function useHistoryLoader(options: UseHistoryLoaderOptions): void {
           cwd: typeof row.cwd === 'string' ? row.cwd : undefined,
           requiresCwdConfirmation: row.requiresCwdConfirmation === true,
           isFavorited: row.isFavorited === true,
-          listId: typeof row.listId === 'string' ? row.listId : undefined,
-          hasCustomTitle: row.hasCustomTitle === true,
           favoritedAt: typeof row.favoritedAt === 'number' ? row.favoritedAt : undefined,
           running: active || row.running === true,
           ownedElsewhere: row.ownedElsewhere === true,
-          archived: row.archived === true,
           model: typeof row.model === 'string' ? row.model : undefined,
           messageCount: isKnownHistoryMessageCount(row.messageCount) ? row.messageCount
             : nativeRevision === previous?.nativeRevision && !active
@@ -251,7 +228,7 @@ export function useHistoryLoader(options: UseHistoryLoaderOptions): void {
           lastTimestamp: timestamp,
           entrypoint: 'app-server',
         };
-        if (session.messageCount === undefined && (!window.__ccguiPageState || !session.requiresCwdConfirmation)) {
+        if (session.messageCount === undefined) {
           countJobs.push({ session, params });
         }
         return [session];
@@ -302,12 +279,6 @@ export function useHistoryLoader(options: UseHistoryLoaderOptions): void {
         const sent = currentProvider === 'codex'
           ? sendBridgeEvent('codex_native_list_threads', JSON.stringify({ requestId }))
           : sendBridgeEvent('load_history_data', currentProvider);
-        if (sent && currentProvider === 'codex' && window.__ccguiPageState && !nativePublished) {
-          firstPageTimer = setTimeout(() => {
-            nativeStopped = true;
-            window.setHistoryData?.({ success: false, provider: 'codex', source: 'native' });
-          }, NATIVE_PAGE_TIMEOUT_MS);
-        }
         if (!sent && listRetryTimer === null) {
           // The bridge refused the send; retry shortly instead of dropping the
           // list request for the rest of the view session, like the count pipeline.
@@ -336,11 +307,10 @@ export function useHistoryLoader(options: UseHistoryLoaderOptions): void {
         clearTimeout(listRetryTimer);
         listRetryTimer = null;
       }
-      clearTimeout(firstPageTimer);
       window.removeEventListener('codex-native-data', handleNativeHistory);
       clearPage();
       clearCounts();
       window.loadCodexHistoryPage = undefined;
     };
-  }, [currentView, currentProvider, refresh]);
+  }, [currentView, currentProvider]);
 }

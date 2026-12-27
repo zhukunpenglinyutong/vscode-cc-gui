@@ -305,7 +305,7 @@ export function useProviderForm({ isOpen, provider, onClose, onSave }: UseProvid
   const handleJsonChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
     const newJson = e.target.value;
     setJsonConfig(newJson);
-
+    
     try {
       const config = JSON.parse(newJson);
       const env = config.env || {};

@@ -56,7 +56,7 @@ export function useProviderListBridge({
 
     window.backend_notification = (...args: unknown[]) => {
         let data: any = {};
-
+        
         // Support multi-argument invocation (type, title, message) to avoid JSON parsing issues
         if (args.length >= 3 && typeof args[0] === 'string' && typeof args[2] === 'string') {
             data = {
@@ -76,7 +76,7 @@ export function useProviderListBridge({
                 }
             }
         }
-
+        
         const event = new CustomEvent('backend_notification', { detail: data });
         window.dispatchEvent(event);
     };
@@ -101,13 +101,13 @@ export function useProviderListBridge({
     document.addEventListener('mousedown', handleClickOutside);
     window.addEventListener('import_preview_result', handleImportPreview as EventListener);
     window.addEventListener('backend_notification', handleBackendNotification as EventListener);
-
+    
     return () => {
       mountedRef.current = false;
       document.removeEventListener('mousedown', handleClickOutside);
       window.removeEventListener('import_preview_result', handleImportPreview as EventListener);
       window.removeEventListener('backend_notification', handleBackendNotification as EventListener);
-
+      
       // Clean up global functions
       delete window.updateCliLoginAccountInfo;
       delete window.import_preview_result;

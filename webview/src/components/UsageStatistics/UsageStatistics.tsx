@@ -226,7 +226,7 @@ export default function UsageStatistics() {
                       </div>
                       <small className={row.failed ? 'warn' : row.done === row.total ? 'ok' : ''}>
                         {row.failed
-                          ? t('unreadable') + ' · ' + row.failed + (row.reason === 'zstd' ? ' · Zstd (Node 24+)' : '')
+                          ? t('unreadable') + ' · ' + row.failed
                           : phase === 'find'
                             ? t('finding')
                             : row.done === row.total

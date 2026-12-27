@@ -131,10 +131,12 @@ export function useSubmitHandler({
       addToast?.(
         t('chat.sdkNotInstalled', {
           provider: currentProvider === 'codex' ? 'Codex' : 'Claude Code',
-        }) + (window.__ccguiPageState ? '' : ' ' + t('chat.goInstallSdk')),
+        }) +
+          ' ' +
+          t('chat.goInstallSdk'),
         'warning'
       );
-      if (!window.__ccguiPageState) onInstallSdk?.();
+      onInstallSdk?.();
       return;
     }
 
@@ -241,12 +243,6 @@ export function useSubmitHandler({
     // Defer clearing only for a review submission: the target check below must
     // pass first, or a session switch would swallow the typed input and draft.
     if (submittingRef.current) return;
-    if (window.__ccguiPageState && !reviews) {
-      // Hand over the live file tags and persist the work before clearing.
-      onSubmit(content, attachmentsToSend, metadata);
-      clearSubmittedDraft();
-      return;
-    }
     submittingRef.current = true;
     invalidateRecoveryDraft();
     const transcript = getTranscriptIdentity();

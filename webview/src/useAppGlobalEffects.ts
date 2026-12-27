@@ -1,4 +1,3 @@
-import { isExternalFileDrag, isInsideChatInputDropZone } from '../../vscode-webview/dropPathUtils';
 import { useCallback, useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { preloadSlashCommands, forceRefreshPrompts } from './components/ChatInputBox/providers';
@@ -56,9 +55,7 @@ export const useAppGlobalEffects = ({ model }: UseAppGlobalEffectsOptions) => {
   useEffect(() => {
     const preventExternalDrop = (e: DragEvent) => {
       const types = Array.from(e.dataTransfer?.types ?? []);
-      const isExternalDrop = window.__ccguiPageState
-        ? isExternalFileDrag(e.dataTransfer) && !isInsideChatInputDropZone(e.target)
-        : types.includes('Files') || types.includes('text/uri-list');
+      const isExternalDrop = types.includes('Files') || types.includes('text/uri-list');
       if (!isExternalDrop) return;
       e.preventDefault();
       e.stopPropagation();
@@ -128,7 +125,6 @@ export const useAppGlobalEffects = ({ model }: UseAppGlobalEffectsOptions) => {
   // ── Slash command preloading ──
   useEffect(() => {
     preloadSlashCommands();
-    if (window.__ccguiPageState) return;
     forceRefreshPrompts();
     const retryTimer = setTimeout(() => { forceRefreshPrompts(); }, 1000);
     return () => clearTimeout(retryTimer);
@@ -136,7 +132,7 @@ export const useAppGlobalEffects = ({ model }: UseAppGlobalEffectsOptions) => {
 
   useEffect(() => {
     if (isFirstMountRef.current) { isFirstMountRef.current = false; return; }
-    if (currentView === 'chat' && !window.__ccguiPageState) { forceRefreshPrompts(); }
+    if (currentView === 'chat') { forceRefreshPrompts(); }
   }, [currentView]);
 
   // Recover task events from task-notification user messages. Recent Claude Code

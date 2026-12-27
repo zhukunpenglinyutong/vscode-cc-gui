@@ -16,13 +16,6 @@ export function useClaudeProvider() {
 
   const [claudeUltracode, setClaudeUltracode] = useState(false);
   const handleClaudeUltracodeChange = useCallback((enabled: boolean) => {
-    if (window.__ccguiPageState) {
-      const generation = window.__ccguiBinding;
-      void window.__ccguiRequest?.('set_claude_ultracode:' + enabled).then(accepted => {
-        if (accepted && generation === window.__ccguiBinding) setClaudeUltracode(enabled);
-      });
-      return;
-    }
     setClaudeUltracode(enabled);
     sendBridgeEvent('set_claude_ultracode', String(enabled));
   }, []);

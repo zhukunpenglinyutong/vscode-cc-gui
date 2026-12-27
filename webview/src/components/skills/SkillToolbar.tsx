@@ -2,7 +2,7 @@ import { useTranslation } from 'react-i18next';
 import Folder from 'kubai-icons-react/line/icons/folder';
 import FolderGit from 'kubai-icons-react/line/icons/folder-git';
 import type { SkillFilter, SkillEnabledFilter, SkillScope } from '../../types/skill';
-import { ActionMenu, type ListAction, ListHeader, ListSearch, ListTabs } from '../settings/shared/GroupedList';
+import { ActionMenu, ListHeader, ListSearch, ListTabs } from '../settings/shared/GroupedList';
 import styles from '../settings/shared/grouped-list.module.less';
 
 interface SkillToolbarProps {
@@ -22,13 +22,11 @@ interface SkillToolbarProps {
   onShowHelp: () => void;
   onImport: (scope: SkillScope) => void;
   onRefresh: () => void;
-  canImport?: (scope: SkillScope) => boolean;
-  extraActions?: ListAction[];
 }
 
 export function SkillToolbar({
   isCodex, currentFilter, enabledFilter, totalCount, primaryCount, secondaryCount, enabledCount, disabledCount,
-  searchQuery, loading, onFilterChange, onEnabledFilterChange, onSearchChange, onShowHelp, onImport, onRefresh, canImport, extraActions,
+  searchQuery, loading, onFilterChange, onEnabledFilterChange, onSearchChange, onShowHelp, onImport, onRefresh,
 }: SkillToolbarProps) {
   const { t } = useTranslation();
   const primaryScope = isCodex ? 'user' : 'global';
@@ -38,10 +36,9 @@ export function SkillToolbar({
       refresh={t('chat.refresh')} loading={loading} onRefresh={onRefresh}>
       <ActionMenu add label={t('settings.lists.import')} actions={[
         { label: t(isCodex ? 'skills.importUserSkill' : 'skills.importGlobalSkill'),
-          icon: <Folder size={15} trigger="none" />, disabled: canImport && !canImport(primaryScope), run: () => onImport(primaryScope) },
+          icon: <Folder size={15} trigger="none" />, run: () => onImport(primaryScope) },
         { label: t(isCodex ? 'skills.importRepoSkill' : 'skills.importLocalSkill'),
-          icon: <FolderGit size={15} trigger="none" />, disabled: canImport && !canImport(secondaryScope), run: () => onImport(secondaryScope) },
-        ...(extraActions ?? []),
+          icon: <FolderGit size={15} trigger="none" />, run: () => onImport(secondaryScope) },
       ]} />
     </ListHeader>
     <ListTabs<SkillFilter> label={t('settings.hooks.scope')} value={currentFilter} onChange={onFilterChange}

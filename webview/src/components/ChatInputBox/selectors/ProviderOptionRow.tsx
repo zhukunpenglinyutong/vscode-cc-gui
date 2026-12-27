@@ -3,8 +3,7 @@ import { ProviderModelIcon } from '../../shared/ProviderModelIcon';
 
 export type QuotaProvider = 'codex' | 'gemini';
 
-export function hasProviderQuota(id: string, active: boolean): id is QuotaProvider {
-  if (window.__ccguiPageState && !active) return false;
+export function hasProviderQuota(id: string): id is QuotaProvider {
   return id === 'codex' || id === 'gemini';
 }
 
@@ -37,7 +36,7 @@ export const ProviderOptionRow = ({
   onQuotaHover,
   quotaId,
 }: ProviderOptionRowProps) => {
-  const quotaProvider = hasProviderQuota(provider.id, isSelected) ? provider.id : null;
+  const quotaProvider = hasProviderQuota(provider.id) ? provider.id : null;
   return (
     <div
       className={`selector-option ${isSelected ? 'selected' : ''} ${!provider.enabled ? 'disabled' : ''}`}

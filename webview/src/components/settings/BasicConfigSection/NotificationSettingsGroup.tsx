@@ -12,7 +12,11 @@ import Bell from 'kubai-icons-react/line/icons/bell';
 import rows from '../preview/rows.module.less';
 import { SoundSelectUpward } from './SoundSelectUpward';
 
-interface SoundControls {
+export interface NotificationSettingsGroupProps {
+  soundNotificationEnabled: boolean;
+  onSoundNotificationEnabledChange: (enabled: boolean) => void;
+  soundOnlyWhenUnfocused: boolean;
+  onSoundOnlyWhenUnfocusedChange: (enabled: boolean) => void;
   selectedSound: string;
   onSelectedSoundChange: (soundId: string) => void;
   customSoundPath: string;
@@ -20,15 +24,6 @@ interface SoundControls {
   onSaveCustomSoundPath: () => void;
   onTestSound: () => void;
   onBrowseSound: () => void;
-}
-
-export interface NotificationSettingsGroupProps {
-  soundNotificationEnabled: boolean;
-  onSoundNotificationEnabledChange: (enabled: boolean) => void;
-  soundOnlyWhenUnfocused: boolean;
-  onSoundOnlyWhenUnfocusedChange: (enabled: boolean) => void;
-  soundControls?: SoundControls;
-  disabled?: boolean;
   taskCompletionNotificationEnabled: boolean;
   onTaskCompletionNotificationEnabledChange: (enabled: boolean) => void;
   askUserQuestionNotificationEnabled: boolean;
@@ -45,8 +40,13 @@ export function NotificationSettingsGroup({
   onSoundNotificationEnabledChange,
   soundOnlyWhenUnfocused,
   onSoundOnlyWhenUnfocusedChange,
-  soundControls,
-  disabled,
+  selectedSound,
+  onSelectedSoundChange,
+  customSoundPath,
+  onCustomSoundPathChange,
+  onSaveCustomSoundPath,
+  onTestSound,
+  onBrowseSound,
   taskCompletionNotificationEnabled,
   onTaskCompletionNotificationEnabledChange,
   askUserQuestionNotificationEnabled,
@@ -78,7 +78,7 @@ export function NotificationSettingsGroup({
 
   if (useContext(Matches)) {
     return channelPairs.flat().map(id => (
-      <ToggleSetting key={id} id={id} disabled={disabled} checked={channels[id][0]} onChange={channels[id][1]} />
+      <ToggleSetting key={id} id={id} checked={channels[id][0]} onChange={channels[id][1]} />
     ));
   }
 
@@ -96,12 +96,9 @@ export function NotificationSettingsGroup({
               <th scope="row"><PreviewTrigger id={pair[0]} label={t('preview.' + pair[0] + '.event')} /></th>
               {pair.map(id => {
                 const [checked, onChange] = channels[id];
-                const inactive = id === 'focus' ? !askUserQuestionNotificationEnabled && !taskCompletionNotificationEnabled
-                  : id === 'quiet' && !askUserQuestionSoundNotificationEnabled && !soundNotificationEnabled;
-                if (window.__ccguiPageState && inactive) return <td key={id} />;
                 return <td key={id} data-setting={id}>
                   <label>
-                    <input disabled={disabled} type="checkbox" checked={checked} aria-label={t('preview.' + id + '.name')}
+                    <input type="checkbox" checked={checked} aria-label={t('preview.' + id + '.name')}
                       onChange={e => onChange(e.target.checked)} />
                     <span><Check size={13} strokeWidth={2.7} trigger="none" /></span>
                   </label>
@@ -111,7 +108,7 @@ export function NotificationSettingsGroup({
           ))}
         </tbody>
       </table>
-      {(soundNotificationEnabled || askUserQuestionSoundNotificationEnabled) && soundControls && (
+      {(soundNotificationEnabled || askUserQuestionSoundNotificationEnabled) && (
         <div className={styles.customSoundSection}>
           <div className={styles.fieldHeader}>
             <Volume2Icon size={16} trigger="none" />
@@ -119,14 +116,14 @@ export function NotificationSettingsGroup({
           </div>
           <SoundSelectUpward
             label={t('settings.basic.soundNotification.selectSound')}
-            value={soundControls.selectedSound}
-            onChange={soundControls.onSelectedSoundChange}
+            value={selectedSound}
+            onChange={onSelectedSoundChange}
             options={soundOptions}
-            onTestSound={soundControls.onTestSound}
+            onTestSound={onTestSound}
             testSoundLabel={t('settings.basic.soundNotification.testSound')}
           />
 
-          {soundControls.selectedSound === 'custom' && (
+          {selectedSound === 'custom' && (
             <div className={styles.customSoundFileSection}>
               <div className={styles.fieldHeader}>
                 <FileIcon size={16} trigger="none" />
@@ -137,19 +134,19 @@ export function NotificationSettingsGroup({
                   type="text"
                   className={styles.nodePathInput}
                   placeholder={t('settings.basic.soundNotification.customSoundPlaceholder')}
-                  value={soundControls.customSoundPath}
-                  onChange={(e) => soundControls.onCustomSoundPathChange(e.target.value)}
+                  value={customSoundPath}
+                  onChange={(e) => onCustomSoundPathChange(e.target.value)}
                 />
                 <button
                   className={styles.saveBtn}
-                  onClick={soundControls.onBrowseSound}
+                  onClick={onBrowseSound}
                   title={t('settings.basic.soundNotification.browse')}
                 >
                   <FolderOpenIcon size={16} trigger="none" />
                 </button>
                 <button
                   className={styles.saveBtn}
-                  onClick={soundControls.onSaveCustomSoundPath}
+                  onClick={onSaveCustomSoundPath}
                 >
                   {t('common.save')}
                 </button>

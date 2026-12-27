@@ -6,7 +6,6 @@ import { useSession } from '../contexts/SessionContext';
 import { useUIState } from '../contexts/UIStateContext';
 
 interface AppHeaderProps {
-  currentProvider?: string;
   sessionTitle: string;
   onNewSession: () => void;
   onUpdateHistoryTitle: (sessionId: string, newTitle: string) => void;
@@ -21,7 +20,7 @@ interface AppHeaderProps {
  * actions, and inline title editing into ChatHeader. View/session state is
  * consumed from contexts directly (same convention as ChatScreen).
  */
-export const AppHeader = ({ currentProvider, sessionTitle, onNewSession, onUpdateHistoryTitle, onRegenerateTitle, regeneratingTitleSessionIds, canRegenerateTitle }: AppHeaderProps) => {
+export const AppHeader = ({ sessionTitle, onNewSession, onUpdateHistoryTitle, onRegenerateTitle, regeneratingTitleSessionIds, canRegenerateTitle }: AppHeaderProps) => {
   const { t } = useTranslation();
   const {
     currentView, setCurrentView,
@@ -45,7 +44,7 @@ export const AppHeader = ({ currentProvider, sessionTitle, onNewSession, onUpdat
   // active id and no manual title (a manual title wins over the AI title, so
   // a regeneration would never show its result); the spinner reflects the
   // shared per-session regeneration state.
-  const handleRegenerateTitle = (window.__ccguiPageState ? currentProvider === 'claude' : canRegenerateTitle) && currentSessionId && !hasManualTitle
+  const handleRegenerateTitle = canRegenerateTitle && currentSessionId && !hasManualTitle
     ? () => onRegenerateTitle(currentSessionId)
     : undefined;
 
@@ -62,11 +61,11 @@ export const AppHeader = ({ currentProvider, sessionTitle, onNewSession, onUpdat
         setSettingsProviderSubTab(undefined);
         setCurrentView('settings');
       }}
-      titleEditable={!window.__ccguiPageState || (!!currentSessionId && currentProvider === 'claude')}
+      titleEditable
       onRegenerateTitle={handleRegenerateTitle}
       isRegeneratingTitle={currentSessionId != null && regeneratingTitleSessionIds.has(currentSessionId)}
       onTitleChange={(newTitle) => {
-        if (!window.__ccguiPageState) setCustomSessionTitle(newTitle);
+        setCustomSessionTitle(newTitle);
         if (currentSessionId) {
           onUpdateHistoryTitle(currentSessionId, newTitle);
         }

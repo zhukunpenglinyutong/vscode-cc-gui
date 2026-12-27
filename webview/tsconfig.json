@@ -5,11 +5,6 @@
     "module": "ESNext",
     "lib": ["ES2022", "DOM", "DOM.Iterable"],
     "types": ["vite/client"],
-    "paths": {
-      "react": ["./node_modules/@types/react"],
-      "react/*": ["./node_modules/@types/react/*"],
-      "react-i18next": ["./node_modules/react-i18next"]
-    },
     "skipLibCheck": true,
 
     /* Bundler mode */

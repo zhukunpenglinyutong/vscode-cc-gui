@@ -11,7 +11,6 @@ const FLEX_1_STYLE: React.CSSProperties = { flex: 1 };
 const DESC_INPUT_STYLE: React.CSSProperties = { width: '100%', marginBottom: '8px' };
 
 interface ModelFormProps {
-  localMetadataHint?: string;
   isEditingConfiguredModel: boolean;
   isEditingAnyModel: boolean;
   contextWindowEnabled: boolean;
@@ -39,7 +38,6 @@ interface ModelFormProps {
  * provider-configured model).
  */
 export function ModelForm({
-  localMetadataHint,
   isEditingConfiguredModel,
   isEditingAnyModel,
   contextWindowEnabled,
@@ -142,7 +140,7 @@ export function ModelForm({
               : 'model-context-window-hint'}
           />
           <p id="model-context-window-hint" className={styles.fieldHint}>
-            {localMetadataHint ?? t('settings.pluginModels.contextWindow.hint')}
+            {t('settings.pluginModels.contextWindow.hint')}
           </p>
           {contextWindowError && (
             <div id="model-context-window-error" className={styles.validationError} role="alert">
@@ -174,7 +172,7 @@ export function ModelForm({
         {!pricingCollapsed && (
           <div id="model-pricing-content" className={styles.pricingContent}>
             <p id="model-pricing-hint" className={styles.pricingHint}>
-              {localMetadataHint ?? t('settings.pluginModels.pricing.hint')}
+              {t('settings.pluginModels.pricing.hint')}
             </p>
             <div className={styles.pricingGrid}>
               {PRICING_FIELDS.map((field) => {

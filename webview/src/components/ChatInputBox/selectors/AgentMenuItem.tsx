@@ -103,16 +103,6 @@ export const AgentMenuItem = ({
         onEnter();
         recalculate();
       }}
-      role="button"
-      tabIndex={0}
-      aria-expanded={active}
-      onClick={event => { if (event.target === event.currentTarget || !active) onEnter(); }}
-      onKeyDown={event => {
-        if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) {
-          event.preventDefault();
-          onEnter();
-        }
-      }}
       onMouseLeave={onLeave}
       style={SELECTOR_OPTION_RELATIVE_STYLE}
     >
