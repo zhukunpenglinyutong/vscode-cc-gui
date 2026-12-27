@@ -294,3 +294,32 @@ test('restoring the first hook in a local overrides file reinstates the absence 
   assert.equal((await f.restore(saved)).success, true);
   assert.equal(read(path), original);
 });
+
+test('catalog masks decoded hook secrets without changing toggle identity or source definitions', async t => {
+  const f = fixture(t);
+  const handler = { ...command('echo TOKEN=private-arg'), custom: { apiKey: ['private-field'] } };
+  const source = JSON.stringify({ hooks: { Stop: [{
+    matcher: 'Bash; Bearer\tprivate-value==; password: private-pass; label=green',
+    hooks: [handler],
+  }] } });
+  write(f.claude, source);
+  write(f.json, source);
+  const config = read(f.config) + '[[hooks.Stop]]\nmatcher="OPENAI_API_KEY=private-key; CUSTOM_ACCESS_TOKEN=private-data; \\"token\\":\\"private-value\\""\n'
+    + 'hooks=[{type="command", command="run --secret private-arg", config={token="private-field"}}]\n';
+  write(f.config, config);
+  const catalog = await f.catalog();
+  assert.equal(catalog.items.length, 3);
+  assert.equal(JSON.stringify(catalog).includes('private-'), false);
+  assert.equal(read(f.config), config);
+  for (const location of [f.json, f.claude]) {
+    const item = catalog.items.find(row => row.rawLocation === location);
+    assert.equal(item.matcher, 'Bash; Bearer\t<redacted>; password: <redacted>; label=green');
+    assert.equal((await f.toggle({ ...item, matcher: 'other' })).success, false);
+    assert.equal(read(location), source);
+    assert.equal((await f.toggle(item)).success, true);
+    const next = (await f.catalog()).items.find(row => row.sourceId === item.sourceId);
+    assert.equal(next.enabled, false);
+    assert.equal((await f.toggle(next)).success, true);
+    assert.deepEqual(JSON.parse(read(location)), JSON.parse(source));
+  }
+});

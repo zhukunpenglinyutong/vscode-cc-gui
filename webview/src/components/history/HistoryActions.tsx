@@ -65,7 +65,7 @@ export const HistoryActions = memo(({
 
   return (
     <div className="history-header-actions">
-      <button
+      {!window.__ccguiPageState && <button
         className="history-toolbar-btn"
         onClick={onEnterSelectionMode}
         title={t('history.selectMode')}
@@ -73,7 +73,7 @@ export const HistoryActions = memo(({
       >
         <span className="codicon codicon-checklist"></span>
         <span>{t('history.selectMode')}</span>
-      </button>
+      </button>}
       {/* Deep search button */}
       <button
         className={`history-deep-search-btn ${isDeepSearching ? 'searching' : ''}`}

@@ -14,7 +14,10 @@ const ADD_ICON_STYLE: React.CSSProperties = { marginRight: '4px' };
 interface CustomModelDialogProps {
   isOpen: boolean;
   models: CodexCustomModel[];
-  onModelsChange: (models: CodexCustomModel[]) => void;
+  onModelsChange: (models: CodexCustomModel[]) => boolean | void;
+  description?: string;
+  localMetadataHint?: string;
+  saveError?: string;
   /** Models from Claude provider/settings mappings. They are already selectable; only pricing is editable here. */
   configuredModels?: CodexCustomModel[];
   onConfiguredModelPricingChange?: (modelId: string, pricing?: ModelPricing) => void;
@@ -33,6 +36,9 @@ export function CustomModelDialog({
   isOpen,
   models,
   onModelsChange,
+  description,
+  localMetadataHint,
+  saveError,
   configuredModels = [],
   onConfiguredModelPricingChange,
   onClose,
@@ -69,7 +75,7 @@ export function CustomModelDialog({
 
   return (
     <div className="dialog-overlay" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div className="dialog provider-dialog" style={DIALOG_STYLE}>
+      <div className="dialog provider-dialog" style={DIALOG_STYLE} role="dialog" aria-label={t('settings.pluginModels.dialogTitle')}>
         <div className="dialog-header">
           <h3>{t('settings.pluginModels.dialogTitle')}</h3>
           <button type="button" className="close-btn" onClick={onClose} title={t('common.close')}>
@@ -78,7 +84,8 @@ export function CustomModelDialog({
         </div>
 
         <div className="dialog-body">
-          <p className="dialog-desc">{t('settings.pluginModels.description')}</p>
+          <p className="dialog-desc">{description ?? t('settings.pluginModels.description')}</p>
+          {saveError && <p role="alert">{saveError}</p>}
 
           <ConfiguredModelsSection
             models={configuredModels}
@@ -96,6 +103,7 @@ export function CustomModelDialog({
           {/* Add/edit form */}
           {form.isAdding ? (
             <ModelForm
+              localMetadataHint={localMetadataHint}
               isEditingConfiguredModel={form.isEditingConfiguredModel}
               isEditingAnyModel={form.isEditingAnyModel}
               contextWindowEnabled={contextWindowEnabled}

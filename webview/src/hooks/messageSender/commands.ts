@@ -1,4 +1,5 @@
-import { useCallback } from 'react';
+import { isRecord } from '../../../../vscode-webview/pageState';
+import { useCallback, useEffect, useRef, type RefObject } from 'react';
 import { hasNativeSideQuestionCommand } from '../../components/ChatInputBox/providers/slashCommandProvider';
 import { apply1MContextSuffix, type Attachment, type QueueMessageMetadata } from '../../components/ChatInputBox/types';
 import { expandQuoteTokens } from '../../components/ChatInputBox/utils/quoteRegistry';
@@ -31,10 +32,37 @@ export function isLocalContextCommand(text: string, provider: string): boolean {
   return CONTEXT_COMMANDS.has(text.split(WHITESPACE_REGEX)[0].toLowerCase());
 }
 
+function useReviewRequest({ t, addToast, currentProvider, sessionId }:
+  SenderNotifications & Pick<UseMessageSenderOptions, 'currentProvider' | 'sessionId'>) {
+  const reviewRequest = useRef<string | null>(null);
+  useEffect(() => {
+    if (currentProvider !== 'codex' || !window.__ccguiPageState) return;
+    const reset = () => { reviewRequest.current = null; };
+    const finishReview = (event: Event) => {
+      if (!(event instanceof CustomEvent) || !reviewRequest.current) return;
+      let result: unknown = event.detail;
+      if (typeof result === 'string') {
+        try { result = JSON.parse(result); } catch { return; }
+      }
+      if (!isRecord(result) || result.requestType !== 'codex_review' || result.requestId !== reviewRequest.current) return;
+      reset();
+      if (result.outcome === 'cancelled') addToast(t('chat.requestInterrupted'), 'info');
+      else if (!result.success) addToast(t('chat.codexReviewFailed'), 'error');
+    };
+    window.addEventListener('codex-interaction-response', finishReview);
+    window.addEventListener('ccgui-binding', reset);
+    return () => {
+      window.removeEventListener('codex-interaction-response', finishReview);
+      window.removeEventListener('ccgui-binding', reset);
+    };
+  }, [currentProvider, sessionId, t, addToast]);
+  return reviewRequest;
+}
+
 function handleCodexControlCommand(parsed: CodexCommand, {
-  addToast, t, setSettingsInitialTab, setCurrentView, startCodexCompaction,
-}: SenderNotifications & Pick<UseMessageSenderOptions,
-  'setSettingsInitialTab' | 'setCurrentView' | 'startCodexCompaction'
+  addToast, t, setSettingsInitialTab, setCurrentView, startCodexCompaction, reviewRequest, sessionId,
+}: SenderNotifications & { reviewRequest: RefObject<string | null> } & Pick<UseMessageSenderOptions,
+  'setSettingsInitialTab' | 'setCurrentView' | 'startCodexCompaction' | 'sessionId'
 >): MessageDispatchResult | null {
   if (parsed.kind === 'compact') {
     if (parsed.hasArguments) {
@@ -48,10 +76,13 @@ function handleCodexControlCommand(parsed: CodexCommand, {
       addToast(t('chat.codexReviewUsage', { defaultValue: 'Use /review without arguments' }), 'info');
       return 'handled';
     }
-    if (sendBridgeEvent('codex_review', JSON.stringify({}))) {
-      addToast(t('chat.codexReviewStarted', { defaultValue: 'Codex is reviewing the workspace' }), 'info');
+    reviewRequest.current = window.__ccguiPageState ? createMessageRequestId() : null;
+    if (sendBridgeEvent('codex_review', JSON.stringify(reviewRequest.current
+      ? { requestId: reviewRequest.current, threadId: sessionId } : {}))) {
+      if (!window.__ccguiPageState) addToast(t('chat.codexReviewStarted', { defaultValue: 'Codex is reviewing the workspace' }), 'info');
       return 'started';
     } else {
+      reviewRequest.current = null;
       notifyBridgeUnavailable({ addToast, t });
       return 'refused';
     }
@@ -72,8 +103,11 @@ function handleCodexControlCommand(parsed: CodexCommand, {
       addToast(t('chat.codexApprovalsUsage', { defaultValue: 'Use /approvals without arguments' }), 'info');
       return 'handled';
     }
-    setSettingsInitialTab('permissions');
-    setCurrentView('settings');
+    if (window.__ccguiPageState) window.dispatchEvent(new Event('ccgui-approvals'));
+    else {
+      setSettingsInitialTab('permissions');
+      setCurrentView('settings');
+    }
     return 'handled';
   }
   return null;
@@ -180,10 +214,11 @@ function showUnimplementedCommand(text: string, command: string, {
 
 /** Resolve local commands before handing a single model turn to executeMessage. */
 export function useMessageSubmit({
-  tabRecoveryApplied, currentProvider, selectedModel, longContextEnabled,
+  tabRecoveryApplied, currentProvider, selectedModel, longContextEnabled, sessionId,
   addToast, t, setMessages, setCurrentView, setSettingsInitialTab,
   forceCreateNewSession, handleModeSelect, startCodexCompaction, openContextUsageDialog, closeContextUsageDialog,
 }: UseMessageSenderOptions, executeMessage: ReturnType<typeof useExecuteMessage>) {
+  const reviewRequest = useReviewRequest({ t, addToast, currentProvider, sessionId });
   return useCallback((
     content: string,
     attachments?: Attachment[],
@@ -217,7 +252,10 @@ export function useMessageSubmit({
       }
       if (handleModeSelect) {
         handleModeSelect('plan');
-        addToast(t('chat.planModeEnabled', { defaultValue: 'Plan mode enabled' }), 'info');
+        // VS mode changes require a host acknowledgement. The selector reflects the confirmed mode.
+        if (!window.__ccguiPageState) {
+          addToast(t('chat.planModeEnabled', { defaultValue: 'Plan mode enabled' }), 'info');
+        }
       }
       return 'handled';
     }
@@ -229,7 +267,7 @@ export function useMessageSubmit({
         return executeMessage(initPrompt, attachments, fileReferences, undefined, metadata);
       }
       const controlResult = handleCodexControlCommand(parsed, {
-        addToast, t, setSettingsInitialTab, setCurrentView, startCodexCompaction,
+        addToast, t, setSettingsInitialTab, setCurrentView, startCodexCompaction, reviewRequest, sessionId,
       });
       if (controlResult) return controlResult;
     }
@@ -250,6 +288,6 @@ export function useMessageSubmit({
   }, [
     tabRecoveryApplied, currentProvider, selectedModel, longContextEnabled, addToast, t,
     setMessages, setCurrentView, setSettingsInitialTab, forceCreateNewSession, handleModeSelect,
-    startCodexCompaction, openContextUsageDialog, closeContextUsageDialog, executeMessage,
+    startCodexCompaction, openContextUsageDialog, closeContextUsageDialog, executeMessage, reviewRequest, sessionId,
   ]);
 }

@@ -8,6 +8,7 @@ import type { QueuedMessage, UseMessageQueueReturn } from './useMessageQueue';
 
 interface RestoreRequest {
   owner: string;
+  generation: number;
   requestedIds: Set<string>;
   retryId?: string;
 }
@@ -84,7 +85,7 @@ export function useQueueRestoration(
         if (!requestedIds.size) return;
         selection = [...requestedIds];
       }
-      state.unresolvedRestore = { owner: current.owner, requestedIds, retryId: itemId };
+      state.unresolvedRestore = { owner: current.owner, generation: current.generation, requestedIds, retryId: itemId };
     }
     state.restoring = true;
     invalidateRecoveryDraft();
@@ -114,7 +115,10 @@ export function useQueueRestoration(
 
   useEffect(() => {
     if (!backend.generation || !backend.ready) return;
-    if (state.unresolvedRestore && state.unresolvedRestore.owner === backend.owner) {
+    const pending = state.unresolvedRestore;
+    // A click can start a restore before this binding effect runs. Only reconcile an earlier binding.
+    if (pending?.generation === backend.generation) return;
+    if (pending && pending.owner === backend.owner) {
       void recover('list');
       return;
     }

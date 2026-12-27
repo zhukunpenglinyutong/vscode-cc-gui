@@ -59,6 +59,8 @@ export interface ChatControllerModelSlice {
   setClaudeSettingsAlwaysThinkingEnabled: UseWindowCallbacksOptions['setClaudeSettingsAlwaysThinkingEnabled'];
   setStreamingEnabledSetting: UseWindowCallbacksOptions['setStreamingEnabledSetting'];
   setSendShortcut: UseWindowCallbacksOptions['setSendShortcut'];
+  autoOpenFileEnabled?: boolean;
+  streamingEnabledSetting?: boolean;
   setAutoOpenFileEnabled: UseWindowCallbacksOptions['setAutoOpenFileEnabled'];
   setSdkStatus: UseWindowCallbacksOptions['setSdkStatus'];
   setSdkStatusLoaded: UseWindowCallbacksOptions['setSdkStatusLoaded'];
@@ -211,11 +213,11 @@ export function createWindowOptions(
 }
 
 type SenderState = Pick<UseMessageSenderOptions,
-  'chatInputRef' | 'startCodexCompaction' | 'codexTurnActive' | 'codexCompactionPending'>;
+  'chatInputRef' | 'startCodexCompaction' | 'codexTurnActive' | 'codexCompactionPending' | 'onRefused' | 'onQueueReceipt'>;
 
 export function createSenderOptions(
-  { t, model, messageState, ui, dialogs, scroll, streaming, sessions }: ControllerBindings,
-  { chatInputRef, startCodexCompaction, codexTurnActive, codexCompactionPending }: SenderState,
+  { t, model, messageState, session, ui, dialogs, scroll, streaming, sessions }: ControllerBindings,
+  { chatInputRef, startCodexCompaction, codexTurnActive, codexCompactionPending, onRefused, onQueueReceipt }: SenderState,
 ): UseMessageSenderOptions {
   const {
     currentProvider, selectedModel, permissionMode, reasoningEffort, claudeUltracode, geminiSandbox,
@@ -230,6 +232,9 @@ export function createSenderOptions(
   const { forceCreateNewSession } = sessions;
   const { openContextUsageDialog, closeContextUsageDialog } = dialogs;
   return {
+    sessionId: session.currentSessionId, streaming: model.streamingEnabledSetting,
+    contextBarFile: model.autoOpenFileEnabled ? ui.contextInfo?.file : undefined,
+    onRefused, onQueueReceipt,
     t, addToast,
     currentProvider, selectedModel, permissionMode, reasoningEffort, claudeUltracode, geminiSandbox,
     selectedAgent, codexFastMode, tabRecoveryApplied, codexCollaborationMode, codexApprovalPreset,

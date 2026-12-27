@@ -8,6 +8,7 @@ import { workspaceImageLoader } from './ClaudeHistoryImages';
 import { type CliEntry, cliHistoryRoot, matchesWorkspace, millis, validId } from './CliHistoryFiles';
 import { remoteRows, text } from './CliHistoryRows';
 import { DshHistoryReader } from './DshHistoryReader';
+import { GeminiSubagents } from './GeminiSubagents';
 import { geminiHistory } from './GeminiHistory';
 import { GrokHistoryReader } from './GrokHistoryReader';
 import { SQLiteUnavailable } from './HistoryDatabase';
@@ -89,10 +90,12 @@ function summary(entry: CliEntry, provider: CliToolId, annotations: ReturnType<H
 /** A list authorizes scoped VS annotations only. Every transcript, including a
  * restored bookmark, must independently establish its native workspace and ID. */
 export class CliHistory {
+  readonly gemini = new GeminiSubagents();
   private readonly lists = new WeakMap<Webview,Listing>();
   constructor(private readonly context: ExtensionContext, private readonly workspace: () => string) {}
 
   invalidate(webview: Webview) {
+    this.gemini.invalidate(webview);
     this.lists.get(webview)?.controller.abort();
     this.lists.delete(webview);
   }

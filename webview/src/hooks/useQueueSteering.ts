@@ -19,10 +19,14 @@ function useSteerReceipts(
    * `reason` records why a steer attempt ended the way it did; a status
    * without a reason clears the previous one.
    */
-  const setStatus = useCallback((id: string, status: QueuedMessageStatus, reason?: string, attemptId?: string) => {
+  const setStatus = useCallback((id: string, status: QueuedMessageStatus, reason?: string, attemptId?: string,
+    steerSession?: string, steerTarget?: QueuedMessage['steerTarget']) => {
     update(id, item => {
       const updated = { ...item, status };
-      if (attemptId) updated.steerAttemptId = attemptId;
+      if (attemptId) {
+        updated.steerAttemptId = attemptId;
+        if (window.__ccguiPageState) Object.assign(updated, { steerId: attemptId, steerSession, steerTarget });
+      }
       if (reason) updated.steerReason = reason;
       else delete updated.steerReason;
       return updated;
@@ -35,12 +39,12 @@ function useSteerReceipts(
    * The previous attempt's reason is dropped: the row is in flight again, so
    * the old outcome no longer describes it.
    */
-  const markSteering = useCallback((id: string, attemptId?: string) => {
+  const markSteering = useCallback((id: string, attemptId?: string, sessionId?: string, target?: QueuedMessage['steerTarget']) => {
     const current = latest.current.backend;
     if (current.ready && queueRef.current.some(item => item.id === id)) {
       void current.request('markDispatch', undefined, undefined, id).catch(() => {});
     }
-    setStatus(id, 'steering', undefined, attemptId);
+    setStatus(id, 'steering', undefined, attemptId, sessionId, target);
   }, [queueRef, latest, setStatus]);
 
   /**
@@ -73,6 +77,8 @@ function useSteerReceipts(
   const markSteeredRejected = useCallback((id: string, reason?: string) => {
     update(id, item => {
       const restored = withoutStatus(item);
+      // Reloaded drafts still require an explicit send when a late rejection arrives.
+      if (item.manual) restored.manual = true;
       if (reason) restored.steerReason = reason;
       return restored;
     });
@@ -128,13 +134,15 @@ export function useQueueSteering(live: LiveQueue) {
    * so the message is never lost.
    */
   const restore = useCallback((item: QueuedMessage) => {
+    const restored = withoutStatus(item);
+    if (window.__ccguiPageState) restored.manual = true;
     if (queueRef.current.some(existing => existing.id === item.id)) {
       commitQueue(queueRef.current.map(existing => (
-        existing.id === item.id ? withoutStatus(existing) : existing
+        existing.id === item.id ? restored : existing
       )));
       return;
     }
-    commitQueue([withoutStatus(item), ...queueRef.current]);
+    commitQueue([restored, ...queueRef.current]);
   }, [queueRef, commitQueue]);
 
   /** Whether the row has an unsettled steer in flight. */

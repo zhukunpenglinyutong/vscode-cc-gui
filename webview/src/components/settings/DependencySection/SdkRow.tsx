@@ -21,8 +21,8 @@ interface SdkRowProps {
   onApply: (version: string) => void;
   onUninstall: () => void;
   onRetry: () => void;
-  onCopyPackage: () => void;
-  onLogs: () => void;
+  onCopyPackage?: () => void;
+  onLogs?: () => void;
 }
 
 function versionErrorKey(error = '') {

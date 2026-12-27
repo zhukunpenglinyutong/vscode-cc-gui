@@ -91,7 +91,7 @@ export function ChatInputBoxHeader({
     <>
       {/* Open source banner */}
       <OpenSourceBanner
-        show={showOpenSourceBanner}
+        show={!window.__ccguiPageState && showOpenSourceBanner}
         onDismiss={onDismissOpenSourceBanner}
         t={t}
       />
@@ -143,7 +143,7 @@ export function ChatInputBoxHeader({
 
       {/* Context bar (Top Control Bar) */}
       <ContextBar
-        activeFile={activeFile}
+        activeFile={window.__ccguiPageState && !autoOpenFileEnabled ? undefined : activeFile}
         selectedLines={selectedLines}
         percentage={usagePercentage}
         usedTokens={usageUsedTokens}
@@ -156,11 +156,11 @@ export function ChatInputBoxHeader({
         currentProvider={currentProvider}
         selectedModel={selectedModel}
         hasMessages={hasMessages}
-        onRewind={onRewind}
+        onRewind={window.__ccguiPageState ? undefined : onRewind}
         statusPanelExpanded={statusPanelExpanded}
         onToggleStatusPanel={onToggleStatusPanel}
         autoOpenFileEnabled={autoOpenFileEnabled}
-        onRequestEnableFileContext={onRequestEnableFileContext}
+        onRequestEnableFileContext={window.__ccguiPageState ? undefined : onRequestEnableFileContext}
       />
     </>
   );

@@ -265,3 +265,40 @@ it('recovers an in-flight Codex queue row without re-posting it or applying a st
   expect(reload.result.current.messageQueue).toEqual([]);
   expect(sent).toHaveBeenCalledTimes(3);
 });
+
+it('retains the editable file chips across a refused direct send and page reload', async () => {
+  const page = mount();
+  await act(async () => {});
+  const file = { displayPath: 'one.ts', absolutePath: '/P/one.ts' };
+  const metadata = {
+    draftContent: 'read @one.ts',
+    draftFileReferences: { 'one.ts': file.absolutePath },
+    draftFileSpans: [{ ...file, offset: 5 }],
+    fileTags: [file],
+  };
+  sent.mockResolvedValueOnce(false);
+  await act(async () => page.result.current.handleSubmit('read @/P/one.ts', [other], metadata));
+  expect(page.result.current.messages).toEqual([]);
+  page.unmount();
+  const reload = mount();
+  await act(async () => {});
+  expect(reload.result.current.messageQueue).toMatchObject([{
+    ...metadata, content: 'read @/P/one.ts', attachments: [other], manual: true,
+  }]);
+  expect(sent).toHaveBeenCalledTimes(1);
+});
+
+it('retries a refused direct Codex send with its original skill selection', async () => {
+  window.__INITIAL_TAB_PROVIDER__ = 'codex';
+  const { result } = mount();
+  await act(async () => {});
+  const skills = [{ name: 'inspect', path: '/P/.agents/skills/inspect/SKILL.md' }];
+  sent.mockRejectedValueOnce(new Error('offline'));
+  await act(async () => result.current.handleSubmit('$inspect this', undefined, { skills }));
+  const [row] = result.current.messageQueue;
+  expect(row).toMatchObject({ manual: true, skills });
+  await act(async () => { result.current.handleSendQueuedMessage?.(row.id); });
+  expect(result.current.messageQueue).toEqual([]);
+  expect(sent).toHaveBeenCalledTimes(2);
+  expect(sent.mock.calls[1][0]).toContain('"skills":' + JSON.stringify(skills));
+});

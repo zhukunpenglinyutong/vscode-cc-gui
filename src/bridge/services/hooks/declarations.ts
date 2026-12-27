@@ -111,5 +111,9 @@ export function commandLabel(handler: Fields) {
 export function matcher(group: Fields) {
   const matcher = group.matcher;
   check(matcher === undefined || typeof matcher === 'string', 'CODEX_MATCHER_INVALID');
-  return matcher;
+  // The catalog omits raw previews and extensions. Mask decoded matcher text
+  // too, including the copy returned to us on toggle. Identity uses the slot.
+  return matcher
+    ?.replace(/(\b(?:[\w-]{1,64}[_-])?(?:api[_-]?key|access[_-]?token|refresh[_-]?token|token|secret|password|authorization|credential)[\w-]*["']?\s*(?::|=|\\u003d)\s*)(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|[^\r\n,;]+)/gi, '$1<redacted>')
+    .replace(/(\bBearer\s+)[A-Za-z0-9._~+/=-]+/gi, '$1<redacted>');
 }

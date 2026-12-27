@@ -15,6 +15,7 @@ export interface LiveQueue {
     retryKey: unknown;
   }>;
   commitQueue: (items: QueuedMessage[], persist?: boolean) => void;
+  pause: (item: QueuedMessage) => void;
   save: (items: QueuedMessage[]) => void;
   setQueue: (items: QueuedMessage[]) => void;
 }
@@ -45,7 +46,9 @@ export interface DispatchState {
 // A refused direct submission can be bypassed. An ordinary held queue head
 // must keep its place until the next eligibility change.
 function selectNextMessage(pending: QueuedMessage[], state: DispatchState, retryKey: unknown) {
+  if (pending.some(item => item.status === 'sending')) return;
   const candidate = pending.find(item => {
+    if (item.manual) return state.bridgeRefusals.has(item) && !state.directRefusals.has(item);
     if (item.status && item.status !== 'queued') return false;
     const refusal = state.directRefusals.get(item);
     return !refusal || (!state.bridgeRefusals.has(item)
@@ -64,15 +67,22 @@ export function dispatchNextMessage(live: LiveQueue, state: DispatchState, retry
   const item = selectNextMessage(pending, state, retryKey);
   if (!item) return;
 
-  // Ownership transfers only after synchronous acceptance. Refused items keep
+  // Ownership transfers only after acceptance. Refused items keep
   // their ID, attachments, quotes and position until a permitted retry.
   const execute = () => {
     restoreQuotes(item.quotes);
     if (persist) setQueuePending(item.id, false);
+    const refs = item.fileReferences ?? (window.__ccguiPageState && item.fileTags
+      ? Object.fromEntries(item.fileTags.map(tag => [tag.displayPath, tag.absolutePath])) : {});
     const result = latest.current.onExecute(
-      item.content, item.attachments, item.fileReferences ?? {},
-      ...(item.skills || item.fileTags ? [item] : []),
+      item.content, item.attachments, refs,
+      ...(window.__ccguiPageState || item.skills || item.fileTags ? [item] : []),
     );
+    if (result === 'pending') {
+      commitQueue(queueRef.current.map(row => row === item ? { ...row, status: 'sending' } : row));
+      return;
+    }
+    if (window.__ccguiPageState && result === 'refused') return live.pause(item);
     if (result !== 'started' && result !== 'handled') {
       if (persist) setQueuePending(item.id, true);
       if (result === 'refused') state.bridgeRefusals.add(item);

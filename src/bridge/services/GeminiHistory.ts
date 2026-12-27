@@ -8,6 +8,7 @@ import {
 import { isRecord } from './codemossJsonStore';
 import { type CliEntry, type Json, entries, matchesWorkspace, millis, parseObject, readText } from './CliHistoryFiles';
 import { historyRow, text, toolCall, toolResult } from './CliHistoryRows';
+import { geminiId } from './GeminiSubagentParser';
 import { type Query, readDatabase, requireSQLite } from './HistoryDatabase';
 
 function fields(bytes: Uint8Array, number: number) {
@@ -64,7 +65,7 @@ function decodeStep(step: Json, tools: Set<string>) {
   return rows;
 }
 
-function owned(query: Query, cwd: string, summary: Json | undefined) {
+export function geminiWorkspace(query: Query, cwd: string, summary?: Json) {
   let uris: unknown[] = [];
   if (query("SELECT name FROM sqlite_master WHERE type='table' AND name='trajectory_metadata_blob'").length) {
     const data = query('SELECT data FROM trajectory_metadata_blob LIMIT 1')[0]?.data;
@@ -77,13 +78,16 @@ function owned(query: Query, cwd: string, summary: Json | undefined) {
   return uris.some(uri=>typeof uri === 'string' && uri.startsWith('file://') && matchesWorkspace(fileURLToPath(uri),cwd));
 }
 
+export function geminiTranscript(query: Query) {
+  const tools = new Set<string>();
+  return query('SELECT step_type,step_payload,status FROM steps ORDER BY idx').flatMap(row => decodeStep(row, tools));
+}
+
 function conversation(query: Query, cwd: string, summary: Json | undefined, load: boolean) {
-  if (!owned(query,cwd,summary)) return;
+  if (!geminiWorkspace(query,cwd,summary)) return;
   const [first] = query("SELECT step_payload FROM steps WHERE step_type=14 OR step_type='user' ORDER BY idx LIMIT 1");
   const title = text(summary?.Title) || (first?.step_payload instanceof Uint8Array ? prompt(first.step_payload).slice(0,120) : '');
-  const tools = new Set<string>();
-  const rows = load ? query('SELECT step_type,step_payload,status FROM steps ORDER BY idx')
-    .flatMap(row=>decodeStep(row,tools)) : undefined;
+  const rows = load ? geminiTranscript(query) : undefined;
   const count = query("SELECT COUNT(*) AS count FROM steps WHERE step_type IN (14,15,'user','agent')")[0]?.count;
   return {cwd,title,rows,messageCount:typeof count === 'number' ? count : undefined};
 }
@@ -97,7 +101,7 @@ export async function geminiHistory(root: string, cwd: string, signal: AbortSign
   let partial = false;
   for (const file of entries(join(root,'conversations'))) {
     const sessionId = basename(file,'.db');
-    if (!file.endsWith('.db') || !/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(sessionId)
+    if (!file.endsWith('.db') || !geminiId.test(sessionId)
       || (id && id !== sessionId)) continue;
     const item = index[sessionId];
     if (isRecord(item) && item.is_internal === true) continue;

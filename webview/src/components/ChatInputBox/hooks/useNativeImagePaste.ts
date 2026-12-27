@@ -16,6 +16,7 @@ function useNativeImageScope(mountedRef: React.RefObject<boolean>) {
   const scopeRetryAttemptsRef = useRef(0);
 
   const publishImageScope = useCallback(function publishImageScope() {
+    if (window.__ccguiPageState) return;
     if (scopeRetryTimerRef.current !== null) {
       clearTimeout(scopeRetryTimerRef.current);
       scopeRetryTimerRef.current = null;
@@ -57,6 +58,7 @@ export function useNativeImagePaste(mountedRef: React.RefObject<boolean>, queueP
   }, [draftScopeIdRef, mountedRef, republishImageScope]);
 
   const requestNativeImage = useCallback((snapshotId?: string) => {
+    if (window.__ccguiPageState) return;
     queuePastedImage(() => new Promise<Attachment | null>((resolve) => {
       const requestId = generateId();
       const finish = (attachment: Attachment | null) => {
@@ -77,6 +79,7 @@ export function useNativeImagePaste(mountedRef: React.RefObject<boolean>, queueP
 
   // Listen for image paste events dispatched from Java side (when clipboard has image but no text)
   useEffect(() => {
+    if (window.__ccguiPageState) return;
     const onJavaPasteImage = (e: Event) => {
       const { base64, mediaType, requestId } = (e as CustomEvent).detail ?? {};
       // A request can outlive its session or draft; only its original pending owner may consume it.

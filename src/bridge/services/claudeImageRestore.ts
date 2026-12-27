@@ -1,4 +1,5 @@
 import * as fs from 'fs';
+import { isRecord } from './fileUndoPlan.ts';
 
 // Claude Code CLI writes pasted images into user-turn JSONL text as a marker line
 // like `[Image #1: /path/to/file.png]` or an inline `<image path="..."></image>`
@@ -7,6 +8,10 @@ import * as fs from 'fs';
 const IMAGE_REFERENCE_PATTERN = /^\[Image #\d+:\s*(.+?)\]\s*$/gm;
 const IMAGE_TAG_PATTERN = /<image\b[^>]*\bpath=(?:"([^"]+)"|'([^']+)'|([^\s>]+))[^>]*>\s*(?:<\/image>)?/gi;
 const IMAGE_ATTACHMENT_HINT = 'The user has attached the image(s) above. Please use the Read tool to view them.';
+
+// Match TagExtractor.extractTypedSlashCommand. Examples embedded in prose
+// are ordinary user text, but a complete command owns its argument lines.
+const SLASH_COMMAND_RECORD = /^\s*<command-name>\/([^<>\r\n]+)<\/command-name>\s*<command-message>\1<\/command-message>(?:\s*<command-args>[\s\S]*<\/command-args>)?\s*$/;
 
 export type ImageBlockLoader = (filePath: string) => Record<string, unknown> | null;
 
@@ -89,7 +94,7 @@ export function restoreClaudeImageReferenceText(
   text: string,
   loadImage: ImageBlockLoader = imageBlockFromLocalPath,
 ): { changed: boolean; blocks: Array<Record<string, unknown>> } {
-  if (!text) return { changed: false, blocks: [] };
+  if (!text || SLASH_COMMAND_RECORD.test(text)) return { changed: false, blocks: [] };
 
   const references = collectImageReferences(text);
   const blocks: Array<Record<string, unknown>> = [];
@@ -134,10 +139,10 @@ export function restoreClaudeImageReferencesInContent(
 
   if (Array.isArray(content)) {
     let changed = false;
-    const rebuilt: Array<Record<string, unknown>> = [];
+    const rebuilt: unknown[] = [];
     for (const block of content) {
-      if (block && typeof block === 'object' && (block as Record<string, unknown>).type === 'text' && typeof (block as Record<string, unknown>).text === 'string') {
-        const rewrite = restoreClaudeImageReferenceText((block as Record<string, unknown>).text as string, loadImage);
+      if (isRecord(block) && block.type === 'text' && typeof block.text === 'string') {
+        const rewrite = restoreClaudeImageReferenceText(block.text, loadImage);
         if (rewrite.changed) {
           changed = true;
           rebuilt.push(...rewrite.blocks);

@@ -372,6 +372,81 @@ describe('transformCodexHistoryRows', () => {
   });
 });
 
+describe('Codex exec plan replay in source order', () => {
+  const call = "tools.update_plan({plan:[{step:'visible',status:'done'}]})";
+  const replay = (code: string) => transformCodexHistoryRows([
+    { type: 'response_item', payload: { type: 'custom_tool_call', call_id: 'plan', name: 'exec', input: { code } } },
+    { type: 'response_item', payload: { type: 'custom_tool_call_output', call_id: 'plan', output: '{}' } },
+  ], imageLoader);
+
+  it('omits both the plan and its receipt for deferred or conditional calls', () => {
+    for (const script of [
+      'if (ready) await ' + call,
+      'if (ready) { await ' + call + '; }',
+      'if (ready) report(); else ' + call,
+      'while (ready) ' + call,
+      'for (;ready;' + call + ') {}',
+      'ready && ' + call,
+      'ready || text(await ' + call + ')',
+      'ready ?? (' + call + ')',
+      'target?.[' + call + ']',
+      'ready ? {} : ' + call,
+      'const later = () => ' + call,
+      'jobs.map(async () => { await ' + call + ' })',
+      'function later() { ' + call + ' }',
+      'function later(arg = ' + call + ') {}',
+      'const later = (arg = ' + call + ') => arg',
+      'const [first = ' + call + '] = values',
+      'const {first = ' + call + '} = obj',
+      'if (done) { exit(); } ' + call,
+      'exit /* done */ (); ' + call,
+      'exit?.(); ' + call,
+      '(exit)(); ' + call,
+      'exit.call(null); ' + call,
+      'const lookalike = /' + call + '/;',
+      'other. /* property */ ' + call,
+    ]) assert.deepEqual(replay(script), [], script);
+  });
+
+  it('keeps calls in evaluated heads and after closed conditions, strings and comments', () => {
+    for (const script of [
+      'if (await ' + call + ') done()',
+      'text(await ' + call + ')',
+      "const msg = 'exit()'; /* if (ready) */ // exit()\n" + call,
+      'const before = x => { return x; }; await ' + call,
+      'const before = x => x; await ' + call,
+      'if (ready) notify(); else { reset(); } ' + call,
+      'for (const item of items) { read(item); } ' + call,
+      'const mode = dry ? 1 : 0; await ' + call,
+      'try { run(); } finally { cleanup(); } ' + call,
+      'await ' + call + '; exit()',
+    ]) {
+      const messages = replay(script);
+      assert.equal(messages.length, 2, script);
+      assert.equal(messages[0].raw.message.content[0].input.plan[0].status, 'completed', script);
+      assert.equal(messages[1].raw.message.content[0].tool_use_id, 'codex_plan_plan', script);
+    }
+  });
+
+  it('rejects unbounded or computed arguments without creating a history row', () => {
+    const nested = '['.repeat(30) + '0' + ']'.repeat(30);
+    for (const argument of [
+      '{ plan: [] } || other',
+      '{ plan: [], note: `text ${dynamic}` }',
+      '{ plan: [], nested: ' + nested + ' }',
+      '('.repeat(5000) + '{ plan: [] }' + ')'.repeat(5000),
+    ]) assert.deepEqual(replay(call + '; tools.update_plan(' + argument + ');'), []);
+  });
+
+  it('takes the last reachable call only, even with many earlier snapshots', () => {
+    const clear = 'tools.update_plan({plan: []});';
+    const script = clear.repeat(2000) + call + '; const later = () => ' + clear + ' exit(); ' + clear;
+    assert.equal(replay(script)[0].raw.message.content[0].input.plan[0].step, 'visible');
+    assert.deepEqual(replay(call + '; tools.update_plan(dynamic);'), []);
+    assert.deepEqual(replay(call + '; ' + clear)[0].raw.message.content[0].input.plan, []);
+  });
+});
+
 describe('transformCodexHistoryRows response_item user prompts (Codex 0.148+)', () => {
   it('restores a user prompt that exists only as a response_item row', () => {
     const messages = transformCodexHistoryRows([

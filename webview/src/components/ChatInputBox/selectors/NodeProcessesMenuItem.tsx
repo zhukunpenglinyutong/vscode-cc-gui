@@ -1,4 +1,5 @@
 import { useTranslation } from 'react-i18next';
+import { useSessionProcess } from '../../../../../vscode-webview/useSessionProcess';
 import { NodeProcessSelect } from './NodeProcessSelect';
 import {
   AGENT_DESC_PLAIN_STYLE,
@@ -27,7 +28,7 @@ interface NodeProcessesMenuItemProps {
  * process-count badge) plus its embedded NodeProcessSelect submenu.
  */
 export const NodeProcessesMenuItem = ({
-  totals,
+  totals: legacyTotals,
   active,
   onEnter,
   onLeave,
@@ -35,12 +36,24 @@ export const NodeProcessesMenuItem = ({
   onClose,
 }: NodeProcessesMenuItemProps) => {
   const { t } = useTranslation();
+  const session = useSessionProcess(onToast);
+  const totals = session.snapshot?.totals ?? legacyTotals;
 
   return (
     <div
       className="selector-option"
       data-testid="config-option-node-processes"
       onMouseEnter={onEnter}
+      role="button"
+      tabIndex={0}
+      aria-expanded={active}
+      onClick={event => { if (event.target === event.currentTarget || !active) onEnter(); }}
+      onKeyDown={event => {
+        if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) {
+          event.preventDefault();
+          onEnter();
+        }
+      }}
       onMouseLeave={onLeave}
       style={SELECTOR_OPTION_RELATIVE_STYLE}
     >
@@ -68,6 +81,7 @@ export const NodeProcessesMenuItem = ({
 
       {active && (
         <NodeProcessSelect
+          session={window.__ccguiPageState ? session : undefined}
           embedded
           onToast={onToast}
           onClose={onClose}

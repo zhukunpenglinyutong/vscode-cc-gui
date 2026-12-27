@@ -337,3 +337,15 @@ it.each([
   expect(events.filter(event => event === 'settle')).toHaveLength(1);
   expect(events.filter(event => event === 'reset')).toHaveLength(1);
 });
+
+it('does not let a malformed pending batch claim the terminal sequence or replace the live answer', () => {
+  const { state } = register();
+  window.onStreamStart?.();
+  window.onContentDelta?.('live');
+  window.__pendingUpdateJson = JSON.stringify([null, { type: 'assistant', content: 'live with invalid tail' }]);
+  window.__pendingUpdateSequence = 91;
+  window.onStreamEnd?.(42);
+  expect(window.__minAcceptedUpdateSequence).toBe(42);
+  expect(state.rows).toMatchObject([{ content: 'live', isStreaming: false }]);
+  expect(window.__pendingUpdateJson).toBeNull();
+});

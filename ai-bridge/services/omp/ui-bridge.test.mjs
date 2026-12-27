@@ -214,6 +214,31 @@ test('a permission dialog that fails denies the call', async () => {
   assert.deepEqual(sent, [{ type: 'extension_ui_response', id: 'ui-1', value: 'Deny' }]);
 });
 
+test('invalid methods cannot invoke a dialog and OMP diagnostics exclude prompts and exceptions', async () => {
+  const log = [];
+  const sent = [];
+  const bridge = createUiBridge({
+    respond: frame => sent.push(frame),
+    log: message => log.push(message),
+    requestPermission: async () => { throw new Error('private approval'); },
+    requestAnswers: async input => {
+      if (input.questions[0].multiSelect) return { [input.questions[0].id]: ['private answer'] };
+      throw new Error('private exception');
+    },
+  });
+  await bridge.handle({ id: 'bad', method: ['input'] });
+  await bridge.handle({ id: 'check', method: 'select', title: 'private question', options: ['A', DONE] });
+  await bridge.handle(approvalFrame('tool', 'Allow tool: private name\nCommand: private input'));
+  await bridge.handle({ id: 'input', method: 'input', title: 'private text' });
+  assert.equal(log.length, 3);
+  assert.doesNotMatch(log.join(' '), /private/);
+  assert.deepEqual(sent, [
+    { type: 'extension_ui_response', id: 'check', value: DONE },
+    { type: 'extension_ui_response', id: 'tool', value: 'Deny' },
+    { type: 'extension_ui_response', id: 'input', cancelled: true },
+  ]);
+});
+
 test('approvals for the same tool are matched to its calls in order', async () => {
   const { bridge, asked, idle } = harness({
     calls: [{ name: 'bash', args: { command: 'first' } }, { name: 'bash', args: { command: 'second' } }],

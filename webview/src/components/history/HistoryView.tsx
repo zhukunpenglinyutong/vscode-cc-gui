@@ -1,3 +1,5 @@
+import { hasCliHistory } from '../../../../vscode-webview/cliHistory';
+import { RepositoryPreview } from './RepositoryPreview';
 import ConfirmDialog from '../ConfirmDialog';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -235,7 +237,8 @@ const ProviderHistory = ({
   const handleDeepSearch = useCallback(() => {
     if (isDeepSearching) return;
 
-    sendBridgeEvent('deep_search_history', currentProvider || 'claude');
+    if (hasCliHistory(currentProvider || '')) window.dispatchEvent(new Event('ccgui-refresh-history'));
+    else sendBridgeEvent('deep_search_history', currentProvider || 'claude');
 
     clearTimeout(deepSearchTimeoutRef.current ?? undefined);
 
@@ -339,7 +342,7 @@ const ProviderHistory = ({
         onInputChange={value => { setInputValue(value); setCollapsed(new Set()); }}
       />
       {!historyData ? <HistoryLoadingState t={t} /> : !historyData.success ? (
-        <HistoryErrorState error={historyData.error} t={t} />
+        <HistoryErrorState error={historyData.error ?? (historyData.cliRequestId ? t('startupHistory.unreadable') : undefined)} t={t} />
       ) : (
         <>
           <HistorySessionList
@@ -366,7 +369,9 @@ const ProviderHistory = ({
           </div>
         </>
       )}
-      <ConfirmDialog
+      {window.__ccguiPageState && pendingDirectorySession
+        ? <RepositoryPreview session={pendingDirectorySession} close={() => setPendingDirectorySession(null)} />
+        : <ConfirmDialog
         isOpen={pendingDirectorySession !== null}
         title={t('history.confirmDirectoryTitle', 'Open session in another directory?')}
         message={t('history.confirmDirectoryMessage', 'Commands and file changes will run in the directory shown below.')}
@@ -382,7 +387,7 @@ const ProviderHistory = ({
         }}
       >
         <code style={{ overflowWrap: 'anywhere' }}>{pendingDirectorySession?.cwd}</code>
-      </ConfirmDialog>
+      </ConfirmDialog>}
       <HistoryConfirmDialogs
         deletingSessionId={deletingSessionId}
         convertingSessionId={convertingSessionId}

@@ -24,18 +24,24 @@ function engine() {
 
 export function requireSQLite() { engine(); }
 
+function sources(file: string) {
+  return [file, ...(fs.existsSync(file + '-wal') ? [file + '-wal'] : [])];
+}
+
+export function databaseVersion(root: string, file: string) {
+  return sources(file).map(source => fileVersion(root, source)).join('|');
+}
+
 // A read-only connection to a live WAL can still write -shm. Copy both
 // sources to a private directory and reject concurrent checkpoints.
 export async function readDatabase<T>(root: string, file: string, signal: AbortSignal, read: (query: Query) => T) {
   signal.throwIfAborted();
   const DatabaseSync = engine();
-  const sources = () => [file,...(fs.existsSync(file+'-wal') ? [file+'-wal'] : [])];
-  const version = () => sources().map(source => fileVersion(root,source)).join('|');
-  const before = version();
+  const before = databaseVersion(root, file);
   const dir = await fs.promises.mkdtemp(join(tmpdir(),'ccgui-history-'));
   const copy = join(dir,'snapshot.db');
   try {
-    for (const source of sources()) {
+    for (const source of sources(file)) {
       signal.throwIfAborted();
       // Limit the snapshot to the observed size. A WAL may grow or shrink while open.
       const size = (await fs.promises.stat(source)).size;
@@ -46,7 +52,7 @@ export async function readDatabase<T>(root: string, file: string, signal: AbortS
       if (output.bytesWritten !== size) throw new Error('History changed');
     }
     signal.throwIfAborted();
-    if (before !== version()) throw new Error('History changed');
+    if (before !== databaseVersion(root, file)) throw new Error('History changed');
     const db = new DatabaseSync(copy,{readOnly:true});
     try {
       return read((sql,...args) => db.prepare(sql).all(...args));

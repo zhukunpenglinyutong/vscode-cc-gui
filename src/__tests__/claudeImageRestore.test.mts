@@ -152,3 +152,29 @@ describe('imageBlockFromLocalPath (real filesystem)', () => {
     assert.equal(mediaTypeForImagePath('/tmp/file.SVG'), 'image/svg+xml');
   });
 });
+
+describe('Claude history command and image boundaries', () => {
+  it('does not read files named in a complete slash command, including whitespace and XML tags', () => {
+    const command = '  <command-name>/tools:demo</command-name>\r\n<command-message>tools:demo</command-message>\n'
+      + '<command-args>\n[Image #1: /tmp/quoted.png]\n<image path="/tmp/quoted.png"></image>\n</command-args>\n';
+    const content = [{ type: 'text', text: command }];
+    const result = restoreClaudeImageReferencesInContent(content, () => assert.fail('quoted marker triggered I/O'));
+    assert.equal(result.changed, false);
+    assert.equal(result.content, content);
+  });
+
+  it('keeps missing markers and unchanged blocks by reference without mutating mixed content', () => {
+    const missing = [{ type: 'text', text: 'before\n[Image #1: /tmp/missing.png]\nafter' }];
+    assert.equal(restoreClaudeImageReferencesInContent(missing, fakeLoader).content, missing);
+    const tool = { type: 'tool_result', content: 'result' };
+    const tail = { type: 'text', text: 'tail' };
+    const caption = '<command-name>/compact</command-name> is an example';
+    const blocks = [tool, { type: 'text', text: caption + '\n[Image #1: /tmp/sample image.png]' }, tail, 42];
+    const original = structuredClone(blocks);
+    const result = restoreClaudeImageReferencesInContent(blocks, fakeLoader);
+    assert.deepEqual(blocks, original);
+    assert.deepEqual(result.content, [
+      tool, fakeLoader('/tmp/sample image.png'), { type: 'text', text: caption }, tail, 42,
+    ]);
+  });
+});

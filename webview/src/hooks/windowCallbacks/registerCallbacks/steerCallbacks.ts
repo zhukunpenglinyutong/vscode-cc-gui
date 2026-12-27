@@ -1,3 +1,4 @@
+import { recoverQueue } from '../../../../../vscode-webview/queueRecovery';
 /**
  * steerCallbacks.ts
  *
@@ -44,7 +45,7 @@ export interface SteerQueueApi {
   /** Read a row without removing it. */
   peekQueuedMessage: (id: string) => QueuedMessage | undefined;
   /** Row is injected into the live turn and waits for a receipt. */
-  markSteering: (id: string, attemptId?: string) => void;
+  markSteering: (id: string, steerId?: string, sessionId?: string, target?: QueuedMessage['steerTarget']) => void;
   /**
    * Row was sent but the CLI never confirmed the insertion (TTL or turn-end
    * backstop). It never auto-sends and must not claim an insertion.
@@ -450,7 +451,9 @@ export function registerSteerCallbacks(
     attempt.status = 'unconfirmed';
     disarm(attempt);
     const queue = queueFor(attempt);
-    if (keepsSettledRow(attempt)) {
+    if (window.__ccguiPageState && attempt.provider === 'claude') {
+      queue?.markSteeredFailed(attempt.rowId);
+    } else if (keepsSettledRow(attempt)) {
       // The row stays visible: it names its own outcome instead of vanishing.
       // It was never removed, so a late authoritative receipt must not treat
       // it as one that has to be restored.
@@ -477,6 +480,24 @@ export function registerSteerCallbacks(
       settleAttemptAsUnconfirmed(attempt);
     }, STEER_TTL_MS);
   };
+
+  // The host replays receipts and transcript rows independently after reload.
+  // Rehydrate only the queue side. A missing receipt never authorizes a resend.
+  for (const item of recoverQueue()) {
+    // A retryable row with its wire id still attached was unconfirmed.
+    // A later fold retires that row even after a second Webview mount.
+    const waiting = item.status === 'steering';
+    if (!item.steerId || (!waiting && item.status !== 'steered-failed' && item.status !== 'steered-unconfirmed')) continue;
+    const attempt: SteerAttempt = {
+      steerId: item.steerId, rowId: item.id, sessionId: item.steerSession ?? '',
+      turnId: -1, timer: null, backup: item, status: waiting ? 'steering' : 'unconfirmed',
+      provider: item.steerTarget ? 'codex' : 'claude', nativeThreadId: item.steerSession ?? '',
+      nativeTurnId: item.steerTarget?.turnId ?? '', runtimeSessionEpoch: item.steerTarget?.runtimeSessionEpoch ?? '',
+      removedBySteer: false,
+    };
+    attempts.set(item.steerId, attempt);
+    if (waiting) armTtl(attempt);
+  }
 
   const handleSteerFromQueue = (id: string): MessageDispatchResult => {
     const queue = options.steerQueueRef.current;
@@ -523,7 +544,9 @@ export function registerSteerCallbacks(
     attempts.set(steerId, attempt);
     trimAttempts();
 
-    queue.markSteering(id, steerId);
+    if (window.__ccguiPageState) queue.markSteering(id, steerId, sessionId,
+      attempt.provider === 'codex' ? { turnId: attempt.nativeTurnId, runtimeSessionEpoch: attempt.runtimeSessionEpoch } : undefined);
+    else queue.markSteering(id, steerId);
     const bubble = buildSteerBubble(item, steerId);
     if (attempt.provider === 'codex') {
       bubble.raw = { ...(bubble.raw as ClaudeRawMessage), codexThreadId: attempt.nativeThreadId, codexTurnId: attempt.nativeTurnId };

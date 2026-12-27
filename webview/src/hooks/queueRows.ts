@@ -44,6 +44,10 @@ export function rekeyRestoredQuotes(item: QueuedMessage): void {
 export function withoutStatus(item: QueuedMessage): QueuedMessage {
   const next = { ...item };
   delete next.status;
+  delete next.manual;
+  delete next.steerId;
+  delete next.steerSession;
+  delete next.steerTarget;
   delete next.steerAttemptId;
   delete next.steerReason;
   return next;

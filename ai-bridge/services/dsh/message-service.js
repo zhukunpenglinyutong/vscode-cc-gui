@@ -109,8 +109,12 @@ export async function bindWorkspaceSession(client, workCwd, incomingSessionId) {
   // when the session's recorded cwd differs from the Workspace path — must not
   // fail the turn, so this leg stays best-effort.
   try {
-    await dshSession.createSession(client, workspaceId, sessionId);
+    const rebound = await dshSession.createSession(client, workspaceId, sessionId);
+    if (process.env.CCGUI_VSCODE_CLI === '1' && rebound !== sessionId) {
+      throw new Error('DSH returned a different session.');
+    }
   } catch (error) {
+    if (process.env.CCGUI_VSCODE_CLI === '1') throw error;
     logDebug(`[dsh] rebind of ${sessionId} skipped: ${error.message}`);
   }
   return sessionId;
@@ -154,6 +158,7 @@ async function applyModelSelection(client, sessionId, model, reasoningEffort) {
       reasoningEffort || undefined
     );
   } catch (error) {
+    if (process.env.CCGUI_VSCODE_CLI === '1') throw error;
     logDebug(`selectModel failed (continuing with session model): ${error.message}`);
   }
 }
@@ -354,6 +359,7 @@ async function promptTurn(client, sessionId, mux, text, images) {
     if (ack && ack.accepted === false) {
       throw new Error(`prompt rejected by host (${ack.reason || 'unknown reason'})`);
     }
+    if (process.env.CCGUI_VSCODE_CLI === '1') console.log('[CLI_ACCEPTED]');
     return true;
   } catch (error) {
     endStream();

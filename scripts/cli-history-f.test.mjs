@@ -1,11 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, realpathSync, mkdirSync, rmSync, readFileSync, readdirSync, writeFileSync, appendFileSync } from 'node:fs';
+import { utimesSync, mkdtempSync, realpathSync, mkdirSync, rmSync, readFileSync, readdirSync, writeFileSync, appendFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join, sep } from 'node:path';
 import { loadHost } from './test/load-host.mjs';
 import { installCliF, startDshF } from './test/cli-f.mjs';
-import { installCliHistoryF } from './test/cli-history-f.mjs';
+import { pathToFileURL } from 'node:url';
+import { database, field, installCliHistoryF } from './test/cli-history-f.mjs';
 
 function setup(t, overrides = {}) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'cli-f-')));
@@ -198,4 +199,135 @@ test('a CLI bookmark is scoped to the workspace and actual provider home',async 
   assert.equal(recovery.bookmark({...binding,cwd:home},id),undefined);
   process.env.PI_CODING_AGENT_SESSION_DIR=join(home,'alternate');
   assert.equal(recovery.bookmark(binding,id),undefined);
+});
+
+test('Kimi lists conversational rows only and replays loop events in wire order', async t => {
+  const { list, read, binding } = setup(t);
+  const [{ sessionId }] = (await list('kimi')).sessions;
+  const file = join(process.env.KIMI_CODE_HOME, 'sessions', 'wd_' + sessionId.slice('session_'.length),
+    sessionId, 'agents/main/wire.jsonl');
+  const append = (role, content) => ({ type: 'context.append_message', message: { role, content } });
+  const loop = event => ({ type: 'context.append_loop_event', event });
+  const wire = [
+    append('user', 'again'), { type: 'turn.prompt', input: ['again'] },
+    loop({ type: 'content.part', part: { type: 'think', think: 'plan' } }),
+    loop({ type: 'content.part', part: { type: 'text', text: 'reply' } }),
+    append('assistant', 'reply'),
+    loop({ type: 'tool.call', toolCallId: 'a', name: 'Read', args: { file: 'f' } }),
+    loop({ type: 'tool.call', uuid: 'b', name: 'Read' }),
+    append('tool', 'duplicate'),
+    loop({ type: 'tool.result', toolCallId: 'b', result: { error: 'failed' } }),
+    loop({ type: 'tool.result', toolCallId: 'a', result: { output: 'file\n contents' } }),
+    append('user', [{ type: 'text', text: 'again' }]),
+  ].map(row => JSON.stringify(row)).join('\n');
+  writeFileSync(file, wire);
+  assert.equal((await list('kimi')).sessions[0].messageCount, 3);
+  const { rows } = await read(sessionId);
+  const blocks = rows.map(row => row.raw.message.content[0]);
+  assert.deepEqual(blocks.map(b => b.type), ['text','thinking','text','tool_use','tool_use','tool_result','tool_result','text']);
+  assert.deepEqual(blocks.slice(3, 7).map(b => b.id ?? b.tool_use_id), ['a','b','b','a']);
+  assert.equal(blocks[5].is_error, true);
+  assert.equal(blocks[5].content, 'failed');
+  assert.equal(blocks[6].content, 'file contents');
+  assert.equal(rows.at(-1).raw.uuid, 'kimi-user-4');
+  assert.deepEqual((await read(sessionId)).rows, rows);
+  assert.equal(readFileSync(file, 'utf8'), wire);
+  assert.equal(binding.sessionId, 'unchanged');
+});
+
+test('Kimi skips malformed lines, recovers prompts and bounds fallback tool results', async t => {
+  const { list, read } = setup(t);
+  const [{ sessionId }] = (await list('kimi')).sessions;
+  const file = join(process.env.KIMI_CODE_HOME, 'sessions', 'wd_' + sessionId.slice('session_'.length),
+    sessionId, 'agents/main/wire.jsonl');
+  const lines = [
+    { type: 'context.append_loop_event', event: { type: 'content.part', part: { type: 'text', text: ' ' } } },
+    { type: 'turn.prompt', input: ['first', { text: 'second' }] },
+    { type: 'context.append_loop_event', event: { type: 'tool.call', args: false } },
+    { type: 'context.append_loop_event', event: { type: 'tool.result', isError: true, result: { output: [1,2] } } },
+    { type: 'context.append_loop_event', event: { type: 'tool.result', result: 'x'.repeat(20001) } },
+    { type: 'context.append_loop_event', event: { type: 'tool.result', result: null } },
+  ];
+  writeFileSync(file, '{bad\n'.repeat(32) + lines.map(row => JSON.stringify(row)).join('\n'));
+  assert.equal(await read(sessionId, AbortSignal.abort()), undefined);
+  const { rows } = await read(sessionId);
+  assert.equal(rows.length, 5);
+  assert.equal(rows[4].raw.message.content[0].content, '');
+  assert.equal(rows[0].raw.uuid, 'kimi-prompt-1');
+  assert.equal(rows[0].content, 'first\nsecond');
+  const [, call, result, large] = rows.map(row => row.raw.message.content[0]);
+  assert.deepEqual(call, { type: 'tool_use', id: 'kimi-tool-2', name: 'tool', input: {} });
+  assert.equal(result.tool_use_id, 'kimi-tool-3');
+  assert.equal(result.content, '[1,2]');
+  assert.equal(result.is_error, true);
+  assert.equal(large.content, 'x'.repeat(19999) + '…');
+});
+
+test('Gemini resolves only native child receipts in the bound workspace and retires late reads', async t => {
+  const { home, workspace, other, binding, handler, data, webview, service } = setup(t);
+  const dir = join(home, '.gemini/antigravity-cli/conversations');
+  const parent = 'aaaaaaaa-1111-1111-1111-111111111111';
+  const a = 'aaaaaaaa-2222-2222-2222-222222222222';
+  const b = 'bbbbbbbb-3333-3333-3333-333333333333';
+  const foreign = 'cccccccc-4444-4444-4444-444444444444';
+  const missing = 'dddddddd-5555-5555-5555-555555555555';
+  const tool = Buffer.concat([
+    field(5, field(4, Buffer.concat([field(1, 'call'), field(2, 'invoke_subagent')]))),
+    field(140, field(2, field(1, 'conversationId=' + a + '\nconversationId=' + a
+      + "\nconversation_id='" + b + "'\nconversationId=" + foreign + '\nconversationId=' + missing))),
+  ]);
+  const db = (id, cwd, rows) => database(dir, id + '.db',
+    'CREATE TABLE trajectory_metadata_blob (id INTEGER PRIMARY KEY, data BLOB);'
+    + 'CREATE TABLE steps (idx INTEGER PRIMARY KEY, step_type INTEGER, status INTEGER, step_payload BLOB);',
+    connection => {
+      connection.prepare('INSERT INTO trajectory_metadata_blob VALUES(1,?)').run(field(7, pathToFileURL(cwd).href));
+      rows.forEach(([type, bytes], index) => connection.prepare('INSERT INTO steps VALUES(?,?,3,?)').run(index, type, bytes));
+    });
+  db(parent, workspace, [
+    [132, tool],
+    [101, Buffer.from('[Message] timestamp=0 sender=' + a + ' priority=HIGH content=Answer A')],
+    [101, Buffer.from('[Message] timestamp=1 sender=task-1 priority=HIGH content=skip\n'
+      + '[Message] timestamp=2 sender=' + b + ' priority=HIGH content=Answer B\nNext line\u007fignored')],
+  ]);
+  db(b, workspace, [[14, field(19, field(2, 'Prompt B'))]]);
+  db(foreign, other, [[14, field(19, field(2, 'private transcript'))]]);
+  binding.sessionId = parent;
+  binding.provider = 'gemini';
+  const send = (event, payload) => handler.handle({ event, webview,
+    content: JSON.stringify({ sessionId: parent, provider: 'gemini', ...payload }) }, binding);
+  const history = agentId => send('load_subagent_session', { toolUseId: 'call', agentId });
+  const request = { requestId: 'q1', agents: [{ toolUseId: 'call', agentId: ' ' + b + ' ' },
+    { toolUseId: 'call' }, { toolUseId: 'call--1' }] };
+  assert.equal(await send('load_subagent_statuses', request), true);
+  const result = JSON.parse(data.at(-1).args[0]);
+  assert.equal(result.requestId, 'q1');
+  assert.deepEqual(result.statuses.map(item => item.agentId), [b, a, b]);
+  assert.equal(result.statuses[0].resultText, 'Answer B\nNext line');
+  assert.equal(result.statuses[1].resultText, 'Answer A');
+  assert.equal(await history(b), true);
+  const reply = JSON.parse(data.at(-1).args[0]);
+  assert.equal(reply.messages[0].content, 'Prompt B');
+  assert.equal(reply.completed, true);
+  assert.equal(await history(foreign), false);
+  assert.equal(await history(parent), false);
+  assert.equal(await history('../bad'), false);
+  assert.equal(await send('load_subagent_session', { toolUseId: 'other', agentId: b }), false);
+  assert.equal(await send('load_subagent_statuses', { ...request, sessionId: b }), false);
+  assert.doesNotMatch(JSON.stringify(data), /private transcript/);
+  const old = new Date(Date.now() - 30 * 60_000);
+  utimesSync(join(dir, parent + '.db'), old, old);
+  assert.equal(await history(missing), false);
+  assert.equal(JSON.parse(data.at(-1).args[0]).completed, false);
+  const waiting = [{ toolUseId: 'call--3' }, { toolUseId: 'call--4' }];
+  await send('load_subagent_statuses', { requestId: 'q2', agents: [...waiting, { toolUseId: 'call--1' }] });
+  assert.deepEqual(JSON.parse(data.at(-1).args[0]).statuses.map(row => row.status), ['running', 'running', 'completed']);
+  utimesSync(join(dir, b + '.db'), old, old);
+  await send('load_subagent_statuses', { requestId: 'q3', agents: waiting });
+  assert.deepEqual(JSON.parse(data.at(-1).args[0]).statuses.map(row => row.status), ['error', 'error']);
+  data.length = 0;
+  const pending = history(b);
+  service.cli.invalidate(webview);
+  assert.equal(await pending, false);
+  assert.deepEqual(data, []);
+  assert.equal(binding.sessionId, parent);
 });

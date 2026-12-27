@@ -20,7 +20,7 @@ const LANGUAGE_OPTIONS = [
   { value: 'pt-BR', label: 'settings.basic.language.portuguese' },
 ];
 
-const LanguageSection = () => {
+const LanguageSection = ({ onLanguageChange }: { onLanguageChange?: (language: string) => void }) => {
   const { t, i18n } = useTranslation();
   const [languageSelection, setLanguageSelection] = useState(() => (
     localStorage.getItem('languageSelectionMode') === 'followIdea'
@@ -47,6 +47,7 @@ const LanguageSection = () => {
   }));
 
   const handleLanguageChange = (language: string) => {
+    if (onLanguageChange) return onLanguageChange(language === FOLLOW_IDEA_LANGUAGE ? '' : language);
     // Optimistic UI update. Java owns the persisted config and pushes the
     // authoritative state back via applyIdeaLanguageConfig, which is the
     // single writer for localStorage language keys.

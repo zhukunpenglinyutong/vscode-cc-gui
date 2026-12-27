@@ -9,6 +9,17 @@ import { periods } from '../timeRange';
 import { drawPoster, loadArtwork, posterData, styles } from './poster';
 import './share.css';
 
+export async function copyPoster(image: string) {
+  try {
+    const bytes = Uint8Array.from(atob(image.slice(image.indexOf(',') + 1)), c => c.charCodeAt(0));
+    const blob = new Blob([bytes], { type: 'image/png' });
+    await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 interface Props {
   report: ShareReport;
   openShare: () => MessagePort;
@@ -84,7 +95,7 @@ export default function ShareSheet({ report: initial, openShare, close }: Props)
         title: report.from === iso(new Date()) && report.from === report.to
           ? t('todayUsage') : t('title'),
         summary: t('chatCount', { n: data.chats }) + '   ·   ' + t('estimate') + ' ' + data.cost,
-        trend: t('trend'), peak: t('peak'), sources: t('sourceMix'), empty: t('empty'), scan: t('scanPlugin'),
+        trend: t('trend'), peak: t('peak'), sources: t('sourceMix'), empty: t('empty'),
       }, style, images);
       setFailed(false);
       setPoster({ report, style, src: png, summary });
@@ -103,22 +114,40 @@ export default function ShareSheet({ report: initial, openShare, close }: Props)
     return () => window.clearTimeout(timer);
   }, [feedback]);
 
-  useEffect(() => () => { delete window.onUsageExport; }, []);
+  const exportTimer = useRef<number | undefined>(undefined);
+  const exporting = useRef('');
+  useEffect(() => () => {
+    window.clearTimeout(exportTimer.current);
+    if (exporting.current) sendBridgeEvent('usage_stop', JSON.stringify({ id: exporting.current }));
+    delete window.onUsageExport;
+  }, []);
 
   function exportUsage(action: Action) {
     if (more) dismiss();
-    if (waiting || (action !== 'csv' && !image)) return;
+    if (exporting.current || waiting || (action !== 'csv' && !image)) return;
     const id = crypto.randomUUID();
     const payload = action === 'csv' ? { id, csv: csv(report) } :
       { id, action, png: image.slice(image.indexOf(',') + 1) };
+    exporting.current = id;
     setBusy(true);
     setFeedback('');
     window.onUsageExport = (request, ok) => {
       if (request !== id) return;
+      window.clearTimeout(exportTimer.current);
+      exporting.current = '';
       delete window.onUsageExport;
       setBusy(false);
       if (ok !== null) setFeedback(ok ? t(action === 'copy' ? 'copied' : 'saved') : t('exportError'));
     };
+    exportTimer.current = window.setTimeout(() => {
+      sendBridgeEvent('usage_stop', JSON.stringify({ id }));
+      window.onUsageExport?.(id, false);
+    }, 121000);
+    if (action === 'copy' && window.__ccguiPageState) {
+      // VS Code's extension API exposes a text-only clipboard. Keep the browser's user activation.
+      void copyPoster(image).then(ok => window.onUsageExport?.(id, ok));
+      return;
+    }
     if (!sendBridgeEvent('usage_export', JSON.stringify(payload))) window.onUsageExport(id, false);
   }
 

@@ -1,8 +1,8 @@
 {
-  "raw": "cd557498fd9d7ea3c0c5964d0ee50bc2b93cc483",
+  "raw": "8e7aabb21a2c5dcf84629115f5bb09f2a7473484",
   "patched": {
-    "webview": "c8f327dbf51fdc615f246608a295090d4d7b7f0c",
-    "ai-bridge": "a620a383be63d72e16d8dac24e4555a7789833f8"
+    "webview": "6ca3a0cff6137359f26bedc898c9b056627f0937",
+    "ai-bridge": "e5ef854894e8b0778a22503c6d47c0af658c225f"
   },
   "samples": {
     "path": "docs/opencode/samples/opencode-1.18.32",
@@ -57,9 +57,11 @@
         "webview/src/i18n/locales/en.json",
         "webview/src/i18n/locales/zh.json",
         "webview/src/main.tsx",
-        "webview/src/utils/dialogStateStorage.ts"
+        "webview/src/utils/dialogStateStorage.ts",
+        "webview/src/hooks/useDialogManagement.vscode.test.ts",
+        "webview/src/hooks/useDialogResponses.ts"
       ],
-      "tests": "page-protocol、preview、chat、dialog-routing、codex-interactions-d、codexModes、codex-modes-integration-d、history-recovery-e、notifications-e",
+      "tests": "page-protocol、preview、chat、dialog-routing、codex-interactions-d、codexModes、codex-modes-integration-d、history-recovery-e、notifications-e、useDialogManagement.vscode",
       "retireWhen": "上游可注入 VS 页面存储、对话框令牌和本地化回执"
     },
     {
@@ -69,9 +71,11 @@
         "webview/src/components/ChatInputBox/hooks/useCompletionTriggerDetection.ts",
         "webview/src/components/ChatInputBox/hooks/useGlobalCallbacks.ts",
         "webview/src/components/ChatInputBox/hooks/useNativeEventCapture.ts",
-        "webview/src/components/ChatInputBox/hooks/usePasteAndDrop.ts"
+        "webview/src/components/ChatInputBox/hooks/usePasteAndDrop.ts",
+        "webview/src/components/ChatInputBox/hooks/useDraftImageQueue.ts",
+        "webview/src/components/ChatInputBox/hooks/useNativeImagePaste.ts"
       ],
-      "tests": "dropPathUtils、preview、runtime-c、codexCatalog、chatInteraction.integration。0.7.2 复测 switchDraft",
+      "tests": "dropPathUtils、preview、runtime-c、codexCatalog、chatInteraction.integration。0.7.2 复测 switchDraft、dropReferences、useDraftImageQueue",
       "retireWhen": "上游支持 VS 资源 URI、文件解析和选区"
     },
     {
@@ -87,9 +91,16 @@
         "webview/src/hooks/windowCallbacks/registerCallbacks/steerCallbacks.ts",
         "webview/src/hooks/windowCallbacks/registerCallbacks/usageModeCallbacks.ts",
         "webview/src/useAppChatController.ts",
-        "webview/src/global.d.ts"
+        "webview/src/global.d.ts",
+        "webview/src/chatController/controllerOptions.ts",
+        "webview/src/chatController/useChatQueue.ts",
+        "webview/src/chatController/useChatSubmit.ts",
+        "webview/src/hooks/messageSender/commands.ts",
+        "webview/src/hooks/messageSender/payload.ts",
+        "webview/src/hooks/messageSender/turn.ts",
+        "webview/src/hooks/useHistoryActions.ts"
       ],
-      "tests": "chat、messageQueue、stream.integration、stream-c、steer-c、history-c、codex-runtime-d、codexModes、codexHistory、longHistory、historyAnnotations、historyPages。F 复测 cliHistory、cli-runtime-history-f、cli、cliOptions、cli-models-f、cli-runtime-once-f、codex.test（工作区切换失败回执）。0.7.2 复测 sessionRecovery、switchDraft、page-protocol",
+      "tests": "chat、messageQueue、stream.integration、stream-c、steer-c、history-c、codex-runtime-d、codexModes、codexHistory、longHistory、historyAnnotations、historyPages。F 复测 cliHistory、cli-runtime-history-f、cli、cliOptions、cli-models-f、cli-runtime-once-f、codex.test（工作区切换失败回执）。0.7.2 复测 sessionRecovery、switchDraft、page-protocol、chat、messageQueue 的 /plan 拒绝回执",
       "retireWhen": "上游支持有代次的确认、恢复、停止与插入协议"
     },
     {
@@ -101,9 +112,14 @@
         "webview/src/hooks/providers/useModelStatePersistence.ts",
         "webview/src/hooks/providers/useProviderSettings.ts",
         "webview/src/hooks/useModelProviderState.ts",
-        "webview/src/hooks/useSessionSuppliers.ts"
+        "webview/src/hooks/useSessionSuppliers.ts",
+        "webview/src/hooks/providers/modelStateRestore.ts",
+        "webview/src/hooks/providers/useCodexAccess.ts",
+        "webview/src/hooks/providers/useCodexSettingsSync.ts",
+        "webview/src/hooks/providers/useProviderSelection.ts",
+        "webview/src/hooks/useModelProviderState.vscode.test.ts"
       ],
-      "tests": "preview、chat、preview-host、session-profile、codexModes、codexCatalog。F 复测 cli、cliOptions、cli-models-f、session-suppliers-g、sessionSuppliers、session-supplier、api-config。0.7.2 复测 sessionRecovery、sessionSuppliers",
+      "tests": "preview、chat、preview-host、session-profile、codexModes、codexCatalog。F 复测 cli、cliOptions、cli-models-f、session-suppliers-g、sessionSuppliers、session-supplier、api-config。0.7.2 复测 sessionRecovery、sessionSuppliers、useModelProviderState.vscode",
       "retireWhen": "按 D/F/G 各渠道适配进度拆掉对应开关，且上游能冻结 VS 页绑定和原生文件版本，区分 CLI 授权，并隔离守护进程继承的凭据"
     },
     {
@@ -186,9 +202,10 @@
         "webview/src/components/history/HistoryItemMeta.tsx",
         "webview/src/hooks/useHistoryLoader.ts",
         "webview/src/types/index.ts",
-        "webview/src/utils/subagentResult.ts"
+        "webview/src/utils/subagentResult.ts",
+        "webview/src/components/StatusPanel/SubagentProcessError.tsx"
       ],
-      "tests": "codexHistory、codex-history-d、native-history-real、history-annotations-e、repository-history-e。F 复测 cliUpdates、cli-updates-f、cliHistory、cli-runtime-history-f。0.7.2 复测 ecosystem、codexCatalog、switchDraft",
+      "tests": "codexHistory、codex-history-d、native-history-real、history-annotations-e、repository-history-e。F 复测 cliUpdates、cli-updates-f、cliHistory、cli-runtime-history-f。0.7.2 复测 ecosystem、codexCatalog、switchDraft、cli-history-f、geminiHistory",
       "retireWhen": "上游提供 VS 当前页的真实归档状态、子代理归属和空页续查"
     },
     {
@@ -235,10 +252,13 @@
         "ai-bridge/services/gemini/persistent-agy-service.js",
         "ai-bridge/services/grok/grok-acp-client.js",
         "ai-bridge/services/grok/persistent-acp-service.js",
-        "ai-bridge/services/zcode/persistent-zcode-service.js"
+        "ai-bridge/services/zcode/persistent-zcode-service.js",
+        "ai-bridge/daemon.dispatch.test.mjs",
+        "ai-bridge/daemon/runtime-controls.js",
+        "ai-bridge/daemon/serial-commands.js"
       ],
-      "tests": "cli-runtime-acp-f、cli-runtime-agy-f、cli-runtime-f",
-      "retireWhen": "上游按原生 turn 与请求校验迟到帧、模式与模型切换，ACP 失败时可拒绝退回 print"
+      "tests": "cli-runtime-acp-f、cli-runtime-agy-f、cli-runtime-f、daemon.dispatch、cli-runtime-transport-f",
+      "retireWhen": "上游按原生 turn 与请求校验迟到帧、模式与模型切换，ACP 失败时可拒绝退回 print，守护进程按请求对象隔离迟到输出且保留 VS 的单轮中止"
     },
     {
       "responsibility": "F3 原生日志与目录兼容",
@@ -262,12 +282,19 @@
       "retireWhen": "上游提供显式接收与取消，既有 DSH 预设冲突可拒绝且不自动关闭主机"
     },
     {
-      "responsibility": "F3 历史响应归属",
+      "responsibility": "F3 历史响应归属、流式快照验证和结束时的工具状态",
       "paths": [
-        "webview/src/hooks/windowCallbacks/registerCallbacks/messageCallbacks.ts"
+        "webview/src/hooks/windowCallbacks/registerCallbacks/messageCallbacks.ts",
+        "webview/src/hooks/windowCallbacks/registerCallbacks/messageCallbacks.dispatch.test.ts",
+        "webview/src/hooks/windowCallbacks/registerCallbacks/messageSnapshotBuffer.ts",
+        "webview/src/hooks/windowCallbacks/registerCallbacks/messageSnapshotContext.ts",
+        "webview/src/hooks/windowCallbacks/registerCallbacks/messageStatus.ts",
+        "webview/src/hooks/windowCallbacks/registerCallbacks/streamEndSnapshot.ts",
+        "webview/src/hooks/windowCallbacks/registerCallbacks/streamEndTools.ts",
+        "webview/src/hooks/windowCallbacks/registerCallbacks/streamingCallbacks.lifecycle.test.ts"
       ],
-      "tests": "cliHistory、cli-runtime-history-f",
-      "retireWhen": "上游原生携带页面代次及列表请求号"
+      "tests": "cliHistory、cli-runtime-history-f、messageCallbacks.dispatch、streamingCallbacks.lifecycle",
+      "retireWhen": "上游原生携带页面代次及列表请求号，且拒绝无效快照并保留工具状态"
     },
     {
       "responsibility": "F6 安装回执与说明",
@@ -464,7 +491,11 @@
       "paths": [
         "webview/src/hooks/queueRecoveryBridge.ts",
         "webview/src/hooks/useMessageQueue.recovery.test.ts",
-        "webview/src/hooks/useQueueRecovery.ts"
+        "webview/src/hooks/useQueueRecovery.ts",
+        "webview/src/hooks/queueDispatch.ts",
+        "webview/src/hooks/queueRows.ts",
+        "webview/src/hooks/useQueueRestoration.ts",
+        "webview/src/hooks/useQueueSteering.ts"
       ],
       "tests": "chat-071、queueRecovery、useMessageQueue.recovery、messageQueue",
       "retireWhen": "上游支持 VS 发送回执、未绑定页面和队列草稿校验"
@@ -479,13 +510,17 @@
       "retireWhen": "共享构建支持注入发行记录并能在 VS Webview 内直接解析历史资源"
     },
     {
-      "responsibility": "浏览器用例模拟 VS Code 的供应商、模型目录回执和隔离配置目录",
+      "responsibility": "浏览器用例模拟 VS Code 供应商、模型目录和批注回执，使用仓库内的图片与隔离配置目录",
       "paths": [
         "webview/e2e/cc-switch-models.spec.ts",
-        "webview/e2e/ultra-mode.spec.ts"
+        "webview/e2e/ultra-mode.spec.ts",
+        "webview/e2e/chat-input.spec.ts",
+        "webview/e2e/menu-viewports.spec.ts",
+        "webview/e2e/message-queue-edit.spec.ts",
+        "webview/e2e/message-queue-recovery.spec.ts"
       ],
-      "tests": "Playwright chromium-desktop 的 cc-switch-models、ultra-mode",
-      "retireWhen": "上游测试夹具提供完整回执并覆盖宿主的配置目录环境变量"
+      "tests": "Playwright chromium-desktop 的 cc-switch-models、ultra-mode、chat-input、menu-viewports、message-queue-edit、message-queue-recovery",
+      "retireWhen": "上游测试夹具提供完整回执并覆盖宿主的配置目录环境变量，并使用两端共享的图片样本"
     },
     {
       "responsibility": "Claude 选择器和队列发送按同一个已确认的会话模型目录解析模型",
@@ -545,6 +580,16 @@
       ],
       "tests": "ecosystem.test.tsx、ecosystem-plus.test.mjs、settings-layout.mjs、desktop-ui.mjs",
       "retireWhen": "上游列表可注入宿主行权限、只读信息和可用操作，支持同名服务按作用域隔离"
+    },
+    {
+      "responsibility": "OMP 撤回时清除所属请求的交互界面和复选状态",
+      "paths": [
+        "ai-bridge/services/omp/checkbox-round.js",
+        "ai-bridge/services/omp/ui-bridge.js",
+        "ai-bridge/services/omp/ui-bridge.test.mjs"
+      ],
+      "tests": "ui-bridge、cli-runtime-omp-f",
+      "retireWhen": "上游按请求撤回 VS 用户界面并在下一轮重建独立的复选状态"
     }
   ]
 }

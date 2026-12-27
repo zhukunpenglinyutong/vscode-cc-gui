@@ -1647,7 +1647,7 @@ test('Codex mixed image and command batches render each recorded tool live and i
         const { requestId, path } = JSON.parse(message.slice(prefix.length));
         window.dispatchEvent(new CustomEvent('java-local-image-preview', { detail: { requestId, src } }));
         return path;
-      }, 'data:image/png;base64,' + readFileSync('../docs/illustrations/shots/zh/chat-dark.png', 'base64'));
+      }, 'data:image/png;base64,' + readFileSync('../media/icon.png', 'base64'));
       expect(requested).toBe(screenshot);
       const thumbnail = row.locator('.message-image-block');
       await expect(thumbnail).toBeVisible();

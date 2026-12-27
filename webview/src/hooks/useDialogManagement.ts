@@ -161,9 +161,10 @@ export function useDialogManagement({ t, addToast }: UseDialogManagementOptions)
   useNextDialog(question);
   useNextDialog(plan);
 
-  const permissionResponses = usePermissionResponses(permission, recovery, t);
-  const questionResponses = useQuestionResponses(question, recovery);
-  const planResponses = usePlanResponses(plan);
+  const reportFailure = useCallback(() => addToast?.(t('chat.bridgeUnavailable'), 'error'), [addToast, t]);
+  const permissionResponses = usePermissionResponses(permission, recovery, t, reportFailure);
+  const questionResponses = useQuestionResponses(question, recovery, reportFailure);
+  const planResponses = usePlanResponses(plan, reportFailure);
 
   return {
     permissionDialogOpen: permission.isOpen,

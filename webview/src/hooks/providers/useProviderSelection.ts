@@ -13,8 +13,38 @@ import {
   type ModelSelectActions,
   type ProviderModelSelection,
 } from '../modelProviderStateHelpers';
+import type { UseWindowCallbacksOptions } from '../useWindowCallbacks';
+import { changeCliOption } from './cliState';
 import { isCliOnlyProvider } from './cliProviders';
 import type { UseModelStatePersistenceOptions } from './useModelStatePersistence';
+
+type CliSlots = NonNullable<UseWindowCallbacksOptions['cliStateSetters']>;
+
+export function useCliStateSetters({
+  setSelectedGrokModel, setGrokPermissionMode, setSelectedKimiModel, setKimiPermissionMode,
+  setSelectedMiniMaxModel, setMiniMaxPermissionMode, setSelectedZcodeModel, setZcodePermissionMode,
+  setSelectedOpenCodeModel, setOpenCodePermissionMode, setSelectedPiModel, setPiPermissionMode,
+  setSelectedOmpModel, setOmpPermissionMode, setSelectedDshModel, setDshPermissionMode,
+  setDshPreset, setSelectedGeminiModel, setGeminiPermissionMode,
+}: UseModelStatePersistenceOptions) {
+  return useMemo<CliSlots>(() => ({
+    grok: { setSelectedModel: setSelectedGrokModel, setPermissionMode: setGrokPermissionMode },
+    kimi: { setSelectedModel: setSelectedKimiModel, setPermissionMode: setKimiPermissionMode },
+    minimax: { setSelectedModel: setSelectedMiniMaxModel, setPermissionMode: setMiniMaxPermissionMode },
+    zcode: { setSelectedModel: setSelectedZcodeModel, setPermissionMode: setZcodePermissionMode },
+    opencode: { setSelectedModel: setSelectedOpenCodeModel, setPermissionMode: setOpenCodePermissionMode },
+    pi: { setSelectedModel: setSelectedPiModel, setPermissionMode: setPiPermissionMode },
+    omp: { setSelectedModel: setSelectedOmpModel, setPermissionMode: setOmpPermissionMode },
+    dsh: { setSelectedModel: setSelectedDshModel, setPermissionMode: setDshPermissionMode, setDshPreset },
+    gemini: { setSelectedModel: setSelectedGeminiModel, setPermissionMode: setGeminiPermissionMode },
+  }), [
+    setSelectedGrokModel, setGrokPermissionMode, setSelectedKimiModel, setKimiPermissionMode,
+    setSelectedMiniMaxModel, setMiniMaxPermissionMode, setSelectedZcodeModel, setZcodePermissionMode,
+    setSelectedOpenCodeModel, setOpenCodePermissionMode, setSelectedPiModel, setPiPermissionMode,
+    setSelectedOmpModel, setOmpPermissionMode, setSelectedDshModel, setDshPermissionMode,
+    setDshPreset, setSelectedGeminiModel, setGeminiPermissionMode,
+  ]);
+}
 
 interface ModeActions extends CliModeSelectActions {
   currentProvider: string;
@@ -38,6 +68,8 @@ export function useModeSelect(
     setSelectedOmpModel,
   }: ModeActions,
   selectCodexMode: (mode: PermissionMode) => void,
+  cliSlots: CliSlots,
+  cliOptionFailure: () => void,
 ) {
   return useCallback((mode: PermissionMode) => {
     if (isTabRecoveryPending()) return;
@@ -45,8 +77,17 @@ export function useModeSelect(
       ? 'default'
       : mode;
     if (currentProvider === 'codex') {
-      setPermissionMode(normalizedMode);
+      if (!window.__ccguiPageState) setPermissionMode(normalizedMode);
       selectCodexMode(normalizedMode);
+      return;
+    }
+    if (window.__ccguiPageState && currentProvider !== 'omp') {
+      const setMode = currentProvider === 'claude' ? setClaudePermissionMode : cliSlots[currentProvider]?.setPermissionMode;
+      if (!setMode) return cliOptionFailure();
+      void changeCliOption('set_mode', normalizedMode, () => {
+        setPermissionMode(normalizedMode);
+        setMode(normalizedMode);
+      }, cliOptionFailure);
       return;
     }
     if (isCliOnlyProvider(currentProvider)) {
@@ -71,6 +112,8 @@ export function useModeSelect(
   }, [
     currentProvider,
     selectCodexMode,
+    cliSlots,
+    cliOptionFailure,
     setPermissionMode,
     setClaudePermissionMode,
     setGrokPermissionMode,
@@ -111,9 +154,14 @@ export function useModelSelect(
     setPermissionMode,
   }: ModelActions,
   ompRoles: ModelInfo[],
+  codexSaveFailed: () => void,
 ) {
   return useCallback((modelId: string) => {
     if (isTabRecoveryPending()) return;
+    if (window.__ccguiPageState && currentProvider === 'codex') {
+      void changeCliOption('set_model', modelId, () => setSelectedCodexModel(modelId), codexSaveFailed);
+      return;
+    }
     if (currentProvider === 'gemini') {
       setSelectedGeminiModel(modelId);
       sendBridgeEvent('set_model', modelId);
@@ -137,6 +185,7 @@ export function useModelSelect(
     currentProvider,
     longContextEnabled,
     ompRoles,
+    codexSaveFailed,
     setPermissionMode,
     setSelectedClaudeModel,
     setSelectedCodexModel,
@@ -223,6 +272,9 @@ export function useProviderSwitch(
     // Invalidate first: set_provider may synchronously deliver a late error.
     invalidateCodexRequest();
     setCurrentProvider(providerId);
+    // VS Code supplies the new binding's selections. Echoing a placeholder
+    // model would overwrite the restored choice.
+    if (window.__ccguiPageState && providerId === 'codex') return;
     sendBridgeEvent('set_provider', providerId);
 
     const modeToSet = resolveProviderPermissionMode(providerId, {
@@ -241,13 +293,14 @@ export function useProviderSwitch(
     setPermissionMode(modeToSet);
     // Dynamic omp roles are not in Java's static mode whitelist — the
     // set_model event below carries the role; skip set_mode for them.
-    if (providerId !== 'omp' || isValidPermissionMode(modeToSet)) {
+    if (!(window.__ccguiPageState && isCliOnlyProvider(providerId))
+      && (providerId !== 'omp' || isValidPermissionMode(modeToSet))) {
       sendBridgeEvent('set_mode', modeToSet);
     }
 
     const newModel = resolveProviderModel(providerId, models, longContextEnabled);
     sendBridgeEvent('set_model', newModel);
-    if (providerId === 'gemini') {
+    if (providerId === 'gemini' && !window.__ccguiPageState) {
       sendBridgeEvent('set_gemini_sandbox', String(geminiSandbox));
     }
   }, [

@@ -16,7 +16,7 @@ export type Row = [
   chats: number,
   reasoningKnown?: number,
 ];
-export type Progress = { total: number; done: number; failed: number };
+export type Progress = { total: number; done: number; failed: number; reason?: 'zstd' };
 export type Update = {
   phase: 'find' | 'read' | 'save' | 'batch' | 'cached' | 'error' | 'done' | 'failed' | 'busy' | 'paused';
   sources?: Partial<Record<Source, Progress>>;

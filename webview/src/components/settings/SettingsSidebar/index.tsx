@@ -59,6 +59,7 @@ interface SettingsSidebarProps {
   onTabChange: (tab: SettingsTab) => void;
   isCollapsed: boolean;
   onToggleCollapse: () => void;
+  hiddenTabs?: readonly SettingsTab[];
   disabledTabs?: SettingsTab[];
   onDisabledTabClick?: (tab: SettingsTab) => void;
 }
@@ -68,6 +69,7 @@ const SettingsSidebar = ({
   onTabChange,
   isCollapsed,
   onToggleCollapse,
+  hiddenTabs = [],
   disabledTabs = [],
   onDisabledTabClick,
 }: SettingsSidebarProps) => {
@@ -123,24 +125,35 @@ const SettingsSidebar = ({
   };
 
   return (
-    <div className={`${styles.sidebar} ${isCollapsed ? styles.collapsed : ''}`}>
+    <nav aria-label={t('settings.title')} className={`${styles.sidebar} ${isCollapsed ? styles.collapsed : ''}`}>
       <div className={styles.sidebarItems}>
-        {sidebarGroups.map((group) => (
-          <div key={group.key} className={styles.sidebarGroup}>
-            {group.items.map(renderItem)}
-          </div>
-        ))}
+        {sidebarGroups.map((group) => {
+          const visible = group.items.filter(item => !hiddenTabs.includes(item.key));
+          return visible.length > 0 && (
+            <div key={group.key} className={styles.sidebarGroup}>
+              {visible.map(renderItem)}
+            </div>
+          );
+        })}
       </div>
 
       {/* Collapse toggle button */}
       <div
         className={styles.sidebarToggle}
+        role="button"
+        tabIndex={0}
+        aria-expanded={!isCollapsed}
+        onKeyDown={event => {
+          if (event.key !== 'Enter' && event.key !== ' ') return;
+          event.preventDefault();
+          onToggleCollapse();
+        }}
         onClick={onToggleCollapse}
         title={isCollapsed ? t('settings.sidebar.expand') : t('settings.sidebar.collapse')}
       >
         {isCollapsed ? <ChevronRight size={16} trigger="parent" /> : <ChevronLeft size={16} trigger="parent" />}
       </div>
-    </div>
+    </nav>
   );
 };
 

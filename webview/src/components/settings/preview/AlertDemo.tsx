@@ -1,5 +1,5 @@
 import { useTranslation } from 'react-i18next';
-import logo from '../../../../../src/main/resources/icons/logo-16@2x.png?inline';
+import logo from '../../../../../media/icon.png?inline';
 import type { SceneProps } from './ChatDemo';
 import { Chat, Icon, Line, MockWindow } from './MockWindow';
 

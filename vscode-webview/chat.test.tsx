@@ -392,3 +392,17 @@ it('echoes native delivery identity for show, answer, close and malformed questi
   expect(JSON.parse(sentEvents[1].slice(sentEvents[1].indexOf(':')+1))).toMatchObject(identity);
   expect(sentEvents[2]).toContain('"phase":"close"');
 });
+
+it.each(['direct', 'queued'])('does not claim that a refused %s Claude /plan changed the mode', async origin => {
+  const page = mount();
+  await act(async () => {});
+  sent.mockResolvedValueOnce(false);
+  if (origin === 'direct') {
+    await act(async () => page.result.current.controller.handleSubmit('/plan'));
+  } else {
+    await act(async () => page.result.current.controller.handleSubmit('/plan', undefined, undefined, 'outgoing'));
+  }
+  expect(sent).toHaveBeenCalledExactlyOnceWith('set_mode:plan');
+  expect(page.result.current.ui.toasts.some(toast => toast.type === 'info')).toBe(false);
+  expect(page.result.current.messages.messages).toHaveLength(0);
+});

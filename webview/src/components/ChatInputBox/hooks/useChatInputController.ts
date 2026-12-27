@@ -1,3 +1,4 @@
+import { carriesDraft } from '../../../../../vscode-webview/pageState';
 import { useCallback, useContext, useEffect, useEffectEvent, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { getDraftIdentity, getTranscriptIdentity, subscribeTranscript } from '../../../utils/sessionTransitionState';
 import { LINE_SUFFIX, registerFileAlias } from '../utils/fileReferences';
@@ -143,6 +144,12 @@ export function useChatInputController({
     setInternalAttachments([]);
     clearAttachmentsDraft?.();
   }, [setInternalAttachments, clearAttachmentsDraft]);
+  useEffect(() => {
+    if (!window.__ccguiPageState || externalAttachments !== undefined) return;
+    const onBinding = (event: Event) => { if (!carriesDraft(event)) clearInternalAttachments(); };
+    window.addEventListener('ccgui-binding', onBinding);
+    return () => window.removeEventListener('ccgui-binding', onBinding);
+  }, [clearInternalAttachments, externalAttachments]);
   useResetAttachmentsOnSessionChange({
     currentSessionId: draftIdentity,
     isControlled: externalAttachments !== undefined,
@@ -216,6 +223,7 @@ export function useChatInputController({
   // Paste ownership and readiness must be available to every submit entry point.
   const {
     handlePaste,
+    addDraftFiles,
     handleDragOver,
     handleDrop,
     isPreparingImages,
@@ -466,7 +474,7 @@ export function useChatInputController({
   return {
     artifactReviews,
     attachments,
-    handleAddAttachment,
+    handleAddAttachment: window.__ccguiPageState && externalAttachments === undefined ? addDraftFiles : handleAddAttachment,
     handleRemoveAttachment,
     showOpenSourceBanner,
     handleDismissOpenSourceBanner,

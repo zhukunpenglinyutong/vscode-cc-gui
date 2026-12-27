@@ -8,6 +8,8 @@ import type {
   ReasoningEffort,
   SelectedAgent,
 } from '../components/ChatInputBox/types';
+import type { UIStateContextValue } from '../contexts/UIStateContext';
+import type { QueuedMessage } from './useMessageQueue';
 import type { ClaudeMessage } from '../types';
 import { sendBridgeEvent } from '../utils/bridge';
 import { getClaudeModelMappingPending, subscribeClaudeModelMappingPending } from '../utils/claudeModelMapping';
@@ -31,6 +33,11 @@ export {
 export type { SteerMessageOptions } from './messageSender/steer';
 
 export interface UseMessageSenderOptions {
+  sessionId?: string | null;
+  contextBarFile?: string;
+  streaming?: boolean;
+  onRefused?: (row: QueuedMessage) => void;
+  onQueueReceipt?: (id: string, accepted: boolean) => void;
   t: TFunction;
   addToast: (message: string, type?: 'info' | 'success' | 'warning' | 'error') => void;
   currentProvider: string;
@@ -59,7 +66,7 @@ export interface UseMessageSenderOptions {
   setLoading: React.Dispatch<React.SetStateAction<boolean>>;
   setLoadingStartTime: React.Dispatch<React.SetStateAction<number | null>>;
   setStreamingActive: React.Dispatch<React.SetStateAction<boolean>>;
-  setSettingsInitialTab: React.Dispatch<React.SetStateAction<any>>;
+  setSettingsInitialTab: UIStateContextValue['setSettingsInitialTab'];
   setCurrentView: React.Dispatch<React.SetStateAction<ViewMode>>;
   forceCreateNewSession: () => void;
   handleModeSelect?: (mode: PermissionMode) => void;
@@ -99,6 +106,10 @@ export function useMessageSender(options: UseMessageSenderOptions) {
   const steerMessage = useSteerMessage(options);
 
   const interruptSession = useCallback(() => {
+    if (window.__ccguiPageState) {
+      // A successful postMessage only means the host received the request.
+      return window.__ccguiRequest?.(currentProvider === 'codex' ? 'codex_abort_turn:' : 'interrupt_session:').catch(() => false) ?? Promise.resolve(false);
+    }
     if (!sendBridgeEvent('interrupt_session')) {
       notifyBridgeUnavailable({ addToast, t });
       return false;
@@ -112,7 +123,7 @@ export function useMessageSender(options: UseMessageSenderOptions) {
       isStreamingRef.current = false;
     }
     return true;
-  }, [addToast, t, codexTurnActive, codexCompactionPending, setLoading, setLoadingStartTime, setStreamingActive, isStreamingRef]);
+  }, [addToast, t, currentProvider, codexTurnActive, codexCompactionPending, setLoading, setLoadingStartTime, setStreamingActive, isStreamingRef]);
 
   return {
     handleSubmit,

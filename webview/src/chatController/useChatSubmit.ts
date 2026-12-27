@@ -1,7 +1,7 @@
+import { takeQueueEdit } from '../../../vscode-webview/queueRecovery';
 import { useCallback, useEffect, type RefObject } from 'react';
-import type { TFunction } from 'i18next';
 import type { ChatScreenProps } from '../components/ChatScreen';
-import type { Attachment } from '../components/ChatInputBox/types';
+import type { Attachment, ChatInputBoxHandle } from '../components/ChatInputBox/types';
 import { hasNativeSideQuestionCommand } from '../components/ChatInputBox/providers/slashCommandProvider';
 import type { UIStateContextValue } from '../contexts/UIStateContext';
 import type { UseMessageQueueReturn, useMessageSender } from '../hooks';
@@ -41,10 +41,7 @@ function useTransitionQueue(
 
 interface LocalCommandActions {
   currentProvider: string;
-  handleModeSelect: ChatControllerModelSlice['handleModeSelect'];
   setCurrentView: UIStateContextValue['setCurrentView'];
-  addToast: UIStateContextValue['addToast'];
-  t: TFunction;
   hookHandleSubmit: ReturnType<typeof useMessageSender>['handleSubmit'];
 }
 
@@ -53,7 +50,7 @@ function handleLocalCommand(
   text: string,
   content: string,
   attachments: Attachment[] | undefined,
-  { currentProvider, handleModeSelect, setCurrentView, addToast, t, hookHandleSubmit }: LocalCommandActions,
+  { currentProvider, setCurrentView, hookHandleSubmit }: LocalCommandActions,
 ): boolean {
   if (!text.startsWith('/')) return false;
   const parsedCommand = parseCodexCommand(text);
@@ -66,8 +63,7 @@ function handleLocalCommand(
   // Claude keeps the legacy behavior for `/plan <args>`: switch the mode
   // instead of leaking the literal command text to the model.
   if (parsedCommand?.kind === 'plan' && currentProvider === 'claude') {
-    handleModeSelect('plan');
-    addToast(t('chat.planModeEnabled', { defaultValue: 'Plan mode enabled' }), 'info');
+    hookHandleSubmit(content, attachments);
     return true;
   }
   // /context answered by the plugin works even while loading. OMP's own /context is an ordinary message.
@@ -85,22 +81,22 @@ function handleLocalCommand(
 
 interface SubmitOptions extends TransitionQueueRefs {
   model: Pick<ChatControllerModelSlice,
-    'currentProvider' | 'selectedModel' | 'reasoningEffort' | 'handleModeSelect' | 'tabRecoveryApplied'>;
-  ui: Pick<UIStateContextValue, 'setCurrentView' | 'addToast'>;
-  t: TFunction;
+    'currentProvider' | 'selectedModel' | 'reasoningEffort' | 'tabRecoveryApplied'>;
+  ui: Pick<UIStateContextValue, 'setCurrentView'>;
   sender: Pick<ReturnType<typeof useMessageSender>, 'handleSubmit' | 'queueRetryKey'>;
   queue: Pick<UseMessageQueueReturn, 'enqueue' | 'clearQueue' | 'noteDirectSend' | 'shouldEnqueue'>;
+  chatInputRef: RefObject<ChatInputBoxHandle | null>;
   turnBlocksSend: boolean;
   forceCreateNewSession: () => void;
 }
 
 /** Route lifecycle commands first, then local actions and finally provider turns. */
 export function useChatSubmit({
-  model, ui, t, sender, queue, turnBlocksSend, forceCreateNewSession,
+  model, ui, sender, queue, chatInputRef, turnBlocksSend, forceCreateNewSession,
   clearMessageQueueRef, queuedTransitionTokens,
 }: SubmitOptions) {
-  const { currentProvider, selectedModel, reasoningEffort, handleModeSelect } = model;
-  const { addToast, setCurrentView } = ui;
+  const { currentProvider, selectedModel, reasoningEffort } = model;
+  const { setCurrentView } = ui;
   const { handleSubmit: hookHandleSubmit, queueRetryKey } = sender;
   const { enqueue: enqueueMessage, clearQueue, shouldEnqueue, noteDirectSend } = queue;
   useTransitionQueue({ clearMessageQueueRef, queuedTransitionTokens }, clearQueue);
@@ -115,8 +111,14 @@ export function useChatSubmit({
       if (target !== 'outgoing' && !getSessionTransitionPending()) hookHandleSubmit(content, attachments);
       return;
     }
+    // Keyboard and host submissions may bypass the composer's metadata builder.
+    if (window.__ccguiPageState && metadata === undefined) {
+      const tags = chatInputRef.current?.getFileTags() ?? [];
+      metadata = { fileReferences: Object.fromEntries(tags.map(tag => [tag.displayPath, tag.absolutePath])) };
+    }
+    const edit = takeQueueEdit();
     if (target === 'outgoing') {
-      enqueueMessage(content, attachments, metadata);
+      enqueueMessage(content, attachments, metadata, undefined, edit);
       return;
     }
     // A timed-out swap can be explicitly retried; /new is a lifecycle action
@@ -126,12 +128,12 @@ export function useChatSubmit({
       return;
     }
     if (getSessionTransitionPending()) {
-      queuedTransitionTokens.current.set(enqueueMessage(content, attachments, metadata), getSessionTransitionToken());
+      queuedTransitionTokens.current.set(enqueueMessage(content, attachments, metadata, undefined, edit), getSessionTransitionToken());
       return;
     }
 
     if (handleLocalCommand(text, content, attachments, {
-      currentProvider, handleModeSelect, setCurrentView, addToast, t, hookHandleSubmit,
+      currentProvider, setCurrentView, hookHandleSubmit,
     })) return;
 
     // The input defers dispatch after clearing its draft. If capabilities were
@@ -140,8 +142,8 @@ export function useChatSubmit({
       || currentProvider === 'codex'
       && !isCodexEffortIndependentCommand(parseCodexCommand(text))
       && isCodexUltraCapabilityUnconfirmed(selectedModel, reasoningEffort);
-    if (shouldEnqueue() || turnBlocksSend || capabilitiesPending) {
-      enqueueMessage(content, attachments, metadata);
+    if (edit || shouldEnqueue() || turnBlocksSend || capabilitiesPending) {
+      enqueueMessage(content, attachments, metadata, undefined, edit);
       return;
     }
     const dispatch = hookHandleSubmit(content, attachments, metadata?.fileReferences, metadata);
@@ -151,8 +153,8 @@ export function useChatSubmit({
       noteDirectSend();
     }
   }, [
-    shouldEnqueue, turnBlocksSend, enqueueMessage, noteDirectSend, hookHandleSubmit, queueRetryKey,
-    forceCreateNewSession, currentProvider, selectedModel, reasoningEffort, handleModeSelect,
-    setCurrentView, addToast, t, model.tabRecoveryApplied, queuedTransitionTokens,
+    chatInputRef, shouldEnqueue, turnBlocksSend, enqueueMessage, noteDirectSend, hookHandleSubmit, queueRetryKey,
+    forceCreateNewSession, currentProvider, selectedModel, reasoningEffort,
+    setCurrentView, model.tabRecoveryApplied, queuedTransitionTokens,
   ]);
 }

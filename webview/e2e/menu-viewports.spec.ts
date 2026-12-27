@@ -156,7 +156,10 @@ async function installBridgeMocks(page: Page, customModels = [LONG_MODEL]) {
         respond('onSessionSuppliers', { ...request, sessionId: null, bindingToken: 'viewport-binding',
           supplierId: providers[0].id, activeSupplierId: providers[0].id,
           suppliers: providers.map(provider => ({ id: provider.id, name: provider.name, available: true })),
-          modelCatalog: { models, defaultModel: null, replaceBuiltInOptions: false },
+          modelCatalog: {
+            models: models.map(model => ({ ...model, supports1MContext: false })),
+            defaultModel: null, replaceBuiltInOptions: false,
+          },
         });
       }
     };

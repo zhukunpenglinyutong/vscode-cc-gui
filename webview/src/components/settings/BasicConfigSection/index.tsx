@@ -1,5 +1,5 @@
 import { SearchContext, SearchResults } from '../preview/SearchResults';
-import { useState, useContext } from 'react';
+import { useState, useContext, useEffect } from 'react';
 import styles from './style.module.less';
 import { useTranslation } from 'react-i18next';
 import AppearanceTab, { type AppearanceTabProps } from './AppearanceTab';
@@ -23,6 +23,10 @@ const BasicConfigSection = (props: BasicConfigSectionProps) => {
     search?.destination === 'environment' ? 'environment' : 'appearance',
   );
 
+  useEffect(() => {
+    if (search?.destination === 'environment' || search?.destination === 'appearance') setActiveTab(search.destination);
+  }, [search?.destination, search?.query]);
+
   if (search?.query) {
     return <div className={styles.configSection}>
       <div className={styles.tabScroll}>
@@ -33,7 +37,7 @@ const BasicConfigSection = (props: BasicConfigSectionProps) => {
 
   return (
     <div className={styles.configSection}>
-      <div className={styles.basicTabSelector} lang={i18n?.language} role="group" aria-label={t('settings.basic.title')}>
+      <div className={styles.basicTabSelector + ' ccgui-settings-tabs'} lang={i18n?.language} role="group" aria-label={t('settings.basic.title')}>
         {BASIC_TABS.map((tab) => (
           <button
             key={tab.key}

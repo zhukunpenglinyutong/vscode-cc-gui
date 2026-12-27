@@ -111,6 +111,8 @@ export function installChatZoomGestures(target: Window = window): () => void {
   };
   let handleWheel = createChatZoomWheelHandler(implicitZoom, false);
   const onWheel = (event: WheelEvent) => {
+    // VS cannot reset the workbench or browser zoom on our behalf.
+    if (window.__ccguiPageState && event.ctrlKey && !event.altKey && !event.metaKey && event.cancelable) event.preventDefault();
     if (controlPressed && !event.ctrlKey) setControl(false); // Missed keyup in the IDE.
     handleWheel(event);
   };
@@ -119,7 +121,7 @@ export function installChatZoomGestures(target: Window = window): () => void {
     controlPressed = pressed;
     handleWheel = pressed ? createChatZoomWheelHandler() : createChatZoomWheelHandler(implicitZoom, false);
     target.removeEventListener('wheel', onWheel, true);
-    target.addEventListener('wheel', onWheel, { passive: !pressed, capture: true });
+    target.addEventListener('wheel', onWheel, { passive: !pressed && !window.__ccguiPageState, capture: true });
   };
   const syncControl = (event: KeyboardEvent) => {
     setControl(event.ctrlKey || (event.type === 'keydown' && event.key === 'Control'));
@@ -133,7 +135,7 @@ export function installChatZoomGestures(target: Window = window): () => void {
   target.addEventListener('keyup', syncControl, { capture: true });
   target.addEventListener('blur', releaseControl);
   target.document.addEventListener('visibilitychange', releaseControl);
-  target.addEventListener('wheel', onWheel, { passive: true, capture: true });
+  target.addEventListener('wheel', onWheel, { passive: !window.__ccguiPageState, capture: true });
   target.addEventListener('keydown', onKeydown, { capture: true });
   target.addEventListener('gesturestart', pinch.start, { passive: false, capture: true });
   target.addEventListener('gesturechange', pinch.change, { passive: false, capture: true });

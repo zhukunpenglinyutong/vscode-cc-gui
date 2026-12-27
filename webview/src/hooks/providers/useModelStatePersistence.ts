@@ -106,6 +106,7 @@ function scheduleBootSync(sync: () => void) {
 }
 
 function persistWhenReady(snapshot: () => object) {
+  if (window.__ccguiPageState) return;
   let retryTimer: number | undefined;
   let retryCount = 0;
 
@@ -199,7 +200,9 @@ export function useModelStatePersistence(options: UseModelStatePersistenceOption
   // Restore once per tab. The slice setters are stable across renders.
   useEffect(() => {
     try {
-      const state = restoreModelState(localStorage.getItem(STORAGE_KEY), options);
+      // VS Code owns the entire workspace selection, including Codex access.
+      const state = restoreModelState(window.__ccguiPageState ? null : localStorage.getItem(STORAGE_KEY), options);
+      if (window.__ccguiPageState) return;
       claudeForSync.current = { id: state.models.claude, longContextEnabled: state.longContextEnabled };
       return scheduleBootSync(() => syncBootSelection(state, claudeForSync));
     } catch {

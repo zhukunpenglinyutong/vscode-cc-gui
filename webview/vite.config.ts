@@ -1,5 +1,6 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react-swc';
+import { changelog } from '../vscode-webview/extract-changelog.mjs';
 import { changelogPages } from './scripts/changelogPages';
 
 export default defineConfig({
@@ -7,7 +8,7 @@ export default defineConfig({
   base: 'https://cc-gui-webview.local/',
   plugins: [
     react(),
-    changelogPages(),
+    changelogPages(changelog),
   ],
   esbuild: {
     drop: ['debugger'],
