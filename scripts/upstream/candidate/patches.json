@@ -75,7 +75,7 @@
         "webview/src/components/ChatInputBox/hooks/useDraftImageQueue.ts",
         "webview/src/components/ChatInputBox/hooks/useNativeImagePaste.ts"
       ],
-      "tests": "dropPathUtils、preview、runtime-c、codexCatalog、chatInteraction.integration。0.7.2 复测 switchDraft、dropReferences、usePasteAndDrop",
+      "tests": "dropPathUtils、preview、runtime-c、codexCatalog、chatInteraction.integration。0.7.2 复测 switchDraft。0.7.4 复测 dropReferences、usePasteAndDrop",
       "retireWhen": "上游支持 VS 资源 URI、文件解析和选区"
     },
     {
@@ -100,7 +100,7 @@
         "webview/src/hooks/messageSender/turn.ts",
         "webview/src/hooks/useHistoryActions.ts"
       ],
-      "tests": "chat、messageQueue、stream.integration、stream-c、steer-c、history-c、codex-runtime-d、codexModes、codexHistory、longHistory、historyAnnotations、historyPages。F 复测 cliHistory、cli-runtime-history-f、cli、cliOptions、cli-models-f、cli-runtime-once-f、codex.test（工作区切换失败回执）。0.7.2 复测 sessionRecovery、switchDraft、page-protocol、chat、messageQueue 的 /plan 回执、重载和拒绝后重试",
+      "tests": "chat、messageQueue、stream.integration、stream-c、steer-c、history-c、codex-runtime-d、codexModes、codexHistory、longHistory、historyAnnotations、historyPages。F 复测 cliHistory、cli-runtime-history-f、cli、cliOptions、cli-models-f、cli-runtime-once-f、codex.test（工作区切换失败回执）。0.7.2 复测 sessionRecovery、switchDraft、page-protocol。0.7.4 复测 chat、messageQueue 的 /plan 回执、重载和拒绝后重试",
       "retireWhen": "上游支持有代次的确认、恢复、停止与插入协议"
     },
     {
@@ -119,7 +119,7 @@
         "webview/src/hooks/providers/useProviderSelection.ts",
         "webview/src/hooks/useModelProviderState.vscode.test.ts"
       ],
-      "tests": "preview、chat、preview-host、session-profile、codexModes、codexCatalog。F 复测 cli、cliOptions、cli-models-f、session-suppliers-g、sessionSuppliers、session-supplier、api-config。0.7.2 复测 sessionRecovery、sessionSuppliers、useModelProviderState.vscode",
+      "tests": "preview、chat、preview-host、session-profile、codexModes、codexCatalog。F 复测 cli、cliOptions、cli-models-f、session-suppliers-g、sessionSuppliers、session-supplier、api-config。0.7.2 复测 sessionRecovery、sessionSuppliers。0.7.4 复测 useModelProviderState.vscode",
       "retireWhen": "按 D/F/G 各渠道适配进度拆掉对应开关，且上游能冻结 VS 页绑定和原生文件版本，区分 CLI 授权，并隔离守护进程继承的凭据"
     },
     {
@@ -205,7 +205,7 @@
         "webview/src/utils/subagentResult.ts",
         "webview/src/components/StatusPanel/SubagentProcessError.tsx"
       ],
-      "tests": "codexHistory、codex-history-d、native-history-real、history-annotations-e、repository-history-e。F 复测 cliUpdates、cli-updates-f、cliHistory、cli-runtime-history-f。0.7.2 复测 ecosystem、codexCatalog、switchDraft、cli-history-f、geminiHistory",
+      "tests": "codexHistory、codex-history-d、native-history-real、history-annotations-e、repository-history-e。F 复测 cliUpdates、cli-updates-f、cliHistory、cli-runtime-history-f。0.7.2 复测 ecosystem、codexCatalog、switchDraft。0.7.4 复测 cli-history-f、geminiHistory",
       "retireWhen": "上游提供 VS 当前页的真实归档状态、子代理归属和空页续查"
     },
     {

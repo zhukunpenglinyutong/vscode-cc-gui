@@ -60,3 +60,13 @@
 - `steerCapabilitiesRequest` 和 `steer_message` 增加 Codex 分派。CodexRuntime 核对活动操作，CodexSteer 校验原生会话、回合和运行时标识，经 `onSteerCapabilities` 和 `onSteerReceipt` 返回。送达不明的行保留在队列，重载后的拒绝回执不触发自动发送。
 - `ecosystem_settings` 对 Skills、Claude MCP 支持 `includeProject: true`，主结果为全局范围，`project` 独立返回条目、版本或错误。每次保存都只提交选中范围的版本，宿主校验工作区、渠道、范围与文件内容。未取得版本的范围禁写。
 - `queue_recovery` 保留插入状态、技能与文件引用。MCP 编辑保留打开表单时的版本，刷新后不得拿旧草稿配新版本提交。选区操作走 VS Code CodeLens，提示音预览走 `test_sound`，无需新增持久化消息。
+
+### PR #2236 的消息变化
+
+从 v0.7.3 到 `e6f614529` 没有新增或删除消息声明。下列同名消息需要两端一起验证。
+
+- `load_subagent_session` 与 `load_subagent_statuses` 支持当前 Antigravity 会话。HistoryHandler 将 Gemini 请求交给 GeminiSubagents。它先核对工作区、当前会话和原生 `invoke_subagent` 的返回记录。展开子会话还要核对子库的工作区。单项用 `onSubagentHistoryLoaded` 返回，批量用 `onSubagentStatusesLoaded` 回传请求号和逐项状态。页面失效、请求被替换或解绑后丢弃旧结果。子会话暂未落盘时保留运行态，不能把其他会话的数据当作补全来源。
+- Claude 的 `/plan` 使用现有 `set_mode`。直接输入和排队输入都由同一条队列记录等待宿主回执。确认前不发送后续轮次，拒绝后保留原顺序并等待显式重试。页面重载后未确认的任务恢复为手动处理。Codex 的协作模式及审批仍按它自己的设置协议处理。
+- `send_message` 和 `send_message_with_attachments` 继续按页和提交标识关联。拒绝时任务保留文件引用、附件和技能。流式快照先校验内容、会话和序号，通过后才提交进度。回放、前插历史和流结束不清除其他轮次的工具状态。
+- daemon 的完成与输出按具体命令实例归属。重复终态、旧调用的延迟输出和延迟退出不能影响复用相同请求号的下一轮。常驻渠道在每轮重新绑定输出，保留独立的 `session_updated` 事件和 VS Code 的单轮中止。
+- OMP 撤回交互会清除本轮候选项和复选状态。审批、提问和计划对话框仍按宿主分发标识核对回答与关闭。设置回调按域注册并在卸载时解除，沿用 VS Code 支持的设置和文件授权范围。
