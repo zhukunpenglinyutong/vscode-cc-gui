@@ -406,3 +406,58 @@ it.each(['direct', 'queued'])('does not claim that a refused %s Claude /plan cha
   expect(page.result.current.ui.toasts.some(toast => toast.type === 'info')).toBe(false);
   expect(page.result.current.messages.messages).toHaveLength(0);
 });
+
+it.each(['direct', 'queued'])('waits for the %s Claude /plan receipt before sending the next turn', async origin => {
+  const page = mount();
+  await act(async () => {});
+  let finish: (ok: boolean) => void = () => { throw new Error('No mode request'); };
+  sent.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  const target = origin === 'queued' ? 'outgoing' : undefined;
+  await act(async () => page.result.current.controller.handleSubmit('/plan', undefined, undefined, target));
+  await act(async () => page.result.current.controller.handleSubmit('query', undefined, undefined, target));
+  expect(sent).toHaveBeenCalledExactlyOnceWith('set_mode:plan');
+  expect(page.result.current.controller.messageQueue).toMatchObject([
+    { content: '/plan', status: 'sending' }, { content: 'query' },
+  ]);
+  await act(async () => finish(true));
+  expect(sent).toHaveBeenCalledTimes(2);
+  expect(sent.mock.calls[1][0]).toMatch(/^send_message:/);
+  expect(sent.mock.calls[1][0]).toContain('"permissionMode":"plan"');
+  expect(page.result.current.controller.messageQueue).toHaveLength(0);
+});
+
+it('keeps a rejected Claude /plan and its dependent turn paused until a manual retry', async () => {
+  const page = mount();
+  await act(async () => {});
+  sent.mockResolvedValueOnce(false);
+  await act(async () => {
+    for (const text of ['/plan', 'query']) page.result.current.controller.handleSubmit(text, undefined, undefined, 'outgoing');
+  });
+  expect(sent).toHaveBeenCalledExactlyOnceWith('set_mode:plan');
+  expect(page.result.current.controller.messageQueue).toMatchObject([{ content: '/plan', manual: true }, { content: 'query' }]);
+  const [plan] = page.result.current.controller.messageQueue;
+  await act(async () => page.result.current.controller.handleSendQueuedMessage?.(plan.id));
+  expect(sent).toHaveBeenCalledTimes(3);
+  expect(sent.mock.calls[1][0]).toBe('set_mode:plan');
+  expect(sent.mock.calls[2][0]).toContain('"permissionMode":"plan"');
+});
+
+it.each([1, 2])('isolates a late Claude mode receipt on reload into binding %s', async binding => {
+  const page = mount();
+  await act(async () => {});
+  let finish: (ok: boolean) => void = () => { throw new Error('No mode request'); };
+  sent.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  await act(async () => {
+    page.result.current.controller.handleSubmit('/plan');
+    page.result.current.controller.handleSubmit('query');
+  });
+  expect(sent).toHaveBeenCalledExactlyOnceWith('set_mode:plan');
+  page.unmount();
+  window.__ccguiBinding = binding;
+  const reload = mount();
+  await act(async () => finish(true));
+  expect(reload.result.current.controller.messageQueue).toMatchObject(binding === 2 ? [] : [
+    { content: '/plan', manual: true }, { content: 'query', manual: true },
+  ]);
+  expect(sent).toHaveBeenCalledTimes(1);
+});

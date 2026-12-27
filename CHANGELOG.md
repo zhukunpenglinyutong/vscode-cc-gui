@@ -4,16 +4,16 @@
 
 English:
 
-- **Drafts and queued messages.** A rejected send keeps file references and selected Codex skills in the input. Switching conversations cancels pending image reads and file lookups. A stalled cache scan no longer holds up later draft saves.
+- **Drafts and queued messages.** A rejected send keeps file references and selected Codex skills for manual retry. Switching conversations cancels pending image reads and file lookups. A stalled cache scan no longer holds up later draft saves.
 - **History.** Kimi counts user messages and assistant text without building the entire transcript for the list. Reopening a chat preserves tool order and skips duplicate assistant snapshots. Invalid message batches leave the last valid chat visible.
-- **Session details.** Antigravity can show the progress and history of verified child sessions. Claude restores images only from user messages and waits for confirmation before reporting a successful `/plan` change.
+- **Session details.** Antigravity can show the progress and history of verified child sessions. Claude restores images only from user messages and waits for `/plan` confirmation before sending the next queued turn.
 - **Tools and settings.** Withdrawing an OMP choice clears it before the next question. Late bridge replies cannot finish another request. The Hooks list masks credentials in matchers without modifying the source file.
 
 中文：
 
-- **草稿与队列。** 发送被拒绝时，输入框保留文件引用和已选的 Codex 技能。切换会话会取消旧草稿的图片读取和文件路径查询。缓存扫描卡住时，后续草稿仍可保存。
+- **草稿与队列。** 发送被拒绝时，队列会保留文件引用和已选的 Codex 技能，供手动重试。切换会话会取消旧草稿的图片读取和文件路径查询。缓存扫描卡住时，后续草稿仍可保存。
 - **历史会话。** Kimi 列表只统计用户消息和助手正文，省去生成完整对话的开销。重新打开会话时保留工具调用顺序，跳过重复的助手快照。收到损坏的消息批次时，继续显示上一次有效的内容。
-- **会话详情。** Antigravity 支持查看已核实归属的子会话进度和历史。Claude 仅从用户消息恢复图片，`/plan` 模式切换成功后才显示确认提示。
+- **会话详情。** Antigravity 支持查看已核实归属的子会话进度和历史。Claude 仅从用户消息恢复图片，收到 `/plan` 切换成功的回执后才会发送下一条排队消息。
 - **工具与设置。** OMP 撤回的选项不会带到下一道问题。迟到的桥接回执不会结束其他请求。Hooks 列表会隐藏匹配条件中的凭据，保留配置文件原文。
 
 ---

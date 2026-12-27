@@ -17,7 +17,7 @@ import { getCodexReasoningCapabilities, subscribeCodexReasoningCapabilities } fr
 import { notifyBridgeUnavailable } from './messageSender/bridge';
 import { useMessageSubmit } from './messageSender/commands';
 import { useSteerMessage } from './messageSender/steer';
-import { useExecuteMessage } from './messageSender/turn';
+import { useExecuteMessage, usePendingTurn } from './messageSender/turn';
 import { codexRequiresManualFileReview } from './modelProviderStateHelpers';
 import type { ViewMode } from './useModelProviderState';
 
@@ -69,7 +69,7 @@ export interface UseMessageSenderOptions {
   setSettingsInitialTab: UIStateContextValue['setSettingsInitialTab'];
   setCurrentView: React.Dispatch<React.SetStateAction<ViewMode>>;
   forceCreateNewSession: () => void;
-  handleModeSelect?: (mode: PermissionMode) => void;
+  handleModeSelect?: (mode: PermissionMode, trackRequest?: (request: Promise<boolean>) => void) => void;
   longContextEnabled?: boolean;
   openContextUsageDialog: (requestId?: string | null, loading?: boolean) => void;
   closeContextUsageDialog: (requestId?: string | null) => boolean;
@@ -101,8 +101,9 @@ export function useMessageSender(options: UseMessageSenderOptions) {
   const queueRetryKey = useMemo(() => ({}), [currentProvider, selectedModel,
     reasoningEffort, sdkStatusLoading, currentSdkInstalled, codexApprovalPreset, codexSandboxSelection]);
 
-  const executeMessage = useExecuteMessage(options);
-  const handleSubmit = useMessageSubmit(options, executeMessage);
+  const handoff = usePendingTurn(options);
+  const executeMessage = useExecuteMessage(options, handoff);
+  const handleSubmit = useMessageSubmit(options, executeMessage, handoff);
   const steerMessage = useSteerMessage(options);
 
   const interruptSession = useCallback(() => {

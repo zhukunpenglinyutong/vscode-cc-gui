@@ -11,7 +11,8 @@ import { parseCodexCommand, type CodexCommand } from '../codexCommandDispatcher'
 import type { MessageDispatchResult } from '../useMessageQueue';
 import type { UseMessageSenderOptions } from '../useMessageSender';
 import { createMessageRequestId, notifyBridgeUnavailable, type SenderNotifications } from './bridge';
-import type { useExecuteMessage } from './turn';
+import type { useExecuteMessage, usePendingTurn } from './turn';
+import { isQueueRow } from '../../../../vscode-webview/queueRecovery';
 
 /**
  * Command sets for local handling (shared with App.tsx to avoid duplication)
@@ -217,7 +218,9 @@ export function useMessageSubmit({
   tabRecoveryApplied, currentProvider, selectedModel, longContextEnabled, sessionId,
   addToast, t, setMessages, setCurrentView, setSettingsInitialTab,
   forceCreateNewSession, handleModeSelect, startCodexCompaction, openContextUsageDialog, closeContextUsageDialog,
-}: UseMessageSenderOptions, executeMessage: ReturnType<typeof useExecuteMessage>) {
+}: UseMessageSenderOptions, executeMessage: ReturnType<typeof useExecuteMessage>,
+  { pending, waitForReceipt }: ReturnType<typeof usePendingTurn>,
+) {
   const reviewRequest = useReviewRequest({ t, addToast, currentProvider, sessionId });
   return useCallback((
     content: string,
@@ -245,6 +248,12 @@ export function useMessageSubmit({
 
     // Claude always switches mode locally. Codex also sends a nonempty body exactly once.
     if (parsed?.kind === 'plan' && (currentProvider === 'claude' || currentProvider === 'codex')) {
+      if (window.__ccguiPageState && currentProvider === 'claude') {
+        // The next turn reads the confirmed mode on its next render.
+        if (pending.current || !isQueueRow(metadata)) return 'refused';
+        handleModeSelect?.('plan', request => waitForReceipt(request, metadata, true));
+        return pending.current === metadata.id ? 'pending' : 'refused';
+      }
       if (currentProvider === 'codex' && parsed.body) {
         if (!handleModeSelect) return 'blocked';
         handleModeSelect('plan');
@@ -289,5 +298,6 @@ export function useMessageSubmit({
     tabRecoveryApplied, currentProvider, selectedModel, longContextEnabled, addToast, t,
     setMessages, setCurrentView, setSettingsInitialTab, forceCreateNewSession, handleModeSelect,
     startCodexCompaction, openContextUsageDialog, closeContextUsageDialog, executeMessage, reviewRequest, sessionId,
+    pending, waitForReceipt,
   ]);
 }

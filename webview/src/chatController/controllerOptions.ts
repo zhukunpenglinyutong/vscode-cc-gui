@@ -1,6 +1,5 @@
 import type { TFunction } from 'i18next';
 import type { ChatScreenProps } from '../components/ChatScreen';
-import type { PermissionMode } from '../components/ChatInputBox/types';
 import type { useDialogs } from '../contexts/DialogContext';
 import type { MessagesContextValue } from '../contexts/MessagesContext';
 import type { SessionContextValue } from '../contexts/SessionContext';
@@ -33,7 +32,7 @@ export interface ChatControllerModelSlice {
   dshPreset: UseMessageSenderOptions['dshPreset'];
   ompApprovalMode: UseMessageSenderOptions['ompApprovalMode'];
   longContextEnabled: UseMessageSenderOptions['longContextEnabled'];
-  handleModeSelect: (mode: PermissionMode) => void;
+  handleModeSelect: NonNullable<UseMessageSenderOptions['handleModeSelect']>;
   handleProviderSelect: (providerId: string) => void;
   currentProviderRef: UseWindowCallbacksOptions['currentProviderRef'];
   syncActiveProviderModelMapping: UseWindowCallbacksOptions['syncActiveProviderModelMapping'];

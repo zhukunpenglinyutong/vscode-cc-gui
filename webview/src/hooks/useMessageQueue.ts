@@ -380,7 +380,8 @@ export function useMessageQueue({
     noteDirectSend,
     hasQueuedMessages: queue.length > 0,
     shouldEnqueue: () => state.restoredIds.size > 0 || state.dispatching || state.restoring
-      || queueRef.current.some(item => !item.manual && !state.directRefusals.has(item) && (!item.status || item.status === 'queued')),
+      || queueRef.current.some(item => item.status === 'sending'
+        || (!item.manual && !state.directRefusals.has(item) && (!item.status || item.status === 'queued'))),
     recovery,
   };
 }

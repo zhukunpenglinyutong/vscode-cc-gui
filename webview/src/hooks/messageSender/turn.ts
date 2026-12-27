@@ -185,7 +185,7 @@ function rollbackTurn({
 
 // Each page owns a single handoff. A stale receipt must not settle a retry
 // that reused its row ID after a session transition or page reload.
-function usePendingTurn({ onRefused, onQueueReceipt }: UseMessageSenderOptions) {
+export function usePendingTurn({ onRefused, onQueueReceipt }: UseMessageSenderOptions) {
   const pending = useRef<string | null>(null);
   useEffect(() => {
     const invalidate = () => { pending.current = null; };
@@ -200,7 +200,7 @@ function usePendingTurn({ onRefused, onQueueReceipt }: UseMessageSenderOptions) 
     request: Promise<boolean | { success: boolean; code?: string }>,
     row: QueuedMessage,
     queued: boolean,
-    refuse: (code?: string) => void,
+    refuse?: (code?: string) => void,
   ) => {
     pending.current = row.id;
     if (!queued) savePageState({ handoff: row });
@@ -209,7 +209,7 @@ function usePendingTurn({ onRefused, onQueueReceipt }: UseMessageSenderOptions) 
       if (generation !== window.__ccguiBinding || pending.current !== row.id) return;
       pending.current = null;
       const accepted = typeof receipt === 'boolean' ? receipt : receipt.success;
-      if (!accepted) refuse(typeof receipt === 'boolean' ? undefined : receipt.code);
+      if (!accepted) refuse?.(typeof receipt === 'boolean' ? undefined : receipt.code);
       if (queued) return onQueueReceipt?.(row.id, accepted);
       if (!accepted) onRefused?.(row);
       savePageState({ handoff: null });
@@ -220,8 +220,7 @@ function usePendingTurn({ onRefused, onQueueReceipt }: UseMessageSenderOptions) 
 }
 
 /** Both direct and queued submissions reach this same turn boundary. */
-export function useExecuteMessage(options: UseMessageSenderOptions) {
-  const { pending, waitForReceipt } = usePendingTurn(options);
+export function useExecuteMessage(options: UseMessageSenderOptions, { pending, waitForReceipt }: ReturnType<typeof usePendingTurn>) {
   const sendMessageToBackend = useSendMessageToBackend(options);
   const {
     currentProvider, selectedModel, reasoningEffort, sdkStatusLoading, currentSdkInstalled,

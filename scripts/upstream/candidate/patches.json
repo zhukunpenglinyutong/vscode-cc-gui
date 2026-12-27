@@ -1,7 +1,7 @@
 {
   "raw": "8e7aabb21a2c5dcf84629115f5bb09f2a7473484",
   "patched": {
-    "webview": "6ca3a0cff6137359f26bedc898c9b056627f0937",
+    "webview": "0f028721ed58e96727c2b15ca76250b3d6723760",
     "ai-bridge": "e5ef854894e8b0778a22503c6d47c0af658c225f"
   },
   "samples": {
@@ -75,7 +75,7 @@
         "webview/src/components/ChatInputBox/hooks/useDraftImageQueue.ts",
         "webview/src/components/ChatInputBox/hooks/useNativeImagePaste.ts"
       ],
-      "tests": "dropPathUtils、preview、runtime-c、codexCatalog、chatInteraction.integration。0.7.2 复测 switchDraft、dropReferences、useDraftImageQueue",
+      "tests": "dropPathUtils、preview、runtime-c、codexCatalog、chatInteraction.integration。0.7.2 复测 switchDraft、dropReferences、usePasteAndDrop",
       "retireWhen": "上游支持 VS 资源 URI、文件解析和选区"
     },
     {
@@ -100,7 +100,7 @@
         "webview/src/hooks/messageSender/turn.ts",
         "webview/src/hooks/useHistoryActions.ts"
       ],
-      "tests": "chat、messageQueue、stream.integration、stream-c、steer-c、history-c、codex-runtime-d、codexModes、codexHistory、longHistory、historyAnnotations、historyPages。F 复测 cliHistory、cli-runtime-history-f、cli、cliOptions、cli-models-f、cli-runtime-once-f、codex.test（工作区切换失败回执）。0.7.2 复测 sessionRecovery、switchDraft、page-protocol、chat、messageQueue 的 /plan 拒绝回执",
+      "tests": "chat、messageQueue、stream.integration、stream-c、steer-c、history-c、codex-runtime-d、codexModes、codexHistory、longHistory、historyAnnotations、historyPages。F 复测 cliHistory、cli-runtime-history-f、cli、cliOptions、cli-models-f、cli-runtime-once-f、codex.test（工作区切换失败回执）。0.7.2 复测 sessionRecovery、switchDraft、page-protocol、chat、messageQueue 的 /plan 回执、重载和拒绝后重试",
       "retireWhen": "上游支持有代次的确认、恢复、停止与插入协议"
     },
     {
@@ -588,7 +588,7 @@
         "ai-bridge/services/omp/ui-bridge.js",
         "ai-bridge/services/omp/ui-bridge.test.mjs"
       ],
-      "tests": "ui-bridge、cli-runtime-omp-f",
+      "tests": "ui-bridge、ui-bridge-withdrawal、cli-runtime-controls-f",
       "retireWhen": "上游按请求撤回 VS 用户界面并在下一轮重建独立的复选状态"
     }
   ]

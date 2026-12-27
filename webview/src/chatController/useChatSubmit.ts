@@ -123,7 +123,8 @@ export function useChatSubmit({
     }
     // A timed-out swap can be explicitly retried; /new is a lifecycle action
     // and must not become a queued model message behind that same swap.
-    if (parseCodexCommand(text)?.kind === 'new') {
+    const command = parseCodexCommand(text);
+    if (command?.kind === 'new') {
       forceCreateNewSession();
       return;
     }
@@ -132,6 +133,11 @@ export function useChatSubmit({
       return;
     }
 
+    // Keep dependent turns behind the host's asynchronous mode change, even on direct submit.
+    if (window.__ccguiPageState && currentProvider === 'claude' && command?.kind === 'plan') {
+      enqueueMessage(content, attachments, metadata, undefined, edit);
+      return;
+    }
     if (handleLocalCommand(text, content, attachments, {
       currentProvider, setCurrentView, hookHandleSubmit,
     })) return;
@@ -140,7 +146,7 @@ export function useChatSubmit({
     // invalidated in that gap, preserve this submission in the paused queue.
     const capabilitiesPending = (currentProvider === 'claude' && getClaudeModelMappingPending())
       || currentProvider === 'codex'
-      && !isCodexEffortIndependentCommand(parseCodexCommand(text))
+      && !isCodexEffortIndependentCommand(command)
       && isCodexUltraCapabilityUnconfirmed(selectedModel, reasoningEffort);
     if (edit || shouldEnqueue() || turnBlocksSend || capabilitiesPending) {
       enqueueMessage(content, attachments, metadata, undefined, edit);

@@ -71,7 +71,7 @@ export function useModeSelect(
   cliSlots: CliSlots,
   cliOptionFailure: () => void,
 ) {
-  return useCallback((mode: PermissionMode) => {
+  return useCallback((mode: PermissionMode, trackRequest?: (request: Promise<boolean>) => void) => {
     if (isTabRecoveryPending()) return;
     const normalizedMode: PermissionMode = mode === 'sandbox' && currentProvider !== 'gemini'
       ? 'default'
@@ -84,10 +84,11 @@ export function useModeSelect(
     if (window.__ccguiPageState && currentProvider !== 'omp') {
       const setMode = currentProvider === 'claude' ? setClaudePermissionMode : cliSlots[currentProvider]?.setPermissionMode;
       if (!setMode) return cliOptionFailure();
-      void changeCliOption('set_mode', normalizedMode, () => {
+      const request = changeCliOption('set_mode', normalizedMode, () => {
         setPermissionMode(normalizedMode);
         setMode(normalizedMode);
       }, cliOptionFailure);
+      trackRequest?.(request);
       return;
     }
     if (isCliOnlyProvider(currentProvider)) {

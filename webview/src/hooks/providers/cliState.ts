@@ -12,10 +12,10 @@ export async function changeCliOption(event: string, value: string, apply: () =>
   latestOption.set(event, token);
   const generation = window.__ccguiBinding;
   const accepted = await window.__ccguiRequest?.(event + ':' + value).catch(() => false);
-  if (latestOption.get(event) !== token) return;
+  if (latestOption.get(event) !== token) return false;
   latestOption.delete(event);
-  if (generation === window.__ccguiBinding) {
-    if (accepted) apply();
-    else failed();
-  }
+  if (generation !== window.__ccguiBinding) return false;
+  if (accepted) apply();
+  else failed();
+  return accepted === true;
 }
