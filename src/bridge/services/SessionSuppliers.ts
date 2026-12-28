@@ -4,9 +4,9 @@ import type { ExtensionContext, Webview } from 'vscode';
 import { boundClaudeConfig, claudeConfigDirectory, claudeConfigOverride } from './claudeConfigDirectory';
 import { codexConfigDirectory } from './CodexSettingsStore';
 import { commitConfig, readSnapshot } from './configTransaction';
-import { validProviderId } from './providerChanges';
+import { type ProviderKind, validProviderId } from './providerChanges';
 import { claudeTarget } from './ClaudeSteer';
-import type { ChatBinding } from './ChatSessions';
+import type { ChatBinding, ChatSessions } from './ChatSessions';
 import { checkedRoute, claudeDisplay, supplierCatalog, type SupplierRoute } from './sessionSupplierCatalog';
 
 interface Menu {
@@ -74,6 +74,35 @@ export class SessionSuppliers {
     if (!before?.id) remember(before,binding.supplierId);
   }
 
+  // Reading a catalog or probing models can populate supplierId before the first send.
+  // Only an explicit choice or an existing conversation should pin that selection.
+  private followsDefault(binding: ChatBinding, busy: boolean) {
+    return !this.menus.get(binding)?.explicit && !binding.sessionId && !binding.resumeId && !busy && !binding.cancelTransition;
+  }
+
+  defaultChanged(sessions: ChatSessions, provider: ProviderKind, id: string, source: Webview,
+    invalidateCodex: (binding: ChatBinding) => void) {
+    for (const binding of sessions.pages) {
+      if (binding.provider !== provider || binding.supplierId === id || binding.supplierId === undefined) continue;
+      const busy = !!binding.followUpId || sessions.ids(binding, true).length > 0;
+      if (!this.followsDefault(binding, busy)) continue;
+      // The next send can arrive before a background panel refreshes its menu.
+      binding.supplierId = id;
+      binding.claudeThinking = undefined;
+      this.menus.delete(binding);
+      if (provider === 'codex') invalidateCodex(binding);
+      if (binding.page.view !== source) void this.refreshMenu(binding.page.view);
+    }
+  }
+
+  private async refreshMenu(view: Webview) {
+    try {
+      await view.postMessage({ type: 'session-suppliers-refresh', detail: 'global-provider' });
+    } catch {
+      // A disposed or reloading panel refreshes on ready/focus. The switch already committed.
+    }
+  }
+
   menu(binding: ChatBinding, busy: boolean, choice?: { id:string; token:string; session:string | null; thinkingEnabled?:boolean }) {
     const { provider, sessionId, page } = binding;
     if (provider !== 'claude' && provider !== 'codex') throw new Error('unsupported_supplier');
@@ -87,9 +116,7 @@ export class SessionSuppliers {
       && prior.expires > Date.now();
     if (choice && (!fresh || prior.token !== choice.token || choice.session !== (sessionId || null)
       || binding.cancelTransition)) throw new Error('stale_supplier');
-    // Reading a catalog or probing models can populate supplierId before the first send.
-    // Only an explicit choice or an existing conversation should pin that selection.
-    const followDefault = !prior?.explicit && !sessionId && !binding.resumeId && !busy && !binding.cancelTransition;
+    const followDefault = this.followsDefault(binding, busy);
     const id = choice?.id ?? (followDefault ? catalog.current : binding.supplierId || catalog.current);
     if (choice) checkedRoute(catalog,id);
     const display = provider === 'claude' ? claudeDisplay(catalog,id) : {};

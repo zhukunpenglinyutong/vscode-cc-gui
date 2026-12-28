@@ -169,6 +169,9 @@ export const ButtonArea = ({
     const exists = availableModels.some((model) => model.id === selectedModel)
       || (currentProvider === 'omp' && ompRoles.some((role) => role.id === selectedModel));
     if (!exists) {
+      // VS Code restores the binding's model independently of the native catalog.
+      // A partial listing must not turn into a user selection and persist a new default.
+      if (window.__ccguiPageState && currentProvider === 'codex' && selectedModel) return;
       if (currentProvider === 'gemini') {
         // A persisted slug missing from the live catalog (deprecated server
         // side, stale localStorage) snaps back to 'auto' — and the correction
@@ -338,7 +341,7 @@ export const ButtonArea = ({
           onRetry={() => refreshCliModels(currentProvider)}
           // Codex's catalog changes server-side without a CLI update; re-ask on every open.
           onOpen={currentProvider === 'codex' ? () => refreshCliModels('codex', { quiet: true }) : undefined}
-          onAddModel={window.__ccguiPageState ? undefined : onAddModel}
+          onAddModel={!window.__ccguiPageState || currentProvider === 'codex' ? onAddModel : undefined}
           longContextEnabled={longContextEnabled}
           onLongContextChange={onLongContextChange}
           reasoningEffort={reasoningEffort}

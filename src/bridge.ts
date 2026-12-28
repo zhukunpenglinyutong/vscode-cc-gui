@@ -759,7 +759,8 @@ export class BridgeServer {
       try {
         this._settingsHandlers ??= [
           new ProviderBackupHandler(this._providerStore), new HooksHandler(this.context),
-          new ProviderSettingsHandler(this.context, this._providerStore),
+          new ProviderSettingsHandler(this.context, this._providerStore, (provider, id, source) =>
+            this.suppliers.defaultChanged(this._sessions, provider, id, source, binding => this._native?.supplierChanged(binding))),
           new EcosystemSettingsHandler(this.context),
           new ManagedSdkHandler(this.context, () => Array.from(this._sessions.pages).some(owner =>
             owner.provider === 'claude' && (!!owner.followUpId || this._sessions.ids(owner, true).length > 0))),

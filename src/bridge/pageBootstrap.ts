@@ -298,7 +298,7 @@ export const pageBootstrap = `
             window.dispatchEvent(new CustomEvent('ccgui-history', { detail: msg }));
             return;
           }
-          if (msg.type === 'queue-recovery-response') {
+          if (msg.type === 'queue-recovery-response' || msg.type === 'session-suppliers-refresh') {
             window.dispatchEvent(new CustomEvent(msg.type, { detail: msg.detail }));
             return;
           }

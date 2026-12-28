@@ -1,6 +1,7 @@
 import { Providers, sent } from './testPage';
 import { act, fireEvent, render, waitFor, within } from '@testing-library/react';
 import App from '../webview/src/App';
+import { STORAGE_KEYS } from '../webview/src/types/provider';
 import { isRecord, readPageState } from './pageState';
 
 async function openMenu(provider: string) {
@@ -35,6 +36,57 @@ function payload(calls: string[][], event: string) {
 function reply(data: object) {
   act(() => { window.dispatchEvent(new MessageEvent('message', { data })); });
 }
+
+it('keeps a restored Codex model on a late partial catalog without changing the next chat default', async () => {
+  const legacy = vi.fn<(line: string) => boolean>().mockReturnValue(true);
+  window.sendToJava = legacy;
+  window.__INITIAL_TAB_PROVIDER__ = 'codex';
+  const view = render(<App />, { wrapper: Providers });
+  const trigger = await view.findByTestId('model-config-trigger');
+  act(() => window.applyBackendTabState?.(JSON.stringify({ provider: 'codex', model: 'custom-existing' })));
+  expect(trigger.textContent).toContain('custom-existing');
+  const { requestId } = payload(legacy.mock.calls, 'codex_native_list_models');
+  await act(async () => {
+    window.dispatchEvent(new CustomEvent('codex-native-data', { detail: {
+      requestType: 'codex_native_list_models', requestId, data: [{ id: 'other-model' }],
+    } }));
+  });
+  expect(trigger.textContent).toContain('custom-existing');
+  expect(sent.mock.calls.filter(([line]) => line.startsWith('set_model:'))).toEqual([]);
+  fireEvent.click(trigger);
+  fireEvent.click(view.getByText('other-model'));
+  await waitFor(() => expect(sent).toHaveBeenCalledWith('set_model:other-model'));
+  expect(trigger.textContent).toContain('other-model');
+});
+
+it('opens Add Model from the Codex picker with the same validation and conflict checks as settings', async () => {
+  window.__INITIAL_TAB_PROVIDER__ = 'codex';
+  const view = render(<App />, { wrapper: Providers });
+  const trigger = await view.findByTestId('model-config-trigger');
+  fireEvent.click(trigger);
+  const add = view.getByTestId('model-config-dropdown').querySelector('.selector-option-add');
+  if (!add) throw Error('Missing Add Model shortcut');
+  fireEvent.click(add);
+  const dialog = within(view.getByRole('dialog'));
+  const input = dialog.getByPlaceholderText(/Model ID/);
+  fireEvent.change(input, { target: { value: '-invalid' } });
+  fireEvent.click(dialog.getByText('Add'));
+  expect(dialog.getByRole('alert')).toBeTruthy();
+  expect(localStorage.getItem(STORAGE_KEYS.CODEX_CUSTOM_MODELS)).toBeNull();
+  fireEvent.change(input, { target: { value: 'custom-codex' } });
+  const external = JSON.stringify([{ id: 'changed-in-settings' }]);
+  localStorage.setItem(STORAGE_KEYS.CODEX_CUSTOM_MODELS, external);
+  fireEvent.click(dialog.getByText('Add'));
+  expect(dialog.getByRole('alert').textContent).toContain('Models changed');
+  expect(localStorage.getItem(STORAGE_KEYS.CODEX_CUSTOM_MODELS)).toBe(external);
+  localStorage.removeItem(STORAGE_KEYS.CODEX_CUSTOM_MODELS);
+  fireEvent.click(dialog.getByText('Add'));
+  expect(localStorage.getItem(STORAGE_KEYS.CODEX_CUSTOM_MODELS)).toContain('custom-codex');
+  expect(localStorage.getItem(STORAGE_KEYS.CLAUDE_CUSTOM_MODELS)).toBeNull();
+  fireEvent.click(dialog.getByText('Close'));
+  fireEvent.click(trigger);
+  expect(view.getByText('custom-codex')).toBeTruthy();
+});
 
 it('uses the prompt library only in the current binding and opens VS Code documentation', async () => {
   const legacy = vi.fn<(line: string) => boolean>().mockReturnValue(true);

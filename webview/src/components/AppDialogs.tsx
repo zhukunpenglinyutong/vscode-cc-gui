@@ -8,6 +8,7 @@ import PlanApprovalDialog from './PlanApprovalDialog';
 import RewindDialog from './RewindDialog';
 import RewindSelectDialog, { type RewindableMessage } from './RewindSelectDialog';
 import CustomModelDialog from './settings/CustomModelDialog';
+import PluginModels from '../../../vscode-webview/PluginModels';
 import { usePluginModels } from './settings/hooks/usePluginModels';
 import { STORAGE_KEYS } from '../types/provider';
 import { useDialogs } from '../contexts/DialogContext';
@@ -234,11 +235,13 @@ export const AppDialogs = ({
         onConfirm={onRewindConfirm}
         onCancel={onRewindCancel}
       />
-      <AddModelDialogWrapper
+      {window.__ccguiPageState ? (
+        addModelDialogOpen && <PluginModels engine="codex" onClose={() => setAddModelDialogOpen(false)} />
+      ) : <AddModelDialogWrapper
         isOpen={addModelDialogOpen}
         onClose={() => setAddModelDialogOpen(false)}
         currentProvider={currentProvider}
-      />
+      />}
       {contextUsageDialogOpen ? (
         <ContextUsageDialog
           isOpen={contextUsageDialogOpen}

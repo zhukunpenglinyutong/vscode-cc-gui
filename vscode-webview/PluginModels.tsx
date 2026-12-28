@@ -7,11 +7,11 @@ import { usePluginModels } from '../webview/src/components/settings/hooks/usePlu
 import CustomModelDialog from '../webview/src/components/settings/CustomModelDialog';
 import tabs from '../webview/src/components/settings/ProviderTabSection/style.module.less';
 
-export default function PluginModels({ engine }: { engine: Engine }) {
+export default function PluginModels({ engine, onClose }: { engine: Engine; onClose?: () => void }) {
   const { t, i18n } = useTranslation();
   const key = engine === 'claude' ? STORAGE_KEYS.CLAUDE_CUSTOM_MODELS : STORAGE_KEYS.CODEX_CUSTOM_MODELS;
   const { models, source, reload, updateModels } = usePluginModels(key);
-  const [dialog, setDialog] = useState<{ source?: string | null }>();
+  const [dialog, setDialog] = useState<{ source?: string | null } | undefined>(() => onClose ? { source } : undefined);
   const [error, setError] = useState('');
   const zh = i18n.language.startsWith('zh');
 
@@ -34,16 +34,17 @@ export default function PluginModels({ engine }: { engine: Engine }) {
   }
 
   return <>
-    <button type="button" className={tabs.pluginModelsRow + ' ccgui-models-row'} lang={i18n.language}
+    {!onClose && <button type="button" className={tabs.pluginModelsRow + ' ccgui-models-row'} lang={i18n.language}
       aria-label={t('settings.pluginModels.manage')} onClick={() => { setError(''); setDialog({ source: reload() }); }}>
       <span className="codicon codicon-symbol-misc" aria-hidden="true" />
       <span className={tabs.pluginModelsLabel}>{t('settings.pluginModels.title')}</span>
       {models.length > 0 && <span className={tabs.pluginModelsBadge}>{models.length}</span>}
       <span className="codicon codicon-chevron-right" aria-hidden="true" />
       <span className={tabs.pluginModelsManageBtn + ' ccgui-models-action'}>{t('settings.pluginModels.manage')}</span>
-    </button>
+    </button>}
     {dialog && <CustomModelDialog isOpen models={models} onModelsChange={save}
-      onClose={() => setDialog(undefined)} contextWindowEnabled={engine === 'codex'} saveError={error}
+      initialAddMode={!!onClose} onClose={onClose ?? (() => setDialog(undefined))}
+      contextWindowEnabled={engine === 'codex'} saveError={error}
       localMetadataHint={t('vscode.providers.metadataHint', { defaultValue: zh
         ? '选填，仅保存在本地，不改变 CLI 或用量统计。'
         : 'Optional local note. Does not change the CLI or usage statistics.' })}

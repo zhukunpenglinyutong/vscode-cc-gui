@@ -1,7 +1,7 @@
 {
   "raw": "0bca54e183f0f099513f5133c0c33226cfc58d65",
   "patched": {
-    "webview": "35ad823b44d9c1906e565394cdbd2b5a408dedb6",
+    "webview": "fbcc80b8bb26d6484785fd9ea1bbf1017c2cb35e",
     "ai-bridge": "0c6ded7b5c834211acd99255dbf87d3bb867170f"
   },
   "samples": {
@@ -143,7 +143,7 @@
         "webview/src/contexts/UIStateContext.tsx",
         "webview/src/useAppGlobalEffects.ts"
       ],
-      "tests": "preview、preview-host、runtime-provider、codex、codexModes、codexHistory、codexCatalog、chatInteraction.integration、interactions。F 复测 cliUpdates、cli-updates-f、session-suppliers-g、sessionSuppliers、session-supplier、api-config、settings-center-plus、usage、providerSettings",
+      "tests": "preview、preview-host、runtime-provider、codex、codexModes、codexHistory、codexCatalog、chatMenu、chatInteraction.integration、interactions。F 复测 cliUpdates、cli-updates-f、session-suppliers-g、sessionSuppliers、session-supplier、api-config、settings-center-plus、usage、providerSettings",
       "retireWhen": "E/G 恢复有权限校验及真实回执的操作，平台豁免保留，且上游能冻结 VS 页绑定和原生文件版本，区分 CLI 授权，并隔离守护进程继承的凭据"
     },
     {
@@ -399,6 +399,7 @@
     {
       "responsibility": "G+ 窄栏供应商卡片、独立启用与编辑权限、渠道图标和本地模型管理",
       "paths": [
+        "webview/src/components/AppDialogs.tsx",
         "webview/src/components/settings/CustomModelDialog/ModelForm.tsx",
         "webview/src/components/settings/CustomModelDialog/index.tsx",
         "webview/src/components/settings/CustomModelDialog/style.module.less",
@@ -407,8 +408,8 @@
         "webview/src/components/settings/ProviderList/style.module.less",
         "webview/src/components/settings/hooks/usePluginModels.ts"
       ],
-      "tests": "providerSettings、providerBackup、CustomModelDialog、usePluginModels、scripts/test/settings-layout.mjs",
-      "retireWhen": "上游卡片可分别禁用编辑和启用操作，展示宿主提供的安全字段，且本地模型可独立保存、保留冲突草稿并适配窄栏"
+      "tests": "providerSettings、providerBackup、CustomModelDialog、usePluginModels、chatMenu、scripts/test/settings-layout.mjs",
+      "retireWhen": "上游卡片可分别禁用编辑和启用操作，展示宿主提供的安全字段，且聊天菜单与设置共用本地模型保存流程、保留冲突草稿并适配窄栏"
     },
     {
       "responsibility": "G+ CLI 清单及模型来源",
