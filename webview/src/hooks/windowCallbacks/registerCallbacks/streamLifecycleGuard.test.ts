@@ -18,7 +18,9 @@ import { releaseSessionTransition } from '../sessionTransition';
 import { prepareSessionTransition } from '../../../utils/sessionTransitionState';
 import type { UseWindowCallbacksOptions } from '../../useWindowCallbacks';
 import {
+  acceptSendPreflight,
   markPendingStreamStart,
+  trackSendPreflight,
   isPendingStreamStartActive,
   shouldSuppressLoadingReset,
   clearPendingStreamStart,
@@ -322,6 +324,29 @@ describe('loading resync after the immunity window', () => {
   });
 
   const syncRequests = () => bridgeCalls.filter(call => call.startsWith('sync_loading_state:'));
+
+  it('does not poll an idle host while the same send still awaits its receipt', () => {
+    const values: boolean[] = [];
+    createHarness(values);
+    markPendingStreamStart('slow');
+    trackSendPreflight('slow', vi.fn());
+    window.showLoading?.(false, 'old');
+    vi.advanceTimersByTime(8001);
+    for (let i = 0; i < 3; i++) {
+      window.showLoading?.(false);
+      vi.advanceTimersByTime(1);
+    }
+    expect(values).toEqual([]);
+    expect(syncRequests()).toHaveLength(1);
+    acceptSendPreflight('other');
+    vi.advanceTimersByTime(1);
+    expect(syncRequests()).toHaveLength(1);
+    acceptSendPreflight('slow');
+    vi.advanceTimersByTime(1);
+    expect(syncRequests()).toHaveLength(2);
+    window.showLoading?.(false);
+    expect(values).toEqual([false]);
+  });
 
   it('asks the backend once the window closes on a turn that never streamed', () => {
     // A queued send whose turn ends (or fails) before any [STREAM_START]: its

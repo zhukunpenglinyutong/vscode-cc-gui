@@ -1,3 +1,4 @@
+import { readPageState, savePageState } from '../../../vscode-webview/pageState';
 import { useJournalKeys } from './RequestJournal';
 import { QueueRecoveryNotice } from './QueueRecoveryNotice';
 import { type RefObject, useCallback, useLayoutEffect, useMemo, useState, useSyncExternalStore } from 'react';
@@ -216,6 +217,20 @@ export const ChatScreen = ({
   const sessionSuppliers = useSessionSuppliers(currentProvider,
     loading || streamingActive || codexTurnActive || codexPlanExecutionPending || codexCompactionPending || claudeFollowUpActive);
   const sessionThinking = sessionSuppliers.thinkingSettings;
+  const codexDisplay = !!window.__ccguiPageState && currentProvider === 'codex';
+  const [showThinking, setShowThinking] = useState(() => readPageState().showThinking !== false);
+  useLayoutEffect(() => {
+    const restore = () => setShowThinking(readPageState().showThinking !== false);
+    window.addEventListener('ccgui-binding', restore);
+    return () => window.removeEventListener('ccgui-binding', restore);
+  }, []);
+  const toggleDisplay = useCallback((enabled: boolean) => {
+    savePageState({ showThinking: enabled });
+    setShowThinking(enabled);
+  }, []);
+  const displayedBlocks = useMemo(() => !codexDisplay || showThinking ? getContentBlocks
+    : (message: ClaudeMessage) => getContentBlocks(message).filter(block => block.type !== 'thinking'),
+  [codexDisplay, showThinking, getContentBlocks]);
   const [turns, setTurns] = useState<TurnWindow>({ startIndexes: [], hiddenTurns: 0 });
   const directory = useHistoryDirectory(currentProvider, currentSessionId, turns.page);
   const returnToLatest = useCallback(() => {
@@ -375,7 +390,7 @@ export const ChatScreen = ({
                   waitingLabel={codexCompactionPending ? t('chat.compactSummary.nativeInProgress') : undefined}
                   t={t}
                   getMessageText={getMessageText}
-                  getContentBlocks={getContentBlocks}
+                  getContentBlocks={displayedBlocks}
                   findToolResult={findToolResult}
                   extractMarkdownContent={extractMarkdownContent}
                   messagesEndRef={messagesEndRef}
@@ -387,8 +402,8 @@ export const ChatScreen = ({
                       provider={currentProvider} sessionId={currentSessionId}
                       ordinal={directory.selectedIndex + 1} onReturn={returnToLatest} />
                   )}
-                  onNavigateToProviderSettings={onNavigateToProviderSettings}
-                  onNavigateToDependencySettings={handleNavigateToDependencySettings}
+                  onNavigateToProviderSettings={window.__ccguiPageState ? undefined : onNavigateToProviderSettings}
+                  onNavigateToDependencySettings={window.__ccguiPageState ? undefined : handleNavigateToDependencySettings}
                   currentProvider={currentProvider}
                   currentSessionId={currentSessionId}
                 />
@@ -464,7 +479,7 @@ export const ChatScreen = ({
             usageUsedTokens={usageUsedTokens}
             usageMaxTokens={usageMaxTokens}
             showUsage={true}
-            alwaysThinkingEnabled={sessionThinking?.enabled ?? activeProviderConfig?.settingsConfig?.alwaysThinkingEnabled ?? claudeSettingsAlwaysThinkingEnabled}
+            alwaysThinkingEnabled={codexDisplay ? showThinking : sessionThinking?.enabled ?? activeProviderConfig?.settingsConfig?.alwaysThinkingEnabled ?? claudeSettingsAlwaysThinkingEnabled}
             placeholder={sendShortcut === 'cmdEnter' ? t('chat.inputPlaceholderCmdEnter') : t('chat.inputPlaceholderEnter')}
             sdkInstalled={currentSdkInstalled}
             sdkStatusLoading={sdkStatusLoading}
@@ -491,7 +506,7 @@ export const ChatScreen = ({
             onCodexFastModeChange={onCodexFastModeChange}
             onDshPresetChange={onDshPresetChange}
             onOmpApprovalModeChange={onOmpApprovalModeChange}
-            onToggleThinking={currentProvider === 'claude' ? sessionThinking?.onChange ?? (() => {}) : onToggleThinking}
+            onToggleThinking={codexDisplay ? toggleDisplay : currentProvider === 'claude' ? sessionThinking?.onChange ?? (() => {}) : onToggleThinking}
             streamingEnabled={streamingEnabledSetting}
             onStreamingEnabledChange={onStreamingEnabledChange}
             sendShortcut={sendShortcut}

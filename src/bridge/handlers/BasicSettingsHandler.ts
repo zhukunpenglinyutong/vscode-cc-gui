@@ -3,6 +3,7 @@ import * as vscode from 'vscode';
 import { isSupportedUiLanguage } from '../../language';
 import { MIN_NODE_MAJOR_VERSION } from '../../nodeRequirements';
 import { requestObject } from '../services/chatRequest';
+import { saveSelectionActions, selectionActionsEnabled } from '../services/selectionActionsSetting';
 import { trustedClaudeDirectory } from '../services/ClaudeRuntime';
 import { globalPath, saveBasicPath } from '../services/basicSettingsPaths';
 import { evidenceOwner } from '../services/PageChannel';
@@ -39,6 +40,7 @@ export class BasicSettingsHandler {
     const store = this.store;
     return {
       ...this.history.options,
+      selectionActionsEnabled: selectionActionsEnabled(binding.workspace),
       sendShortcut: store.getSendShortcut(), streamingEnabled: store.getStreamingEnabled(),
       autoOpenFileEnabled: store.getAutoOpenFileEnabled(), statusBarWidgetEnabled: store.getStatusBarWidgetEnabled(),
       commitGenerationEnabled: store.getCommitGenerationEnabled(),
@@ -89,7 +91,8 @@ export class BasicSettingsHandler {
           controller.abort();
           this.job = undefined;
         }
-        this.publish(key, view);
+        // Native configuration events also cover changes from the VS Code settings editor.
+        if (key !== 'selectionActionsEnabled') this.publish(key, view);
       }
       const values = this.snapshot(binding);
       const next = randomUUID();
@@ -123,6 +126,7 @@ export class BasicSettingsHandler {
       await store.setSendShortcut(content);
     } else if (typeof value === 'boolean') {
       switch (key) {
+        case 'selectionActionsEnabled': return saveSelectionActions(workspace, value);
         case 'streamingEnabled': await store.setStreamingEnabled(content); break;
         case 'autoOpenFileEnabled': await store.setAutoOpenFileEnabled(content); break;
         case 'statusBarWidgetEnabled': await store.setStatusBarWidgetEnabled(content); this.statusBar(value); break;

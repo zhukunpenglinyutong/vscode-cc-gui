@@ -51,20 +51,27 @@ export function useDialogQueue<T extends DialogRequest>(
     }
 
     const active = currentRef.current;
-    if (active) {
-      if (sameRequest(active)) return;
-      if (!policy?.matches(active)) {
-        // Queue follow-ups so denial or rapid requests cannot overwrite a pending dialog.
-        if (!pendingRef.current.some(sameRequest)) pendingRef.current.push(request);
-        return;
-      }
+    if (active && sameRequest(active)) return;
+    if (active && policy?.matches(active)) {
       rememberClosedDialog(closedTokens, active.dialogToken);
       policy.decline(active);
+    } else if (active || pendingRef.current.length) {
+      // A force-close can precede promotion in the same React batch.
+      // Keep new arrivals behind the waiting head, including during replay.
+      if (!pendingRef.current.some(sameRequest)) pendingRef.current.push(request);
+      return;
     }
-
     currentRef.current = request;
     setSnapshot({ current: request });
   }, [getId, replacement]);
+
+  const promote = useCallback(() => {
+    if (currentRef.current) return;
+    const next = pendingRef.current.shift();
+    if (!next) return;
+    currentRef.current = next;
+    setSnapshot({ current: next });
+  }, []);
 
   const reopen = useCallback((request: T) => {
     if (request.dialogToken) closedTokensRef.current.delete(request.dialogToken);
@@ -113,16 +120,14 @@ export function useDialogQueue<T extends DialogRequest>(
     }
   }, [close, getId, kind]);
 
-  return { isOpen: !!current, current, currentRequest, snapshot, pendingRef, open, reopen, finish, forceClose };
+  return { isOpen: !!current, current, currentRequest, snapshot, promote, open, reopen, finish, forceClose };
 }
 
 export type DialogQueue<T extends DialogRequest> = ReturnType<typeof useDialogQueue<T>>;
 
 /** Register each queue's effect after Codex delivery recovery has been registered. */
-export function useNextDialog<T extends DialogRequest>({ snapshot, pendingRef, open }: DialogQueue<T>) {
+export function useNextDialog<T extends DialogRequest>({ snapshot, promote }: DialogQueue<T>) {
   useEffect(() => {
-    if (snapshot.current) return;
-    const next = pendingRef.current.shift();
-    if (next) open(next);
-  }, [snapshot, pendingRef, open]);
+    if (!snapshot.current) promote();
+  }, [snapshot, promote]);
 }

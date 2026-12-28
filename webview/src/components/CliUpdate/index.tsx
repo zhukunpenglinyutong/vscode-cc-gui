@@ -1,9 +1,10 @@
+import { ToggleSetting } from '../settings/preview/SettingRow';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { CLI_TOOL_DEFINITIONS, type CliToolDefinition } from '../../types/cliTool';
 import { openBrowserExternal } from '../../utils/bridge';
 import { copyToClipboard } from '../../utils/copyUtils';
-import { type CliUpdate, useAutoChecks, useCliUpdate, useDismissal } from './useCliUpdate';
+import { type CliUpdate, setAutoChecks, useAutoChecks, useCliUpdate, useDismissal } from './useCliUpdate';
 import { ProviderModelIcon } from '../shared/ProviderModelIcon';
 import { commands, useUpdateController } from './CliUpdateProvider';
 import { UpdateMenu } from './UpdateMenu';
@@ -174,6 +175,16 @@ export function CliUpdateNotice({ onOpenSettings }: { onOpenSettings?: () => voi
   if (!tool || !current.result?.updateAvailable) return null;
   return <UpdateRow key={tool.id} tool={tool} result={current.result}
     recheck={() => current.check(true)} onOpenSettings={onOpenSettings} />;
+}
+
+export function AutoCheckChoice() {
+  const { t } = useTranslation();
+  const controller = useUpdateController();
+  const enabled = useAutoChecks();
+  return <ToggleSetting id="updates" ariaLabel={t('settings.cli.update.auto')} checked={enabled} onChange={next => {
+    if (!next && controller?.job?.status === 'queued') controller.clearJob();
+    setAutoChecks(next);
+  }} />;
 }
 
 export function CliUpdateControl({ tool }: { tool: CliToolDefinition }) {

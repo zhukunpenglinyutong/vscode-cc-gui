@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
+import { delayedReply } from './test/delayed-reply.mjs';
 import { activatePreview, openPage, waitFor } from './test/runtime-c-host.mjs';
 
 export async function codexPage(bridge) {
@@ -178,6 +179,8 @@ test('native turn survives reload, rejects a second writer, stops only its turn 
   assert.equal(p.active()[0], old);
   assert.equal(await p.send('codex_abort_turn'), true);
   await waitFor('stop', () => !p.active().length);
+  assert.equal(p.messages.findLast(m => m.name === 'onStreamEnd').args[1], old);
+  assert.deepEqual(p.messages.findLast(m => m.name === 'showLoading').args, [false, old]);
   assert.equal(await p.send('send_message', {text:'duplicate', clientMessageId:'c1'}), false);
   assert.equal(await p.send('send_message', {text:'hello'}), true);
   await waitFor('done', () => !p.active().length);
@@ -221,6 +224,68 @@ test('stale generations, wrong channels and delayed terminals cannot end a later
   assert.equal(other.active().length,1);
   assert.ok(await p.send('codex_abort_turn'));
   assert.ok(await other.send('interrupt_session'));
+});
+
+test('Stop during the Codex probe cancels locally before an attachment can reach the daemon', async t => {
+  const { bridge, vscode, children } = activatePreview(t, process.env.CCGUI_PACKAGED);
+  vscode.workspace.isTrusted = true;
+  const page = await codexPage(bridge);
+  const owner = page.binding();
+  const runtime = bridge._codex;
+  owner.sessionId = 'held-thread';
+  const delayed = delayedReply();
+  runtime.state(owner).probe = delayed.promise;
+  const before = page.messages.length;
+  const pending = page.chat('preserve', 'gpt-5.4', 'YQ==');
+  await waitFor('reserved turn', () => page.active().length === 1);
+  const stop = page.send('codex_abort_turn');
+  assert.deepEqual(page.active(), []);
+  delayed.resolve({ status: 'ready', command: ['codex'] });
+  assert.equal(await stop, true);
+  assert.equal(await pending, false);
+  assert.equal(page.messages.findLast(m => m.type === 'bridge_result' && !m.success).code, 'send_cancelled');
+  assert.equal(children.length, 0);
+  assert.deepEqual(page.active(), []);
+  assert.equal(runtime.ownedElsewhere({}, owner.sessionId), false);
+  assert.deepEqual(page.messages.findLast(m => m.name === 'showLoading').args, [false, '0']);
+  assert.equal(page.messages.slice(before).some(m => m.name === 'updateMessages'), false);
+});
+
+test('an interrupt waiting for a CLI probe cannot reach a reused Codex runtime', async t => {
+  const { bridge, vscode } = activatePreview(t, process.env.CCGUI_PACKAGED);
+  vscode.workspace.isTrusted = true;
+  const page = await codexPage(bridge);
+  const owner = page.binding();
+  const runtime = bridge._codex;
+  const state = runtime.state(owner);
+  const ready = Promise.resolve({ status: 'ready', command: ['codex'] });
+  state.probe = ready;
+  const writes = [];
+  bridge._daemons.write = (binding, packet) => {
+    writes.push(packet.method);
+    if (packet.method === 'codex.abortTurn') {
+      runtime.packet(binding, { id: packet.id, done: true, success: true, result: { stopped: true } });
+    }
+    return true;
+  };
+  const first = page.send('send_message', { text: 'one' });
+  await waitFor('initial write', () => writes.length > 0);
+  const [old] = page.active();
+  const delayed = delayedReply();
+  state.probe = delayed.promise;
+  const stop = page.send('codex_abort_turn');
+  runtime.packet(owner, { id: old, done: true, cancelled: true });
+  assert.equal(await first, false);
+  state.probe = ready;
+  const retry = page.send('send_message', { text: 'two' });
+  await waitFor('next write', () => writes.length > 1);
+  const [next] = page.active();
+  delayed.resolve(await ready);
+  assert.equal(await stop, false);
+  assert.deepEqual(writes, ['codex.send', 'codex.send']);
+  assert.deepEqual(page.active(), [next]);
+  runtime.packet(owner, { id: next, done: true, cancelled: true });
+  assert.equal(await retry, false);
 });
 
 test('CLI probe failures report only the cause and release the thread for a manual retry', async t => {

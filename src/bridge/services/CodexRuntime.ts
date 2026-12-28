@@ -28,7 +28,7 @@ type Data = Record<string, unknown>;
 export type CodexCall = (binding: ChatBinding, method: string, params?: Data) => Promise<unknown>;
 type Outcome = boolean | 'cancelled';
 type SendDecision = boolean | 'codex_archived' | 'codex_busy' | 'codex_other_writer'
-  | 'codex_cli_unavailable' | 'codex_unconfirmed';
+  | 'codex_cli_unavailable' | 'codex_unconfirmed' | 'send_cancelled';
 
 interface Operation {
   id: string;
@@ -37,6 +37,7 @@ interface Operation {
   operationId?: string;
   turnId?: string;
   temporary?: string;
+  preflight?: { reservation?: string };
   accepted?: (result: SendDecision) => void;
   complete: (result: Outcome) => void;
   timeout?: ReturnType<typeof setTimeout>;
@@ -130,9 +131,10 @@ export class CodexRuntime {
     return state;
   }
 
-  private async launch(binding: ChatBinding, state: Runtime) {
+  private async launch(binding: ChatBinding, state: Runtime, operation?: Operation) {
     const probe = state.probe ??= probeCodex(this.extension, this.node());
     const cli = await probe;
+    if (operation && state.active !== operation) return;
     if (this.sessions.get(binding.webview) !== binding || this.runtimes.get(binding) !== state) return;
     if (cli.status !== 'ready') {
       // A catalog read and a send can share one probe. Report it only once.
@@ -157,6 +159,9 @@ export class CodexRuntime {
     const control = steer || ['codex.releaseThread','codex.abortTurn','codex.respondInteraction','codex.respondInteractionError'].includes(method);
     const route = control ? {} : state.active ? binding.activeSupplier : supplierForTurn(binding);
     const launch = await this.launch(binding, state);
+    // Native Stop addresses the current operation. A probe may outlive its owner.
+    if (method === 'codex.abortTurn' && (!active || state.active !== active
+        || this.sessions.request(active.id)?.phase !== 'stopping')) throw new Error('stale_turn');
     if (steer && (!active || state.active !== active || active.turnId !== params.turnId
         || this.sessions.request(active.id)?.phase !== 'running')) throw new Error('stale_turn');
     if (route && !control && route.supplierId !== (state.active ? binding.activeSupplier?.supplierId : binding.supplierId || undefined)) {
@@ -243,6 +248,11 @@ export class CodexRuntime {
     const request = op && this.sessions.request(op.id);
     if (!state || !op || op.id !== target || !request || request.phase === 'stopping') return false;
     request.phase = 'stopping';
+    if (op.preflight) {
+      // Nothing reached the daemon. Retire the ticket before its probe can resume.
+      this.finish(binding, state, 'cancelled');
+      return true;
+    }
     clearTimeout(op.timeout);
     op.timeout = setTimeout(() => {
       if (state.active === op) this.dispose(binding);
@@ -367,7 +377,10 @@ export class CodexRuntime {
     const request = this.sessions.track(id, 'send_message', binding, params, true);
     binding.status = 'Running';
     const result = new Promise<Outcome>(complete => {
-      const op: Operation = { id, method, accepted, complete, prompt: method === 'codex.send' ? { ...params } : undefined };
+      const op: Operation = {
+        id, method, accepted, complete, prompt: method === 'codex.send' ? { ...params } : undefined,
+        preflight: { reservation: heldWriter ? undefined : binding.sessionId },
+      };
       state.active = op;
       op.timeout = setTimeout(() => {
         if (state.active === op) this.dispose(binding);
@@ -375,7 +388,7 @@ export class CodexRuntime {
     });
     const operation = state.active;
     try {
-      const launch = await this.launch(binding, state);
+      const launch = await this.launch(binding, state, operation);
       if (!operation || state.active !== operation) return false;
       // The probe may outlive a catalog refresh or a change to the physical cwd.
       if (!launch || launch === 'codex_cli_unavailable' || request.phase === 'stopping'
@@ -386,12 +399,11 @@ export class CodexRuntime {
             ? 'Codex 工作目录不可用。请检查目录和工作区信任状态后重试。'
             : 'Codex working directory unavailable. Check the directory and workspace trust, then retry.');
         }
-        // No daemon received the prompt. Drop only this attempt's reservation.
-        if (!heldWriter && this.writers.get(request.sessionId) === binding) this.writers.delete(request.sessionId);
         this.finish(binding, state, launch === 'codex_cli_unavailable' ? launch : 'cancelled');
       } else {
         if (operation.prompt) this.prepare(params, operation);
         const payload = { ...params, ...launch, threadId: binding.sessionId || undefined };
+        operation.preflight = undefined;
         if (!this.pool.write(binding, { id, method, params: payload })) this.finish(binding, state, false);
       }
     } catch {
@@ -447,6 +459,9 @@ export class CodexRuntime {
     if (binding.activeSupplier?.supplierId !== binding.supplierId) this.catalog.invalidate(binding);
     state.steer.finish();
     state.active = undefined;
+    // A pre-existing connection still owns its thread after a local refusal.
+    const reserved = op.preflight?.reservation;
+    if (reserved && this.writers.get(reserved) === binding) this.writers.delete(reserved);
     state.dialogs.finish(result === true);
     clearTimeout(op.timeout);
     if (op.temporary) {
@@ -457,12 +472,13 @@ export class CodexRuntime {
       ? 'Codex 未确认本次请求是否完成。请先检查会话记录，避免重复发送。'
       : 'Codex did not confirm completion. Check the thread before sending again.') : undefined;
     if (failure) warn(binding, failure);
-    this.transcript(binding).finish(failure);
+    const streamId = this.transcript(binding).finish(failure);
     binding.status = 'Idle';
     binding.page.endTurn();
     binding.page.view.postMessage({type:'turn_changed', turnId:undefined});
-    callWindowArgs(binding.page.view, 'showLoading', [false]);
-    if (result === true && this.sessions.request(op.id)?.phase === 'running') {
+    callWindowArgs(binding.page.view, 'showLoading', [false, streamId ?? '0']);
+    const phase = this.sessions.request(op.id)?.phase;
+    if (result === true && phase === 'running') {
       notifyChat(binding.webview, 'complete');
     }
     this.sessions.finish(op.id);
@@ -470,7 +486,8 @@ export class CodexRuntime {
       op.accepted?.(result);
       op.complete(false);
     } else {
-      op.accepted?.(result === false ? 'codex_unconfirmed' : false);
+      const cancelled = result === 'cancelled' && phase === 'stopping';
+      op.accepted?.(result === false ? 'codex_unconfirmed' : cancelled ? 'send_cancelled' : false);
       op.complete(result);
     }
     this.pool.idle(binding);

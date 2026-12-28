@@ -108,12 +108,37 @@ export function commandLabel(handler: Fields) {
   return /^[a-z0-9][\w.-]{0,40}$/i.test(name) ? name + (command.trim() === name ? '' : ' …') : 'command';
 }
 
+// An escaped or quoted separator is part of the secret. An unfinished
+// quote must hide the rest of the value, including any line breaks.
+function endOfValue(text: string, start: number) {
+  let quote = '';
+  for (let i = start; i < text.length; i++) {
+    const char = text[i];
+    if (char === '\\') i++;
+    else if (quote) {
+      if (char === quote) quote = '';
+    } else if (char === '"' || char === "'") quote = char;
+    else if (',;\r\n'.includes(char)) return i;
+  }
+  return text.length;
+}
+
+const sensitiveName = /api[_-]?key|token|secret|password|authorization|credential/i;
+
 export function matcher(group: Fields) {
   const matcher = group.matcher;
   check(matcher === undefined || typeof matcher === 'string', 'CODEX_MATCHER_INVALID');
-  // The catalog omits raw previews and extensions. Mask decoded matcher text
-  // too, including the copy returned to us on toggle. Identity uses the slot.
-  return matcher
-    ?.replace(/(\b(?:[\w-]{1,64}[_-])?(?:api[_-]?key|access[_-]?token|refresh[_-]?token|token|secret|password|authorization|credential)[\w-]*["']?\s*(?::|=|\\u003d)\s*)(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|[^\r\n,;]+)/gi, '$1<redacted>')
-    .replace(/(\bBearer\s+)[A-Za-z0-9._~+/=-]+/gi, '$1<redacted>');
+  if (!matcher) return matcher;
+  // Match each complete name once, even for a long prefix. Identity uses
+  // the original slot, so the catalog and toggle can share this masked text.
+  const assignment = /(?<![\w-])([\w-]+)["']?\s*(?::|=|\\u003d)\s*/gi;
+  let masked = '';
+  let offset = 0;
+  for (let match; (match = assignment.exec(matcher));) {
+    if (!sensitiveName.test(match[1])) continue;
+    masked += matcher.slice(offset, assignment.lastIndex) + '<redacted>';
+    offset = endOfValue(matcher, assignment.lastIndex);
+    assignment.lastIndex = offset;
+  }
+  return (masked + matcher.slice(offset)).replace(/(\bBearer\s+)[A-Za-z0-9._~+/=-]+/gi, '$1<redacted>');
 }

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useSta
 import type { Dispatch, SetStateAction } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
+  type UseMessageQueueReturn,
   useScrollBehavior,
   useSessionManagement,
   useStreamingMessages,
@@ -236,17 +237,26 @@ export const useAppChatController = ({
     forceCreateNewSessionWithProvider(providerId, () => handleProviderSelect(providerId));
   }, [currentProvider, forceCreateNewSessionWithProvider, handleProviderSelect, model.tabRecoveryApplied]);
 
+  // The sender is bound before the queue. Keep its receipt callbacks stable
+  // while the queue publishes new rows or the transcript streams.
+  type Receipts = Pick<UseMessageQueueReturn, 'restore' | 'settleSend'>;
+  const receipts = useRef<Receipts | null>(null);
+  const onRefused = useCallback<Receipts['restore']>(row => receipts.current?.restore(row), []);
+  const onQueueReceipt = useCallback<Receipts['settleSend']>((id, accepted) => receipts.current?.settleSend(id, accepted), []);
   const sender = useMessageSender(createSenderOptions(bindings, {
+    onRefused, onQueueReceipt,
     chatInputRef, startCodexCompaction, codexTurnActive, codexCompactionPending,
   }));
 
-  const turnBlocksSend = foregroundOrFollowUpActive || codexTurnActive
+  const turnActive = foregroundOrFollowUpActive || codexTurnActive
     || codexPlanExecutionPending || codexCompactionPending;
-  const { sessionTransitionPending, actions: queueActions } = useChatQueue({
+  const { sessionTransitionPending, turnBlocksSend, actions: queueActions, queueReceipts } = useChatQueue({
     t, model, ui, currentSessionId, chatInputRef, sender, forceCreateNewSession,
-    loading, claudeFollowUpActive, turnBlocksSend, steerCapabilities, ...steerRefs,
+    messages, loading, claudeFollowUpActive, turnActive, steerCapabilities, ...steerRefs,
     clearMessageQueueRef, queuedTransitionTokens,
   });
+
+  receipts.current = queueReceipts;
 
   const { computed, fileUndo, handleKeepAll, repeatedToolIds } = useChatView(state, processed, sessionTransitionPending);
 

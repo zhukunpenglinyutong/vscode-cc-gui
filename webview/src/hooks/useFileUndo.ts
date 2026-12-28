@@ -1,3 +1,4 @@
+import { isRecord } from '../../../vscode-webview/pageState';
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, useSyncExternalStore, type RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { FileChangeSummary } from '../types/fileChanges';
@@ -24,7 +25,7 @@ interface PendingUndo {
 function readResult(json: string): Record<string, unknown> | null {
   try {
     const result: unknown = JSON.parse(json);
-    return result && typeof result === 'object' && !Array.isArray(result) ? result as Record<string, unknown> : null;
+    return isRecord(result) ? result : null;
   } catch {
     return null;
   }
@@ -82,6 +83,20 @@ export function useFileUndo({ sessionId, provider, sessionIdRef, providerRef, on
     pending.current.set(requestId, { kind, origin, files });
     publishRequests();
     const { filePath, status, operations } = files[0];
+    if (window.__ccguiPageState) {
+      const scope = { requestId, provider, sessionId };
+      const command = kind === 'file'
+        ? 'undo_file_changes:' + JSON.stringify({ ...scope, filePath, status, operations })
+        : 'undo_all_file_changes:' + JSON.stringify({ ...scope, files: files.map(batchFilePayload) });
+      // Host posts the business receipt before acknowledging dispatch. A timeout,
+      // page rejection or missing receipt cannot retire any submitted edit.
+      void Promise.resolve(window.__ccguiRequest?.(command)).catch(() => false).then(() => {
+        if (!pending.current.delete(requestId)) return;
+        publishRequests();
+        window.addToast?.(t('statusPanel.reviewChanged'), 'warning');
+      });
+      return;
+    }
     const sent = kind === 'file' ? undoFileChanges(filePath, status, operations, requestId)
       : sendBridgeEvent('undo_all_file_changes', JSON.stringify({ requestId, files: files.map(batchFilePayload) }));
     if (!sent) {
@@ -99,6 +114,7 @@ export function useFileUndo({ sessionId, provider, sessionIdRef, providerRef, on
 
   const settle = (kind: PendingUndo['kind'], result: Record<string, unknown> | null): PendingUndo | undefined => {
     let id: string | undefined;
+    if (window.__ccguiPageState && typeof result?.requestId !== 'string') return;
     if (result && Object.hasOwn(result, 'requestId')) {
       if (typeof result.requestId !== 'string') return;
       id = result.requestId;
@@ -130,7 +146,7 @@ export function useFileUndo({ sessionId, provider, sessionIdRef, providerRef, on
   const receiveUndoResult = useEffectEvent((json: string) => {
     const result = readResult(json);
     // Native Diff rejection has its own receipt and can never settle a row undo.
-    if (result && !Object.hasOwn(result, 'requestId')) {
+    if (!window.__ccguiPageState && result && !Object.hasOwn(result, 'requestId')) {
       const receipt = readFileReviewReceipt(result);
       if (receipt === null || typeof result.filePath !== 'string' || !result.filePath || typeof result.success !== 'boolean') return;
       if (receipt) {
@@ -153,22 +169,34 @@ export function useFileUndo({ sessionId, provider, sessionIdRef, providerRef, on
     const request = settle('batch', result);
     if (!request || !result) return;
 
-    const restored = new Set(Array.isArray(result.successfulFiles) ? result.successfulFiles : []);
-    const reviewed = result.success === true ? request.files
-      : result.success === false ? request.files.filter(file => restored.has(file.filePath)) : [];
+    const results: unknown[] = Array.isArray(result.results) ? result.results : [];
+    const restored = new Set(window.__ccguiPageState
+      ? results.flatMap(row => isRecord(row) && row.status === 'success' && row.success === true ? [row.filePath] : [])
+      : Array.isArray(result.successfulFiles) ? result.successfulFiles : []);
+    const reviewed = !window.__ccguiPageState && result.success === true ? request.files
+      : request.files.filter(file => restored.has(file.filePath));
     if (reviewed.length) onUndoFiles(reviewed, request.origin);
     if (!shouldReport(request.origin)) return;
-    if (result.success === true) {
+    if (result.success === true && reviewed.length === request.files.length) {
       window.addToast?.(t('statusPanel.discardAllSuccess'), 'success');
     } else {
-      window.addToast?.(t('statusPanel.discardAllFailed', { error: typeof result.error === 'string' ? result.error : 'Unknown error' }), 'error');
+      const firstFailure = results.find(row => isRecord(row) && row.success === false);
+      const error = isRecord(firstFailure) ? firstFailure.error : result.error;
+      window.addToast?.(t('statusPanel.discardAllFailed', { error: typeof error === 'string' ? error : t('statusPanel.reviewChanged') }), 'error');
     }
   });
 
   useEffect(() => {
     window.onUndoFileResult = (json) => receiveUndoResult(json);
     window.onUndoAllFileResult = (json) => receiveDiscardResult(json);
+    const reset = () => {
+      pending.current.clear();
+      publishRequests();
+    };
+    window.addEventListener('ccgui-binding', reset);
     return () => {
+      window.removeEventListener('ccgui-binding', reset);
+      pending.current.clear();
       delete window.onUndoFileResult;
       delete window.onUndoAllFileResult;
     };

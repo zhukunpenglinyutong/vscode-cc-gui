@@ -33,8 +33,10 @@ describe('ProviderSelect CLI settings footer', () => {
 
     render(<ProviderSelect value="claude" onOpenCliSettings={() => {}} />);
     fireEvent.click(screen.getByRole('button'));
-    expect(document.querySelector('.provider-cli-footer-btn')).toBeTruthy();
-    expect(screen.getByText('CLI Settings')).toBeTruthy();
+    const footer = screen.getByRole('button', { name: 'CLI Settings' });
+    const list = screen.getByRole('menu').closest('.provider-option-list');
+    // Short sidebars scroll the provider rows independently of the footer.
+    expect(list?.contains(footer)).toBe(false);
   });
 
   it('reaches CLI settings with End and closes the menu when tabbing away', () => {

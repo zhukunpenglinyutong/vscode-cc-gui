@@ -17,11 +17,10 @@ export function ActivityDemo({ id, on }: SceneProps) {
   const { t } = useTranslation('translation', { keyPrefix: 'preview' });
   switch (id) {
     case 'selectionToolbar': return <MockWindow title="auth.ts" icon="file-code">
-      <Editor selected />
-      {on && <div className="sp-selection-toolbar sp-arrive">
+      <Editor selected>{on && <span className="sp-selection-toolbar sp-arrive">
         <span>{t('selectionToolbar.send')}</span>
         <span>{t('selectionToolbar.ask')}</span>
-      </div>}
+      </span>}</Editor>
     </MockWindow>;
     case 'diff': return <MockWindow title={t('changed')} icon="file-diff" variant="sp-inset">
       <Disclosure open={on} title="auth.ts    +1  −1">

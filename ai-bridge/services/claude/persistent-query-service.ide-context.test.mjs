@@ -134,3 +134,24 @@ for (const message of ['/compact', '/compact Keep the API decisions.\nPreserve u
     });
   }
 }
+
+test('a session override enables thinking without rewriting disabled supplier settings', async () => {
+  const settings = { env: {}, alwaysThinkingEnabled: false, maxThinkingTokens: 4096 };
+  const request = disableThinking => __testing.buildRequestContext({
+    ...params, message: 'test', disableThinking,
+  }, false, { settings });
+  assert.equal((await request(false)).options.maxThinkingTokens, 4096);
+  assert.equal((await request(true)).options.maxThinkingTokens, 0);
+  assert.equal((await request(undefined)).options.maxThinkingTokens, undefined);
+  assert.equal(settings.alwaysThinkingEnabled, false);
+});
+
+test('prompt text never appears in query setup, reuse or disposal logs', async t => {
+  const log = t.mock.method(console, 'log', () => {});
+  __testing.setQueryFn(args => createScriptedQuery(args, [[RESULT_OK]]));
+  const ctx = await __testing.buildRequestContext({ ...params, message: 'test' }, false, OVERRIDES);
+  await __testing.acquireRuntime(ctx);
+  await __testing.acquireRuntime(ctx);
+  await __testing.resetState();
+  assert.ok(!log.mock.calls.some(call => call.arguments.join(' ').includes(params.agentPrompt)));
+});

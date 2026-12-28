@@ -1,12 +1,15 @@
+import { lazy, Suspense } from 'react';
 import SettingsView from './settings';
 import { useUIState } from '../contexts/UIStateContext';
+
+const SettingsCenter = lazy(() => import('../../../vscode-webview/SettingsCenter'));
 
 /**
  * Settings pass-through props — identical to the SettingsView props App.tsx
  * wires today (SettingsViewProps is not exported, so the types are mirrored
  * here).
  */
-interface AppSettingsOverlayProps {
+export interface AppSettingsOverlayProps {
   currentProvider: 'claude' | 'codex' | string;
   streamingEnabled?: boolean;
   onStreamingEnabledChange?: (enabled: boolean) => void;
@@ -30,6 +33,10 @@ interface AppSettingsOverlayProps {
  */
 export const AppSettingsOverlay = (props: AppSettingsOverlayProps) => {
   const { setCurrentView, settingsInitialTab, settingsProviderSubTab } = useUIState();
+
+  if (window.__ccguiPageState) {
+    return <Suspense fallback={null}><SettingsCenter {...props} /></Suspense>;
+  }
 
   return (
     <SettingsView

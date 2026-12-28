@@ -3,6 +3,7 @@ import type { ClaudeMessage, ClaudeRawMessage } from '../../../types';
 import { getStreamingTurnRole, isCompactionRow } from '../../../utils/turnScope';
 import { createStreamingAssistantMessage } from '../../useStreamingMessages';
 import { chooseEndedStreamingContent } from '../messageSync';
+import { isSnapshotRow } from './messageSnapshotContext';
 import type { StreamRendering } from './streamRendering';
 import type { StreamReplay } from './streamReplay';
 
@@ -13,13 +14,13 @@ export function acceptFinalSequence(sequence?: number | null) {
 }
 
 /** Recover the last turn's assistant and completed tools. Flush separate compaction rows before cancelling the batch. */
-function readPendingSnapshot(messages: readonly ClaudeMessage[], provider: string) {
+function readPendingSnapshot(messages: readonly unknown[], provider: string) {
   let assistant: ClaudeMessage | undefined;
   const toolResults: Array<{ content: string; raw: ClaudeRawMessage }> = [];
   let hasCompaction = false;
   for (let i = 0; i < messages.length; i++) {
     const message = messages[i];
-    if (!message) continue;
+    if (!isSnapshotRow(message)) return;
     const role = getStreamingTurnRole(message);
     if (role === 'assistant') assistant = message;
     if (role === 'user' || (provider === 'claude' && isCompactionRow(message))) assistant = undefined;
@@ -62,14 +63,18 @@ function consumePendingSnapshot(options: UseWindowCallbacksOptions) {
   let pending: ReturnType<typeof readPendingSnapshot> | undefined;
   if (typeof window.__pendingUpdateJson === 'string' && window.__pendingUpdateJson.length > 0) {
     try {
-      const parsed = JSON.parse(window.__pendingUpdateJson) as ClaudeMessage[];
-      // Stop can consume this snapshot before its timer commits the sequence.
-      if (Array.isArray(parsed)) acceptFinalSequence(window.__pendingUpdateSequence);
-      pending = readPendingSnapshot(parsed, options.currentProviderRef.current);
-    } catch (error) {
+      const parsed: unknown = JSON.parse(window.__pendingUpdateJson);
+      if (parsed === null) {
+        console.warn('[Frontend] Empty __pendingUpdateJson on stream end');
+      } else if (Array.isArray(parsed)) {
+        pending = readPendingSnapshot(parsed, options.currentProviderRef.current);
+        // Stop can consume this snapshot before its timer commits the sequence.
+        if (pending) acceptFinalSequence(window.__pendingUpdateSequence);
+      }
+    } catch {
       // __pendingUpdateJson is produced internally by the bridge; a parse failure
       // indicates an upstream contract violation worth surfacing for diagnosis.
-      console.warn('[Frontend] Failed to parse __pendingUpdateJson on stream end:', error);
+      console.warn('[Frontend] Failed to parse __pendingUpdateJson on stream end');
     }
   }
 

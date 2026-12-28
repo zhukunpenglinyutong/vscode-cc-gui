@@ -148,6 +148,8 @@ The dashboard reads six local log sources, **Codex, Claude, Antigravity, DSH, Ge
 
 This build follows [JetBrains PR #2236 (0.7.4)](https://github.com/zhukunpenglinyutong/jetbrains-cc-gui/pull/2236). Press **Ctrl+K** or **⌘K** in Settings to search. Click a setting’s name to preview it. During a Codex reply, insert a queued message into the running turn. Check the conversation before retrying an unconfirmed insertion.
 
+In **Settings → Behavior**, turn on **Show CodeLens actions on selection** for the current folder to add a reference or question above selected code. This setting defaults to off. Existing overrides and context menu commands still work.
+
 Reopen a saved conversation in the same workspace to restore pending messages and attachments. Review uncertain deliveries individually before retrying. Local backups expire after seven days of inactivity. In Claude chats, use `/btw` to ask a text question in a separate panel with a compatible Claude Agent SDK.
 
 The setup wizard, SCM commit message generation and history deletion are disabled. See [Inspect Codex edits](#inspect-codex-edits) for review and undo limits. Desktop pets and IDEA-specific interfaces are outside this preview.

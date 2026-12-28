@@ -12,10 +12,11 @@ export function createQueueRow(
   attachments?: Attachment[],
   metadata?: QueueMessageMetadata,
   provider?: string,
+  origin?: Pick<QueuedMessage, 'id' | 'queuedAt'>,
 ): QueuedMessage {
   const quotes = metadata?.quotes ?? snapshotQuotes(content);
   return {
-    id: `queue-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`,
+    id: origin?.id ?? `queue-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`,
     content,
     attachments,
     ...(quotes ? { quotes } : {}),
@@ -29,7 +30,7 @@ export function createQueueRow(
     ...(metadata?.skills || (provider === 'codex' && content.includes('$')) ? {
       skills: (metadata?.skills ?? selectedCodexSkillInputs(content)).map(skill => ({ ...skill })),
     } : {}),
-    queuedAt: Date.now(),
+    queuedAt: origin?.queuedAt ?? Date.now(),
   };
 }
 
@@ -75,6 +76,10 @@ export function rekeyRestoredQuotes(item: QueuedMessage): void {
 export function withoutStatus(item: QueuedMessage): QueuedMessage {
   const next = { ...item };
   delete next.status;
+  delete next.manual;
+  delete next.steerId;
+  delete next.steerSession;
+  delete next.steerTarget;
   delete next.steerAttemptId;
   delete next.steerReason;
   return next;

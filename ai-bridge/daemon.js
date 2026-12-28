@@ -55,6 +55,7 @@ import {
   codexListModelsPersistent,
   codexListSkillsPersistent,
   codexGetMcpStatusPersistent,
+  codexGetRateLimitsPersistent,
   codexReloadMcpPersistent,
   codexShutdownPersistentRuntimes,
   getCodexRuntimeSnapshot,
@@ -243,8 +244,9 @@ function sendDaemonEvent(event, data = {}) {
   writeRawLine({ type: 'daemon', event, ...data });
 }
 
-// A detached SDK continuation can outlive its command, even when a later
-// command reuses its wire ID. Unscoped IPC callbacks retain legacy routing.
+// SDK callbacks can outlive the command that scheduled them. A persistent
+// reader binds the current turn's output sink when a new send starts.
+// Process-level events use the original writer and bypass this filter.
 function retiredCommand() {
   const owner = commandScope.getStore();
   return owner !== undefined && owner !== activeRequest;
@@ -475,6 +477,7 @@ const readOnlyMethods = new Map([
   ['codex.listModels', codexListModelsPersistent],
   ['codex.listSkills', codexListSkillsPersistent],
   ['codex.getMcpStatus', codexGetMcpStatusPersistent],
+  ['codex.getRateLimits', codexGetRateLimitsPersistent],
   ['codex.reloadMcp', codexReloadMcpPersistent],
   ['grok.getPlanUsage', grokGetPlanUsagePersistent],
 ]);
@@ -510,7 +513,7 @@ async function processRequest(request, signal) {
     return;
   }
 
-  const owner = { id };
+  const owner = { id, method };
   activeRequest = owner;
 
   // Save original env values for restoration after request completes
@@ -553,15 +556,12 @@ async function processRequest(request, signal) {
 async function runDaemonMain() {
   // A process-level error has no reliable request owner. The awaited
   // operation still determines the result, even if a background task fails.
-  process.on('uncaughtException', (error) => {
-    _originalStderrWrite(
-      `[daemon] Uncaught exception: ${error?.message || String(error)}\n${error?.stack || ''}\n`,
-      'utf8'
-    );
+  process.on('uncaughtException', () => {
+    _originalStderrWrite('[daemon] Uncaught exception\n', 'utf8');
   });
 
-  process.on('unhandledRejection', (reason) => {
-    _originalStderrWrite(`[daemon] Unhandled rejection: ${String(reason)}\n`, 'utf8');
+  process.on('unhandledRejection', () => {
+    _originalStderrWrite('[daemon] Unhandled rejection\n', 'utf8');
   });
 
   // --- Startup ---
@@ -608,12 +608,16 @@ async function runDaemonMain() {
   let commandQueue = Promise.resolve();
   const queuedClaudeSends = new Set();
   const geminiSends = new Map();
+  const cliSends = new Map();
   const controls = {
     writeRawLine,
-    writeError: _originalStderrWrite,
+    // Control failures already have a response envelope. Do not echo
+    // provider exception text or credentials to process diagnostics.
+    writeError: () => _originalStderrWrite('[daemon] Control error\n', 'utf8'),
     queuedClaudeSends,
     sideQuestions: new Map(),
     geminiSends,
+    cliSends,
   };
   const cancelGeminiSends = () => {
     for (const controller of geminiSends.values()) controller.abort();
@@ -694,6 +698,10 @@ async function runDaemonMain() {
     if (geminiAbortController) {
       geminiSends.set(geminiTurnId, geminiAbortController);
     }
+    // The VS host can stop a send while it is queued or authenticating.
+    const cli = ['grok.send', 'zcode.send', 'gemini.send'].includes(request.method)
+      ? { method: request.method, controller: geminiAbortController || new AbortController() } : null;
+    if (cli) cliSends.set(request.id, cli);
     if (request.method === 'shutdown') cancelGeminiSends();
     pendingCommandCount++;
     commandQueue = commandQueue
@@ -703,34 +711,37 @@ async function runDaemonMain() {
           if (queuedClaudeSend.cancelled) return;
         }
         if (request.method === 'shutdown') return shutdownRequested(request.id);
-        return processRequest(request, geminiAbortController?.signal);
+        return processRequest(request, cli?.controller.signal);
       })
       .finally(() => {
+        if (cli && cliSends.get(request.id) === cli) cliSends.delete(request.id);
         if (geminiAbortController && geminiSends.get(geminiTurnId) === geminiAbortController) {
           geminiSends.delete(geminiTurnId);
         }
         pendingCommandCount = Math.max(0, pendingCommandCount - 1);
       })
-      .catch((e) => {
-        _originalStderrWrite(
-          `[daemon] Request queue error: ${e.message}\n`,
-          'utf8'
-        );
+      .catch(() => {
+        _originalStderrWrite('[daemon] Request queue error\n', 'utf8');
       });
   };
 
   const handleInputLine = (line) => {
-    // Skip empty lines
     if (!line.trim()) return;
 
     let request;
     try {
       request = JSON.parse(line);
-    } catch (e) {
-      _originalStderrWrite(
-        `[daemon] Invalid JSON input: ${line.substring(0, 200)}\n`,
-        'utf8'
-      );
+    } catch {
+      _originalStderrWrite('[daemon] Invalid JSON input\n', 'utf8');
+      return;
+    }
+    if (!request || typeof request.method !== 'string' || !request.method
+        || (request.id !== undefined && typeof request.id !== 'string')
+        || (request.params !== undefined && (!request.params
+          || typeof request.params !== 'object' || Array.isArray(request.params)))) {
+      if (typeof request?.id === 'string' && request.id) {
+        writeRawLine({ id: request.id, done: true, success: false, error: 'invalid_request' });
+      }
       return;
     }
 
@@ -812,7 +823,7 @@ async function runDaemonMain() {
       return;
     }
 
-    if (dispatchRuntimeControl(request, controls, activeRequest?.id)) return;
+    if (dispatchRuntimeControl(request, controls, activeRequest)) return;
     if (dispatchClaudeControl(request, controls)) return;
     if (dispatchCodexControl(request, controls)) return;
     if (dispatchReadOnly(request)) return;

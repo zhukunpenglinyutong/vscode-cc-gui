@@ -29,7 +29,7 @@ export function Line({ icon, children, detail, highlight }: {
   </div>;
 }
 
-export function Editor({ selected = false }: { selected?: boolean }) {
+export function Editor({ selected = false, children }: { selected?: boolean; children?: ReactNode }) {
   return <div className="sp-code"><em>function</em> <b>login</b>() {'{'}<br />
-    &nbsp;&nbsp;<em>return</em> <span className={selected ? 'sp-highlight' : undefined}>session.user</span><br />{'}'}</div>;
+    {children}&nbsp;&nbsp;<em>return</em> <span className={selected ? 'sp-highlight' : undefined}>session.user</span><br />{'}'}</div>;
 }

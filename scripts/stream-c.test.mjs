@@ -65,7 +65,7 @@ test('v0.7 snapshot is authoritative for fast replies, reloads, compact, tool re
   bridge._handleFrontendReady(binding.page.view);
   assert.deepEqual(rows().filter(r => r.content === 'same').map(r => r.raw.message.content[0].source.data), ['YQ==', 'Yg==']);
   assert.equal(rows().at(-1).content, 'rapid');
-  assert.equal(callback('onStreamEnd').length, 2);
+  assert.deepEqual(callback('onStreamEnd').map(args => args[1]), [id, second]);
   assert.ok(messages.every(m => !['turn_messages', 'message_data', 'stream_end', 'content_delta'].includes(m.type)));
 });
 
@@ -119,6 +119,34 @@ test('follow-up activity is epoch-scoped, owns the writer and can be stopped aft
   binding.title = 'manual';
   emit('title_generated', { title: 'obsolete' });
   assert.equal(binding.title, 'manual');
+});
+
+test('loading follows a pending attachment send through daemon acceptance, rejection and retry', async t => {
+  const { bridge, callback, send, finish, messages } = await preview(t);
+  let id;
+  bridge._daemons.write = (_binding, packet) => { id = packet.id; return true; };
+  const submit = () => send('send_message_with_attachments', {
+    clientMessageId: 'image', text: 'keep', attachments: [{ fileName: 'a.png', mediaType: 'image/png', data: 'YQ==' }],
+  });
+  const loading = async () => {
+    await send('sync_loading_state');
+    return callback('showLoading').at(-1)[0];
+  };
+  const pending = submit();
+  assert.equal(await loading(), true);
+  finish(id, false);
+  await pending;
+  assert.equal(messages.find(m => m.type === 'bridge_result' && m.requestId === '1').success, false);
+  assert.equal(await loading(), false);
+  assert.equal(callback('updateMessages').length, 0);
+  const retry = submit();
+  assert.equal(await loading(), true);
+  bridge._handleDaemonLine({ id, type: 'accepted' });
+  await retry;
+  assert.equal(await loading(), true);
+  finish(id);
+  assert.equal(await loading(), false);
+  assert.equal(callback('onStreamEnd').length, 1);
 });
 
 test('a send rejected before acceptance releases the reloaded page without committing a prompt', async t => {

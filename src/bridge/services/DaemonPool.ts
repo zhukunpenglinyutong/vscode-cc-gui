@@ -161,8 +161,17 @@ export class DaemonPool {
     const { id } = request;
     if (!connection || connection.pending.has(id) || connection.controls.has(id)) return Promise.resolve(false);
     return new Promise(resolve => {
-      // Upstream bounds native interrupt at 5s and runtime disposal at 3s.
-      const timer = setTimeout(() => this.fail(connection), 10000);
+      const pending = [...connection.pending];
+      const followUp = owner.followUpId;
+      // The original send can finish before its Stop receipt. Never retire
+      // a daemon reused for another request or a new background turn.
+      const timer = setTimeout(() => {
+        if (owner.followUpId !== followUp || pending.length !== connection.pending.size
+            || pending.some(key => !connection.pending.has(key))) {
+          finish(false);
+          this.idle(owner);
+        } else this.fail(connection);
+      }, 10000);
       timer.unref();
       const finish = (acknowledged: boolean) => {
         clearTimeout(timer);

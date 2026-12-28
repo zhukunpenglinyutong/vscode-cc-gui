@@ -85,7 +85,6 @@ function registerMessageUuid({ setMessages, extractRawBlocks }: UseWindowCallbac
         return next;
       }
 
-      console.debug('[patchMessageUuid] no matching unresolved user message found for content:', content);
       return prev;
     });
   };

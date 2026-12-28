@@ -22,6 +22,8 @@ import { useOmpRoles } from './providers/useCliModels';
 import { useDshProvider } from './providers/useDshProvider';
 import { useUsageTracking } from './providers/useUsageTracking';
 import { useProviderSettings } from './providers/useProviderSettings';
+import { changeCliOption } from './providers/cliState';
+import { readInitialTabProvider } from './providers/modelStateRestore';
 import { useModelStatePersistence } from './providers/useModelStatePersistence';
 import {
   buildThinkingUpdatePayload,
@@ -30,7 +32,7 @@ import {
 } from './modelProviderStateHelpers';
 import { useCodexSettingsDispatch } from './providers/useCodexSettingsSync';
 import { useCodexAccess } from './providers/useCodexAccess';
-import { useModeSelect, useModelSelect, useProviderSwitch } from './providers/useProviderSelection';
+import { useCliStateSetters, useModeSelect, useModelSelect, useProviderSwitch } from './providers/useProviderSelection';
 
 export type ViewMode = 'chat' | 'history' | 'settings';
 
@@ -55,7 +57,7 @@ export interface UseModelProviderStateOptions {
  */
 export function useModelProviderState({ addToast, t }: UseModelProviderStateOptions) {
   // ── Cross-slice state owned by the orchestrator ──
-  const [currentProvider, setCurrentProvider] = useState('claude');
+  const [currentProvider, setCurrentProvider] = useState<string>(() => readInitialTabProvider() ?? 'claude');
   const [permissionMode, setPermissionMode] = useState<PermissionMode>('default');
   // Commit the recovered provider and permissions before releasing the input and queue.
   const [tabRecoveryApplied, setTabRecoveryApplied] = useState(false);
@@ -68,11 +70,16 @@ export function useModelProviderState({ addToast, t }: UseModelProviderStateOpti
   // `--sandbox` is orthogonal to the permission mode and lives in its own toggle below.
   const [geminiPermissionMode, setGeminiPermissionMode] = useState<PermissionMode>('default');
   const [geminiSandbox, setGeminiSandbox] = useState(false);
+  const cliOptionFailure = useCallback(() => addToast(t('chat.modeLocked'), 'warning'), [addToast, t]);
   const handleGeminiSandboxChange = useCallback((enabled: boolean) => {
     if (isTabRecoveryPending()) return;
+    if (window.__ccguiPageState) {
+      void changeCliOption('set_gemini_sandbox', String(enabled), () => setGeminiSandbox(enabled), cliOptionFailure);
+      return;
+    }
     setGeminiSandbox(enabled);
     sendBridgeEvent('set_gemini_sandbox', String(enabled));
-  }, []);
+  }, [cliOptionFailure]);
 
   // External-facing ref so window callbacks can read the latest provider
   // without re-binding. Mirrored in an effect (bridge callbacks fire async,
@@ -83,18 +90,19 @@ export function useModelProviderState({ addToast, t }: UseModelProviderStateOpti
   }, [currentProvider]);
 
   const dispatch = useCodexSettingsDispatch(currentProvider, { addToast, t });
-  const { codexEffectiveSettings, codexSettingsPending } = dispatch;
+  const { codexEffectiveSettings } = dispatch;
 
   // ── Provider-specific sub-hooks ──
   const claude = useClaudeProvider();
-  const codex = useCodexProvider();
+  const codexSaveFailed = useCallback(() => addToast(t('toast.codexSettingsUpdateFailed'), 'error'), [addToast, t]);
+  const codex = useCodexProvider(window.__ccguiPageState && currentProvider === 'codex' ? codexSaveFailed : undefined);
   const grok = useGrokProvider();
   const kimi = useKimiProvider();
   const miniMax = useMiniMaxProvider();
   const zcode = useZcodeProvider();
   const openCode = useOpenCodeProvider();
   const pi = usePiProvider();
-  const omp = useOmpProvider();
+  const omp = useOmpProvider(cliOptionFailure);
   // Dynamic omp model roles (listModels payload; static smol/slow/plan until
   // loaded) — drive mode⇔model unification for omp.
   const ompRoles = useOmpRoles();
@@ -102,8 +110,8 @@ export function useModelProviderState({ addToast, t }: UseModelProviderStateOpti
   const { isSdkInstalled, isSdkStatusKnown, sdkStatus, ...usage } = useUsageTracking();
   const settings = useProviderSettings({ addToast, t });
 
-  const { access, selectCodexMode, handleCodexSandboxSelectionChange } = useCodexAccess(
-    currentProvider, tabRecoveryApplied, codex, dispatch, { addToast, t },
+  const { access, selectCodexMode, handleCodexSandboxSelectionChange, codexSettingsPending } = useCodexAccess(
+    currentProvider, tabRecoveryApplied, codex, setPermissionMode, dispatch, { addToast, t },
   );
 
   const providers = {
@@ -131,8 +139,9 @@ export function useModelProviderState({ addToast, t }: UseModelProviderStateOpti
   // ── Persistence: load on mount + save on change ──
   useModelStatePersistence(slots);
 
-  const handleModeSelect = useModeSelect(slots, selectCodexMode);
-  const handleModelSelect = useModelSelect(slots, ompRoles);
+  const cliStateSetters = useCliStateSetters(slots);
+  const handleModeSelect = useModeSelect(slots, selectCodexMode, cliStateSetters, cliOptionFailure);
+  const handleModelSelect = useModelSelect(slots, ompRoles, codexSaveFailed);
   const { selectedModel, handleProviderSelect } = useProviderSwitch(slots, dispatch.invalidateCodexRequest);
 
   // ── Computed values ──
@@ -165,11 +174,17 @@ export function useModelProviderState({ addToast, t }: UseModelProviderStateOpti
 
   const handleDshPresetChange = useCallback((preset: string) => {
     if (!isValidDshPreset(preset)) return;
+    if (window.__ccguiPageState) {
+      if (currentProvider === 'dsh') {
+        void changeCliOption('set_dsh_preset', preset, () => setDshPreset(preset), cliOptionFailure);
+      }
+      return;
+    }
     setDshPreset(preset);
     if (currentProvider === 'dsh') {
       sendBridgeEvent('set_dsh_preset', preset);
     }
-  }, [currentProvider, setDshPreset]);
+  }, [currentProvider, setDshPreset, cliOptionFailure]);
 
   const handleToggleThinking = useCallback((enabled: boolean) => {
     const config = settings.activeProviderConfig;
@@ -198,16 +213,7 @@ export function useModelProviderState({ addToast, t }: UseModelProviderStateOpti
     sdkStatusError: currentSdkStatusError,
     currentProvider, setCurrentProvider,
     tabRecoveryApplied, setTabRecoveryApplied,
-    cliStateSetters: {
-      grok: { setSelectedModel: grok.setSelectedGrokModel, setPermissionMode: grok.setGrokPermissionMode },
-      kimi: { setSelectedModel: kimi.setSelectedKimiModel, setPermissionMode: kimi.setKimiPermissionMode },
-      minimax: { setSelectedModel: miniMax.setSelectedMiniMaxModel, setPermissionMode: miniMax.setMiniMaxPermissionMode },
-      zcode: { setSelectedModel: zcode.setSelectedZcodeModel, setPermissionMode: zcode.setZcodePermissionMode },
-      opencode: { setSelectedModel: openCode.setSelectedOpenCodeModel, setPermissionMode: openCode.setOpenCodePermissionMode },
-      pi: { setSelectedModel: pi.setSelectedPiModel, setPermissionMode: pi.setPiPermissionMode },
-      omp: { setSelectedModel: omp.setSelectedOmpModel, setPermissionMode: omp.setOmpPermissionMode },
-      dsh: { setSelectedModel: dsh.setSelectedDshModel, setPermissionMode: dsh.setDshPermissionMode },
-    },
+    cliStateSetters,
     selectedGeminiModel, setSelectedGeminiModel, setGeminiPermissionMode,
     geminiSandbox, setGeminiSandbox, handleGeminiSandboxChange,
     permissionMode, setPermissionMode,

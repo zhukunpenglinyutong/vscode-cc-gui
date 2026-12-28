@@ -33,9 +33,17 @@ export function ListHeader({ title, shortTitle, help, onHelp, refresh, loading, 
   </header>;
 }
 
+export interface ListAction {
+  label: string;
+  icon: ReactNode;
+  run: () => void;
+  danger?: boolean;
+  disabled?: boolean;
+}
+
 export function ActionMenu({ label, add, disabled, actions }: {
   label: string; add?: boolean; disabled?: boolean;
-  actions: { label: string; icon: ReactNode; run: () => void; danger?: boolean }[];
+  actions: ListAction[];
 }) {
   return <Menu.Root modal={false}>
     <Menu.Trigger className={add ? `${styles.add} add-btn` : styles.tool} disabled={disabled} title={label} aria-label={label}>
@@ -44,7 +52,7 @@ export function ActionMenu({ label, add, disabled, actions }: {
     <Menu.Portal>
       <Menu.Positioner align="end" sideOffset={4} className={styles.positioner}>
         <Menu.Popup aria-label={label} className={styles.menu}>
-          {actions.map(action => <Menu.Item key={action.label} onClick={action.run} className={action.danger ? styles.danger : undefined}>
+          {actions.map(action => <Menu.Item key={action.label} disabled={action.disabled} onClick={action.run} className={action.danger ? styles.danger : undefined}>
             {action.icon}{action.label}
           </Menu.Item>)}
         </Menu.Popup>
@@ -53,11 +61,11 @@ export function ActionMenu({ label, add, disabled, actions }: {
   </Menu.Root>;
 }
 
-export function ListTabs<T extends string>({ label, options, value, onChange }: {
-  label: string; options: { value: T; label: string; count?: number }[]; value: T; onChange: (value: T) => void;
+export function ListTabs<T extends string>({ label, options, value, onChange, disabled }: {
+  disabled?: boolean; label: string; options: { value: T; label: string; count?: number }[]; value: T; onChange: (value: T) => void;
 }) {
   return <div className={styles.tabs} role="group" aria-label={label}>
-    {options.map(tab => <button key={tab.value} type="button" aria-pressed={tab.value === value}
+    {options.map(tab => <button key={tab.value} type="button" disabled={disabled} aria-pressed={tab.value === value}
       title={tab.label} onClick={() => onChange(tab.value)}>
       <span>{tab.label}</span>
       {tab.count !== undefined && <span className={styles.count}>{tab.count}</span>}

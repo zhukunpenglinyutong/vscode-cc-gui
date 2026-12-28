@@ -61,13 +61,13 @@
       "name": "Sonar solo fuera del IDE"
     },
     "selectionToolbar": {
-      "name": "Mostrar la barra de herramientas al seleccionar código",
+      "name": "Mostrar acciones de CodeLens al seleccionar código",
       "keywords": "barra flotante acciones rápidas editor Send to CC GUI Ask CC GUI",
-      "hint": "Solo para el proyecto actual",
-      "off": "El código queda seleccionado sin que aparezca la barra de CC GUI.",
-      "on": "Envía una referencia al código seleccionado o haz una pregunta a CC GUI.",
+      "hint": "Solo en esta carpeta. Requiere CodeLens en el editor.",
+      "off": "El código queda seleccionado sin acciones adicionales.",
+      "on": "Añade una referencia al código o una pregunta al borrador de CC GUI.",
       "note": "El menú contextual del editor y los atajos de teclado siguen disponibles.",
-      "send": "Enviar a CC GUI",
+      "send": "Añadir a CC GUI",
       "ask": "Preguntar a CC GUI"
     },
     "diff": {
@@ -606,8 +606,8 @@
       },
       "theme": {
         "label": "Tema de interfaz",
-        "system": "Seguir IDE",
-        "systemDesc": "Seguir automáticamente el tema del IDE",
+        "system": "Seguir VS Code",
+        "systemDesc": "Seguir automáticamente el tema de VS Code",
         "light": "Claro",
         "lightDesc": "Fresco y brillante, adecuado para uso diurno",
         "dark": "Oscuro",
@@ -615,7 +615,7 @@
       },
       "language": {
         "label": "Idioma de interfaz",
-        "followIde": "Seguir IDE",
+        "followIde": "Seguir VS Code",
         "simplifiedChinese": "简体中文",
         "traditionalChinese": "繁體中文",
         "english": "English",
@@ -760,21 +760,21 @@
         "label": "Sonido de alerta por pregunta",
         "enabled": "Activado",
         "disabled": "Desactivado",
-        "hint": "Cuando está activado, reproduce el sonido de alerta configurado cuando Claude te hace una pregunta. Usa la selección de sonido y las reglas de foco de abajo."
+        "hint": "Reproducir un sonido cuando el asistente solicite una respuesta o aprobación."
       },
       "systemNotificationOnlyWhenUnfocused": {
-        "label": "Mostrar notificaciones del sistema solo cuando el IDE no tenga el foco",
+        "label": "Mostrar notificaciones del sistema solo cuando VS Code no tenga el foco",
         "enabled": "Activado",
         "disabled": "Desactivado",
-        "hint": "Cuando está activado, las notificaciones del sistema por tarea completada y pregunta solo se muestran cuando el IDE no tiene el foco."
+        "hint": "Cuando está activado, las notificaciones del sistema por tarea completada y pregunta solo se muestran cuando VS Code no tiene el foco."
       },
       "soundNotification": {
         "label": "Sonido de alerta por tarea completada",
         "enabled": "Activado",
         "disabled": "Desactivado",
         "hint": "Cuando está activado, se reproduce un sonido de notificación cuando la IA completa una tarea, para que lo sepas aunque estés lejos de la pantalla.",
-        "onlyWhenUnfocused": "Reproducir sonidos de alerta solo cuando el IDE no tenga el foco",
-        "onlyWhenUnfocusedHint": "Cuando está activado, los sonidos de alerta por tarea completada y pregunta solo se reproducen cuando el IDE no tiene el foco.",
+        "onlyWhenUnfocused": "Reproducir sonidos de alerta solo cuando VS Code no tenga el foco",
+        "onlyWhenUnfocusedHint": "Cuando está activado, los sonidos de alerta por tarea completada y pregunta solo se reproducen cuando VS Code no tiene el foco.",
         "selectSound": "Sonido de notificación",
         "soundDefault": "Predeterminado",
         "soundChime": "Campanilla",
@@ -1506,7 +1506,7 @@
     },
     "permissionsPanel": {
       "codexSandboxTitle": "Codex Sandbox Mode",
-      "codexSandboxDesc": "Control system access boundaries when Codex executes commands. Defaults to the safer workspace-write (read/write within the workspace only). Switch to danger-full-access for system-level commands such as adb or docker.",
+      "codexSandboxDesc": "Codex usa danger-full-access de forma predeterminada. Puede ejecutar comandos y leer o escribir archivos fuera del espacio de trabajo con los permisos de tu cuenta. Elige workspace-write o read-only para limitar la escritura.",
       "workspaceWriteTitle": "workspace-write",
       "workspaceWriteDesc": "Read/write is limited to the workspace. System-level operations are restricted for safety.",
       "fullAccessTitle": "danger-full-access",

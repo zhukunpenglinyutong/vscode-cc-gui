@@ -8,6 +8,7 @@ import styles from './style.module.less';
 import { useTranslation } from 'react-i18next';
 
 export interface EnvironmentTabProps {
+  environmentHint?: string;
   nodePath: string;
   onNodePathChange: (path: string) => void;
   onSaveNodePath: () => void;
@@ -29,6 +30,7 @@ export interface EnvironmentTabProps {
 }
 
 const EnvironmentTab = ({
+  environmentHint,
   nodePath,
   onNodePathChange,
   onSaveNodePath,
@@ -66,6 +68,7 @@ const EnvironmentTab = ({
 
   return (
     <div className={styles.tabContent}>
+      {environmentHint && <small className={styles.formHint}>{environmentHint}</small>}
       {/* Node.js path configuration */}
       <div className={styles.nodePathSection}>
         <div className={styles.fieldHeader}>
@@ -135,10 +138,10 @@ const EnvironmentTab = ({
             {t('common.save')}
           </button>
         </div>
-        <small className={styles.formHint}>
+        {!environmentHint && <small className={styles.formHint}>
           <InfoIcon size={16} trigger="none" />
           <span>{t('settings.basic.claudeCliPath.hint')}</span>
-        </small>
+        </small>}
       </div>
 
       {/* Claude config directory */}
@@ -151,7 +154,7 @@ const EnvironmentTab = ({
           <input
             type="text"
             className={styles.nodePathInput}
-            placeholder={t('settings.basic.claudeConfigDir.placeholder')}
+            placeholder={environmentHint ? 'CLAUDE_CONFIG_DIR' : t('settings.basic.claudeConfigDir.placeholder')}
             value={claudeConfigDir}
             onChange={(e) => onClaudeConfigDirChange(e.target.value)}
           />
@@ -166,10 +169,10 @@ const EnvironmentTab = ({
             {t('common.save')}
           </button>
         </div>
-        <small className={styles.formHint}>
+        {!environmentHint && <small className={styles.formHint}>
           <InfoIcon size={16} trigger="none" />
           <span>{t('settings.basic.claudeConfigDir.hint')}</span>
-        </small>
+        </small>}
       </div>
 
       {/* Working directory configuration */}
@@ -184,9 +187,10 @@ const EnvironmentTab = ({
             className={styles.nodePathInput}
             placeholder={t('settings.basic.workingDirectory.placeholder')}
             value={workingDirectory}
+            readOnly={!!environmentHint}
             onChange={(e) => onWorkingDirectoryChange(e.target.value)}
           />
-          <button
+          {!environmentHint && <button
             className={styles.saveBtn}
             onClick={onSaveWorkingDirectory}
             disabled={savingWorkingDirectory}
@@ -195,14 +199,12 @@ const EnvironmentTab = ({
               <LoaderCircle size={14} trigger="none" className="codicon-modifier-spin" />
             )}
             {t('common.save')}
-          </button>
+          </button>}
         </div>
-        <small className={styles.formHint}>
+        {!environmentHint && <small className={styles.formHint}>
           <InfoIcon size={16} trigger="none" />
-          <span>
-            {t('settings.basic.workingDirectory.hint')}
-          </span>
-        </small>
+          <span>{t('settings.basic.workingDirectory.hint')}</span>
+        </small>}
       </div>
     </div>
   );

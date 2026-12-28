@@ -2,6 +2,7 @@ import { ManagedSdkHandler } from './bridge/handlers/ManagedSdkHandler';
 import { AdvancedSettingsHandler } from './bridge/handlers/AdvancedSettingsHandler';
 import { EcosystemSettingsHandler } from './bridge/handlers/EcosystemSettingsHandler';
 import { BasicSettingsHandler } from './bridge/handlers/BasicSettingsHandler';
+import { selectionActionsSetting } from './bridge/services/selectionActionsSetting';
 import { ProviderSettingsHandler } from './bridge/handlers/ProviderSettingsHandler';
 import { ProviderBackupHandler } from './bridge/handlers/ProviderBackupHandler';
 import { HooksHandler } from './bridge/handlers/HooksHandler';
@@ -262,6 +263,9 @@ export class BridgeServer {
     context.subscriptions.push(this._rawLog);
     this._applyDebugLogSetting(false);
     this._configListener = vscode.workspace.onDidChangeConfiguration((e) => {
+      if (this._settingsHandlers && e.affectsConfiguration(selectionActionsSetting)) {
+        for (const { page } of this._sessions.pages) void page.view.postMessage({ type: 'basic_settings_changed' });
+      }
       if (e.affectsConfiguration('ccGui.enableDebugLog')) {
         this._applyDebugLogSetting(true);
         // Keep webview toggle in sync when changed from VS Code Settings UI.
@@ -1398,7 +1402,7 @@ export class BridgeServer {
       ? new ContextUsage(webview, params.requestId) : undefined;
     if (event === 'get_context_usage' && !usage) return false;
     if (this._preview && (provider !== binding.provider || provider === 'codex')) return false;
-    if (event === 'abort') return this._interrupt(binding, message?.turnId);
+    if (event === 'abort') return this._interrupt(binding, message?.turnId, 'send_cancelled');
     if (event === 'heartbeat') {
       this._daemons.write(binding, { id: String(++this._reqId), method, params }, false);
       return true;
@@ -1443,8 +1447,8 @@ export class BridgeServer {
       if (!confirm) this._claudeStream.accept(binding, id);
     }
     const acceptance = confirm && new Promise<boolean>(resolve => {
-      request.resolve = accepted => {
-        message?.reply?.(accepted, accepted ? 'accepted' : 'not_accepted');
+      request.resolve = (accepted, code) => {
+        message?.reply?.(accepted, accepted ? 'accepted' : code ?? 'not_accepted');
         resolve(accepted);
       };
       request.timer = setTimeout(() => this._interrupt(request.binding, id), 20000);
@@ -1482,14 +1486,14 @@ export class BridgeServer {
     return true;
   }
 
-  private _interrupt(binding: ChatBinding, target?: string): boolean | Promise<boolean> {
+  private _interrupt(binding: ChatBinding, target?: string, code?: 'send_cancelled'): boolean | Promise<boolean> {
     const ids = this._sessions.ids(binding, true);
     if (this._preview && !ids.length) return this._claudeStream.stopFollowUp(binding, target);
     if (ids.length !== 1 || (target && target !== ids[0])) return false;
     const request = this._sessions.request(ids[0]);
     if (!request || request.phase === 'stopping') return false;
     clearTimeout(request.timer);
-    request.resolve?.(false);
+    request.resolve?.(false, code);
     request.resolve = undefined;
     request.phase = 'stopping';
     this._permissionIpc.releaseRequest(ids[0]);

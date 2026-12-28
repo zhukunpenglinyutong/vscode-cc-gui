@@ -3,9 +3,6 @@ import { amount, chats, color, money, pct, type ShareReport } from '../data';
 import warm from './warm.png?inline';
 import plain from './plain.png?inline';
 import dark from './dark.png?inline';
-// Encodes https://plugins.jetbrains.com/plugin/29342-cc-gui-claude-or-codex- without a network request.
-import marketplace from './marketplace.png?inline';
-
 export const styles = [
   { key: 'warm', art: warm, bg: '#fffcf8', ink: '#2e211e', soft: '#856e65', line: '#eaded5', accent: '#d86939', bar: '#f39865', foot: '#f9efe6' },
   { key: 'plain', art: plain, bg: '#fff', ink: '#191b20', soft: '#69717c', line: '#e5e7ec', accent: '#252934', bar: '#88919e', foot: '#f6f7f9' },
@@ -36,7 +33,7 @@ export function posterData({ info, from, to, source, providers, trend }: ShareRe
 }
 
 type Poster = ReturnType<typeof posterData>;
-type Labels = Record<'title' | 'summary' | 'trend' | 'peak' | 'sources' | 'empty' | 'scan', string>;
+type Labels = Record<'title' | 'summary' | 'trend' | 'peak' | 'sources' | 'empty', string>;
 
 async function decode(src: string) {
   const img = new Image();
@@ -50,10 +47,10 @@ export async function loadArtwork(icons: HTMLElement) {
   const providerIcons = Array.from(icons.children, el => el instanceof HTMLImageElement
     ? decode(el.src)
     : decode('data:image/svg+xml;charset=utf-8,' + encodeURIComponent(new XMLSerializer().serializeToString(el))));
-  const [logo, qr, scenes, providers] = await Promise.all([
-    decode(brand), decode(marketplace), Promise.all(styles.map(s => decode(s.art))), Promise.all(providerIcons),
+  const [logo, scenes, providers] = await Promise.all([
+    decode(brand), Promise.all(styles.map(s => decode(s.art))), Promise.all(providerIcons),
   ]);
-  return { logo, qr, scenes, providers };
+  return { logo, scenes, providers };
 }
 
 export function drawPoster(data: Poster, labels: Labels, style: number, images: Awaited<ReturnType<typeof loadArtwork>>) {
@@ -129,10 +126,8 @@ export function drawPoster(data: Poster, labels: Labels, style: number, images: 
   });
 
   box(0, footer, 420, 86, theme.foot);
-  ctx.drawImage(images.qr, 24, footer + 13, 60, 60);
-  text(labels.scan, 96, footer + 40, 13, 185, 600);
-  text('JetBrains Marketplace', 96, footer + 58, 11.5, 185, 400, theme.soft);
-  ctx.drawImage(images.logo, 294, footer + 29, 28, 28);
-  text('CC GUI', 330, footer + 50, 19, 66, 730);
+  ctx.drawImage(images.logo, 24, footer + 25, 36, 36);
+  text('CC GUI', 72, footer + 50, 19, 96, 730);
+  text('Visual Studio Code', 396, footer + 48, 14, 204, 500, theme.soft, 'right');
   return canvas.toDataURL('image/png');
 }

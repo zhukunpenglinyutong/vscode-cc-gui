@@ -1,3 +1,4 @@
+import { readTextDraft, savePageState } from '../../../vscode-webview/pageState';
 import { expandQuoteTokens } from '../components/ChatInputBox/utils/quoteRegistry';
 import type { Attachment } from '../components/ChatInputBox/types';
 import { getDraftIdentity, getSessionTransitionPending } from '../utils/sessionTransitionState';
@@ -52,6 +53,7 @@ function readSessionSnapshot(key: string, now: number): DraftSnapshot | null {
 
 /** The reload copy alone, for when Cache Storage does not answer in time. */
 export function readSessionDraft(): string {
+  if (window.__ccguiPageState) return readTextDraft();
   const key = draftCacheKey();
   return key ? readSessionSnapshot(key, Date.now())?.text ?? '' : '';
 }
@@ -63,6 +65,7 @@ function newestText(session: DraftSnapshot | null, cached: DraftSnapshot | null)
 
 /** Return the newer unexpired draft. A denied cache leaves the session copy available. */
 export async function readDraft(): Promise<string> {
+  if (window.__ccguiPageState) return readTextDraft();
   const key = draftCacheKey();
   if (!key) return '';
   const now = Date.now();
@@ -333,6 +336,7 @@ function snapshotOf(text: string): DraftSnapshot {
  * tombstone so an older Cache Storage entry cannot reappear after a fast reload.
  */
 export function mirrorDraft(text: string): void {
+  if (window.__ccguiPageState) return savePageState({ draft: expandQuoteTokens(text) });
   if (handedOff && handedOff.text !== text) {
     void writeDraft(text);
     return;
@@ -343,6 +347,7 @@ export function mirrorDraft(text: string): void {
 
 /** Mirrors the draft synchronously and queues the Cache Storage copy used after recreation. */
 export function writeDraft(text: string): Promise<void> {
+  if (window.__ccguiPageState) { mirrorDraft(text); return Promise.resolve(); }
   const key = draftCacheKey();
   // A debounce or pagehide after capture must not replace the matching timestamp.
   const outgoing = preparing ?? handedOff;
@@ -410,6 +415,7 @@ function draftWindowState(windows?: OpenDraftWindows) {
  * in that scope, then keeps only the newest entries.
  */
 export function pruneDrafts(windows?: OpenDraftWindows): Promise<void> {
+  if (window.__ccguiPageState) return Promise.resolve();
   return queuePruning(windows);
 }
 

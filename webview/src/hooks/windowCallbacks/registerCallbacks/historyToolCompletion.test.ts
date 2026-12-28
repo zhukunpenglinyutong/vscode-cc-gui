@@ -305,3 +305,36 @@ it('waits for corrected cards before acknowledging either a missing or a later r
   });
   expect(acknowledged).toEqual(['history_dom_committed:1=error', 'history_dom_committed:2=ok']);
 });
+
+it('ignores an orphan receipt before the first visible invocation of the same ID', () => {
+  const state = mount();
+  act(() => {
+    state.current.setMessages([result('same'), prompt('new'), tools('same')]);
+    window.historyLoadComplete?.();
+  });
+  expect(state.current.shown).toEqual(['same']);
+});
+
+it('continues after corrupt envelopes and ignores malformed tool IDs without logging raw input', () => {
+  const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+  const rows = [
+    prompt('test'),
+    { ...prompt(''), raw: 'broken-private-payload' },
+    { ...tools(), raw: JSON.stringify({ content: [{ type: 'tool_use', id: 42 }] }) },
+    tools('missing', 'resolved'), result('resolved'),
+  ];
+  expect(toolUses.findUnresolvedToolUseIds(rows, 'all', undefined)).toEqual(['missing']);
+  expect(log).not.toHaveBeenCalled();
+});
+
+it('waits for a fresh receipt when a later prompt reuses a completed tool ID', () => {
+  const state = mount();
+  const rows = [prompt('first'), tools('same'), result('same'), prompt('new'), tools('same')];
+  act(() => {
+    state.current.setMessages(rows);
+    window.historyLoadComplete!();
+  });
+  expect(state.current.shown).toEqual(['same']);
+  act(() => state.current.setMessages([...rows, result('same')]));
+  expect(state.current.shown).toEqual([]);
+});

@@ -1,4 +1,5 @@
 import { useCallback } from 'react';
+import { submitDecision } from '../../../vscode-webview/decisions';
 import type { TFunction } from 'i18next';
 import type { AskUserQuestionRequest } from '../components/AskUserQuestionDialog';
 import { normalizeQuestions, withBlankOptionalAnswers } from '../components/AskUserQuestionDialog/answerState';
@@ -38,6 +39,7 @@ function sendCodexResult(
 ): false | undefined {
   const payload = JSON.stringify({
     interactionKey: answer.request.codexInteractionKey,
+    deliverySequence: answer.request.deliverySequence,
     channelId: answer.kind === 'permission' ? answer.request.channelId : undefined,
     dialogToken: answer.request.dialogToken,
     result,
@@ -47,12 +49,18 @@ function sendCodexResult(
   finish();
 }
 
+// VS Code closes one host-owned request at a time, including during replay.
+function canForceClose(id?: string | null, token?: string) {
+  return !window.__ccguiPageState || (!!id && !!token);
+}
+
 function useCodexForceClose(
   kind: SubmittedCodexAnswer['kind'],
   forceClose: (targetId: string | null, dialogToken?: string) => void,
   forgetCodexAnswers: DeliveryRecovery['forgetCodexAnswers'],
 ) {
   return useCallback((id?: string | null, dialogToken?: string) => {
+    if (!canForceClose(id, dialogToken)) return;
     const targetId = id && id.length > 0 ? id : null;
     // The runtime ended these requests. A late delivery failure must not reopen them.
     forgetCodexAnswers((answer) => {
@@ -69,6 +77,7 @@ export function usePermissionResponses(
   { currentRequest, finish, forceClose }: DialogQueue<PermissionRequest>,
   { rememberCodexAnswer, forgetCodexAnswers }: DeliveryRecovery,
   t: TFunction,
+  reportFailure: () => void,
 ) {
   const respond = useCallback((channelId: string, decision: PermissionDecision, rejection?: () => string) => {
     const current = currentRequest(channelId);
@@ -88,9 +97,10 @@ export function usePermissionResponses(
       remember: decision === 'acceptForSession',
       rejectMessage: rejection ? rejection() : null,
     });
+    if (window.__ccguiPageState) return submitDecision('permission_decision', channelId, current, payload, reportFailure);
     if (sendBridgeEvent('permission_decision', payload) === false) return false;
     finish();
-  }, [currentRequest, finish, rememberCodexAnswer]);
+  }, [currentRequest, finish, rememberCodexAnswer, reportFailure]);
 
   const handlePermissionApprove = useCallback((channelId: string) =>
     respond(channelId, 'accept'), [respond]);
@@ -128,12 +138,16 @@ export function usePermissionResponses(
 export function useQuestionResponses(
   { currentRequest, finish, forceClose }: DialogQueue<AskUserQuestionRequest>,
   { rememberCodexAnswer, forgetCodexAnswers }: DeliveryRecovery,
+  reportFailure: () => void,
 ) {
   const sendAnswers = useCallback((request: AskUserQuestionRequest, answers: Record<string, string | string[]>) => {
     const payload = JSON.stringify({ requestId: request.requestId, dialogToken: request.dialogToken, answers });
+    if (window.__ccguiPageState) {
+      return submitDecision('ask_user_question_response', request.requestId, request, payload, reportFailure);
+    }
     if (sendBridgeEvent('ask_user_question_response', payload) === false) return false;
     finish();
-  }, [finish]);
+  }, [finish, reportFailure]);
 
   const handleAskUserQuestionSubmit = useCallback((requestId: string, answers: Record<string, string | string[]>) => {
     const current = currentRequest(requestId);
@@ -173,7 +187,10 @@ export function useQuestionResponses(
   return { handleAskUserQuestionSubmit, handleAskUserQuestionCancel, forceCloseAskUserQuestionDialog };
 }
 
-export function usePlanResponses({ currentRequest, finish, forceClose }: DialogQueue<PlanApprovalRequest>) {
+export function usePlanResponses(
+  { currentRequest, finish, forceClose }: DialogQueue<PlanApprovalRequest>,
+  reportFailure: () => void,
+) {
   const respond = useCallback((requestId: string, approved: boolean, targetMode: string, message?: string) => {
     const current = currentRequest(requestId);
     if (!current) return false;
@@ -184,9 +201,12 @@ export function usePlanResponses({ currentRequest, finish, forceClose }: DialogQ
       targetMode,
       message: message?.trim() || undefined,
     });
+    if (window.__ccguiPageState) {
+      return submitDecision('plan_approval_response', requestId, current, payload, reportFailure);
+    }
     if (sendBridgeEvent('plan_approval_response', payload) === false) return false;
     finish();
-  }, [currentRequest, finish]);
+  }, [currentRequest, finish, reportFailure]);
 
   const handlePlanApprovalApprove = useCallback((requestId: string, targetMode: string) =>
     respond(requestId, true, targetMode), [respond]);
@@ -195,6 +215,7 @@ export function usePlanResponses({ currentRequest, finish, forceClose }: DialogQ
     respond(requestId, false, 'default', message), [respond]);
 
   const forceClosePlanApprovalDialog = useCallback((requestId?: string | null, dialogToken?: string) => {
+    if (!canForceClose(requestId, dialogToken)) return;
     forceClose(requestId && requestId.length > 0 ? requestId : null, dialogToken);
   }, [forceClose]);
 

@@ -13,7 +13,8 @@ import type { RestoredSessionTitle } from '../contexts/SessionContext';
 import type { RewindableMessage } from '../components/RewindSelectDialog';
 import { displayTimestampMs } from '../utils/chatTimestamp';
 import { displayToolResults, keepDisplayedLookup, type DisplayedLookup } from '../utils/displayToolResults';
-import { parseRawMessage } from '../utils/rawMessage';
+import { isToolReceipt, parseRawMessage, toolBlocks } from '../utils/rawMessage';
+import { isRecord } from '../../../vscode-webview/pageState';
 import { hasSameMessagePrefix } from '../utils/messageTail';
 import {
   containsAnyTag,
@@ -269,20 +270,21 @@ export function useChatComputations({
       if (!key || typeof key !== 'object') continue;
       let extracted = rawResults.get(key);
       if (!extracted) {
-        const raw = parseRawMessage(message.raw) as ClaudeRawMessage | null;
+        const raw = parseRawMessage(message.raw);
         if (!raw) continue;
-        const content = raw.content ?? raw.message?.content;
         extracted = { results: [], ids: [] };
-        if (Array.isArray(content)) {
-          for (const block of content) {
-            if (block?.type === 'tool_result') extracted.results.push({ result: block, raw });
-            if (block?.type === 'tool_use' && block.id) extracted.ids.push(block.id);
-          }
+        for (const block of toolBlocks(raw)) {
+          if (!isRecord(block)) continue;
+          if (isToolReceipt(block)) extracted.results.push({ result: block, raw });
+          if (block.type === 'tool_use' && typeof block.id === 'string' && block.id) extracted.ids.push(block.id);
         }
         rawResults.set(key, extracted);
       }
       for (const id of extracted.ids) {
         if (seen.has(id)) repeated.add(id);
+        // Only receipts after the latest invocation can settle it. Older
+        // replies may belong to a prior turn or to a call outside this page.
+        entries.delete(id);
         seen.add(id);
       }
       for (const entry of extracted.results) {

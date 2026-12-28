@@ -1,3 +1,4 @@
+import { requestEarlier } from './historyPages';
 import { Providers, attachment, sent } from './testPage';
 import { renderHook, act } from '@testing-library/react';
 import { useTranslation } from 'react-i18next';
@@ -50,6 +51,7 @@ it.each([
   ['history_not_ready', 'chat.historyNotReady'],
   ['codex_cli_unavailable', null],
   ['codex_unconfirmed', null],
+  ['send_cancelled', null],
   ['rejected', 'chat.bridgeUnavailable'],
   [undefined, 'chat.bridgeUnavailable'],
 ] as const)('keeps a rejected continuation for manual retry and shows only the matching error (%s)', async (code, key) => {
@@ -460,4 +462,37 @@ it.each([1, 2])('isolates a late Claude mode receipt on reload into binding %s',
     { content: '/plan', manual: true }, { content: 'query', manual: true },
   ]);
   expect(sent).toHaveBeenCalledTimes(1);
+});
+
+it('reconciles tool results only after the VS Code page is complete, preserving live tools', async () => {
+  window.__deniedToolIds = new Set();
+  const page = mount();
+  const sessionId = 'history-tools';
+  const info = { pageId: 'latest', provider: 'claude', sessionId, mode: 'replace' as const,
+    totalTurns: 2, fromTurn: 1, toTurn: 2, loadedMessageCount: 2, hasMore: true };
+  await act(async () => {});
+  const tools = (id: string) => ({ type: 'assistant' as const, content: '', raw: {
+    content: [{ type: 'tool_use' as const, name: 'Read', id, input: {} }],
+  } });
+  const deliver = (detail: unknown) => window.dispatchEvent(new CustomEvent('ccgui-history', { detail }));
+  act(() => {
+    window.setSessionId?.(sessionId);
+    window.onStreamStart?.();
+    page.result.current.messages.setMessages([{ type: 'user', content: 'live' }, tools('running')]);
+  });
+  act(() => { deliver({ type: 'history_window', info }); });
+  expect(requestEarlier(info)).toBe(true);
+  const request = JSON.parse(sent.mock.calls.at(-1)?.[0].split('_page:')[1] ?? '{}');
+  const chunk = JSON.stringify([{ type: 'user', content: 'previous', raw: { uuid: 'prompt' } }, tools('interrupted')]);
+  const part = { type: 'history_part', requestId: request.requestId, count: 1, index: 0, chunk, serializedChars: chunk.length,
+    info: { ...info, pageId: 'earlier', mode: 'prepend', fromTurn: 0, toTurn: 1, hasMore: false } };
+  act(() => { deliver({ ...part, requestId: 'stale' }); });
+  expect(window.__deniedToolIds.size).toBe(0);
+  act(() => { deliver(part); });
+  expect(page.result.current.messages.messages).toHaveLength(4);
+  expect([...window.__deniedToolIds]).toEqual(['interrupted']);
+  act(() => page.result.current.messages.setMessages(rows => [...rows, {
+    type: 'user', content: '', raw: { content: [{ type: 'tool_result', tool_use_id: 'interrupted', content: 'late' }] },
+  }]));
+  expect(window.__deniedToolIds.size).toBe(0);
 });

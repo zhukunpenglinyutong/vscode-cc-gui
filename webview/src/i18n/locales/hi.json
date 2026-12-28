@@ -61,13 +61,13 @@
       "name": "सिर्फ़ IDE के बाहर ध्वनि"
     },
     "selectionToolbar": {
-      "name": "कोड चुनने पर टूलबार दिखाएँ",
+      "name": "कोड चुनने पर CodeLens की कार्रवाइयाँ दिखाएँ",
       "keywords": "फ़्लोटिंग टूलबार पॉपअप एडिटर त्वरित कार्रवाइयाँ Send to CC GUI Ask CC GUI",
-      "hint": "केवल मौजूदा प्रोजेक्ट के लिए",
-      "off": "कोड चुनने पर CC GUI का टूलबार नहीं दिखेगा।",
-      "on": "चुने गए कोड का संदर्भ भेजें या CC GUI से सवाल पूछें।",
+      "hint": "सिर्फ़ इस फ़ोल्डर में। एडिटर में CodeLens चालू होना चाहिए।",
+      "off": "चुना गया कोड बिना अतिरिक्त कार्रवाइयों के हाइलाइट रहता है।",
+      "on": "CC GUI के ड्राफ़्ट में कोड का संदर्भ या सवाल जोड़ें।",
       "note": "टूलबार बंद होने पर भी एडिटर का राइट-क्लिक मेन्यू और कीबोर्ड शॉर्टकट काम करते हैं।",
-      "send": "CC GUI में भेजें",
+      "send": "CC GUI में जोड़ें",
       "ask": "CC GUI से पूछें"
     },
     "diff": {
@@ -606,8 +606,8 @@
       },
       "theme": {
         "label": "इंटरफ़ेस थीम",
-        "system": "Follow IDE",
-        "systemDesc": "Automatically follow IDE theme",
+        "system": "VS Code का अनुसरण करें",
+        "systemDesc": "VS Code की थीम का अनुसरण करें",
         "light": "लाइट",
         "lightDesc": "ताज़ा और उज्ज्वल, दिन के उपयोग के लिए उपयुक्त",
         "dark": "डार्क",
@@ -615,7 +615,7 @@
       },
       "language": {
         "label": "इंटरफ़ेस भाषा",
-        "followIde": "IDE का अनुसरण करें",
+        "followIde": "VS Code का अनुसरण करें",
         "simplifiedChinese": "简体中文",
         "traditionalChinese": "繁體中文",
         "english": "English",
@@ -760,21 +760,21 @@
         "label": "प्रश्न चेतावनी ध्वनि",
         "enabled": "सक्षम",
         "disabled": "अक्षम",
-        "hint": "सक्षम होने पर, Claude द्वारा प्रश्न पूछने पर कॉन्फ़िगर की गई चेतावनी ध्वनि चलती है। नीचे दिए गए ध्वनि चयन और फोकस नियमों का उपयोग करता है."
+        "hint": "जब सहायक उत्तर या अनुमति मांगे, तो ध्वनि बजाएं।"
       },
       "systemNotificationOnlyWhenUnfocused": {
-        "label": "सिस्टम सूचनाएं केवल तब दिखाएं जब IDE फोकस में न हो",
+        "label": "सिस्टम सूचनाएं केवल तब दिखाएं जब VS Code फोकस में न हो",
         "enabled": "सक्षम",
         "disabled": "अक्षम",
-        "hint": "सक्षम होने पर, कार्य पूर्ण और प्रश्न सिस्टम सूचनाएं केवल तब दिखती हैं जब IDE फोकस में न हो।"
+        "hint": "सक्षम होने पर, कार्य पूर्ण और प्रश्न सिस्टम सूचनाएं केवल तब दिखती हैं जब VS Code फोकस में न हो।"
       },
       "soundNotification": {
         "label": "कार्य पूर्ण चेतावनी ध्वनि",
         "enabled": "सक्षम",
         "disabled": "अक्षम",
         "hint": "सक्षम होने पर, AI कार्य पूरा होने पर सूचना ध्वनि चलेगी, ताकि स्क्रीन से दूर होने पर भी आपको पता चल सके।",
-        "onlyWhenUnfocused": "चेतावनी ध्वनियां केवल तब चलाएं जब IDE फोकस में न हो",
-        "onlyWhenUnfocusedHint": "सक्षम होने पर, कार्य पूर्ण और प्रश्न चेतावनी ध्वनियां केवल तब चलती हैं जब IDE फोकस में न हो।",
+        "onlyWhenUnfocused": "चेतावनी ध्वनियां केवल तब चलाएं जब VS Code फोकस में न हो",
+        "onlyWhenUnfocusedHint": "सक्षम होने पर, कार्य पूर्ण और प्रश्न चेतावनी ध्वनियां केवल तब चलती हैं जब VS Code फोकस में न हो।",
         "selectSound": "सूचना ध्वनि",
         "soundDefault": "डिफ़ॉल्ट",
         "soundChime": "चाइम",
@@ -1506,7 +1506,7 @@
     },
     "permissionsPanel": {
       "codexSandboxTitle": "Codex Sandbox Mode",
-      "codexSandboxDesc": "Control system access boundaries when Codex executes commands. Defaults to the safer workspace-write (read/write within the workspace only). Switch to danger-full-access for system-level commands such as adb or docker.",
+      "codexSandboxDesc": "Codex डिफ़ॉल्ट रूप से danger-full-access का उपयोग करता है। यह आपके खाते की अनुमतियों के साथ कमांड चला सकता है और कार्यक्षेत्र के बाहर भी फ़ाइलें पढ़ और लिख सकता है। लिखने की अनुमति सीमित करने के लिए workspace-write या read-only चुनें।",
       "workspaceWriteTitle": "workspace-write",
       "workspaceWriteDesc": "Read/write is limited to the workspace. System-level operations are restricted for safety.",
       "fullAccessTitle": "danger-full-access",

@@ -998,4 +998,3 @@ test('D10: null runtime is a no-op', () => {
   const { lines } = captureStdout(() => dumpPendingSteersAsUndeliveredOnAbort(null));
   assert.equal(lines.length, 0);
 });
-

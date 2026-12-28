@@ -6,6 +6,7 @@ interface EditorFont { fontFamily: string; fontSize: number; lineSpacing: number
 interface Values {
   sendShortcut: 'enter' | 'cmdEnter';
   streamingEnabled: boolean;
+  selectionActionsEnabled: boolean | null;
   autoOpenFileEnabled: boolean;
   loadHistoryOnStartup: boolean;
   historyLoadTimeoutSeconds: number;
@@ -44,6 +45,7 @@ function font(value: unknown): value is ResolvedFontConfig {
 function valid(value: unknown): value is Values {
   return isRecord(value) && (value.sendShortcut === 'enter' || value.sendShortcut === 'cmdEnter')
     && (value.ideTheme === 'light' || value.ideTheme === 'dark')
+    && (typeof value.selectionActionsEnabled === 'boolean' || value.selectionActionsEnabled === null)
     && editorFont(value.editorFontConfig) && font(value.uiFontConfig) && font(value.codeFontConfig)
     && ['nodePath', 'claudeCliPath', 'workingDirectory', 'claudeConfigDir', 'language'].every(key => typeof value[key] === 'string')
     && ['minNodeVersion', 'historyLoadTimeoutSeconds', 'permissionDialogTimeoutSeconds'].every(key => Number.isInteger(value[key]))

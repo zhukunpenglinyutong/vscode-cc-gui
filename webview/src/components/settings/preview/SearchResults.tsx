@@ -10,6 +10,7 @@ type Search = {
   query: string;
   destination?: SearchDestination;
   isCodex: boolean;
+  hiddenTabs?: readonly SettingsTab[];
   navigate: (tab: SettingsTab, destination?: SearchDestination) => void;
 };
 export const SearchContext = createContext<Search | null>(null);
@@ -25,15 +26,17 @@ const destinations: Partial<Record<Scenario, SettingsTab>> = {
   other: 'other', providers: 'providers', promptEnhancer: 'promptEnhancer',
 };
 
-export function SearchResults({ query, navigate, children, isCodex }: Search & { children: ReactNode }) {
+export function SearchResults({ query, navigate, children, isCodex, hiddenTabs }: Search & { children: ReactNode }) {
   const { t } = useTranslation();
   const matches = (str: string) => str.toLowerCase().includes(query.toLowerCase());
   const results = new Set<PreviewId>();
   const other = [];
   for (const group of Object.keys(scenarios) as Scenario[]) {
     const tab = destinations[group];
+    if (tab && hiddenTabs?.includes(tab)) continue;
     const title = t('preview.groups.' + group);
     for (const id of scenarios[group]) {
+      if (hiddenTabs && ['wall', 'title', 'commit', 'draft', 'orphan', 'keep', 'reviewKey'].includes(id)) continue;
       const key = 'preview.' + id;
       if (![title, t(key + '.name'), t(key + '.keywords', { defaultValue: '' }),
         t(key + '.hint', { defaultValue: '' }), t(key + '.event', { defaultValue: '' }),
@@ -48,7 +51,7 @@ export function SearchResults({ query, navigate, children, isCodex }: Search & {
       </div>);
     }
   }
-  const tabs = sidebarGroups.flatMap(group => group.items).filter(item => matches(t(item.labelKey)));
+  const tabs = sidebarGroups.flatMap(group => group.items).filter(item => !hiddenTabs?.includes(item.key) && matches(t(item.labelKey)));
   const fields = (Object.keys(basicFields) as (keyof typeof basicFields)[]).flatMap(tab => {
     const title = t('settings.basic.tabs.' + tab);
     const labels = basicFields[tab].map(field => t('settings.basic.' + field + '.label')).filter(matches);

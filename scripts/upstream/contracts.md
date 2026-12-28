@@ -70,3 +70,10 @@
 - `send_message` 和 `send_message_with_attachments` 继续按页和提交标识关联。拒绝时任务保留文件引用、附件和技能。流式快照先校验内容、会话和序号，通过后才提交进度。回放、前插历史和流结束不清除其他轮次的工具状态。
 - daemon 的完成与输出按具体命令实例归属。重复终态、旧调用的延迟输出和延迟退出不能影响复用相同请求号的下一轮。常驻渠道在每轮重新绑定输出，保留独立的 `session_updated` 事件和 VS Code 的单轮中止。
 - OMP 撤回交互会清除本轮候选项和复选状态。审批、提问和计划对话框仍按宿主分发标识核对回答与关闭。设置回调按域注册并在卸载时解除，沿用 VS Code 支持的设置和文件授权范围。
+
+#### 追加同步至 230e23e45
+
+- 上游新增 `get_selection_floating_toolbar`、`set_selection_floating_toolbar` 和对应的 `onSelectionFloatingToolbarChanged` 回调。VS Code 的行为页沿用 `basic_settings` 和 `selectionActionsEnabled` 字段。BasicSettingsHandler 校验页面、请求和版本，selectionActionsSetting 按绑定文件夹读取或更新 `ccGui.selectionActions.enabled`。保存后按 `basic_settings_result` 核对结果，配置改变时由 `basic_settings_changed` 通知其他页面重读。目录失效、值损坏或受限工作区不写入。
+- 发送仍使用 `send_message` 和 `send_message_with_attachments`。VS Code 以匹配的 `bridge_result` 确认交接，手动停止产生的 `send_cancelled` 恢复待处理内容。共享层保留上游 `onSendPreflightResult` 兼容入口，VS Code 不重复发送确认。重绑清除旧页面的等待记录。
+- `sync_loading_state` 计入正在启动的请求，确认前只查询一次。流的 `showLoading` 和 `onStreamEnd` 带原轮次标识，旧结束信号不能释放后续任务。终止前重新核对执行中的请求，权限答复只消费对应的待处理项。
+- 历史分页在接受当前页面的数据且界面提交更新后才核对工具结果。无效回执或前一轮同名工具的结果不解除本轮中断标记。迟到的有效回执只撤销推断的中断，保留实际拒绝。

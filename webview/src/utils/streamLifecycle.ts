@@ -37,7 +37,14 @@ export function trackSendPreflight(id: string, rollback: () => void): void {
 }
 
 export function acceptSendPreflight(id: string): void {
-  if (pendingPreflight?.id === id) pendingPreflight = undefined;
+  if (pendingPreflight?.id !== id) return;
+  pendingPreflight = undefined;
+  // If the idle probe ran before the host registered this turn, check once
+  // after acceptance. Do not echo every idle reply back to a busy host.
+  if (loadingResyncMarkedAt != null && loadingResyncTimer === null) {
+    loadingResyncMarkedAt = undefined;
+    scheduleLoadingResyncAfterImmunity();
+  }
 }
 
 export function pendingSendPreflightId(): string | undefined {
@@ -135,11 +142,11 @@ export function scheduleLoadingResyncAfterImmunity(): void {
   const delay = Math.max(0, markedAt + PENDING_STREAM_IMMUNITY_MS - Date.now());
   loadingResyncTimer = setTimeout(() => {
     loadingResyncTimer = null;
-    loadingResyncMarkedAt = undefined;
     // A started stream or a newer send owns the loading state now.
     if (window.__pendingStreamStartAt !== markedAt) {
       return;
     }
+    if (!hasPendingSendPreflight()) loadingResyncMarkedAt = undefined;
     sendBridgeEvent(SYNC_LOADING_STATE_EVENT);
   }, delay);
 }

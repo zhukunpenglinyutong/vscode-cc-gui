@@ -24,8 +24,8 @@ interface SdkActionsProps {
   onVersionChange: (version: string) => void;
   onApply: (version: string) => void;
   onUninstall: () => void;
-  onCopyPackage: () => void;
-  onLogs: () => void;
+  onCopyPackage?: () => void;
+  onLogs?: () => void;
 }
 
 const actionLabels = {
@@ -58,19 +58,19 @@ export default function SdkActions({
         <VersionSelect value={target} current={current} stable={stable} options={options}
           disabled={busy || loading} split={canApply} onChange={onVersionChange} />
       </div>
-      <Menu.Root modal={false}>
+      {(onCopyPackage || onLogs || action !== 'install') && <Menu.Root modal={false}>
         <Menu.Trigger className={styles.more} disabled={busy} title={more} aria-label={more}>
           <More size={17} trigger="none" aria-hidden />
         </Menu.Trigger>
         <Menu.Portal>
           <Menu.Positioner align="end" sideOffset={4} className={styles.positioner}>
             <Menu.Popup aria-label={more} className={styles.menu}>
-              <Menu.Item onClick={onCopyPackage}>
+              {onCopyPackage && <Menu.Item onClick={onCopyPackage}>
                 <Copy size={15} trigger="none" aria-hidden />{t('settings.dependency.copyPackage')}
-              </Menu.Item>
-              <Menu.Item onClick={onLogs}>
+              </Menu.Item>}
+              {onLogs && <Menu.Item onClick={onLogs}>
                 <Terminal size={15} trigger="none" aria-hidden />{t('settings.dependency.installLogs')}
-              </Menu.Item>
+              </Menu.Item>}
               {action !== 'install' && (
                 <Menu.Item className={styles.danger} onClick={() => setConfirm('uninstall')}>
                   <Trash size={15} trigger="none" aria-hidden />{t('settings.dependency.uninstall')}
@@ -79,7 +79,7 @@ export default function SdkActions({
             </Menu.Popup>
           </Menu.Positioner>
         </Menu.Portal>
-      </Menu.Root>
+      </Menu.Root>}
       {confirm && createPortal(
         <ConfirmDialog
           isOpen

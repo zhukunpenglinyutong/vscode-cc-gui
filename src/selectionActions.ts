@@ -1,5 +1,6 @@
 import * as vscode from 'vscode';
 import { randomUUID } from 'crypto';
+import { selectionActionsEnabled, selectionActionsSetting } from './bridge/services/selectionActionsSetting';
 
 export function buildSelectionReference(editor: vscode.TextEditor): string {
   const filePath = editor.document.uri.fsPath;
@@ -18,7 +19,7 @@ const command = '_ccGui.selectionAction';
 function available(editor: vscode.TextEditor) {
   const { document, selection, selections } = editor;
   return vscode.workspace.isTrusted && document.uri.scheme === 'file' && !selection.isEmpty && selections.length === 1
-    && vscode.workspace.getConfiguration('ccGui', document.uri).get('selectionActions.enabled', true);
+    && selectionActionsEnabled(document.uri) === true;
 }
 
 export function registerSelectionActions(context: vscode.ExtensionContext, insert: (text: string) => Promise<void>) {
@@ -37,7 +38,7 @@ export function registerSelectionActions(context: vscode.ExtensionContext, inser
   context.subscriptions.push(changed, vscode.window.onDidChangeTextEditorSelection(refresh),
     vscode.window.onDidChangeActiveTextEditor(refresh),
     vscode.workspace.onDidChangeConfiguration(event => {
-      if (event.affectsConfiguration('ccGui.selectionActions.enabled')) refresh();
+      if (event.affectsConfiguration(selectionActionsSetting)) refresh();
     }),
     vscode.languages.registerCodeLensProvider({ scheme: 'file' }, {
       onDidChangeCodeLenses: changed.event,

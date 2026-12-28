@@ -1,8 +1,8 @@
 {
-  "raw": "8e7aabb21a2c5dcf84629115f5bb09f2a7473484",
+  "raw": "0bca54e183f0f099513f5133c0c33226cfc58d65",
   "patched": {
-    "webview": "0f028721ed58e96727c2b15ca76250b3d6723760",
-    "ai-bridge": "e5ef854894e8b0778a22503c6d47c0af658c225f"
+    "webview": "35ad823b44d9c1906e565394cdbd2b5a408dedb6",
+    "ai-bridge": "0c6ded7b5c834211acd99255dbf87d3bb867170f"
   },
   "samples": {
     "path": "docs/opencode/samples/opencode-1.18.32",
@@ -494,7 +494,6 @@
         "webview/src/hooks/useQueueRecovery.ts",
         "webview/src/hooks/queueDispatch.ts",
         "webview/src/hooks/queueRows.ts",
-        "webview/src/hooks/useQueueRestoration.ts",
         "webview/src/hooks/useQueueSteering.ts"
       ],
       "tests": "chat-071、queueRecovery、useMessageQueue.recovery、messageQueue",
@@ -590,6 +589,55 @@
       ],
       "tests": "ui-bridge、ui-bridge-withdrawal、cli-runtime-controls-f",
       "retireWhen": "上游按请求撤回 VS 用户界面并在下一轮重建独立的复选状态"
+    },
+    {
+      "responsibility": "在设置中预览 VS Code 选区 CodeLens 和当前文件夹开关",
+      "paths": [
+        "webview/src/components/settings/preview/ActivityDemo.test.tsx",
+        "webview/src/components/settings/preview/ActivityDemo.tsx",
+        "webview/src/components/settings/preview/MockWindow.tsx",
+        "webview/src/components/settings/preview/dialog.less"
+      ],
+      "tests": "selection-actions、basic-settings-gplus、basicSettings、ActivityDemo、settings-preview",
+      "retireWhen": "上游预览可注入 VS Code 的选区操作和设置范围"
+    },
+    {
+      "responsibility": "回收缓存前校验磁盘快照和邻页写入状态，读取失败或已被改写时跳过清理",
+      "paths": [
+        "webview/src/contexts/draftCache.ts",
+        "webview/src/contexts/draftStorage.maintenance.test.ts"
+      ],
+      "tests": "draftStorage.maintenance",
+      "retireWhen": "上游验证原始快照结构且无需类型断言"
+    },
+    {
+      "responsibility": "同一批次关闭、重放与新审批保持先到先处理，按当前请求对象核对回执",
+      "paths": [
+        "webview/src/hooks/useDialogManagement.ownership.test.tsx",
+        "webview/src/hooks/useDialogQueue.ts"
+      ],
+      "tests": "useDialogManagement.vscode、useDialogManagement.queues、useDialogManagement.ownership",
+      "retireWhen": "上游按显示实例核对审批并保证批量更新不插队"
+    },
+    {
+      "responsibility": "按页面归属、调用顺序和有效结果核对中断工具，保留正在发送的轮次",
+      "paths": [
+        "webview/src/hooks/windowCallbacks/registerCallbacks/historyToolCompletion.test.ts",
+        "webview/src/hooks/windowCallbacks/unresolvedToolUses.ts",
+        "webview/src/hooks/windowCallbacks/useHistoryToolCompletion.ts",
+        "webview/src/utils/rawMessage.ts"
+      ],
+      "tests": "historyToolCompletion、useChatComputations、chat、historyPages",
+      "retireWhen": "上游兼容 VS 分页、复用工具标识和原始回执格式"
+    },
+    {
+      "responsibility": "发送确认前合并重复的加载状态查询，确认后复核当前轮次",
+      "paths": [
+        "webview/src/hooks/windowCallbacks/registerCallbacks/streamLifecycleGuard.test.ts",
+        "webview/src/utils/streamLifecycle.ts"
+      ],
+      "tests": "streamLifecycleGuard、messageQueue",
+      "retireWhen": "上游支持 VS 的异步提交确认和延迟加载回执"
     }
   ]
 }

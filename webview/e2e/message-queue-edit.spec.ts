@@ -112,7 +112,7 @@ test.beforeEach(async ({ page }) => {
       }
       if (message.startsWith('get_session_suppliers:')) {
         const request = JSON.parse(message.slice('get_session_suppliers:'.length));
-        window.onSessionSuppliers?.(JSON.stringify({ ...request, bindingToken: 'test-chat', modelMappingEnv: {} }));
+        window.onSessionSuppliers?.(JSON.stringify({ ...request, bindingToken: 'test-chat', modelMappingEnv: {}, suppliers: [] }));
       }
       if (message.startsWith('get_dependency_status:')) {
         setTimeout(() => {
@@ -519,7 +519,8 @@ async function addReviewAndQuote(page: Page) {
     const target = { targetId: 'chat', targetEpoch: '1' };
     window.setArtifactReviewTarget!(JSON.stringify(target));
     window.addArtifactReview!(JSON.stringify({ ...target, id: 'batch', path: 'notes.md', documentHash: 'v1',
-      annotations: [{ id: 'a', revision: 1, selectedText: 'line', comment: 'review', startLine: 1, endLine: 1 }] }));
+      annotations: [{ id: 'a', revision: 1, selectedText: 'line', sourceText: 'line', comment: 'review',
+        startLine: 1, endLine: 1, status: 'attached', precision: 'block' }] }));
     window.addQuotedSnippet!(JSON.stringify({ text: 'keep @app.ts unchanged' }));
   });
   await expect(editable(page).locator('.quote-tag')).toHaveCount(1);

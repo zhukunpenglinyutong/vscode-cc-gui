@@ -1,6 +1,7 @@
 import { act, fireEvent, render, renderHook } from '@testing-library/react';
 import { useTranslation } from 'react-i18next';
 import { Providers, attachment, sent } from './testPage';
+import { isQueueRow } from './queueRecovery';
 import { readPageState, savePageState } from './pageState';
 import { MessageList } from '../webview/src/components/MessageList';
 import { reconcileMessageKeys } from '../webview/src/utils/messageUtils';
@@ -301,4 +302,72 @@ it('retries a refused direct Codex send with its original skill selection', asyn
   expect(result.current.messageQueue).toEqual([]);
   expect(sent).toHaveBeenCalledTimes(2);
   expect(sent.mock.calls[1][0]).toContain('"skills":' + JSON.stringify(skills));
+});
+
+it.each(['claude', 'codex'])('keeps later submissions behind a slow refused %s send until explicit retry', async provider => {
+  window.__INITIAL_TAB_PROVIDER__ = provider;
+  window.__minAcceptedUpdateSequence = 0;
+  const { result } = mount();
+  await act(async () => {});
+  let finish: ((ok: boolean) => void) | undefined;
+  sent.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+  act(() => {
+    const submit = result.current.handleSubmit;
+    submit('first', [attachment]);
+    submit('second', [other]);
+  });
+  expect(sent).toHaveBeenCalledTimes(1);
+  const { handoff } = readPageState();
+  if (!isQueueRow(handoff)) throw new Error('Missing pending handoff');
+  const { id } = handoff;
+  const [second] = result.current.messageQueue;
+  const now = Date.now();
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(now + 9000);
+  try {
+    act(() => {
+      result.current.setMessages(rows => rows.map(row => ({ ...row })));
+      window.showLoading?.(false);
+      window.onStreamEnd?.(-1, 'previous');
+    });
+    expect(result.current.loading).toBe(true);
+    expect(sent).toHaveBeenCalledTimes(1);
+    await act(async () => finish?.(false));
+    expect(result.current.messages).toEqual([]);
+    expect(result.current.loading).toBe(false);
+    expect(result.current.messageQueue).toMatchObject([
+      { id, manual: true, content: 'first', attachments: [attachment] },
+      { id: second.id, content: 'second', attachments: [other] },
+    ]);
+    expect(sent).toHaveBeenCalledTimes(1);
+    await act(async () => result.current.handleSendQueuedMessage?.(result.current.messageQueue[0].id));
+    expect(sent).toHaveBeenCalledTimes(2);
+    expect(sent.mock.calls[1][0]).toContain('"text":"first"');
+    expect(result.current.messageQueue).toEqual([second]);
+    act(() => window.onStreamStart?.(false, undefined, undefined, 'live'));
+    act(() => window.onStreamEnd?.(1, 'previous'));
+    expect(sent).toHaveBeenCalledTimes(2);
+    await act(async () => window.onStreamEnd?.(2, 'live'));
+    expect(sent).toHaveBeenCalledTimes(3);
+    expect(sent.mock.calls[2][0]).toContain('"text":"second"');
+  } finally {
+    clock.mockRestore();
+  }
+});
+
+it('does not send dependent prompts when the refused head is removed for editing', async () => {
+  const { result } = mount();
+  await act(async () => {});
+  sent.mockResolvedValueOnce(false);
+  await act(async () => {
+    result.current.handleSubmit('first', [attachment]);
+    result.current.handleSubmit('depends on first', [other]);
+  });
+  const [first, second] = result.current.messageQueue;
+  result.current.chatInputRef.current = draft();
+  await act(async () => result.current.handleEditQueuedMessage(first.id));
+  expect(sent).toHaveBeenCalledTimes(1);
+  expect(result.current.messageQueue).toMatchObject([{ ...second, manual: true }]);
+  await act(async () => result.current.handleSendQueuedMessage?.(second.id));
+  expect(sent).toHaveBeenCalledTimes(2);
+  expect(result.current.messageQueue).toEqual([]);
 });

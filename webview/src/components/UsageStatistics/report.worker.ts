@@ -2,7 +2,7 @@ import { aggregate, type Row, type Filter, type ShareReport } from './data';
 
 let rows: Row[] = [];
 let pending: Row[] | undefined;
-type Request = { batch?: Row[]; filter?: Filter; reset?: boolean; publish?: boolean; share?: MessagePort };
+type Request = { sequence?: number; batch?: Row[]; filter?: Filter; reset?: boolean; publish?: boolean; share?: MessagePort };
 
 self.onmessage = ({ data }: MessageEvent<Request>) => {
   if (data.share) {
@@ -23,6 +23,6 @@ self.onmessage = ({ data }: MessageEvent<Request>) => {
       rows = pending;
       pending = undefined;
     }
-    self.postMessage(aggregate(rows, data.filter));
+    self.postMessage({ sequence: data.sequence, report: aggregate(rows, data.filter) });
   }
 };

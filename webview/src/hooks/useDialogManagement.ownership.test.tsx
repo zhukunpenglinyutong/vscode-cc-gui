@@ -1,5 +1,5 @@
 import { act, fireEvent, render, renderHook, screen } from '@testing-library/react';
-import type { TFunction } from 'i18next';
+import { t } from 'i18next';
 import { beforeEach, expect, it, vi } from 'vitest';
 import PermissionDialog from '../components/PermissionDialog';
 import { sendBridgeEvent } from '../utils/bridge';
@@ -12,7 +12,6 @@ vi.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string) => key, i18n: { language: 'en' } }),
 }));
 
-const t = ((key: string) => key) as unknown as TFunction;
 const request = (id: string) => ({
   channelId: 'channel-' + id,
   toolName: 'bash',

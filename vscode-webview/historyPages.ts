@@ -4,7 +4,7 @@ import { isSessionTransitionPreparing } from '../webview/src/utils/sessionTransi
 import { isHumanUserMessage } from '../src/bridge/services/historyPrompt';
 
 type Options = Pick<UseWindowCallbacksOptions, 'currentSessionIdRef' | 'currentProviderRef' | 'setMessages'
-  | 'streamingMessageIndexRef' | 'isStreamingRef' | 'messagesContainerRef' | 'addToast' | 't'>;
+  | 'streamingMessageIndexRef' | 'isStreamingRef' | 'messagesContainerRef' | 'addToast' | 't' | 'historyTools'>;
 type Info = CodexHistoryPageInfo & { provider: string };
 let cliPage: Info | undefined;
 export function cachedHistory(provider: string) {
@@ -105,6 +105,7 @@ function prepend(opts: Options, info: Info, rows: ClaudeMessage[]) {
     if (opts.isStreamingRef.current && index >= 0) opts.streamingMessageIndexRef.current = index + rows.length;
     return [...rows,...previous];
   });
+  opts.historyTools?.schedule();
   publish(info);
 }
 

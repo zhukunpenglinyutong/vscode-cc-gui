@@ -13,11 +13,11 @@ it('keeps the code selected while previewing the toolbar on and off', async () =
   </I18nextProvider>;
   const { rerender } = render(preview(true));
   expect(screen.getByText('session.user')).toBeTruthy();
-  expect(screen.getByText('Send to CC GUI')).toBeTruthy();
+  expect(screen.getByText('Add to CC GUI')).toBeTruthy();
   expect(screen.getByText('Ask CC GUI')).toBeTruthy();
 
   rerender(preview(false));
   expect(screen.getByText('session.user')).toBeTruthy();
-  expect(screen.queryByText('Send to CC GUI')).toBeNull();
+  expect(screen.queryByText('Add to CC GUI')).toBeNull();
   expect(screen.queryByText('Ask CC GUI')).toBeNull();
 });

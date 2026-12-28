@@ -1,9 +1,11 @@
 # Changelog
 
-##### **2026年12月27日（v0.7.4）**
+##### **2026年12月28日（v0.7.4）**
 
 English:
 
+- **Selection actions.** Enable CodeLens above selected code in **Settings → Behavior** for the current folder. It starts off unless you already enabled it. Menus stay aligned with the input toolbar as the sidebar resizes.
+- **Sending and approvals.** Stopping a send during startup keeps its text and images for retry. Late replies cannot release a newer turn’s queue. Approvals, questions and plan decisions stay with the displayed request, even when several arrive together.
 - **Drafts and queued messages.** A rejected send keeps file references and selected Codex skills for manual retry. Switching conversations cancels pending image reads and file lookups. A stalled cache scan no longer holds up later draft saves.
 - **History.** Kimi counts user messages and assistant text without building the entire transcript for the list. Reopening a chat preserves tool order and skips duplicate assistant snapshots. Invalid message batches leave the last valid chat visible.
 - **Session details.** Antigravity can show the progress and history of verified child sessions. Claude restores images only from user messages and waits for `/plan` confirmation before sending the next queued turn.
@@ -11,6 +13,8 @@ English:
 
 中文：
 
+- **选区操作。** 在「设置 → 行为」中，可为当前文件夹开启选区上方的 CodeLens 操作。默认关闭，保留已有显式设置。调整侧栏大小时，下拉菜单跟随输入工具栏移动。
+- **发送与审批。** 启动检查期间停止发送，文字和图片会保留供重试。上一轮迟到的回执不会让新一轮队列提前发送。多个弹窗同时到达时，权限、问答和计划审批只作用于当前显示的请求。
 - **草稿与队列。** 发送被拒绝时，队列会保留文件引用和已选的 Codex 技能，供手动重试。切换会话会取消旧草稿的图片读取和文件路径查询。缓存扫描卡住时，后续草稿仍可保存。
 - **历史会话。** Kimi 列表只统计用户消息和助手正文，省去生成完整对话的开销。重新打开会话时保留工具调用顺序，跳过重复的助手快照。收到损坏的消息批次时，继续显示上一次有效的内容。
 - **会话详情。** Antigravity 支持查看已核实归属的子会话进度和历史。Claude 仅从用户消息恢复图片，收到 `/plan` 切换成功的回执后才会发送下一条排队消息。

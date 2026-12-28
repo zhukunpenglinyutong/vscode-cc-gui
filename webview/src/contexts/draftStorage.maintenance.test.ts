@@ -227,7 +227,7 @@ describe('draft cache maintenance during handoff', () => {
     cache.keys.mockResolvedValue(keys);
     let replaced = false;
     cache.match.mockImplementation(async key => {
-      const index = keys.indexOf(key as Request);
+      const index = keys.findIndex(entry => entry === key);
       const text = replaced && index === 0 ? 'edited' : 'before';
       if (index === DRAFT_MAX_ENTRIES) replaced = true;
       return new Response(JSON.stringify({ text, savedAt: Date.now() - 500 + index }));
@@ -244,7 +244,7 @@ describe('draft cache maintenance during handoff', () => {
     const ticket = new Request(draft + 'peer?recovery=ticket&at=' + Date.now());
     cache.keys.mockResolvedValueOnce(keys).mockResolvedValue([ticket, keys[0], ...keys.slice(2)]);
     cache.match.mockImplementation(async key => new Response(JSON.stringify({
-      text: 'draft', savedAt: Date.now() - 500 + keys.indexOf(key as Request),
+      text: 'draft', savedAt: Date.now() - 500 + keys.findIndex(entry => entry === key),
     })));
 
     await pruneDrafts();

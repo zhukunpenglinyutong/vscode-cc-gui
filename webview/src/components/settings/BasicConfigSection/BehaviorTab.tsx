@@ -13,6 +13,8 @@ import { MarkdownReviewSettings } from './MarkdownReviewSettings';
 import { SelectionToolbarSetting } from './SelectionToolbarSetting';
 
 export interface BehaviorTabProps {
+  notifications?: React.ReactNode;
+  selectionToolbar?: React.ReactNode;
   sendShortcut?: 'enter' | 'cmdEnter';
   onSendShortcutChange?: (shortcut: 'enter' | 'cmdEnter') => void;
   streamingEnabled?: boolean;
@@ -73,6 +75,8 @@ export interface BehaviorTabProps {
 }
 
 const BehaviorTab = ({
+  notifications,
+  selectionToolbar,
   sendShortcut = 'enter',
   onSendShortcutChange = () => {},
   streamingEnabled = true,
@@ -136,24 +140,21 @@ const BehaviorTab = ({
       </SettingsGroup>
 
       <SettingsGroup group="sessions" icon={History}>
-        <ToggleSetting id="title" checked={aiTitleGenerationEnabled} onChange={onAiTitleGenerationEnabledChange} />
+        {!window.__ccguiPageState && <ToggleSetting id="title" checked={aiTitleGenerationEnabled} onChange={onAiTitleGenerationEnabledChange} />}
         <ToggleSetting id="confirm" checked={newSessionConfirmEnabled} onChange={onNewSessionConfirmEnabledChange} />
         <ToggleSetting id="restore" checked={loadHistoryOnStartup} onChange={onLoadHistoryOnStartupChange} />
         <ToggleSetting id="repo" checked={sessionGitRepositoryMatchingEnabled} onChange={onSessionGitRepositoryMatchingEnabledChange} />
       </SettingsGroup>
 
-      <NotificationSettingsGroup
+      {notifications ?? <NotificationSettingsGroup
         soundNotificationEnabled={soundNotificationEnabled}
         onSoundNotificationEnabledChange={onSoundNotificationEnabledChange}
         soundOnlyWhenUnfocused={soundOnlyWhenUnfocused}
         onSoundOnlyWhenUnfocusedChange={onSoundOnlyWhenUnfocusedChange}
-        selectedSound={selectedSound}
-        onSelectedSoundChange={onSelectedSoundChange}
-        customSoundPath={customSoundPath}
-        onCustomSoundPathChange={onCustomSoundPathChange}
-        onSaveCustomSoundPath={onSaveCustomSoundPath}
-        onTestSound={onTestSound}
-        onBrowseSound={onBrowseSound}
+        soundControls={{
+          selectedSound, onSelectedSoundChange, customSoundPath, onCustomSoundPathChange,
+          onSaveCustomSoundPath, onTestSound, onBrowseSound,
+        }}
         taskCompletionNotificationEnabled={taskCompletionNotificationEnabled}
         onTaskCompletionNotificationEnabledChange={onTaskCompletionNotificationEnabledChange}
         askUserQuestionNotificationEnabled={askUserQuestionNotificationEnabled}
@@ -162,7 +163,7 @@ const BehaviorTab = ({
         onSystemNotificationOnlyWhenUnfocusedChange={onSystemNotificationOnlyWhenUnfocusedChange}
         askUserQuestionSoundNotificationEnabled={askUserQuestionSoundNotificationEnabled}
         onAskUserQuestionSoundNotificationEnabledChange={onAskUserQuestionSoundNotificationEnabledChange}
-      />
+      />}
 
       <SettingsGroup group="time" icon={Timer}>
         <PermissionDialogTimeoutSetting
@@ -173,12 +174,12 @@ const BehaviorTab = ({
       </SettingsGroup>
 
       <SettingsGroup group="tools" icon={Code}>
-        <SelectionToolbarSetting />
+        {selectionToolbar ?? <SelectionToolbarSetting />}
         <ToggleSetting id="diff" checked={diffExpandedByDefault} onChange={onDiffExpandedByDefaultChange} />
         <ToggleSetting id="expand" checked={toolActivityExpandedByDefault} onChange={onToolActivityExpandedByDefaultChange} />
         <ToggleSetting id="tools" checked={bashGroupCollapsedByDefault} onChange={onBashGroupCollapsedByDefaultChange} />
         <ToggleSetting id="batch" checked={editGroupCollapsedByDefault} onChange={onEditGroupCollapsedByDefaultChange} />
-        <ToggleSetting id="commit" checked={commitGenerationEnabled} onChange={onCommitGenerationEnabledChange} />
+        {!window.__ccguiPageState && <ToggleSetting id="commit" checked={commitGenerationEnabled} onChange={onCommitGenerationEnabledChange} />}
         <ToggleSetting id="status" checked={statusBarWidgetEnabled} onChange={onStatusBarWidgetEnabledChange} />
       </SettingsGroup>
 

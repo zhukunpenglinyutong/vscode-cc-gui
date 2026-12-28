@@ -50,10 +50,8 @@ const commandHandlers = new Map([
   ['claude.getContextUsage', getContextUsagePersistent],
   ['grok.getContextUsage', grokGetContextUsagePersistent],
   ['grok.getUsage', grokGetUsagePersistent],
-  ['grok.send', grokSendPersistent],
   ['grok.preconnect', grokPreconnectPersistent],
   ['grok.resetRuntime', grokResetRuntimePersistent],
-  ['zcode.send', zcodeSendPersistent],
   ['zcode.preconnect', zcodePreconnectPersistent],
   ['zcode.resetRuntime', zcodeResetRuntimePersistent],
   ['zcode.getContextUsage', zcodeGetContextUsagePersistent],
@@ -76,7 +74,6 @@ function dispatchChannelCommand(provider, command, stdinData) {
   }
 }
 
-// Return the original operation without awaiting or wrapping its promise.
 // The daemon owns the sole queue, request identity and environment lifetime.
 export function startSerialCommand(method, params, signal) {
   // Parse method: "claude.send" -> provider="claude", command="send"
@@ -91,6 +88,16 @@ export function startSerialCommand(method, params, signal) {
   const stdinData = { ...params };
   delete stdinData.env; // env is handled separately
 
+  if (method === 'grok.send') {
+    return { provider, operation: grokSendPersistent(stdinData, signal), returnsResult: false };
+  }
+  if (method === 'zcode.send') {
+    // ZCode resolves even when the CLI rejects a send. Preserve its plain
+    // success envelope and report a failed turn without exposing CLI details.
+    const operation = zcodeSendPersistent(stdinData, signal).then(turn =>
+      turn?.success === false ? { outcome: 'error', error: 'ZCode send failed' } : undefined);
+    return { provider, operation, returnsResult: true };
+  }
   if (method === 'gemini.send') {
     return { provider, operation: geminiSendPersistent(stdinData, { signal }), returnsResult: true };
   }

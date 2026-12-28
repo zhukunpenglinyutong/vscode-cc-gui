@@ -260,7 +260,7 @@
         "ccGui.selectionActions.enabled": {
           "type": "boolean",
           "scope": "resource",
-          "default": true,
+          "default": false,
           "description": "%ccGui.configuration.selectionActions.enabled.description%"
         },
         "ccGui.markdownReview.enabled": {

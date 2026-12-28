@@ -2,14 +2,19 @@ import type { ModelInfo } from './types';
 import {
   CLAUDE_MODELS,
   CODEX_MODELS,
+  DEFAULT_CLAUDE_MODEL_ID,
   GROK_MODELS,
   OMP_MODELS,
+  strip1MContextSuffix,
 } from './types';
 import { buildCodexModelList } from './codexModelList';
 import {
   applyClaudeModelMapping,
+  readClaudeModelMapping,
   type ClaudeModelMapping,
 } from '../../utils/claudeModelMapping';
+import { normalizeSessionClaudeModelId, readCustomClaudeModels } from '../../utils/customClaudeModels';
+import { getSessionClaudeModelCatalog } from '../../utils/sessionClaudeModelCatalog';
 
 export interface ResolveProviderModelsInput {
   provider: string;
@@ -25,6 +30,36 @@ export interface ResolveProviderModelsInput {
   codexCustomModels?: ModelInfo[];
   claudeMapping?: ClaudeModelMapping | null;
   claudeReplaceBuiltInOptions?: boolean;
+}
+
+/** Queued turns can resume before the toolbar commits a supplier's new selection. */
+export function resolveSessionClaudeModel(selectedModel: string, pickerModels?: readonly ModelInfo[]): string {
+  const catalog = getSessionClaudeModelCatalog();
+  if (!catalog) return selectedModel;
+  const custom = readCustomClaudeModels();
+  const models = pickerModels ?? resolveProviderModels({
+    provider: 'claude',
+    cliModels: catalog.models,
+    cliCatalogHasEntries: catalog.models.length > 0,
+    claudeReplaceBuiltInOptions: catalog.replaceBuiltInOptions,
+    claudeMapping: readClaudeModelMapping(),
+    claudeCustomModels: custom,
+  });
+  const id = strip1MContextSuffix(selectedModel);
+  const migrated = normalizeSessionClaudeModelId(id, catalog, new Set(custom.map(model => model.id)));
+  if (models.some(model => model.id === migrated)) return migrated;
+
+  // A supplier that owns the whole picker can replace a vanished route.
+  if (catalog.replaceBuiltInOptions && models.length) return catalog.defaultModel ?? models[0].id;
+  if (id.startsWith('ccs-claude-')) return catalog.defaultModel ?? DEFAULT_CLAUDE_MODEL_ID;
+
+  // Drop a previous supplier's non-Claude id when returning to built-ins.
+  const name = id.trim().toLowerCase();
+  const looksClaude = name.startsWith('claude-') || /^(opus|sonnet|haiku|fable|default|best|opusplan)$/.test(name);
+  if (name && !looksClaude && models.length && !models.some(model => strip1MContextSuffix(model.id) === id)) {
+    return catalog.defaultModel ?? DEFAULT_CLAUDE_MODEL_ID;
+  }
+  return id;
 }
 
 /**

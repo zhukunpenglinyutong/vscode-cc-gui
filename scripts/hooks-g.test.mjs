@@ -323,3 +323,24 @@ test('catalog masks decoded hook secrets without changing toggle identity or sou
     assert.deepEqual(JSON.parse(read(location)), JSON.parse(source));
   }
 });
+
+test('matcher redaction covers prefixed names, escaped separators and incomplete quotes across providers', async t => {
+  const f = fixture(t);
+  const examples = [
+    ['mySecretValue=private-prefix; label=green', 'mySecretValue=<redacted>; label=green'],
+    ['GITHUB_TOKEN=private-a\\,private-b\\;private-c; show', 'GITHUB_TOKEN=<redacted>; show'],
+    ['password="a\\",private-b;private-c" suffix; ok', 'password=<redacted>; ok'],
+    ["api_key='private-key,\nprivate-suffix; still-hidden", 'api_key=<redacted>'],
+    ['"access-token":"private-token"; credential\\u003dprivate-value', '"access-token":<redacted>; credential\\u003d<redacted>'],
+  ];
+  const source = JSON.stringify({ hooks: { Stop: examples.map(([matcher]) => ({ matcher, hooks: [command('run')] })) } });
+  write(f.claude, source);
+  write(f.json, source);
+  const catalog = await f.catalog();
+  for (const location of [f.json, f.claude]) {
+    const rows = catalog.items.filter(row => row.rawLocation === location);
+    assert.deepEqual(rows.map(row => row.matcher), examples.map(([, expected]) => expected));
+    assert.equal(read(location), source);
+  }
+  assert.doesNotMatch(JSON.stringify(catalog), /private-/);
+});

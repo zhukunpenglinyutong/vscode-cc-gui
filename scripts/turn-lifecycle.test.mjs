@@ -110,6 +110,7 @@ test('stop before acceptance settles the pending send, a delayed stop cannot can
   await send('interrupt_session');
   await pending;
   assert.equal(messages.find(m => m.requestId === '1')?.success, false);
+  assert.equal(messages.find(m => m.requestId === '1')?.code, 'send_cancelled');
   bridge._handleDaemonLine({ type: 'accepted', id: old });
   bridge._handleDaemonLine({ id: old, done: true, cancelled: true, success: false });
   const retry = send('send_message', { text: 'retry' });

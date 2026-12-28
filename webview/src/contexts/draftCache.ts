@@ -10,10 +10,11 @@ export interface DraftSnapshot {
 }
 
 export function toSnapshot(value: unknown, now: number): DraftSnapshot | null {
-  const candidate = value as Partial<DraftSnapshot> | null;
-  if (typeof candidate?.text !== 'string' || typeof candidate.savedAt !== 'number') return null;
-  if (now - candidate.savedAt > DRAFT_MAX_AGE_MS) return null;
-  return { text: candidate.text, savedAt: candidate.savedAt };
+  if (!value || typeof value !== 'object' || !('text' in value) || !('savedAt' in value)) return null;
+  const { text, savedAt } = value;
+  if (typeof text !== 'string' || typeof savedAt !== 'number' || !Number.isFinite(savedAt)) return null;
+  if (now - savedAt > DRAFT_MAX_AGE_MS) return null;
+  return { text, savedAt };
 }
 
 /** Bound read-only scans. A late result must not delete newer entries or hold the write queue. */

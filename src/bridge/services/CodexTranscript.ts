@@ -148,12 +148,14 @@ export class CodexTranscript {
   }
 
   finish(error?: string) {
-    if (!this.active) return;
+    const id = this.active;
+    if (!id) return;
     if (error) this.rows.push({type:'error',content:error,raw:{},timestamp:new Date().toISOString()});
     this.active = undefined;
     this.bufferedFrom = undefined;
     const seq = this.sequence();
-    this.post('onStreamEnd', seq);
+    this.post('onStreamEnd', seq, id);
     this.snapshot(seq);
+    return id;
   }
 }

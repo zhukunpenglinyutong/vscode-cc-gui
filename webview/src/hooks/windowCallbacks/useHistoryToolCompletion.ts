@@ -2,7 +2,7 @@ import { useCallback, useRef, useState } from 'react';
 import type { GetToolResultRawFn } from '../../contexts/SubagentContext';
 import type { ClaudeMessage } from '../../types';
 import { getTranscriptIdentity, getTranscriptSnapshot } from '../../utils/sessionTransitionState';
-import { isPendingStreamStartActive } from '../../utils/streamLifecycle';
+import { hasPendingSendPreflight, isPendingStreamStartActive } from '../../utils/streamLifecycle';
 import type { UseWindowCallbacksOptions } from '../useWindowCallbacks';
 import { findUnresolvedToolUseIds } from './unresolvedToolUses';
 
@@ -45,7 +45,7 @@ export function useHistoryToolCompletion(
     setMessages(refreshRows);
   }, [currentSessionIdRef, setMessages]);
 
-  const active = () => isStreamingRef.current || codexTurnActive || isPendingStreamStartActive();
+  const active = () => isStreamingRef.current || codexTurnActive || hasPendingSendPreflight() || isPendingStreamStartActive();
 
   // A clear can reuse the Set itself. Never touch flags inserted by the new
   // transcript, or explicit denials that were already present during replay.

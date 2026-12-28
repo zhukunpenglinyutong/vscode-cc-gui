@@ -3,6 +3,7 @@ import type { ContextUsageData } from '../../../components/ContextUsageDialog';
 import { sendBridgeEvent } from '../../../utils/bridge';
 import { debugError } from '../../../utils/debug';
 import { historyForProvider } from '../../../utils/historyProvider';
+import { acceptCliHistory, hasCliHistory } from '../../../../../vscode-webview/cliHistory';
 import { handleSideQuestionResult } from '../../../utils/sideQuestion';
 import {
   acceptSendPreflight,
@@ -99,6 +100,7 @@ export function registerMessageStatus(options: UseWindowCallbacksOptions) {
       setHistoryData(data);
       return;
     }
+    if (hasCliHistory(provider) && !acceptCliHistory(data)) return;
     const scoped = historyForProvider(data, provider);
     if (scoped) setHistoryData(scoped.provider ? scoped : { ...scoped, provider });
   };
@@ -157,8 +159,8 @@ export function registerMessageDialogs(
         return;
       }
       updateContextUsageData(requestId, data);
-    } catch (e) {
-      debugError('[ContextUsage] Failed to parse context usage result:', e);
+    } catch {
+      debugError('[ContextUsage] Failed to parse context usage result');
       closeContextUsageDialog();
       addToast('Failed to parse context usage data', 'error');
     }

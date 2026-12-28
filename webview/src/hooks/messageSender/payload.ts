@@ -1,4 +1,5 @@
 import { useCallback } from 'react';
+import { resolveSessionClaudeModel } from '../../components/ChatInputBox/resolveProviderModels';
 import { selectedCodexSkillInputs } from '../../components/ChatInputBox/providers/dollarCommandProvider';
 import {
   getAvailableReasoningLevels,
@@ -46,6 +47,7 @@ interface OutgoingTurn {
 
 /** The provider is already synchronized. A routed Claude model must precede the send. */
 export function useSendMessageToBackend({
+  sessionId, contextBarFile, streaming,
   currentProvider,
   selectedModel,
   reasoningEffort,
@@ -69,7 +71,9 @@ export function useSendMessageToBackend({
       requestedMode: permissionMode,
       effectiveMode: permissionMode,
     });
-    const effortPayload = turnEffort(currentProvider, selectedModel, reasoningEffort);
+    const turnModel = currentProvider === 'claude' && window.__ccguiPageState
+      ? resolveSessionClaudeModel(selectedModel) : selectedModel;
+    const effortPayload = turnEffort(currentProvider, turnModel, reasoningEffort);
 
     try {
       const payload = JSON.stringify({
@@ -78,6 +82,12 @@ export function useSendMessageToBackend({
         agent,
         fileTags,
         permissionMode,
+        ...(window.__ccguiPageState ? {
+          provider: currentProvider, sessionId, contextBarFile, streaming,
+          model: currentProvider === 'claude'
+            ? apply1MContextSuffix(turnModel, longContextEnabled ?? false)
+            : turnModel,
+        } : {}),
         clientMessageId,
         ...effortPayload,
         ...(currentProvider === 'claude' ? { claudeUltracode } : {}),
@@ -94,6 +104,11 @@ export function useSendMessageToBackend({
           },
         } : {}),
       });
+      if (window.__ccguiPageState) {
+        const name = hasAttachments ? 'send_message_with_attachments' : 'send_message';
+        const request = window.__ccguiRequestResult ?? window.__ccguiRequest;
+        return request?.(name + ':' + payload) ?? false;
+      }
       // Catalog refreshes can change a route's capability without changing its id.
       // Re-sync at send time so restored or queued messages cannot use stale 1M state.
       if (currentProvider === 'claude' && selectedModel.startsWith('ccs-claude-')) {
@@ -105,6 +120,7 @@ export function useSendMessageToBackend({
       return false;
     }
   }, [
+    sessionId, contextBarFile, streaming,
     claudeUltracode, savedCodexPreset, codexCollaborationMode, codexFastMode, codexNativeAutoReviewAvailable,
     codexSandboxSelection, currentProvider, dshPreset, geminiSandbox, ompApprovalMode,
     selectedModel, reasoningEffort, longContextEnabled,

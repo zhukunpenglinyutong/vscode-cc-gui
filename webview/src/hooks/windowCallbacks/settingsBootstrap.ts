@@ -17,6 +17,7 @@ function scheduleRequest(type: string) {
   const host = window;
   let bridgePolls = 0;
   let rejectedReads = 0;
+  let pending = false;
   let timer: number;
   const cancel = () => {
     host.clearTimeout(timer);
@@ -24,14 +25,25 @@ function scheduleRequest(type: string) {
     host.removeEventListener('pagehide', cancel);
     scheduled.delete(type);
   };
-  const check = () => {
+  const check = async () => {
+    if (pending || scheduled.get(type) !== cancel) return;
     host.clearTimeout(timer);
     if (typeof window === 'undefined' || window !== host) {
       cancel();
       return;
     }
-    const ready = typeof host.sendToJava === 'function';
-    if (ready && sendBridgeEvent(type)) {
+    const ready = !!host.__ccguiRequest || typeof host.sendToJava === 'function';
+    let accepted = false;
+    if (host.__ccguiRequest) {
+      // VS may enqueue the read before a binding change and reject it afterwards.
+      pending = true;
+      accepted = await host.__ccguiRequest(type + ':').catch(() => false);
+      if (scheduled.get(type) !== cancel) return;
+      pending = false;
+    } else if (ready) {
+      accepted = sendBridgeEvent(type);
+    }
+    if (accepted) {
       cancel();
       return;
     }
@@ -39,6 +51,8 @@ function scheduleRequest(type: string) {
     const attempts = ready ? ++rejectedReads : ++bridgePolls;
     if (attempts < 30) {
       timer = host.setTimeout(check, Math.min(100 * attempts, 500));
+    } else if (ready) {
+      cancel();
     }
   };
   scheduled.set(type, cancel);

@@ -125,7 +125,7 @@ export class ClaudeStream {
     // A terminal may overtake React's deferred structural update. Deliver the
     // complete final snapshot after end, with the same accepted revision.
     const sequence = ++this.sequence;
-    callback(binding, 'onStreamEnd', sequence);
+    callback(binding, 'onStreamEnd', sequence, id);
     this.snapshot(binding, state.transcript, sequence);
     binding.page.view.postMessage({ type: 'turn_changed', turnId: binding.followUpId });
     return state.transcript.text;

@@ -45,7 +45,7 @@ function isModelIdToken(part) {
   if (/^[a-z]:[\/\\]/i.test(part)) return false;
   if (/^https?:\/\//i.test(part)) return false;
   if (part.includes('\\')) return false;
-  return /^[\w.-]+\/[\w./-]+$/.test(part);
+  return /^[\w.-]+\/[\w./-]+(?::[\w.-]+)?$/.test(part);
 }
 
 /**

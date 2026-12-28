@@ -59,6 +59,7 @@ export default function HookEditorDialog({
   const { t } = useTranslation();
   const titleId = useId();
   const [sourceRevealed, setSourceRevealed] = useState(false);
+  const readOnly = isHookItem(selected) ? selected.editSupported === false : selected.readOnly;
   const hasDraftChanges = activeEditor?.content !== null && activeEditor?.content !== undefined
     && draft !== activeEditor.content;
   const diffLines = useMemo(
@@ -146,6 +147,7 @@ export default function HookEditorDialog({
               aria-label={t('settings.hooks.sourceEditor')}
               onChange={(event) => onDraftChange(event.target.value)}
               disabled={activeEditor?.content == null || mutationLoading}
+              readOnly={readOnly}
               spellCheck={false}
             />
             {showDiff && (
@@ -225,16 +227,16 @@ export default function HookEditorDialog({
         <footer className={styles.modalFooter}>
           <span className={styles.backupHint}>
             <span className="codicon codicon-shield" aria-hidden="true" />
-            {t('settings.hooks.backupOnSave')}
+            {t(readOnly ? 'settings.hooks.readOnly' : 'settings.hooks.backupOnSave')}
           </span>
           <div className={styles.footerActions}>
-            {canRestore && (
+            {!readOnly && canRestore && (
               <details className={styles.moreMenu}>
                 <summary title={t('settings.hooks.moreActions')} aria-label={t('settings.hooks.moreActions')}>
                   <span className="codicon codicon-ellipsis" aria-hidden="true" />
                 </summary>
                 <div className={styles.moreMenuPanel}>
-                  <button type="button" onClick={onRestore} disabled={!sourceRevealed || sourceLoading || mutationLoading}>
+                  <button type="button" onClick={onRestore} disabled={!sourceRevealed || sourceLoading || mutationLoading || hasDraftChanges}>
                     <span className="codicon codicon-history" aria-hidden="true" />
                     {t('settings.hooks.restore')}
                   </button>
@@ -250,7 +252,7 @@ export default function HookEditorDialog({
               type="button"
               className={styles.primaryButton}
               onClick={onSave}
-              disabled={!sourceRevealed || sourceLoading || mutationLoading || !activeEditor || !showDiff || !hasDraftChanges
+              disabled={readOnly || !sourceRevealed || sourceLoading || mutationLoading || !activeEditor || !showDiff || !hasDraftChanges
                 || mutationError === 'HOOK_REVISION_CONFLICT' || Boolean(sourceError)}
             >
               <span className={`codicon ${mutationLoading ? 'codicon-loading codicon-modifier-spin' : 'codicon-save'}`} aria-hidden="true" />

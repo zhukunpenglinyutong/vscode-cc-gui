@@ -28,7 +28,7 @@ function installMockHost({ language, theme, provider }) {
       const font = { mode: 'followEditor', effectiveMode: 'followEditor', fontFamily: 'Mono', fontSize: 13, lineSpacing: 20 };
       window.postMessage({ ...request, type: 'basic_settings_result', ok: true, revision: 'test', values: {
         uiFontConfig: font, codeFontConfig: font, editorFontConfig: font, ideTheme: theme, language,
-        sendShortcut: 'enter', streamingEnabled: true, autoOpenFileEnabled: false, loadHistoryOnStartup: true,
+        sendShortcut: 'enter', streamingEnabled: true, selectionActionsEnabled: false, autoOpenFileEnabled: false, loadHistoryOnStartup: true,
         historyLoadTimeoutSeconds: 20, permissionDialogTimeoutSeconds: 300, statusBarWidgetEnabled: true,
         commitGenerationEnabled: false, sessionGitRepositoryMatchingEnabled: true, nodePath: '', minNodeVersion: 20,
         claudeConfigDir: '', claudeCliPath: '', workingDirectory: '/sample',
