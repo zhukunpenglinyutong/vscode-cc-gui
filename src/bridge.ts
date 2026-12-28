@@ -45,6 +45,7 @@ import { WindowEventHandler } from './bridge/handlers/WindowEventHandler';
 import { PromptEnhancerHandler } from './bridge/handlers/PromptEnhancerHandler';
 import { NodeProcessHandler } from './bridge/handlers/NodeProcessHandler';
 import { contextDialogId, ContextUsage } from './bridge/services/ContextUsage';
+import { ContextMeter, type MeterSource } from './bridge/services/ContextMeter';
 import { ContextUsageHandler } from './bridge/handlers/ContextUsageHandler';
 import { ClaudePlanUsageHandler } from './bridge/handlers/ClaudePlanUsageHandler';
 import { RewindHandler } from './bridge/handlers/RewindHandler';
@@ -174,13 +175,15 @@ export class BridgeServer {
         };
       });
   }
+  private _meter?: ContextMeter;
+  private get contextMeter() { return this._meter ??= new ContextMeter(this._usageStatistics); }
   private _stream?: ClaudeStream;
   private get _claudeStream() {
     return this._stream ??= new ClaudeStream(this._sessions, {
       control: (binding, packet) => this._daemons.control(binding, packet),
       idle: binding => this._daemons.idle(binding),
       write: (binding, packet) => this._daemons.write(binding, packet, false),
-      measure: (id, value, notify) => this._recordMeasurement(id, value, notify),
+      measure: (id, value, source) => this._recordMeasurement(id, value, source),
       context: (binding, used, maxTokens) => this._usageStatistics.postUsageUpdate(binding.page.view, used,
         { maxTokens, provider:binding.provider, model:binding.model }),
       observe: (binding, requestId, message) => this._fileUndo.observe({
@@ -921,6 +924,7 @@ export class BridgeServer {
     }
     if (this._preview && binding.provider === 'codex') this._codex.restore(binding);
     else if (this._preview) this._claudeStream.restore(binding);
+    this._meter?.restore(binding);
     binding.turns?.restore(binding);
     if (binding.resumeId && this.recovery.ready(binding)) void this._resume(binding);
     this._replayTitle(binding);
@@ -1398,8 +1402,7 @@ export class BridgeServer {
     const command = chatRequest(event, content, binding);
     if (!command) return false;
     const { method, params, provider } = command;
-    const usage = event === 'get_context_usage' && contextDialogId(params.requestId)
-      ? new ContextUsage(webview, params.requestId) : undefined;
+    const usage = event === 'get_context_usage' && contextDialogId(params.requestId) ? params.requestId : undefined;
     if (event === 'get_context_usage' && !usage) return false;
     if (this._preview && (provider !== binding.provider || provider === 'codex')) return false;
     if (event === 'abort') return this._interrupt(binding, message?.turnId, 'send_cancelled');
@@ -1442,6 +1445,7 @@ export class BridgeServer {
     }
     const confirm = isSend(event) && message?.confirmed === true;
     const request = this._sessions.track(id, event, binding, params, confirm);
+    if (request.chat) this.contextMeter.begin(binding);
     if (this._preview && request.chat) {
       this._claudeStream.prepare(binding, id, { ...params, text: this._reqIdToUserInputAsTyped.get(id) ?? params.text });
       if (!confirm) this._claudeStream.accept(binding, id);
@@ -1460,7 +1464,7 @@ export class BridgeServer {
       return false;
     }
     if (usage) {
-      request.contextUsage = usage;
+      request.contextUsage = new ContextUsage(webview, usage, this.contextMeter.query(request));
       request.timer = setTimeout(() => {
         this._daemons.expireRead(request.binding, id);
         this._handleDaemonLine({ id, done: true, success: false });
@@ -1648,16 +1652,16 @@ export class BridgeServer {
 
   }
 
-  private _recordMeasurement(id: string, measurement: TurnMeasurement | undefined, notify: boolean) {
+  private _recordMeasurement(id: string, measurement: TurnMeasurement | undefined, source: MeterSource) {
     const request = this._sessions.request(id);
     if (!request?.chat || !measurement) return;
-    const { provider, workspace, panelId, page } = request.binding;
+    const { provider, workspace, panelId } = request.binding;
     const model = request.model || 'unknown';
     this._lastUsage.set(id, measurement);
     this._usageStatistics.recordUsage({
       provider, workspace, turnId: panelId + id, sessionId: request.sessionId, model, ...measurement,
     });
-    if (notify) this._usageStatistics.postUsageUpdate(page.view, measurement.inputTokens, { provider, model });
+    this.contextMeter.observe(request, measurement, source);
   }
 
   private _handleDaemonLine(msg: DaemonPacket) {
@@ -1912,11 +1916,12 @@ export class BridgeServer {
           }
           if (parsed.type === 'assistant') {
             if (typeof parsed.message?.model === 'string' && parsed.message.model) request.model = parsed.message.model;
-            this._recordMeasurement(msg.id, mergeMeasurement(this._lastUsage.get(msg.id), parsed.message?.usage), false);
+            this._recordMeasurement(msg.id, mergeMeasurement(this._lastUsage.get(msg.id), parsed.message?.usage),
+              provider === 'claude' ? 'sample' : false);
           }
           if (parsed.type === 'result') {
             const usage = mergeMeasurement(this._lastUsage.get(msg.id), parsed.usage, parsed.total_cost_usd);
-            this._recordMeasurement(msg.id, usage, true);
+            this._recordMeasurement(msg.id, usage, 'result');
             if (parsed.result && typeof parsed.result === 'string') {
               if (parsed.result.trim()) {
                 this._latestAssistantPreview.set(msg.id, parsed.result.trim());
@@ -1975,7 +1980,7 @@ export class BridgeServer {
         const usage = mergeMeasurement(this._lastUsage.get(msg.id), this._safeJson<unknown>(payload, null));
         if (!usage) return;
         webview.postMessage({ type: 'usage_data', content: payload });
-        this._recordMeasurement(msg.id, usage, true);
+        this._recordMeasurement(msg.id, usage, 'sample');
       } else if (!line.startsWith('[')) {
         // Daemon request-result envelopes (no protocol tag) must never become chat text.
         // Codex/Claude print e.g. {"success":true,"threadId":"...","result":"3","transport":"app-server"}

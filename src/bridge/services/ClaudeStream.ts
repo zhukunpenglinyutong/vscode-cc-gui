@@ -7,12 +7,13 @@ import { ClaudeSteer, claudeTarget, type WriteControl } from './ClaudeSteer';
 import { ClaudeStreamTranscript, compactRow, userRow } from './ClaudeStreamTranscript';
 import { isRecord } from './fileUndoPlan';
 import { mergeMeasurement, type TurnMeasurement } from './UsageStatisticsService';
+import type { MeterSource } from './ContextMeter';
 
 interface Effects {
   write: WriteControl;
   control: DaemonPool['control'];
   idle(binding: ChatBinding): void;
-  measure(id: string, value: TurnMeasurement, notify:boolean): void;
+  measure(id: string, value: TurnMeasurement, source: MeterSource): void;
   context(binding: ChatBinding, used:number, max?:number): void;
   observe(binding: ChatBinding, id: string, message: unknown): void;
   quota(info: unknown): void;
@@ -137,11 +138,11 @@ export class ClaudeStream {
     if (delta) callback(binding, kind === 'text' ? 'onContentDelta' : 'onThinkingDelta', delta);
   }
 
-  private measure(state: Conversation, id: string, usage: unknown, cost?: unknown) {
+  private measure(state: Conversation, id: string, usage: unknown, source: MeterSource, cost?: unknown) {
     const value = mergeMeasurement(state.usage, usage, cost);
     if (value) {
       state.usage = value;
-      this.effects.measure(id, value, !state.context);
+      this.effects.measure(id, value, state.context ? false : source);
     }
   }
 
@@ -161,7 +162,7 @@ export class ClaudeStream {
         const { model, usage, content } = raw.message;
         const request = this.sessions.request(id);
         if (request && typeof model === 'string' && model) request.model = model;
-        this.measure(state, id, usage);
+        this.measure(state, id, usage, 'sample');
         if (Array.isArray(content) && content.some(b => isRecord(b)
           && b.type === 'tool_use' && b.name === 'AskUserQuestion')) this.effects.suppressNotification(id);
       }
@@ -169,7 +170,7 @@ export class ClaudeStream {
         this.snapshot(binding, transcript);
       }
     } else if (raw.type === 'result') {
-      this.measure(state, id, raw.usage, raw.total_cost_usd);
+      this.measure(state, id, raw.usage, 'result', raw.total_cost_usd);
       if (!transcript.text && !raw.is_error) this.delta(binding, state, 'text', raw.result);
       const cost = isCliOnlyProvider(binding.provider) ? raw.total_cost_usd : undefined;
       transcript.result(raw.duration_ms, mergeMeasurement(undefined, raw.usage, cost));
@@ -209,7 +210,7 @@ export class ClaudeStream {
         this.effects.context(binding, data.used, size);
         break;
       }
-      case '[USAGE]': this.measure(state, id, parse(payload)); break;
+      case '[USAGE]': this.measure(state, id, parse(payload), 'sample'); break;
       case '[MESSAGE]': this.message(binding, state, id, parse(payload)); break;
     }
     return true;

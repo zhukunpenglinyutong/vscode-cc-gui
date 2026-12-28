@@ -2,6 +2,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { bridgeFixture } from './bridge-fixture.mjs';
+import { loadHost } from './load-host.mjs';
 
 export function createChatHost() {
   const cwd = mkdtempSync(join(tmpdir(), 'stream-c-'));
@@ -10,6 +11,8 @@ export function createChatHost() {
     getConfiguration: () => ({ inspect: () => ({}), get: (_key, fallback) => fallback }),
   });
   const { bridge, webview } = fixture;
+  const { UsageStatisticsService } = loadHost('src/bridge/services/UsageStatisticsService.ts');
+  bridge._usageStatistics = new UsageStatisticsService(bridge.context, () => cwd);
   bridge._preview = true;
   bridge._dispatcher = bridge._createDispatcher();
   return { ...fixture, binding: bridge._sessions.get(webview), dispose() {
