@@ -172,3 +172,22 @@ it('explains a missing native runtime without reporting the requested version as
   fireEvent.click(view.getByRole('button', {name:'Refresh'}));
   expect(last().action).toBe('read');
 });
+
+it.each([
+  ['tool', /Node\.js.*npm.*unchanged.*ccGui\.nodePath/i],
+  ['toolChanged', /changed.*unchanged.*refresh/i],
+  ['npmStart', /start npm.*unchanged/i],
+  ['npmTimeout', /npm download timed out.*unchanged/i],
+  ['npm', /npm.*download.*unchanged/i],
+  ['package', /verification.*unchanged/i],
+  ['replace', /replacement failed.*unchanged/i],
+])('reports the failed SDK stage %s without signaling success or showing backend text', (status, pattern) => {
+  const { view, last, reply, versions } = setup();
+  reply({requestId:last().requestId, version:'0.3.311'});
+  versions('0.3.311', '0.3.351');
+  fireEvent.click(view.getByRole('button', {name:/update.*0.3.351/i}));
+  reply({ requestId:last().requestId, status, error:'private-npm-message' });
+  expect(view.getByRole('alert').textContent).toMatch(pattern);
+  expect(/private-npm-message|reload the window|backup-/i.test(view.container.textContent)).toBe(false);
+  expect(view.queryByTitle('Installed v0.3.351')).toBeNull();
+});

@@ -6,7 +6,8 @@ import type { BridgeMessage } from '../types';
 import type { ChatBinding } from '../services/ChatSessions';
 import { requestObject } from '../services/chatRequest';
 import { evidenceOwner } from '../services/PageChannel';
-import { changeSdk, checkSdkTarget, SdkError, sdkNpm, sdkProfile, type SdkPreview } from '../services/ManagedSdk';
+import { globalPath } from '../services/basicSettingsPaths';
+import { changeSdk, SdkError, sdkNpm, sdkProfile, type SdkPreview } from '../services/ManagedSdk';
 import { builtinSdkCatalog, querySdkVersions, sdkPackage } from '../services/ManagedSdkVersions';
 import { sdkConfirmationTimeoutMs, type SdkCatalog } from '../managedSdkProtocol';
 
@@ -30,7 +31,19 @@ function dirty(target: string) {
   });
 }
 
-async function consent(current: string | null, next: string | null, signal: AbortSignal) {
+function detectTools(workspace: string) {
+  const folders = (vscode.workspace.workspaceFolders ?? []).filter(folder => folder.uri.scheme === 'file');
+  const roots = new Set([workspace, ...folders.map(folder => folder.uri.fsPath)].filter(Boolean));
+  try {
+    const workspaces = [...roots].map(root => realpathSync(root));
+    return sdkNpm({ configured: globalPath('nodePath').trim(), workspaces });
+  } catch {
+    // Do not use a candidate if we cannot exclude all workspace roots.
+    throw new SdkError('tool');
+  }
+}
+
+async function consent(current: string | null, next: string | null, signal: AbortSignal, node?: string) {
   const zh = vscode.env.language.startsWith('zh');
   const yes = zh ? '确认' : 'Confirm';
   const absent = zh ? '未安装' : 'Not installed';
@@ -38,9 +51,9 @@ async function consent(current: string | null, next: string | null, signal: Abor
   const detail = [
     '~/.codemoss/dependencies/claude-sdk',
     next ? 'https://registry.npmjs.org/ · ' + sdkPackage + '@' + next : '',
-    current ? (zh ? '旧版将备份到 ' : 'Backup location: ') + '~/.codemoss/dependencies/claude-sdk.backup-*' : '',
-    zh ? '请先结束其他窗口的任务，操作完成后重新加载窗口。'
-      : 'End tasks in other windows first. Reload the window afterwards.',
+    node ? 'Node.js · ' + node : '',
+    current ? (zh ? '操作成功后会保留旧版备份。' : 'A successful change keeps a backup of the previous SDK.') : '',
+    zh ? '请先结束其他窗口的任务。' : 'End tasks in other windows first.',
   ].filter(Boolean).join('\n');
   let stop: () => void = () => {};
   const cancel = new Promise<undefined>(resolve => { stop = () => resolve(undefined); });
@@ -68,7 +81,7 @@ export class ManagedSdkHandler {
   private active?: Request;
 
   constructor(_context: vscode.ExtensionContext, private readonly busy: () => boolean,
-    private readonly tool = sdkNpm, private readonly registry?: typeof fetch) {}
+    private readonly tool = detectTools, private readonly registry?: typeof fetch) {}
 
   release(view: vscode.Webview) {
     this.pages.get(view)?.controller.abort();
@@ -105,8 +118,7 @@ export class ManagedSdkHandler {
           if (!offline()) catalog = await querySdkVersions(request.controller.signal, this.registry);
         } else {
           const next = requestedVersion(data);
-          checkSdkTarget(previous, next);
-          backup = await this.mutate(previous, next, request, current);
+          backup = await this.mutate(previous, next, request, current, binding.workspace);
           catalog = previous.catalog;
         }
       }
@@ -128,7 +140,7 @@ export class ManagedSdkHandler {
     }
   }
 
-  private async mutate(preview: SdkPreview, version: string | null, request: Request, current: () => boolean) {
+  private async mutate(preview: SdkPreview, version: string | null, request: Request, current: () => boolean, workspace: string) {
     const { profile } = preview;
     const { signal } = request.controller;
     const authorize = () => {
@@ -140,7 +152,7 @@ export class ManagedSdkHandler {
     };
     authorize();
     this.active = request;
-    await consent(profile.version, version, signal);
-    return changeSdk(preview, version, authorize, signal, this.tool);
+    return changeSdk(preview, version, authorize, signal, () => this.tool(workspace),
+      node => consent(profile.version, version, signal, node));
   }
 }

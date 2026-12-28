@@ -5,14 +5,14 @@ import {
   renameSync, rmdirSync, rmSync, writeFileSync,
 } from 'node:fs';
 import { homedir } from 'node:os';
-import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path';
-import { getCommonNodeCandidates } from '../../nodeDetectorUtils';
+import { basename, dirname, isAbsolute, join } from 'node:path';
+import { SdkError, sdkNpm } from './ManagedSdkTools';
 import { isRecord } from './codemossJsonStore';
 import { sdkPackage } from './ManagedSdkVersions';
 import { isSdkVersion, sdkDownloadTimeoutMs, type SdkCatalog } from '../managedSdkProtocol';
 
 const sdkName = 'claude-sdk';
-export class SdkError extends Error {}
+export { SdkError, sdkNpm };
 
 function check(condition: unknown, code = 'unsafe'): asserts condition {
   if (!condition) throw new SdkError(code);
@@ -137,36 +137,6 @@ function verify(before: Profile, authorize: () => void) {
   check(current.identity === before.identity && current.stamp === before.stamp, 'changed');
 }
 
-function inside(root: string, file: string) {
-  const path = relative(root, file);
-  return !isAbsolute(path) && path !== '..' && !path.startsWith('..' + sep);
-}
-
-export function sdkNpm() {
-  // Only standard Node installations. Never trust a workspace setting, PATH
-  // lookup, npm.cmd, shell alias, or a webview-supplied command.
-  for (const candidate of getCommonNodeCandidates(process.platform, {})) {
-    if (!stat(candidate)) continue;
-    const node = realpathSync(candidate);
-    const windows = process.platform === 'win32';
-    const root = windows ? dirname(candidate) : candidate.startsWith('/opt/homebrew/')
-      ? '/opt/homebrew' : dirname(dirname(candidate));
-    if (!inside(root, node) || basename(node) !== basename(candidate) || !stat(node)?.isFile()) continue;
-    const bin = dirname(node);
-    const locations = windows ? [join(bin, 'node_modules')] : [
-      join(bin, '../lib/node_modules'), join(bin, '../libexec/lib/node_modules'),
-      join(root, 'lib/node_modules'), join(root, 'share/nodejs'),
-    ];
-    for (const modules of locations) {
-      const script = join(modules, 'npm/bin/npm-cli.js');
-      if (!stat(script)) continue;
-      const npm = realpathSync(script);
-      if (inside(root, npm) && basename(npm) === 'npm-cli.js' && stat(npm)?.isFile()) return { node, npm };
-    }
-  }
-  throw new SdkError('tool');
-}
-
 function download(tool: ReturnType<typeof sdkNpm>, stage: string, sandbox: string, version: string, signal: AbortSignal) {
   const env: NodeJS.ProcessEnv = {
     HOME: sandbox, USERPROFILE: sandbox, TMPDIR: sandbox, TEMP: sandbox, TMP: sandbox,
@@ -178,21 +148,39 @@ function download(tool: ReturnType<typeof sdkNpm>, stage: string, sandbox: strin
   const args = [tool.npm, 'install', sdkPackage + '@' + version, '--save-exact', '--ignore-scripts',
     '--no-bin-links', '--no-audit', '--no-fund', '--workspaces=false', '--registry=https://registry.npmjs.org/',
     '--fetch-retries=1', '--prefix', stage];
+  // npm stderr may include credentials, proxy URLs or local paths. Only expose the failed stage.
   return new Promise<void>((resolve, reject) => {
-    const proc = spawn(tool.node, args, { cwd: stage, env, stdio: 'ignore', shell: false, windowsHide: true });
+    let proc: ReturnType<typeof spawn>;
+    try {
+      proc = spawn(tool.node, args, { cwd: stage, env, stdio: 'ignore', shell: false, windowsHide: true });
+    } catch {
+      reject(new SdkError('npmStart'));
+      return;
+    }
     let timedOut = false;
     const stop = () => { proc.kill('SIGKILL'); };
     const timeout = setTimeout(() => { timedOut = true; stop(); }, sdkDownloadTimeoutMs);
     signal.addEventListener('abort', stop, { once: true });
-    function finish(code: number | null) {
+    function finish(code: number | null, reason = 'npm') {
       clearTimeout(timeout);
       signal.removeEventListener('abort', stop);
       if (code === 0 && !timedOut && !signal.aborted) resolve();
-      else reject(new SdkError(timedOut ? 'timeout' : signal.aborted ? 'cancelled' : 'npm'));
+      else reject(new SdkError(timedOut ? 'npmTimeout' : signal.aborted ? 'cancelled' : reason));
     }
-    proc.once('error', () => finish(null));
-    proc.once('close', finish);
+    proc.once('error', () => finish(null, 'npmStart'));
+    proc.once('close', code => finish(code));
   });
+}
+
+function stagedPackage(path: string, version: string) {
+  try {
+    const ready = inspect(path, 'staged');
+    check(ready.version === version, 'package');
+    return ready;
+  } catch (error) {
+    if (error instanceof SdkError && error.message === 'runtime') throw error;
+    throw new SdkError('package');
+  }
 }
 
 interface Stage { path: string; stamp: string }
@@ -229,7 +217,7 @@ function activate(before: Profile, stage: Stage | undefined, authorize: () => vo
         throw new SdkError('retained');
       }
     }
-    throw error;
+    throw error instanceof SdkError ? error : new SdkError('replace');
   } finally {
     try { if (parents().identity === before.identity && directory(lock) === owner) rmdirSync(lock); }
     catch { /* A changed lock is not ours to remove. */ }
@@ -242,18 +230,23 @@ export interface SdkPreview {
   revision: string;
 }
 
-export function checkSdkTarget({ profile, catalog }: SdkPreview, version: string | null) {
+function checkSdkTarget({ profile, catalog }: SdkPreview, version: string | null) {
   check(version !== profile.version && (version === null || catalog.versions.includes(version)), 'invalid');
 }
 
 export async function changeSdk(preview: SdkPreview, version: string | null, authorize: () => void,
-  signal: AbortSignal, tool: typeof sdkNpm) {
+  signal: AbortSignal, tool: () => ReturnType<typeof sdkNpm>, consent: (node?: string) => Promise<void>) {
   const before = preview.profile;
   verify(before, authorize);
   checkSdkTarget(preview, version);
-  if (version === null) return activate(before, undefined, authorize);
+  if (version === null) {
+    await consent();
+    verify(before, authorize);
+    return activate(before, undefined, authorize);
+  }
 
   const runtime = tool();
+  await consent(runtime.node);
   verify(before, authorize);
   const profile = { ...before, ...parents(true) };
   verify(profile, authorize);
@@ -266,11 +259,13 @@ export async function changeSdk(preview: SdkPreview, version: string | null, aut
     for (const dir of [path, sandbox]) mkdirSync(dir, { mode: 0o700 });
     writeFileSync(join(path, 'package.json'), '{"private":true}', { flag: 'wx', mode: 0o600 });
     authorize();
+    // The selected nvm version and the user's Node preference can change during consent.
+    const current = tool();
+    check(current.node === runtime.node && current.npm === runtime.npm && current.stamp === runtime.stamp, 'toolChanged');
     await download(runtime, path, sandbox, version, signal);
     authorize();
     check(parents().identity === profile.identity && directory(temp) === owner, 'changed');
-    const ready = inspect(path, 'staged');
-    check(ready.version === version, 'npm');
+    const ready = stagedPackage(path, version);
     return activate(profile, { path, stamp: ready.stamp }, authorize);
   } finally {
     try {

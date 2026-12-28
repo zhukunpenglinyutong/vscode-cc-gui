@@ -146,7 +146,13 @@ function useSdkLabels() {
       case 'cancelled': return label(reason, '已取消，请刷新查看当前状态。', 'Cancelled. Refresh to check the current state.');
       case 'changed': return label(reason, '安装目录已发生变化或存在未保存内容。请检查后刷新。', 'Files changed or have unsaved edits. Review them and refresh.');
       case 'unsafe': return label(reason, '无法确认已安装的版本。请检查 ~/.codemoss/dependencies/claude-sdk 中的文件、权限和符号链接，然后刷新。', 'Cannot verify the installed version. Check files, permissions and symbolic links in ~/.codemoss/dependencies/claude-sdk, then refresh.');
-      case 'tool': return label(reason, '请先将 Node.js 和 npm 安装到系统标准目录。', 'Install Node.js and npm in a standard location.');
+      case 'tool': return label(reason, '未找到可信的 Node.js 和配套 npm。下载未开始，原 SDK 未改动。请在 VS Code 用户设置中指定 ccGui.nodePath 后刷新。', 'Could not find a trusted Node.js installation with npm. Download did not start. The SDK is unchanged. Set ccGui.nodePath in VS Code user settings and refresh.');
+      case 'toolChanged': return label(reason, '确认期间 Node.js 或 npm 已变化，原 SDK 未改动。请检查当前 Node.js 版本后刷新。', 'Node.js or npm changed during confirmation. The SDK is unchanged. Check the active Node.js version and refresh.');
+      case 'npmStart': return label(reason, '无法启动 npm，原 SDK 未改动。请检查 Node.js 的执行权限后刷新重试。', 'Could not start npm. The SDK is unchanged. Check Node.js permissions, then refresh and retry.');
+      case 'npmTimeout': return label(reason, 'npm 下载超时，原 SDK 未改动。请检查网络和代理设置后刷新重试。', 'npm download timed out. The SDK is unchanged. Check network and proxy settings, then refresh and retry.');
+      case 'npm': return label(reason, 'npm 下载或安装失败，原 SDK 未改动。请检查 npm、网络和代理设置后刷新重试。', 'npm download or installation failed. The SDK is unchanged. Check npm, network and proxy settings, then refresh and retry.');
+      case 'package': return label(reason, '下载的 SDK 未通过包完整性或版本校验，原 SDK 未改动。请刷新后重新选择版本。', 'SDK package verification failed. The SDK is unchanged. Refresh and choose a release again.');
+      case 'replace': return label(reason, '备份或替换失败，原 SDK 未改动。请检查目录权限和文件占用后刷新。', 'Backup or replacement failed. The SDK is unchanged. Check directory permissions and open files, then refresh.');
       case 'runtime': return label(reason, 'npm 未完整安装适用于本机的 Claude 程序。原 SDK 未改动，请检查网络或代理后刷新重试。', 'npm did not install the Claude executable for this platform. The SDK is unchanged. Check your connection or proxy, refresh and retry.');
       case 'retained': return label(reason, '目录存在冲突。请检查 dependencies 下的 claude-sdk.backup-* 备份。', 'Directory conflict. Check claude-sdk.backup-* under dependencies.');
       case 'disconnected': return label(reason, '无法连接到 VS Code，请重新打开设置后刷新。', 'Cannot reach VS Code. Reopen settings and refresh.');
