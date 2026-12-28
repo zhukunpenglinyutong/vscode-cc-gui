@@ -48,7 +48,8 @@ function operation(action: unknown, zh: boolean) {
 
 export class ProviderSettingsHandler {
   private readonly pages = new WeakMap<vscode.Webview, Page>();
-  constructor(_context: vscode.ExtensionContext, private readonly store: ProviderStore) {}
+  constructor(_context: vscode.ExtensionContext, private readonly store: ProviderStore,
+    private readonly onSwitch?: (engine: ProviderKind, id: string, source: vscode.Webview) => void) {}
 
   handle(message: BridgeMessage, binding: ChatBinding) {
     if (message.event !== 'provider_settings') return;
@@ -138,7 +139,9 @@ export class ProviderSettingsHandler {
         if (key === undefined) throw new EditorError('cancelled');
       }
       const { source, directory } = check();
+      const previous = source.section.current;
       this.store.applySaved(engine, plan.change(key), source, directory);
+      if (source.section.current !== previous) this.onSwitch?.(engine, source.section.current, view);
     } finally {
       clearTimeout(timer);
     }

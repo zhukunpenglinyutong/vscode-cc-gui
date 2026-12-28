@@ -60,6 +60,16 @@
     "quiet": {
       "name": "Sonar solo fuera del IDE"
     },
+    "selectionToolbar": {
+      "name": "Mostrar acciones de CodeLens al seleccionar código",
+      "keywords": "barra flotante acciones rápidas editor Send to CC GUI Ask CC GUI",
+      "hint": "Solo en esta carpeta. Requiere CodeLens en el editor.",
+      "off": "El código queda seleccionado sin acciones adicionales.",
+      "on": "Añade una referencia al código o una pregunta al borrador de CC GUI.",
+      "note": "El menú contextual del editor y los atajos de teclado siguen disponibles.",
+      "send": "Añadir a CC GUI",
+      "ask": "Preguntar a CC GUI"
+    },
     "diff": {
       "name": "Expandir diferencias"
     },

@@ -230,6 +230,26 @@ test('stop receipt follows only the live daemon control request and fails closed
   assert.equal(pool.pid(owner), undefined);
 });
 
+test('a lost Stop acknowledgement cannot terminate the next turn on the same daemon', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { pool, children, exits } = processes(t);
+  for (const next of ['running', 'finished', 'follow-up']) {
+    const owner = {};
+    pool.write(owner, { id: '1', method: 'claude.send' });
+    const child = children.at(-1);
+    const stop = pool.control(owner, { id: '2', method: 'claude.abortTurn',
+      params: { runtimeSessionEpoch: 'a-1', sessionId: 's' } });
+    child.post({ id: '1', done: true, success: false, aborted: true });
+    if (next === 'follow-up') owner.followUpId = 'new';
+    else pool.write(owner, { id: '3', method: 'claude.send' });
+    if (next === 'finished') child.post({ id: '3', done: true, success: true });
+    t.mock.timers.tick(10001);
+    assert.equal(await stop, false);
+    assert.equal(pool.pid(owner), child.pid, next);
+  }
+  assert.deepEqual(exits, []);
+});
+
 test('background work vetoes idle, while abandoned capability probes do not pin a retired process', async t => {
   const { pool, children } = processes(t);
   const owner = { followUpId: 'background' };

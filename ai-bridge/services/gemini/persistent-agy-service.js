@@ -1,5 +1,6 @@
 /** Manages the ACP process and routes gemini.send through it or the existing print path. */
 
+import { AsyncResource } from 'node:async_hooks';
 import { execFile } from 'node:child_process';
 import { homedir } from 'node:os';
 import { resolve } from 'node:path';
@@ -712,7 +713,8 @@ export async function sendMessagePersistent(
       },
     });
     originalOnNotification = runtime.client.onNotification;
-    runtime.client.onNotification = (method, notifParams) => {
+    // Restore the current send's context when a reused ACP reader dispatches.
+    runtime.client.onNotification = AsyncResource.bind((method, notifParams) => {
       if (signal?.aborted) return;
       if (notifParams?.sessionId && notifParams.sessionId !== sessionId) return;
       turnHandler.handleNotification(method, notifParams);
@@ -723,7 +725,7 @@ export async function sendMessagePersistent(
           // ignore
         }
       }
-    };
+    });
 
     const promptText = reformatFileLineReferences(message);
     const promptBlocks = buildAgyPromptBlocks(promptText, params.attachments || []);

@@ -1,6 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readyChat } from './test/stream-c.mjs';
+import {
+  createTurnState, prepareMessageOutput, processMessageContent, processStreamEvent, shouldOutputMessage,
+} from '../ai-bridge/services/claude/stream-event-processor.js';
 
 async function preview(t) {
   const { bridge, webview, writes, messages, state, binding, send } = await readyChat(t);
@@ -65,7 +68,7 @@ test('v0.7 snapshot is authoritative for fast replies, reloads, compact, tool re
   bridge._handleFrontendReady(binding.page.view);
   assert.deepEqual(rows().filter(r => r.content === 'same').map(r => r.raw.message.content[0].source.data), ['YQ==', 'Yg==']);
   assert.equal(rows().at(-1).content, 'rapid');
-  assert.equal(callback('onStreamEnd').length, 2);
+  assert.deepEqual(callback('onStreamEnd').map(args => args[1]), [id, second]);
   assert.ok(messages.every(m => !['turn_messages', 'message_data', 'stream_end', 'content_delta'].includes(m.type)));
 });
 
@@ -121,6 +124,34 @@ test('follow-up activity is epoch-scoped, owns the writer and can be stopped aft
   assert.equal(binding.title, 'manual');
 });
 
+test('loading follows a pending attachment send through daemon acceptance, rejection and retry', async t => {
+  const { bridge, callback, send, finish, messages } = await preview(t);
+  let id;
+  bridge._daemons.write = (_binding, packet) => { id = packet.id; return true; };
+  const submit = () => send('send_message_with_attachments', {
+    clientMessageId: 'image', text: 'keep', attachments: [{ fileName: 'a.png', mediaType: 'image/png', data: 'YQ==' }],
+  });
+  const loading = async () => {
+    await send('sync_loading_state');
+    return callback('showLoading').at(-1)[0];
+  };
+  const pending = submit();
+  assert.equal(await loading(), true);
+  finish(id, false);
+  await pending;
+  assert.equal(messages.find(m => m.type === 'bridge_result' && m.requestId === '1').success, false);
+  assert.equal(await loading(), false);
+  assert.equal(callback('updateMessages').length, 0);
+  const retry = submit();
+  assert.equal(await loading(), true);
+  bridge._handleDaemonLine({ id, type: 'accepted' });
+  await retry;
+  assert.equal(await loading(), true);
+  finish(id);
+  assert.equal(await loading(), false);
+  assert.equal(callback('onStreamEnd').length, 1);
+});
+
 test('a send rejected before acceptance releases the reloaded page without committing a prompt', async t => {
   const { webview, bridge, messages, callback } = await preview(t);
   const post = (epoch, type, payload) => bridge.handleWebviewMessage({ epoch, type, payload }, webview);
@@ -161,6 +192,124 @@ test('cumulative snapshots revise their own blocks around tools and preserve int
   assert.deepEqual(answer.raw.message.content, [text('one'), use('b'), text('two!'), text('two!')]);
   assert.equal(answer.content, 'onetwo!two!');
 });
+
+test('tool snapshots can join live blocks without repeating or shortening a replayed answer', async t => {
+  const { bridge, binding, writes, send, line, finish, rows, callback } = await preview(t);
+  await send('send_message', { text: 'inspect' });
+  const { id } = writes.at(-1);
+  const text = text => ({ type: 'text', text });
+  const tool = id => ({ type: 'tool_use', id, name: 'Read', input: { file_path: id } });
+  const snapshot = content => line(id, { type: 'assistant', message: { id: 'm', content } });
+  const result = tool_use_id => line(id, { type: 'user', message: {
+    content: [{ type: 'tool_result', tool_use_id, content: 'ok' }],
+  } });
+  line(id, '[CONTENT_DELTA] "inspect"');
+  snapshot([text('inspect'), tool('a')]);
+  result('a');
+  line(id, '[BLOCK_RESET]');
+  line(id, '[CONTENT_DELTA] "summary:"');
+  line(id, '[BLOCK_RESET]');
+  line(id, '[CONTENT_DELTA] "done"');
+  snapshot([text('inspect'), tool('a'), text('summary:d')]);
+  bridge._handleFrontendReady(binding.page.view);
+  const baseline = JSON.parse(callback('onStreamStart').at(-1)[1]);
+  assert.equal(baseline.content, 'inspectsummary:done');
+  snapshot([text('summary:done'), tool('b')]);
+  result('b');
+  result('b');
+  snapshot([text('inspect'), tool('a'), text('summary:done'), tool('b')]);
+  line(id, '[BLOCK_RESET]');
+  line(id, '[CONTENT_DELTA] "done"');
+  line(id, '[CONTENT_DELTA] "done"');
+  line(id, { type: 'result', result: 'done' });
+  finish(id);
+  line(id, '[CONTENT_DELTA] "ignored"');
+  bridge._handleFrontendReady(binding.page.view);
+  const answer = rows().find(row => row.type === 'assistant');
+  assert.equal(answer.content, 'inspectsummary:donedonedone');
+  assert.deepEqual(answer.raw.message.content, [
+    text('inspect'), tool('a'), text('summary:'), text('done'), tool('b'), text('donedone'),
+  ]);
+  assert.deepEqual(rows().filter(r => r.content === '[tool_result]').map(r => r.raw.message.content[0].tool_use_id), ['a', 'b']);
+});
+
+test('joined tool text fills only the missing suffix, then a new tool can repeat an earlier phrase', async t => {
+  const { writes, send, line, finish, rows } = await preview(t);
+  await send('send_message', { text: 'inspect' });
+  const { id } = writes.at(-1);
+  const snapshot = (name, text) => line(id, { type: 'assistant', message: { content: [
+    { type: 'text', text }, { type: 'tool_use', id: name, name: 'Read', input: {} },
+  ] } });
+  line(id, '[CONTENT_DELTA] "first"');
+  line(id, '[BLOCK_RESET]');
+  line(id, '[CONTENT_DELTA] "second"');
+  snapshot('a', 'firstsecond!');
+  line(id, '[CONTENT_DELTA] "!"');
+  assert.equal(rows()[1].content, 'firstsecond!');
+  line(id, '[BLOCK_RESET]');
+  line(id, '[CONTENT_DELTA] "next"');
+  line(id, '[BLOCK_RESET]');
+  line(id, '[CONTENT_DELTA] "word"');
+  snapshot('b', 'next');
+  finish(id);
+  assert.equal(rows()[1].content, 'firstsecond!nextwordnext');
+});
+
+function toolStream(t, messages, snapshot) {
+  const state = createTurnState({ streamingEnabled: true });
+  const output = [];
+  const stdout = t.mock.method(process.stdout, 'write', line => { output.push(line.trimEnd()); return true; });
+  try {
+    const event = event => processStreamEvent({ event }, state);
+    for (const blocks of messages) {
+      event({ type: 'message_start' });
+      for (const [index, text] of blocks.entries()) {
+        event({ type: 'content_block_start', index, content_block: { type: 'text', text: '' } });
+        event({ type: 'content_block_delta', index, delta: { type: 'text_delta', text } });
+      }
+    }
+    const content = snapshot.map(text => ({ type: 'text', text }));
+    content.push({ type: 'tool_use', id: 'a', name: 'Read', input: {} });
+    const assistant = { type: 'assistant', message: { id: 'm', content } };
+    assert.ok(prepareMessageOutput(assistant, state));
+    assert.ok(shouldOutputMessage(assistant, state));
+    output.push(assistant);
+    processMessageContent(assistant, state, true);
+    return output;
+  } finally {
+    stdout.mock.restore();
+  }
+}
+
+for (const { name, messages, snapshot, expected, echo } of [
+  { name: 'reused index', messages: [['first'], ['second']], snapshot: ['firstsecond!'],
+    expected: ['first', 'second!'], echo: 'firstsecond!' },
+  { name: 'partially joined blocks', messages: [['first', 'second', 'third']], snapshot: ['first', 'secondthird'],
+    expected: ['first', 'second', 'third'] },
+  { name: 'reused index with a shared prefix', messages: [['foo'], ['foo']], snapshot: ['foofoo!'],
+    expected: ['foo', 'foo!'], echo: 'foo!' },
+  { name: 'intentional repeated words', messages: [['hi'], ['hi']], snapshot: ['hihi'],
+    expected: ['hi', 'hi'], echo: 'hi' },
+  { name: 'partially joined blocks with a shared prefix', messages: [['foo'], ['bar'], ['foo']],
+    snapshot: ['foobar', 'foo!'], expected: ['foo', 'bar', 'foo!'], echo: 'bar' },
+  { name: 'missing suffix', messages: [['first']], snapshot: ['first!'], expected: ['first!'], echo: '!' },
+]) {
+  test('Claude bridge tool snapshot reaches the live transcript once with ' + name, async t => {
+    const { writes, send, line, finish, rows, callback } = await preview(t);
+    await send('send_message', { text: 'inspect' });
+    const { id } = writes.at(-1);
+    const frames = toolStream(t, messages, snapshot);
+    if (echo) assert.equal(frames.at(-1), '[CONTENT_DELTA] ' + JSON.stringify(echo));
+    for (const frame of frames) line(id, frame);
+    assert.deepEqual(callback('onContentDelta').map(([value]) => value), messages.flat());
+    line(id, '[BLOCK_RESET]');
+    line(id, '[CONTENT_DELTA] ' + JSON.stringify(snapshot.at(-1)));
+    finish(id);
+    assert.deepEqual(rows()[1].raw.message.content.map(block => block.text ?? block.id),
+      [...expected, 'a', snapshot.at(-1)]);
+    assert.equal(rows()[1].content, expected.join('') + snapshot.at(-1));
+  });
+}
 
 test('follow-up cancellation waits for its own acknowledgement and cannot stop a subsequent follow-up', async t => {
   const { bridge, binding, send, writes, line, process: emit, finish, messages } = await preview(t);

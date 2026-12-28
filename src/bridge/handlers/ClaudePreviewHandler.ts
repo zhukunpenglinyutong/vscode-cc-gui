@@ -53,7 +53,8 @@ export function previewRoute(message: BridgeMessage, binding: ChatBinding, cli: 
       'open_file','open_class','list_files','resolve_file_path','resolve_drop_paths','refresh_slash_commands'].includes(event)) return false;
   }
   if (event === 'sync_loading_state' && !content) {
-    callWindowArgs(message.webview, 'showLoading', [binding.status === 'Running' || !!binding.followUpId]);
+    // A pending daemon reservation already owns the turn before its first output.
+    callWindowArgs(message.webview, 'showLoading', [running]);
     return true;
   }
   if (event === 'interrupt_session' || event === 'abort') return message.turnId ? 'dispatch' : false;

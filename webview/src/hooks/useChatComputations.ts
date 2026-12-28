@@ -13,6 +13,8 @@ import type { RestoredSessionTitle } from '../contexts/SessionContext';
 import type { RewindableMessage } from '../components/RewindSelectDialog';
 import { displayTimestampMs } from '../utils/chatTimestamp';
 import { displayToolResults, keepDisplayedLookup, type DisplayedLookup } from '../utils/displayToolResults';
+import { isToolReceipt, parseRawMessage, toolBlocks } from '../utils/rawMessage';
+import { isRecord } from '../../../vscode-webview/pageState';
 import { hasSameMessagePrefix } from '../utils/messageTail';
 import {
   containsAnyTag,
@@ -255,32 +257,34 @@ export function useChatComputations({
   const toolScope = useMemo(() => streamingActive ? { currentProvider, currentSessionId, getContentBlocks } : null,
     [streamingActive, currentProvider, currentSessionId, getContentBlocks]);
   const toolMessages = useToolMessages(messages, toolScope);
-  const rawResults = useMemo(() => new WeakMap<ClaudeRawMessage, { results: ToolResultEntry[]; ids: string[] }>(), [currentSessionId]);
+  const rawResults = useMemo(() => new WeakMap<ClaudeRawMessage | ClaudeMessage, { results: ToolResultEntry[]; ids: string[] }>(), [currentSessionId]);
   const previousSnapshot = useRef<ToolResultSnapshot | null>(null);
   const { toolResults, repeated } = useMemo(() => {
     const repeated = new Set<string>();
     const seen = new Set<string>();
     const entries = new Map<string, ToolResultEntry>();
     for (const message of toolMessages) {
-      const raw = message.raw;
-      if (!raw || typeof raw !== 'object') continue;
-      let extracted = rawResults.get(raw);
+      // Older snapshots serialize user receipts. Cache their parsed blocks
+      // by immutable row so a text delta cannot repeatedly decode them.
+      const key = typeof message.raw === 'string' && message.type === 'user' ? message : message.raw;
+      if (!key || typeof key !== 'object') continue;
+      let extracted = rawResults.get(key);
       if (!extracted) {
-        const content = raw.content ?? raw.message?.content;
+        const raw = parseRawMessage(message.raw);
+        if (!raw) continue;
         extracted = { results: [], ids: [] };
-        if (Array.isArray(content)) {
-          for (const block of content) {
-            if (block?.type === 'tool_result') extracted.results.push({ result: block, raw });
-            if (block?.type === 'tool_use' && block.id) extracted.ids.push(block.id);
-          }
+        for (const block of toolBlocks(raw)) {
+          if (!isRecord(block)) continue;
+          if (isToolReceipt(block)) extracted.results.push({ result: block, raw });
+          if (block.type === 'tool_use' && typeof block.id === 'string' && block.id) extracted.ids.push(block.id);
         }
-        rawResults.set(raw, extracted);
+        rawResults.set(key, extracted);
       }
       for (const id of extracted.ids) {
         if (seen.has(id)) repeated.add(id);
-        // A page can begin with a receipt whose call is outside the window.
-        // It cannot complete the first later invocation bearing the same ID.
-        else entries.delete(id);
+        // Only receipts after the latest invocation can settle it. Older
+        // replies may belong to a prior turn or to a call outside this page.
+        entries.delete(id);
         seen.add(id);
       }
       for (const entry of extracted.results) {
@@ -456,6 +460,7 @@ export function useChatComputations({
 
   return {
     findToolResult: findDisplayedResult,
+    repeatedToolIds: repeated.size ? repeated : undefined,
     getToolResultRaw,
     fileChangeMgmt,
     filteredFileChanges,

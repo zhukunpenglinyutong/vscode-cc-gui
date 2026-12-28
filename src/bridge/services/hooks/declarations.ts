@@ -108,8 +108,46 @@ export function commandLabel(handler: Fields) {
   return /^[a-z0-9][\w.-]{0,40}$/i.test(name) ? name + (command.trim() === name ? '' : ' …') : 'command';
 }
 
+// An escaped or quoted separator is part of the secret. An unfinished
+// quote must hide the rest of the value, including any line breaks.
+function endOfValue(text: string, start: number) {
+  let quote = '';
+  for (let i = start; i < text.length; i++) {
+    const char = text[i];
+    if (char === '\\') i++;
+    else if (quote) {
+      if (char === quote) quote = '';
+    } else if (char === '"' || char === "'") quote = char;
+    else if (',;\r\n'.includes(char)) return i;
+  }
+  return text.length;
+}
+
+const sensitiveName = /api[_-]?key|token|secret|password|authorization|credential/i;
+
+// Regex separators and CLI flags have no reliable end-of-value delimiter.
+// Never display the remainder of an unrecognized credential expression.
+function unsafeFragment(fragment: string) {
+  return sensitiveName.test(fragment) || /\bBearer(?!\s+<redacted>(?:$|[\s,;]))/i.test(fragment);
+}
+
 export function matcher(group: Fields) {
-  const matcher = group.matcher;
-  check(matcher === undefined || typeof matcher === 'string', 'CODEX_MATCHER_INVALID');
-  return matcher;
+  const original = group.matcher;
+  check(original === undefined || typeof original === 'string', 'CODEX_MATCHER_INVALID');
+  if (!original) return original;
+  const matcher = original.replace(/(\bBearer\s+)[A-Za-z0-9._~+/=-]+(?=$|[\s,;])/gi, '$1<redacted>');
+  // Match each complete name once, even for a long prefix. Identity uses
+  // the original slot, so the catalog and toggle can share this masked text.
+  const assignment = /(?<![\w-])([\w-]+)["']?\s*(?::|=|\\u003d)\s*/gi;
+  let masked = '';
+  let offset = 0;
+  for (let match; (match = assignment.exec(matcher));) {
+    if (!sensitiveName.test(match[1])) continue;
+    if (unsafeFragment(matcher.slice(offset, match.index))) return '<redacted>';
+    masked += matcher.slice(offset, assignment.lastIndex) + '<redacted>';
+    offset = endOfValue(matcher, assignment.lastIndex);
+    assignment.lastIndex = offset;
+  }
+  const remaining = matcher.slice(offset);
+  return unsafeFragment(remaining) ? '<redacted>' : masked + remaining;
 }

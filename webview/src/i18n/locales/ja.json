@@ -60,6 +60,16 @@
     "quiet": {
       "name": "IDE 外でのみ音を鳴らす"
     },
+    "selectionToolbar": {
+      "name": "選択時に CodeLens アクションを表示",
+      "keywords": "フローティングツールバー ポップアップ エディター クイックアクション Send to CC GUI Ask CC GUI",
+      "hint": "このフォルダーのみ。エディターの CodeLens が必要です。",
+      "off": "選択したコードのみが強調表示されます。",
+      "on": "コードの参照や質問を CC GUI の下書きに追加します。",
+      "note": "オフにしてもエディターの右クリックメニューとショートカットは使えます。",
+      "send": "CC GUI に追加",
+      "ask": "CC GUI に質問"
+    },
     "diff": {
       "name": "差分を展開"
     },

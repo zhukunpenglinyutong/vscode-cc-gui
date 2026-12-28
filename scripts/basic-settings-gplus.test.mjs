@@ -4,6 +4,7 @@ import { mkdtempSync, realpathSync, rmSync, mkdirSync, writeFileSync } from 'nod
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { loadHost } from './test/load-host.mjs';
+import { mockVscode } from './test/bridge-fixture.mjs';
 
 function fixture(t) {
   const root=realpathSync(mkdtempSync(join(tmpdir(),'basic-gplus-')));
@@ -19,7 +20,7 @@ function fixture(t) {
         update:async(key,value)=>config.set(key,value),
       })},
     window:{activeColorTheme:{kind:2},showWarningMessage:async(_,__,option)=>option},
-    ColorThemeKind:{Dark:2},ConfigurationTarget:{Global:1},env:{language:'zh-cn'},
+    ColorThemeKind:{Dark:2},ConfigurationTarget:{Global:1,Workspace:2,WorkspaceFolder:3},env:{language:'zh-cn'},
   };
   const context={globalState:{get:(key,fallback)=>state.get(key)??fallback,update:async(key,value)=>state.set(key,value)}};
   const {SettingsStore}=loadHost('src/bridge/services/SettingsStore.ts',vscode);
@@ -160,4 +161,85 @@ test('clearing a manual language publishes the VS Code display language to every
       source:'idea', language:'zh-TW', ideaLocale:'zh-tw', manuallySet:false,
     });
   }
+});
+
+test('selection actions follow VS Code folder settings and reject stale or failed writes', async t => {
+  const { page, state, vscode, config, project } = fixture(t);
+  const a = page(), b = page();
+  const key = 'selectionActionsEnabled';
+  const setting = 'selectionActions.enabled';
+  const original = vscode.workspace.getConfiguration;
+  const writes = [];
+  vscode.workspace.getConfiguration = (section, resource) => ({
+    ...original(),
+    update: async (name, value, target) => {
+      writes.push([section, resource?.fsPath, name, value, target]);
+      config.set(name, value);
+    },
+  });
+  const initial = await a.send();
+  assert.equal(initial.values[key], false);
+  const other = await b.send();
+  assert.equal((await a.send(key, 'true', initial.revision)).ok, false);
+  vscode.workspace.isTrusted = false;
+  assert.equal((await a.send(key, true, initial.revision)).reason, 'untrusted');
+  assert.equal(writes.length, 0);
+  vscode.workspace.isTrusted = true;
+  const saved = await a.send(key, true, initial.revision);
+  assert.equal(saved.values[key], true);
+  assert.equal((await b.send(key, false, other.revision)).reason, 'conflict');
+  assert.deepEqual(writes, [['ccGui', project, setting, true, vscode.ConfigurationTarget.Workspace]]);
+  assert.equal(state.size, 0);
+  vscode.workspace.workspaceFile = { scheme: 'file', fsPath: project + '.code-workspace' };
+  vscode.workspace.workspaceFolders.push({ uri: { scheme: 'file', fsPath: project + '-other' } });
+  const refreshed = await b.send();
+  assert.equal(refreshed.values[key], true);
+  const disabled = await b.send(key, false, refreshed.revision);
+  assert.equal(disabled.values[key], false);
+  assert.deepEqual(writes.at(-1), ['ccGui', project, setting, false, vscode.ConfigurationTarget.WorkspaceFolder]);
+  vscode.workspace.getConfiguration = () => ({ ...original(), update: async () => { throw Error('write failed'); } });
+  assert.equal((await b.send(key, true, disabled.revision)).reason, 'failed');
+  assert.equal(config.get(setting), false);
+  config.set(setting, 'false');
+  const malformed = await a.send();
+  assert.equal(malformed.values[key], null);
+  assert.equal((await a.send(key, true, malformed.revision)).ok, false);
+  assert.equal(config.get(setting), 'false');
+  config.set(setting, false);
+  vscode.workspace.workspaceFolders.shift();
+  const unbound = await a.send();
+  assert.equal(unbound.values[key], null);
+  assert.equal((await a.send(key, true, unbound.revision)).ok, false);
+  assert.equal(config.get(setting), false);
+});
+
+test('native selection actions changes refresh the current page after reload', async t => {
+  const { vscode, project, context, config } = fixture(t);
+  const mock = mockVscode(project);
+  let notify;
+  Object.assign(mock.workspace, vscode.workspace, {
+    onDidChangeConfiguration(listener) { notify = listener; return { dispose() {} }; },
+  });
+  Object.assign(mock.window, vscode.window);
+  const { BridgeServer } = loadHost('src/bridge.ts', { ...vscode, ...mock });
+  const bridge = new BridgeServer({ ...context, subscriptions: [], extensionPath: project }, true);
+  t.after(() => bridge.dispose());
+  const messages = [];
+  const raw = { postMessage: message => messages.push(message) };
+  bridge.registerWebview(raw);
+  const binding = bridge._sessions.get(raw);
+  for (const epoch of [1, 2]) {
+    bridge._sessions.open(binding, epoch);
+    binding.page.decode({ type: 'bridge', payload: 'frontend_ready', epoch });
+    const revision = messages.findLast(m => m.type === 'binding_changed').revision;
+    await bridge.handleWebviewMessage({ type: 'bridge', epoch, revision, requestId: '1',
+      payload: 'basic_settings:' + JSON.stringify({ key: 'read', requestId: 'read' }) }, raw);
+    const result = messages.findLast(m => m.type === 'basic_settings_result');
+    assert.equal(result.epoch, epoch);
+    assert.equal(result.values.selectionActionsEnabled, epoch === 2);
+    config.set('selectionActions.enabled', true);
+  }
+  notify({ affectsConfiguration: key => key === 'ccGui.selectionActions.enabled' });
+  notify({ affectsConfiguration: key => key === 'editor.fontSize' });
+  assert.deepEqual(messages.filter(m => m.type === 'basic_settings_changed'), [{ type: 'basic_settings_changed', epoch: 2 }]);
 });

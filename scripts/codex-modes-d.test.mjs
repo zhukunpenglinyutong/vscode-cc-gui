@@ -242,3 +242,19 @@ test('native refusal blocks further commands until confirmed safe settings are q
   assert.ok(await send('set_codex_sandbox_selection', { selection: 'read-only', source: 'user' }));
   assert.equal(modes.params(binding).sandboxSelection, 'read-only');
 });
+
+test('a missing or non-string sandbox cannot widen the selection or reach the runtime', async t => {
+  const { send, calls, response, binding, modes } = fixture(t);
+  const select = selection => send('set_codex_sandbox_selection', { selection });
+  assert.ok(await select('read-only'));
+  for (const selection of [undefined, null, false, 1, ['danger-full-access'], { name: 'danger-full-access' }, 'unknown']) {
+    assert.equal(await select(selection), false);
+    const rejected = response('onCodexInteractionResponse');
+    assert.ok(rejected.error);
+    assert.equal(rejected.selection.sandboxSelection, 'read-only');
+    assert.equal(modes.params(binding), undefined);
+  }
+  assert.equal(calls.length, 1);
+  assert.ok(await select('workspace-write'));
+  assert.equal(modes.params(binding).sandboxSelection, 'workspace-write');
+});

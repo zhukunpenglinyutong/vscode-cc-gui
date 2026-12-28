@@ -9,7 +9,7 @@ import { createRequire } from 'node:module';
 const sqlite = process.getBuiltinModule('node:sqlite');
 const wasm = sqlite ? undefined : await createRequire(new URL('../../ai-bridge/package.json', import.meta.url))('sql.js')();
 
-function field(index, data) {
+export function field(index, data) {
   const bytes = Buffer.from(data);
   const length = bytes.length < 128 ? [bytes.length] : [128 + bytes.length % 128, bytes.length >> 7];
   const tag = index * 8 + 2;

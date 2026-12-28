@@ -259,6 +259,15 @@ dialog.sp-dialog {
     input { background: none; border: none; padding: 0; max-width: 100%; color: var(--sp-text); }
   }
   .sp-code { font: 12px/1.8 ui-monospace, monospace; padding: 7px 10px; background: var(--sp-bar); border-radius: 5px; }
+  .sp-selection-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 8px;
+    padding-inline-start: 2ch;
+    color: var(--sp-sub);
+    font: 12px/1.5 var(--vscode-font-family, sans-serif);
+    span + span { border-inline-start: 1px solid var(--border-secondary); padding-inline-start: 8px; }
+  }
   .sp-border { font-size: 12px; border-top: 1px solid var(--border-secondary); padding-top: 10px; color: var(--sp-sub); }
   .sp-wall { background: linear-gradient(138deg,#1b264f 30%,#516299 30% 53%,#4b437b 53% 74%,#383963 74%); color: white; }
   .sp-red { color: #f498a1; [data-theme='light'] & { color: #ae2e46; } }

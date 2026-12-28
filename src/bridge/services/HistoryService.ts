@@ -14,7 +14,7 @@ import {
   MAX_STATUS_REQUESTS as CODEX_MAX_SUBAGENT_STATUS_REQUESTS,
   type SubagentStatusRequest,
 } from './codexSubagentHistoryLoader';
-import { imageBlockFromLocalPath, restoreClaudeImageReferencesInContent } from './claudeImageRestore';
+import { imageBlockFromLocalPath, restoreClaudeImageReferencesInContent, type ImageBlockLoader } from './claudeImageRestore';
 import { workspaceImageLoader } from './ClaudeHistoryImages';
 import { isClaudeNoResponsePlaceholder } from './claudeConversationChain';
 import { claudeHistoryRows } from './ClaudeHistoryRows';
@@ -44,6 +44,13 @@ const LITE_HEAD_BYTES = 65536;
 type CallWebviewJson = (webview: vscode.Webview, functionName: string, payload: unknown) => void;
 type CodexHistoryRole = 'user' | 'assistant';
 type CodexHistorySource = 'user_input' | 'assistant_output' | 'system_context';
+
+interface ClaudeHistoryMessage {
+  type: 'user' | 'assistant';
+  content: string;
+  raw: { message: Record<string, unknown> };
+  timestamp: string | number;
+}
 
 interface CodexHistoryMessage {
   type: CodexHistoryRole;
@@ -1149,13 +1156,14 @@ export class HistoryService {
     // chain. A linear read would render it as live conversation, so filter to
     // the effective chain first (mirrors jetbrains-cc-gui's conversation-chain).
     const previewSession = resumeWorkspace && this.claudeDirectory ? sessionId : undefined;
+    const loader = this.claudeDirectory ? workspaceImageLoader(this.getWorkspacePath()) : imageBlockFromLocalPath;
     for (const { source: msg, metadata, compact } of claudeHistoryRows(rawEntries, previewSession)) {
       if (compact) {
         messages.push(compact);
         continue;
       }
       try {
-        let row = this.sessionMessageFromClaudeJsonlLine(msg);
+        let row = this.sessionMessageFromClaudeJsonlLine(msg, loader);
         if (row?.type === 'user' && userInputIdx < userInputsAsTyped.length) {
           const inner = row.raw.message;
           if (!this.userJsonlRowIsToolOnlyArtifact(inner)) {
@@ -1212,18 +1220,26 @@ export class HistoryService {
     return [];
   }
 
-  private sessionMessageFromClaudeJsonlLine(msg: any): { type: string; content: string; raw: { message: any }; timestamp: string } | null {
-    if (msg?.type !== 'user' && msg?.type !== 'assistant') return null;
+  private sessionMessageFromClaudeJsonlLine(msg: unknown, loader: ImageBlockLoader): ClaudeHistoryMessage | null {
+    if (!isRecord(msg) || (msg.type !== 'user' && msg.type !== 'assistant') || !isRecord(msg.message)) return null;
     const inner = msg.message;
-    if (!inner || typeof inner !== 'object') return null;
-    const loader = this.claudeDirectory ? workspaceImageLoader(this.getWorkspacePath()) : imageBlockFromLocalPath;
-    const c = msg.type === 'user' ? restoreClaudeImageReferencesInContent(inner.content, loader).content : inner.content;
+    // Export and sidechain readers can reach this path without preview's compact-row projection.
+    const c = msg.type === 'user' && msg.isCompactSummary !== true
+      ? restoreClaudeImageReferencesInContent(inner.content, loader).content : inner.content;
 
     let textOnly = '';
     if (typeof c === 'string') {
+      if (!c.trim()) return null;
       textOnly = c;
     } else if (Array.isArray(c)) {
-      textOnly = c.filter((b: any) => b && b.type === 'text' && typeof b.text === 'string').map((b: any) => b.text).join('');
+      let hasBlocks = false;
+      for (const block of c) {
+        if (!isRecord(block)) continue;
+        if (block.type === 'text' && typeof block.text === 'string') textOnly += block.text;
+        if (block.type === 'text' || block.type === 'thinking' || block.type === 'tool_use'
+          || block.type === 'tool_result' || block.type === 'image') hasBlocks = true;
+      }
+      if (!hasBlocks) return null;
     } else {
       return null;
     }
@@ -1232,32 +1248,16 @@ export class HistoryService {
     // a response (e.g. compact); mirrors jetbrains-cc-gui's MessageParser.
     if (isClaudeNoResponsePlaceholder(msg.type, textOnly)) return null;
 
-    const hasBlocks =
-      Array.isArray(c) &&
-      c.some(
-        (b: any) =>
-          b &&
-          (b.type === 'text' ||
-            b.type === 'thinking' ||
-            b.type === 'tool_use' ||
-            b.type === 'tool_result' ||
-            b.type === 'image'),
-      );
-    if (typeof c === 'string') {
-      if (!String(c).trim()) return null;
-    } else if (!String(textOnly).trim() && !hasBlocks) {
-      return null;
-    }
-
     if (msg.type === 'user' && (textOnly.startsWith('You are a Claude') || textOnly.startsWith('Hello memory agent'))) {
       return null;
     }
 
     return {
       type: msg.type,
-      content: String(textOnly),
+      content: textOnly,
       raw: { message: { ...inner, content: c } },
-      timestamp: msg.timestamp ?? new Date().toISOString(),
+      timestamp: typeof msg.timestamp === 'string' || typeof msg.timestamp === 'number'
+        ? msg.timestamp : new Date().toISOString(),
     };
   }
 
@@ -1273,12 +1273,7 @@ export class HistoryService {
     return c.every((b: any) => b && (b.type === 'tool_result' || b.type === 'tool_use'));
   }
 
-  private applyHistoryUserSkillFoldIfNoStoredInput(row: {
-    type: string;
-    content: string;
-    raw: { message: any };
-    timestamp: string;
-  }): { type: string; content: string; raw: { message: any }; timestamp: string } {
+  private applyHistoryUserSkillFoldIfNoStoredInput(row: ClaudeHistoryMessage): ClaudeHistoryMessage {
     if (row.type !== 'user' || !this.historyUserMessageLooksLikeExpandedSkill(row.content)) {
       return row;
     }

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
+import { delayedReply } from './test/delayed-reply.mjs';
 import { activatePreview, openPage, waitFor } from './test/runtime-c-host.mjs';
 
 export async function codexPage(bridge) {
@@ -178,6 +179,8 @@ test('native turn survives reload, rejects a second writer, stops only its turn 
   assert.equal(p.active()[0], old);
   assert.equal(await p.send('codex_abort_turn'), true);
   await waitFor('stop', () => !p.active().length);
+  assert.equal(p.messages.findLast(m => m.name === 'onStreamEnd').args[1], old);
+  assert.deepEqual(p.messages.findLast(m => m.name === 'showLoading').args, [false, old]);
   assert.equal(await p.send('send_message', {text:'duplicate', clientMessageId:'c1'}), false);
   assert.equal(await p.send('send_message', {text:'hello'}), true);
   await waitFor('done', () => !p.active().length);
@@ -221,6 +224,68 @@ test('stale generations, wrong channels and delayed terminals cannot end a later
   assert.equal(other.active().length,1);
   assert.ok(await p.send('codex_abort_turn'));
   assert.ok(await other.send('interrupt_session'));
+});
+
+test('Stop during the Codex probe cancels locally before an attachment can reach the daemon', async t => {
+  const { bridge, vscode, children } = activatePreview(t, process.env.CCGUI_PACKAGED);
+  vscode.workspace.isTrusted = true;
+  const page = await codexPage(bridge);
+  const owner = page.binding();
+  const runtime = bridge._codex;
+  owner.sessionId = 'held-thread';
+  const delayed = delayedReply();
+  runtime.state(owner).probe = delayed.promise;
+  const before = page.messages.length;
+  const pending = page.chat('preserve', 'gpt-5.4', 'YQ==');
+  await waitFor('reserved turn', () => page.active().length === 1);
+  const stop = page.send('codex_abort_turn');
+  assert.deepEqual(page.active(), []);
+  delayed.resolve({ status: 'ready', command: ['codex'] });
+  assert.equal(await stop, true);
+  assert.equal(await pending, false);
+  assert.equal(page.messages.findLast(m => m.type === 'bridge_result' && !m.success).code, 'send_cancelled');
+  assert.equal(children.length, 0);
+  assert.deepEqual(page.active(), []);
+  assert.equal(runtime.ownedElsewhere({}, owner.sessionId), false);
+  assert.deepEqual(page.messages.findLast(m => m.name === 'showLoading').args, [false, '0']);
+  assert.equal(page.messages.slice(before).some(m => m.name === 'updateMessages'), false);
+});
+
+test('an interrupt waiting for a CLI probe cannot reach a reused Codex runtime', async t => {
+  const { bridge, vscode } = activatePreview(t, process.env.CCGUI_PACKAGED);
+  vscode.workspace.isTrusted = true;
+  const page = await codexPage(bridge);
+  const owner = page.binding();
+  const runtime = bridge._codex;
+  const state = runtime.state(owner);
+  const ready = Promise.resolve({ status: 'ready', command: ['codex'] });
+  state.probe = ready;
+  const writes = [];
+  bridge._daemons.write = (binding, packet) => {
+    writes.push(packet.method);
+    if (packet.method === 'codex.abortTurn') {
+      runtime.packet(binding, { id: packet.id, done: true, success: true, result: { stopped: true } });
+    }
+    return true;
+  };
+  const first = page.send('send_message', { text: 'one' });
+  await waitFor('initial write', () => writes.length > 0);
+  const [old] = page.active();
+  const delayed = delayedReply();
+  state.probe = delayed.promise;
+  const stop = page.send('codex_abort_turn');
+  runtime.packet(owner, { id: old, done: true, cancelled: true });
+  assert.equal(await first, false);
+  state.probe = ready;
+  const retry = page.send('send_message', { text: 'two' });
+  await waitFor('next write', () => writes.length > 1);
+  const [next] = page.active();
+  delayed.resolve(await ready);
+  assert.equal(await stop, false);
+  assert.deepEqual(writes, ['codex.send', 'codex.send']);
+  assert.deepEqual(page.active(), [next]);
+  runtime.packet(owner, { id: next, done: true, cancelled: true });
+  assert.equal(await retry, false);
 });
 
 test('CLI probe failures report only the cause and release the thread for a manual retry', async t => {
@@ -326,4 +391,65 @@ test('native settings and terminal diagnostics never forward private config and 
   }
   assert.doesNotMatch(JSON.stringify(p.messages), /private-marker/);
   assert.ok(await p.send('codex_abort_turn'));
+});
+
+for (const event of ['codex_review', 'codex_compact']) {
+  test(event + ' reports cancellation without waiting for the CLI probe', async t => {
+    const { bridge, vscode, children } = activatePreview(t, process.env.CCGUI_PACKAGED);
+    vscode.workspace.isTrusted = true;
+    const p = await codexPage(bridge);
+    const owner = p.binding();
+    owner.sessionId = 'held-thread';
+    const delayed = delayedReply();
+    bridge._codex.state(owner).probe = delayed.promise;
+    const pending = p.send(event, { requestId: 'probe123', threadId: owner.sessionId });
+    await waitFor('turn', () => p.active().length > 0);
+    const stopped = await p.send('codex_abort_turn');
+    const replies = () => p.messages.filter(m => m.name === 'onCodexInteractionResponse')
+      .map(m => JSON.parse(m.args[0])).filter(r => r.requestId === 'probe123');
+    await waitFor('cancellation receipt', () => replies().length > 0);
+    assert.equal(stopped, true);
+    assert.deepEqual(p.active(), []);
+    assert.equal(bridge._codex.ownedElsewhere({}, owner.sessionId), false);
+    delayed.resolve({ status: 'ready', command: ['codex'] });
+    await pending;
+    assert.equal(children.length, 0);
+    assert.deepEqual(replies().map(r => r.outcome), ['cancelled']);
+  });
+}
+
+test('a failed start with no child must release a newly reserved Codex writer', async t => {
+  const { bridge, vscode, children } = activatePreview(t, process.env.CCGUI_PACKAGED);
+  vscode.workspace.isTrusted = true;
+  const p = await codexPage(bridge);
+  const q = await codexPage(bridge);
+  p.binding().sessionId = q.binding().sessionId = 'held-thread';
+  const start = bridge._daemons.start;
+  try {
+    bridge._daemons.start = () => undefined;
+    assert.equal(await p.send('send_message', { text: 'test' }), false);
+    assert.deepEqual(p.active(), []);
+    assert.equal(children.length, 0);
+  } finally {
+    bridge._daemons.start = start;
+  }
+  const occupied = bridge._codex.ownedElsewhere(q.binding(), 'held-thread');
+  const ok = await q.send('send_message', { text: 'other' });
+  const code = q.messages.findLast(m => m.type === 'bridge_result').code;
+  assert.deepEqual({ occupied, ok, code }, { occupied: false, ok: true, code: 'accepted' });
+});
+
+test('a local write refusal keeps the original preconnected Codex writer', async t => {
+  const { bridge, vscode } = activatePreview(t, process.env.CCGUI_PACKAGED);
+  vscode.workspace.isTrusted = true;
+  const p = await codexPage(bridge);
+  const q = await codexPage(bridge);
+  p.binding().sessionId = q.binding().sessionId = 'existing-thread';
+  assert.equal(await p.send('codex_preconnect'), true);
+  const refusal = t.mock.method(bridge._daemons, 'write', () => false);
+  assert.equal(await p.send('send_message', { text: 'test' }), false);
+  refusal.mock.restore();
+  assert.deepEqual(p.active(), []);
+  assert.equal(await q.send('send_message', { text: 'blocked' }), false);
+  assert.equal(q.messages.findLast(m => m.type === 'bridge_result').code, 'codex_other_writer');
 });

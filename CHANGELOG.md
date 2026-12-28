@@ -1,5 +1,27 @@
 # Changelog
 
+##### **2026年12月28日（v0.7.4）**
+
+English:
+
+- **Models and providers (#28).** Choose **Add Model** from the Codex model menu with the same validation and conflict checks as in Settings. Partial model lists no longer reset your selection or default model. Empty Claude and Codex chats pick up a new default provider on the first message, even if it’s queued. Active chats and manual provider choices stay unchanged.
+- **Claude context and replies.** The meter now shows the correct 1M window for `[1m]` models previously shown as 200K. It counts cache reads and writes toward the latest prompt’s context usage, separately from turn billing (#27). Streamed replies no longer repeat or lose text around tool calls (#28). Chat history restores images only from user messages, skipping commands and summaries.
+- **Editor and SDK settings.** In **Settings → Behavior**, turn on **Show CodeLens actions on selection** for the current folder. It defaults to off and respects existing overrides. Menus follow the input toolbar as the sidebar resizes. The **Claude Agent SDK** installer checks Node.js and its matching npm, including Windows installs managed by nvm, fnm or Volta. Errors identify the failed step. If detection fails, set `ccGui.nodePath` in VS Code user settings (#26).
+- **Drafts and queues.** If you stop during startup checks or a send is rejected, you can retry with the original text, images, file references and Codex skills. Switching chats cancels pending image reads and file lookups. Stalled cache scans no longer block draft saves. Claude waits for `/plan` confirmation. If the switch is rejected, retry it manually to resume the queue, even after a reload.
+- **Stopping and approvals.** Cancel Codex reviews or context compaction immediately during CLI checks. Failed starts no longer leave a session locked. Late replies cannot stop another turn or advance its queue. Approvals, answers and plan decisions stay with the displayed request. Withdrawn OMP choices no longer carry over. The Hooks list masks credentials in matchers without editing the file.
+- **History and subtasks.** Kimi counts user messages and assistant text without loading the full transcript. It recovers missing replies from older logs, skips duplicates and preserves tool order. Codex keeps calls with the same ID in different turns and ignores plan updates after script exit. Antigravity shows verified subtasks’ progress and history, with separate results for simultaneous reports. Malformed updates leave the last valid chat visible.
+
+中文：
+
+- **模型与供应商（#28）。** 在 Codex 模型菜单中可直接「添加模型」，校验和冲突检查与设置页一致。模型列表不完整时，保留当前选择和默认模型。切换默认供应商后，已打开的 Claude 和 Codex 空白会话从首条消息起使用新供应商，排队发送也生效。已开始的会话和手动指定的供应商不受影响。
+- **Claude 上下文与回复。** 修复 `[1m]` 模型的 1M 上下文上限误显示为 200K 的问题。上下文占用按最近一次请求计算，包含缓存读写，与整轮计费用量分开统计（#27）。工具调用前后的流式回复不再重复或缺字（#28）。重开会话时仅从用户消息恢复图片，跳过命令和压缩摘要。
+- **编辑器与 SDK 设置。** 在「设置 → 行为」中可为当前文件夹开启「选中代码时显示 CodeLens 操作」。默认关闭，保留已有设置。调整侧栏大小时，下拉菜单跟随输入工具栏移动。安装或更新 **Claude Agent SDK** 时会检查 Node.js 和配套的 npm，支持识别 Windows 上由 nvm、fnm 或 Volta 管理的版本。出错时会提示失败环节。检测失败可在 VS Code 用户设置中指定 `ccGui.nodePath`（#26）。
+- **草稿与队列。** 启动检查期间停止发送或发送被拒绝时，保留文字、图片、文件引用和已选的 Codex 技能供重试。切换会话会取消旧草稿的图片读取和文件路径查询。缓存扫描卡住时仍可保存草稿。Claude 会等 `/plan` 切换成功再发送下一条消息。若切换被拒绝，队列会暂停，重载页面后仍需手动重试。
+- **停止与审批。** 检测 CLI 期间可立即取消 Codex 代码审查或上下文压缩。启动失败不再导致会话一直被占用。迟到的回执不会中断新一轮对话或让队列提前发送。权限确认、问题回答和计划审批只作用于当前显示的请求。OMP 撤回的选项不会带到下一道问题。Hooks 列表会隐藏匹配条件中的凭据，保留配置文件原文。
+- **历史会话与子任务。** Kimi 列表只统计用户消息和助手正文，无需加载完整对话。重开旧会话时可找回遗漏的回复，跳过重复记录并保留工具调用顺序。Codex 保留不同轮次中 ID 相同的工具调用，跳过脚本退出后未执行的计划更新。Antigravity 可查看已核实归属的子任务进度和历史，同时返回的结果会分开显示。收到损坏的更新时，继续显示上一次有效的对话。
+
+---
+
 ##### **2026年12月26日（v0.7.3）**
 
 English:

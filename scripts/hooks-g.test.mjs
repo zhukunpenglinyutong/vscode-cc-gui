@@ -294,3 +294,76 @@ test('restoring the first hook in a local overrides file reinstates the absence 
   assert.equal((await f.restore(saved)).success, true);
   assert.equal(read(path), original);
 });
+
+test('catalog masks decoded hook secrets without changing toggle identity or source definitions', async t => {
+  const f = fixture(t);
+  const handler = { ...command('echo TOKEN=private-arg'), custom: { apiKey: ['private-field'] } };
+  const source = JSON.stringify({ hooks: { Stop: [{
+    matcher: 'Bash; Bearer\tprivate-value==; password: private-pass; label=green',
+    hooks: [handler],
+  }] } });
+  write(f.claude, source);
+  write(f.json, source);
+  const config = read(f.config) + '[[hooks.Stop]]\nmatcher="OPENAI_API_KEY=private-key; CUSTOM_ACCESS_TOKEN=private-data; \\"token\\":\\"private-value\\""\n'
+    + 'hooks=[{type="command", command="run --secret private-arg", config={token="private-field"}}]\n';
+  write(f.config, config);
+  const catalog = await f.catalog();
+  assert.equal(catalog.items.length, 3);
+  assert.equal(JSON.stringify(catalog).includes('private-'), false);
+  assert.equal(read(f.config), config);
+  for (const location of [f.json, f.claude]) {
+    const item = catalog.items.find(row => row.rawLocation === location);
+    assert.equal(item.matcher, 'Bash; Bearer\t<redacted>; password: <redacted>; label=green');
+    assert.equal((await f.toggle({ ...item, matcher: 'other' })).success, false);
+    assert.equal(read(location), source);
+    assert.equal((await f.toggle(item)).success, true);
+    const next = (await f.catalog()).items.find(row => row.sourceId === item.sourceId);
+    assert.equal(next.enabled, false);
+    assert.equal((await f.toggle(next)).success, true);
+    assert.deepEqual(JSON.parse(read(location)), JSON.parse(source));
+  }
+});
+
+test('matcher redaction covers prefixed names, escaped separators and incomplete quotes across providers', async t => {
+  const f = fixture(t);
+  const examples = [
+    ['mySecretValue=private-prefix; label=green', 'mySecretValue=<redacted>; label=green'],
+    ['GITHUB_TOKEN=private-a\\,private-b\\;private-c; show', 'GITHUB_TOKEN=<redacted>; show'],
+    ['password="a\\",private-b;private-c" suffix; ok', 'password=<redacted>; ok'],
+    ["api_key='private-key,\nprivate-suffix; still-hidden", 'api_key=<redacted>'],
+    ['"access-token":"private-token"; credential\\u003dprivate-value', '"access-token":<redacted>; credential\\u003d<redacted>'],
+  ];
+  const source = JSON.stringify({ hooks: { Stop: examples.map(([matcher]) => ({ matcher, hooks: [command('run')] })) } });
+  write(f.claude, source);
+  write(f.json, source);
+  const catalog = await f.catalog();
+  for (const location of [f.json, f.claude]) {
+    const rows = catalog.items.filter(row => row.rawLocation === location);
+    assert.deepEqual(rows.map(row => row.matcher), examples.map(([, expected]) => expected));
+    assert.equal(read(location), source);
+  }
+  assert.doesNotMatch(JSON.stringify(catalog), /private-/);
+});
+
+test('catalog masks credential patterns while toggle identity stays bound to the original hook', async t => {
+  const f = fixture(t);
+  const examples = ['API_KEY\\s*=\\s*PRIVATE_C', 'TOKEN\\=PRIVATE_D', '"Authorization"\\s*:\\s*"Basic PRIVATE_F"',
+    'Bash(.*--token PRIVATE_B.*)', 'Bash(.*Bearer\\s+PRIVATE_G.*)', 'password=masked; TOKEN\\=PRIVATE_H',
+    'Bearer part\\.PRIVATE_SUFFIX; label=green'];
+  const source = JSON.stringify({ hooks: { PreToolUse: examples.map(matcher => ({ matcher, hooks: [command('run')] })) } });
+  write(f.claude, source);
+  write(f.json, source);
+  const catalog = await f.catalog();
+  assert.doesNotMatch(JSON.stringify(catalog), /PRIVATE_/);
+  assert.equal(read(f.claude), source);
+  assert.equal(read(f.json), source);
+  for (const file of [f.claude, f.json]) {
+    const rows = (await f.catalog()).items.filter(row => row.rawLocation === file);
+    assert.equal(rows.length, examples.length);
+    assert.equal((await f.toggle(rows[1])).success, true);
+    const after = (await f.catalog()).items.filter(row => row.rawLocation === file);
+    assert.deepEqual(after.map(row => row.enabled), rows.map((_, i) => i !== 1));
+    assert.equal((await f.toggle(after[1])).success, true);
+    assert.deepEqual(JSON.parse(read(file)), JSON.parse(source));
+  }
+});

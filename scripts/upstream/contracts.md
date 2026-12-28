@@ -60,3 +60,20 @@
 - `steerCapabilitiesRequest` 和 `steer_message` 增加 Codex 分派。CodexRuntime 核对活动操作，CodexSteer 校验原生会话、回合和运行时标识，经 `onSteerCapabilities` 和 `onSteerReceipt` 返回。送达不明的行保留在队列，重载后的拒绝回执不触发自动发送。
 - `ecosystem_settings` 对 Skills、Claude MCP 支持 `includeProject: true`，主结果为全局范围，`project` 独立返回条目、版本或错误。每次保存都只提交选中范围的版本，宿主校验工作区、渠道、范围与文件内容。未取得版本的范围禁写。
 - `queue_recovery` 保留插入状态、技能与文件引用。MCP 编辑保留打开表单时的版本，刷新后不得拿旧草稿配新版本提交。选区操作走 VS Code CodeLens，提示音预览走 `test_sound`，无需新增持久化消息。
+
+### PR #2236 的消息变化
+
+从 v0.7.3 到 `e6f614529` 没有新增或删除消息声明。下列同名消息需要两端一起验证。
+
+- `load_subagent_session` 与 `load_subagent_statuses` 支持当前 Antigravity 会话。HistoryHandler 将 Gemini 请求交给 GeminiSubagents。它先核对工作区、当前会话和原生 `invoke_subagent` 的返回记录。展开子会话还要核对子库的工作区。单项用 `onSubagentHistoryLoaded` 返回，批量用 `onSubagentStatusesLoaded` 回传请求号和逐项状态。页面失效、请求被替换或解绑后丢弃旧结果。子会话暂未落盘时保留运行态，不能把其他会话的数据当作补全来源。
+- Claude 的 `/plan` 使用现有 `set_mode`。直接输入和排队输入都由同一条队列记录等待宿主回执。确认前不发送后续轮次，拒绝后保留原顺序并等待显式重试。页面重载后未确认的任务恢复为手动处理。Codex 的协作模式及审批仍按它自己的设置协议处理。
+- `send_message` 和 `send_message_with_attachments` 继续按页和提交标识关联。拒绝时任务保留文件引用、附件和技能。流式快照先校验内容、会话和序号，通过后才提交进度。回放、前插历史和流结束不清除其他轮次的工具状态。
+- daemon 的完成与输出按具体命令实例归属。重复终态、旧调用的延迟输出和延迟退出不能影响复用相同请求号的下一轮。常驻渠道在每轮重新绑定输出，保留独立的 `session_updated` 事件和 VS Code 的单轮中止。
+- OMP 撤回交互会清除本轮候选项和复选状态。审批、提问和计划对话框仍按宿主分发标识核对回答与关闭。设置回调按域注册并在卸载时解除，沿用 VS Code 支持的设置和文件授权范围。
+
+#### 追加同步至 230e23e45
+
+- 上游新增 `get_selection_floating_toolbar`、`set_selection_floating_toolbar` 和对应的 `onSelectionFloatingToolbarChanged` 回调。VS Code 的行为页沿用 `basic_settings` 和 `selectionActionsEnabled` 字段。BasicSettingsHandler 校验页面、请求和版本，selectionActionsSetting 按绑定文件夹读取或更新 `ccGui.selectionActions.enabled`。保存后按 `basic_settings_result` 核对结果，配置改变时由 `basic_settings_changed` 通知其他页面重读。目录失效、值损坏或受限工作区不写入。
+- 发送仍使用 `send_message` 和 `send_message_with_attachments`。VS Code 以匹配的 `bridge_result` 确认交接，手动停止产生的 `send_cancelled` 恢复待处理内容。共享层保留上游 `onSendPreflightResult` 兼容入口，VS Code 不重复发送确认。重绑清除旧页面的等待记录。
+- `sync_loading_state` 计入正在启动的请求，确认前只查询一次。流的 `showLoading` 和 `onStreamEnd` 带原轮次标识，旧结束信号不能释放后续任务。终止前重新核对执行中的请求，权限答复只消费对应的待处理项。
+- 历史分页在接受当前页面的数据且界面提交更新后才核对工具结果。无效回执或前一轮同名工具的结果不解除本轮中断标记。迟到的有效回执只撤销推断的中断，保留实际拒绝。

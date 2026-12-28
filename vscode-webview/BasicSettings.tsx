@@ -5,6 +5,7 @@ import BasicConfigSection from '../webview/src/components/settings/BasicConfigSe
 import { useSettingsThemeSync } from '../webview/src/components/settings/hooks/useSettingsThemeSync';
 import { useSettingsBasicActions } from '../webview/src/components/settings/hooks/useSettingsBasicActions';
 import { setNewSessionConfirmEnabled } from '../webview/src/utils/skipNewSessionConfirm';
+import { ToggleSetting } from '../webview/src/components/settings/preview/SettingRow';
 import { NotificationChoices } from './NotificationChoices';
 import { useBasicSettings } from './useBasicSettings';
 import './basicSettings.css';
@@ -69,6 +70,8 @@ export default function BasicSettings({ currentProvider }: AppSettingsOverlayPro
         newSessionConfirmEnabled={!local.skipNewSessionConfirm} onNewSessionConfirmEnabledChange={setNewSessionConfirmEnabled}
         detailedOutputEnabled={local.detailedOutputEnabled} onDetailedOutputEnabledChange={local.handleDetailedOutputEnabledChange}
         notifications={<NotificationChoices />}
+        selectionToolbar={<ToggleSetting id="selectionToolbar" checked={values?.selectionActionsEnabled === true}
+          disabled={!!busy || values?.selectionActionsEnabled == null} onChange={value => send('selectionActionsEnabled', value)} />}
         environmentHint={label('environment',
           '请使用工作区外可信的绝对路径。留空恢复默认值。保存后重新加载窗口并新建对话。工作目录由当前会话决定。',
           'Use trusted absolute paths outside the workspace. Clear to reset. Reload the window and start a new chat after saving. The session determines the working directory.')}

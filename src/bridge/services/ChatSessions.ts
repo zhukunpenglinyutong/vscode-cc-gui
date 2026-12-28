@@ -55,7 +55,7 @@ interface Request {
   readonly event: string;
   readonly chat: boolean;
   phase: 'pending' | 'running' | 'ending' | 'stopping';
-  resolve?: (accepted: boolean) => void;
+  resolve?: (accepted: boolean, code?: 'send_cancelled') => void;
   timer?: ReturnType<typeof setTimeout>;
   failure?: string;
   contextUsage?: ContextUsage;

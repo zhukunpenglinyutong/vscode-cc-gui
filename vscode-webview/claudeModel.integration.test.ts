@@ -2,7 +2,7 @@ import ReactDOM from 'react-dom/client';
 import { act, fireEvent, waitFor } from '@testing-library/react';
 import { mountHost } from './stream.fixture.mjs';
 
-it('sends the first queued message with the model selected after the supplier reply', async () => {
+it('waits for a fresh supplier reply before sending the first queued message after a global switch', async () => {
   document.body.innerHTML = '<div id="app"></div>';
   window.__CCGUI_DRAFT_CACHE_KEY__ = 'page';
   window.__INITIAL_TAB_PROVIDER__ = 'claude';
@@ -35,6 +35,16 @@ it('sends the first queued message with the model selected after the supplier re
     await act(async () => { fireEvent.click(submit); });
     const turns = () => host.writes.filter(packet => packet.params.text);
     expect(turns()).toHaveLength(0);
+    const original = delayed;
+    await act(async () => {
+      window.dispatchEvent(new MessageEvent('message', { data: {
+        type: 'session-suppliers-refresh', detail: 'global-provider', epoch: 1,
+      } }));
+      send(original);
+    });
+    await waitFor(() => expect(delayed !== original).toBe(true));
+    expect(turns()).toHaveLength(0);
+    expect(modelWrites).toEqual([]);
     await act(async () => { send(delayed); });
     await waitFor(() => expect(turns()).toHaveLength(1));
     expect(modelWrites.at(-1)).toBe('set_model:claude-sonnet-5-5[1m]');

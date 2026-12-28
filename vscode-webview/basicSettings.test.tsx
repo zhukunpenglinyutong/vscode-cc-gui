@@ -7,7 +7,7 @@ import { isRecord } from './pageState';
 const font = { mode: 'followEditor', effectiveMode: 'followEditor', fontFamily: 'Mono', fontSize: 13, lineSpacing: 20 };
 const values = {
   uiFontConfig: font, codeFontConfig: font, editorFontConfig: font, ideTheme: 'dark', language: '',
-  sendShortcut: 'enter', streamingEnabled: true, autoOpenFileEnabled: false, loadHistoryOnStartup: true,
+  sendShortcut: 'enter', streamingEnabled: true, selectionActionsEnabled: false, autoOpenFileEnabled: false, loadHistoryOnStartup: true,
   historyLoadTimeoutSeconds: 20, permissionDialogTimeoutSeconds: 300, statusBarWidgetEnabled: true,
   commitGenerationEnabled: false, sessionGitRepositoryMatchingEnabled: true, nodePath: '/old/node', minNodeVersion: 20,
   claudeConfigDir: '', claudeCliPath: '', workingDirectory: '/project',
@@ -146,4 +146,30 @@ it('shares the confirmed streaming preference with the quick menu and preserves 
   confirm({ ...save, ok: false, reason: 'conflict' });
   expect(toggle.getAttribute('aria-checked')).toBe('true');
   expect(toggle.hasAttribute('disabled')).toBe(true);
+});
+
+it('uses the workspace CodeLens value, waits for the matching result and follows native changes', () => {
+  const { view, last, reply } = setup();
+  fireEvent.click(view.getByText('Behavior'));
+  const toggle = view.getByRole('checkbox', { name: /CodeLens/ });
+  expect(toggle).toHaveProperty('checked', false);
+  expect(window.onSelectionFloatingToolbarChanged).toBeUndefined();
+  fireEvent.click(toggle);
+  const write = last();
+  expect(write).toMatchObject({ key: 'selectionActionsEnabled', revision: 'first', value: true });
+  expect(toggle).toHaveProperty('checked', false);
+  const updated = { ...values, selectionActionsEnabled: true };
+  reply({ ...write, requestId: 'old', values: updated });
+  expect(toggle).toHaveProperty('checked', false);
+  reply({ ...write, values: updated });
+  expect(toggle).toHaveProperty('checked', true);
+  act(() => { window.dispatchEvent(new MessageEvent('message', { data: { type: 'basic_settings_changed' } })); });
+  expect(last().key).toBe('read');
+  reply({ ...last(), values, revision: 'native' });
+  expect(toggle).toHaveProperty('checked', false);
+  fireEvent.click(toggle);
+  expect(last().revision).toBe('native');
+  reply({ ...last(), ok: false, reason: 'failed' });
+  expect(toggle).toHaveProperty('checked', false);
+  expect(view.getByRole('alert')).toBeTruthy();
 });

@@ -146,7 +146,9 @@ Codex 可分别设置协作模式、审批策略和沙箱范围。是否弹出�
 <details>
 <summary><strong>预览版限制与回退</strong></summary>
 
-本版同步自 [JetBrains v0.7.3](https://github.com/zhukunpenglinyutong/jetbrains-cc-gui/releases/tag/v0.7.3)。在设置中按 **Ctrl+K** 或 **⌘K** 搜索，点击设置项名称可预览效果。Codex 回复时，可将排队消息插入当前回合。送达状态未确认时，请先核对对话再重试。
+本版同步自 [JetBrains PR #2236 (0.7.4)](https://github.com/zhukunpenglinyutong/jetbrains-cc-gui/pull/2236)。在设置中按 **Ctrl+K** 或 **⌘K** 搜索，点击设置项名称可预览效果。Codex 回复时，可将排队消息插入当前回合。送达状态未确认时，请先核对对话再重试。
+
+在「设置 → 行为」中打开「选中代码时显示 CodeLens 操作」，即可在当前文件夹的选区上方添加引用或提问。此选项默认关闭，已有的显式设置和右键菜单命令仍然有效。
 
 在同一工作区重新打开已保存的会话，可以恢复排队消息和附件。发送状态不明的消息需要逐条确认重试。未活动的本地备份保留七天。使用支持旁问的 Claude Agent SDK 时，可通过 `/btw` 在独立面板里提问。
 

@@ -134,6 +134,16 @@
       "note": "Only applies to enabled sounds. This example assumes completion sounds are on.",
       "keywords": "Unfocused"
     },
+    "selectionToolbar": {
+      "name": "Show CodeLens actions on selection",
+      "keywords": "floating toolbar popup pop-up editor quick actions Send to CC GUI Ask CC GUI",
+      "hint": "This folder only. Requires editor CodeLens.",
+      "off": "Selected code stays highlighted without extra actions.",
+      "on": "Add a code reference or question to your CC GUI draft.",
+      "note": "The editor’s context menu and keyboard shortcuts work with the toolbar off.",
+      "send": "Add to CC GUI",
+      "ask": "Ask CC GUI"
+    },
     "diff": {
       "name": "Expand code diffs",
       "off": "Expand the file to see changed lines.",
@@ -3190,6 +3200,8 @@
   },
   "subagent": {
     "process": {
+      "unverified": "Could not verify this Antigravity subagent. Reopen the conversation and retry.",
+      "stopped": "The subagent stopped without reporting a result. Reopen the conversation to check its history.",
       "title": "Agent process",
       "prompt": "Prompt",
       "thought": "Thought",

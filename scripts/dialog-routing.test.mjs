@@ -387,3 +387,48 @@ test('a scoped permission survives reload but cannot pass to the next turn or a 
   assert.notEqual(other.split('/')[0], first.split('/')[0]);
   assert.equal(p.messages.filter(message => message.name === 'showPermissionDialog').length, 2);
 });
+
+test('same channel IDs in simultaneous panels allow independent denials and reject stale tokens after reuse', t => {
+  const { ipc, handler, p, q, owners } = fixture(t, undefined, true);
+  const channelId = 'shared';
+  const left = { webview: p, panelId: 'P', generation: 1, provider: 'claude' };
+  const right = { ...left, webview: q, panelId: 'Q' };
+  function ask(turn, binding) {
+    const { webview, panelId } = binding;
+    owners.set(turn, { webview, bindingId: panelId + '-1' });
+    const executionScope = ipc.bindExecution(turn, binding);
+    const { CLAUDE_PERMISSION_DIR: dir, CLAUDE_SESSION_ID: session } = ipc.daemonEnvironment(binding);
+    const file = session + '-' + channelId + '.json';
+    const response = join(dir, 'response-' + file);
+    writeFileSync(join(dir, 'request-' + file), JSON.stringify({
+      requestId: channelId, executionScope, ...cases[0].input, timestamp: new Date().toISOString(),
+    }));
+    ipc.scanToolPermissionRequestFiles();
+    const { dialogToken } = JSON.parse(webview.messages.findLast(msg => msg.name === cases[0].show)?.args[0] ?? '{}');
+    assert.ok(dialogToken);
+    const decide = (page, allow) => handler.handle({ webview: page, event: cases[0].event,
+      content: JSON.stringify({ channelId, dialogToken, allow }) });
+    return { response, decide, read: () => JSON.parse(readFileSync(response, 'utf8')) };
+  }
+
+  const first = ask('p', left);
+  const other = ask('q', right);
+  ipc.scanToolPermissionRequestFiles();
+  assert.equal(ipc.pendingShows.size, 2);
+  other.decide(p, false);
+  assert.equal(existsSync(first.response), false);
+  assert.equal(existsSync(other.response), false);
+  other.decide(q, false);
+  assert.deepEqual(other.read(), { allow: false });
+  assert.equal(existsSync(first.response), false);
+  unlinkSync(other.response);
+  ipc.releaseRequest('q');
+  const next = ask('q2', right);
+  other.decide(q, false);
+  assert.equal(existsSync(next.response), false);
+  next.decide(q, true);
+  first.decide(p, true);
+  assert.deepEqual(next.read(), { allow: true });
+  assert.deepEqual(first.read(), { allow: true });
+  assert.equal(ipc.pendingShows.size, 0);
+});

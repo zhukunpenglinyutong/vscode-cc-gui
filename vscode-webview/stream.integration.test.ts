@@ -36,6 +36,37 @@ async function checkFastTerminal(host: ReturnType<typeof mountHost>) {
   expect(host.writes.filter(p => p.params.text)).toHaveLength(1);
 }
 
+async function checkToolReplay(host: ReturnType<typeof mountHost>) {
+  await submit('tool-prompt');
+  const turn = () => host.writes.find(packet => packet.params.text === 'tool-prompt');
+  await waitFor(() => expect(turn()).toBeDefined());
+  const request = turn();
+  if (!request) throw new Error('Missing tool request');
+  const line = (value: string) => host.line(request.id, value);
+  const tool = { type: 'tool_use', id: 't1', name: 'Read', input: { file_path: 'sample.md' } };
+  const text = (text: string) => ({ type: 'text', text });
+  const snapshot = (content: unknown[]) => line('[MESSAGE] ' + JSON.stringify({
+    type: 'assistant', message: { id: 'msg', content },
+  }));
+  await act(async () => {
+    line('[CONTENT_DELTA] "before-tool"');
+    snapshot([text('before-tool'), tool]);
+    line('[MESSAGE] {"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t1","content":"ok"}]}}');
+    line('[BLOCK_RESET]');
+    line('[CONTENT_DELTA] "after-tool"');
+    line('[BLOCK_RESET]');
+    line('[CONTENT_DELTA] "complete-tail"');
+  });
+  await act(async () => {
+    snapshot([text('before-tool'), tool, text('after-toolcomplete-tail')]);
+    line('[MESSAGE] {"type":"result","result":"complete-tail"}');
+    host.done(request.id);
+  });
+  await waitFor(() => expect(document.querySelector('.stop-button')).toBeNull());
+  await waitFor(() => expect(document.body.textContent?.match(/before-tool|sample\.md|after-tool|complete-tail/g))
+    .toEqual(['before-tool', 'sample.md', 'after-tool', 'complete-tail']));
+}
+
 async function checkSteer(host: ReturnType<typeof mountHost>) {
   await submit('next-prompt');
   await waitFor(() => expect(host.writes.some(p => p.params.text === 'next-prompt')).toBe(true));
@@ -70,7 +101,7 @@ async function checkSteer(host: ReturnType<typeof mountHost>) {
   expect(host.writes.filter(p => p.params.text)).toHaveLength(2);
 }
 
-it('renders a fast terminal once and places an accepted steer between deltas via the real page and host', async () => {
+it('renders fast terminals, steers and replayed tool snapshots once via the real page and host', async () => {
   document.body.innerHTML = '<div id="app"></div>';
   window.__CCGUI_DRAFT_CACHE_KEY__ = 'page';
   window.__INITIAL_TAB_PROVIDER__ = 'claude';
@@ -94,6 +125,7 @@ it('renders a fast terminal once and places an accepted steer between deltas via
     await act(async () => { host.reply(ask.id, { response:'private answer' }); });
     await waitFor(() => expect(document.querySelector('.side-question-answer')?.textContent).toContain('private answer'));
     expect(host.writes.filter(p => p.params.text)).toHaveLength(2);
+    await checkToolReplay(host);
   } finally {
     act(() => root.mock.results[0]?.value.unmount());
     root.mockRestore();

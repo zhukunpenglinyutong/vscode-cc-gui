@@ -1,4 +1,5 @@
-import type { ClaudeMessage, ClaudeRawMessage } from '../types';
+import { isRecord } from '../../../vscode-webview/pageState';
+import type { ClaudeMessage, ClaudeRawMessage, ToolResultBlock } from '../types';
 
 /**
  * Normalize a raw message that may arrive as an object or as a JSON string.
@@ -16,6 +17,21 @@ export const parseRawMessage = (value: unknown): Record<string, unknown> | null 
   }
   return value as Record<string, unknown>;
 };
+
+// A normalized text envelope can coexist with the original tool receipt.
+// Both the result index and interruption checks need the original blocks.
+export function toolBlocks(raw: Record<string, unknown> | null): unknown[] {
+  if (!raw) return [];
+  if (Array.isArray(raw.content)) return raw.content;
+  return isRecord(raw.message) && Array.isArray(raw.message.content) ? raw.message.content : [];
+}
+
+export function isToolReceipt(block: Record<string, unknown>): block is ToolResultBlock {
+  return block.type === 'tool_result' && typeof block.tool_use_id === 'string' && !!block.tool_use_id
+    && (block.is_error === undefined || typeof block.is_error === 'boolean')
+    && (block.content === undefined || typeof block.content === 'string'
+      || (Array.isArray(block.content) && block.content.every(isRecord)));
+}
 
 /**
  * Some history snapshots serialize the assistant envelope twice. Decode only

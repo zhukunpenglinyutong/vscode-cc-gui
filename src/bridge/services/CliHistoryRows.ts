@@ -41,12 +41,15 @@ function part(block: Json): Json[] {
   }
 }
 
+export function messageBlocks(content: unknown): Json[] {
+  return Array.isArray(content) ? content.filter(isRecord).flatMap(part)
+    : text(content) ? [{type:'text',text:content}] : [];
+}
+
 // Pi and mcode 0.7 store message objects. DSH and ZCode return the same
 // envelope with already translated tool blocks. Never forward raw RPC fields.
 export function messageRows(message: Json, id?: string, timestamp?: unknown): Json[] {
-  const content = message.content;
-  const blocks = Array.isArray(content) ? content.filter(isRecord).flatMap(part)
-    : text(content) ? [{type:'text',text:content}] : [];
+  const blocks = messageBlocks(message.content);
   const role = message.role;
   if (role === 'toolResult') {
     return toolResult(message.toolCallId ?? message.tool_call_id,blocks.map(b=>text(b.text)).join('\n'),message.isError === true);

@@ -158,3 +158,36 @@ test('custom working directory belongs to the requesting page for history, resum
   await waitFor('child reply', () => !child.active().length);
   assert.equal(child.binding().sessionId, sessionId);
 });
+
+test('Claude replay restores prompt attachments but leaves quoted images in commands, summaries and replies', async t => {
+  const { bridge, vscode, env } = activatePreview(t, packaged);
+  vscode.workspace.isTrusted = true;
+  const page = openPage(bridge);
+  await page.reload();
+  const { cwd } = page.binding();
+  const sessionId = 'quoted-images';
+  const file = join(env.CLAUDE_CONFIG_DIR, 'projects', cwd.replace(/[^a-zA-Z0-9]/g, '-'), sessionId + '.jsonl');
+  const image = join(cwd, 'sample image.png');
+  const bytes = Buffer.from('89504e470d0a1a0a', 'hex');
+  writeFileSync(image, bytes);
+  const marker = '[Image #1: ' + image + ']';
+  const missing = '[Image #2: ' + join(cwd, 'missing.png') + ']';
+  const command = '<command-name>/compact</command-name>\n<command-message>compact</command-message>\n'
+    + '<command-args>\n' + marker + '\n</command-args>';
+  const input = [
+    { type: 'user', message: { role: 'user', content: marker + '\r\n' + missing + '\r\ncaption' } },
+    { type: 'user', message: { role: 'user', content: command } },
+    { type: 'assistant', message: { role: 'assistant', content: marker } },
+    { type: 'user', isCompactSummary: true, message: { role: 'user', content: marker } },
+  ];
+  writeFileSync(file, input.map(row => JSON.stringify({ cwd, sessionId, ...row })).join('\n'));
+  assert.equal(await page.send('load_session', { sessionId, provider: 'claude', transitionToken: 'images' }), true);
+  const preview = JSON.parse(page.messages.findLast(m => m.name === 'updateMessages').args[0]);
+  for (const rows of [preview, bridge._historyService.readSessionMessages(sessionId)]) {
+    assert.deepEqual(rows[0].raw.message.content, [
+      { type: 'image', source: { type: 'base64', media_type: 'image/png', data: bytes.toString('base64') } },
+      { type: 'text', text: missing + '\ncaption' },
+    ]);
+    assert.deepEqual(rows.slice(1).map(row => row.raw.message), input.slice(1).map(row => row.message));
+  }
+});

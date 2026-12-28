@@ -44,18 +44,53 @@ function choose(snapshot, supplierId = 'demo') {
   return { sessionId: snapshot.sessionId, bindingToken: snapshot.bindingToken, supplierId };
 }
 
+function settingsFor(page) {
+  return async (action, fields = {}) => {
+    const requestId = randomUUID();
+    await page.send('provider_settings', { engine:page.binding().provider, action, requestId, ...fields });
+    return page.messages.find(msg => msg.type === 'provider_settings_result' && msg.requestId === requestId);
+  };
+}
+
 for (const provider of ['claude', 'codex']) {
+  test(provider + ' routes the first message after a confirmed global switch before any menu refresh', async t => {
+    const { page, vscode } = await fixture(t, provider);
+    const idle = await page(), settings = await page(), pinned = await page(), running = await page();
+    const before = await menu(idle);
+    const pin = await menu(pinned);
+    assert.equal((await menu(pinned, choose(pin, pin.supplierId))).supplierId, before.supplierId);
+    assert.ok(await running.send('send_message', { text:'hold' }));
+    await waitFor('active turn', () => JSON.stringify(running.messages).includes('等待停止'));
+    const request = settingsFor(settings);
+    const refreshes = panel => panel.messages.filter(msg => msg.type === 'session-suppliers-refresh');
+    const { revision } = await request('read');
+    vscode.window.showWarningMessage = async () => undefined;
+    assert.equal((await request('switch', { revision, id:'demo' })).status, 'cancelled');
+    assert.equal(idle.binding().supplierId, before.supplierId);
+    assert.deepEqual(refreshes(idle), []);
+    vscode.window.showWarningMessage = async (_, __, ok) => ok;
+    assert.equal((await request('switch', { revision, id:'demo' })).status, 'success');
+    assert.deepEqual(refreshes(idle), [{ type:'session-suppliers-refresh', detail:'global-provider', epoch:1 }]);
+    assert.deepEqual(refreshes(pinned), []);
+    assert.deepEqual(refreshes(running), []);
+    assert.equal(running.binding().supplierId, before.supplierId);
+    assert.equal(running.binding().activeSupplier?.supplierId, before.supplierId);
+    assert.equal(pinned.binding().supplierId, pin.supplierId);
+    assert.ok(await idle.send('send_message', { text:'route' }));
+    await waitFor('first response without refocusing the page', () => !idle.active().length);
+    assert.equal(idle.binding().activeSupplier?.supplierId, 'demo');
+    assert.match(JSON.parse(idle.messages.findLast(m => m.name === 'updateMessages').args[0]).at(-1).content, /Demo/);
+    assert.ok(await running.send('interrupt_session'));
+    await waitFor('running turn end', () => !running.active().length);
+  });
+
   test(provider + ' an idle new chat follows a confirmed default change but a manual selection stays pinned', async t => {
     const { page, change, vscode } = await fixture(t, provider);
     change(section => { section.providers.other = { ...section.providers.demo, id:'other', name:'Other' }; });
     const p = await page(), pinned = await page();
     const original = await menu(p);
     assert.equal((await menu(pinned, choose(await menu(pinned), 'other'))).supplierId, 'other');
-    const settings = async (action, fields = {}) => {
-      const requestId = randomUUID();
-      await p.send('provider_settings', { engine:provider, action, requestId, ...fields });
-      return p.messages.find(msg => msg.type === 'provider_settings_result' && msg.requestId === requestId);
-    };
+    const settings = settingsFor(p);
     const { revision } = await settings('read');
     vscode.window.showWarningMessage = async () => undefined;
     assert.equal((await settings('switch', { id:'demo', revision })).status, 'cancelled');

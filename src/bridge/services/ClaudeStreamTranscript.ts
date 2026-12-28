@@ -89,6 +89,7 @@ export class ClaudeStreamTranscript {
   private blocks: Data[] = [];
   private boundary = false;
   private snapshotEcho = new Map<Kind, string>();
+  private readonly joinedEcho: { text: string; suffix?: string }[] = [];
 
   load(messages: unknown) {
     if (!Array.isArray(messages) || !messages.every(isRecord)) return false;
@@ -124,11 +125,13 @@ export class ClaudeStreamTranscript {
     this.tools.clear();
     this.results.clear();
     this.snapshotEcho.clear();
+    this.joinedEcho.length = 0;
   }
 
   markBoundary() {
     this.boundary = true;
     this.snapshotEcho.clear();
+    this.joinedEcho.length = 0;
   }
 
   context(used: number, size?: number) {
@@ -148,6 +151,17 @@ export class ClaudeStreamTranscript {
   // A structural [MESSAGE] may be followed by the same snapshot's delta.
   // Never compare adjacent free-running tokens: repeated text is legitimate.
   delta(kind: Kind, value: string) {
+    // The bridge compares each snapshot block with its last streamed index.
+    // It can echo the full block or just the part after a shared prefix.
+    if (kind === 'text' && this.joinedEcho.length) {
+      const index = this.joinedEcho.findIndex(block => block.text === value || block.suffix === value);
+      if (index >= 0) {
+        this.joinedEcho.splice(0, index + 1);
+        this.snapshotEcho.delete(kind);
+        return '';
+      }
+      this.joinedEcho.length = 0;
+    }
     const echo = this.snapshotEcho.get(kind);
     if (echo) {
       if (echo.startsWith(value)) {
@@ -199,16 +213,75 @@ export class ClaudeStreamTranscript {
     return text;
   }
 
+  // A tool snapshot may regroup several [BLOCK_RESET] sections. Compare
+  // continuous text between tools before matching individual block positions.
+  private alignToolText(incoming: Data[]) {
+    const firstTool = incoming.findIndex(block => block.type === 'tool_use');
+    if (firstTool < 0 || this.blocks.length < 2 || !incoming.some(block => block.type === 'text')) return incoming;
+    const positions = new Map<string, number>();
+    for (const [i, block] of this.blocks.entries()) {
+      if (block.type === 'tool_use' && typeof block.id === 'string') positions.set(block.id, i);
+    }
+    const position = (block: Data | undefined) => block?.type === 'tool_use' && typeof block.id === 'string'
+      ? positions.get(block.id) : undefined;
+    const aligned: Data[] = [];
+    for (let i = 0; i < incoming.length;) {
+      if (incoming[i].type !== 'text') {
+        aligned.push(incoming[i++]);
+        continue;
+      }
+      const from = i;
+      while (incoming[i]?.type === 'text') i++;
+      const run = incoming.slice(from, i);
+      const left = position(incoming[from - 1]), right = position(incoming[i]);
+      const part = left !== undefined || right !== undefined || i === firstTool
+        ? this.alignTextRun(run, left, right) : run;
+      for (const block of part) aligned.push(block);
+    }
+    return aligned;
+  }
+
+  private alignTextRun(run: Data[], left?: number, right?: number) {
+    let start: number, end: number;
+    if (left !== undefined) {
+      start = end = left + 1;
+      while (this.blocks[end]?.type === 'text') end++;
+    } else {
+      start = end = right ?? this.blocks.length;
+      while (this.blocks[start - 1]?.type === 'text') start--;
+    }
+    if (end - start < 2) return run;
+    const live = this.blocks.slice(start, end);
+    const existing = textOf(live), incoming = textOf(run);
+    const last = live.length - 1;
+    const tail = live[last].text;
+    if (!incoming || typeof tail !== 'string') return run;
+    // Only a known tool identifies a shorter replay. A new tool may be
+    // preceded by a genuine repeat of a phrase from an earlier block.
+    if (incoming.startsWith(existing)) {
+      live[last] = { type: 'text', text: tail + incoming.slice(existing.length) };
+    } else if ((left === undefined && right === undefined) || !existing.startsWith(incoming)) {
+      return run;
+    }
+    for (const { text } of run) {
+      if (typeof text !== 'string' || !text) continue;
+      this.joinedEcho.push({ text, suffix: text.startsWith(tail) ? text.slice(tail.length) : undefined });
+    }
+    return live;
+  }
+
   /** Streaming Claude sends full snapshots only for tools. The same record
    * can revise an existing tool's arguments or replay already streamed text. */
   assistantMessage(raw: Data) {
-    const blocks = blocksOf(raw);
-    if (!blocks.length) return false;
+    const incoming = blocksOf(raw);
+    if (!incoming.length) return false;
     // A delayed replay belongs to the segment in which its SDK record arrived.
     if (typeof raw.uuid === 'string') {
       const previous = this.segmentIds.get(raw.uuid);
       if (previous && previous !== this.assistant) return false;
     }
+    this.joinedEcho.length = 0;
+    const blocks = this.alignToolText(incoming);
     const assistant = this.ensureAssistant();
     if (typeof raw.uuid === 'string') this.segmentIds.set(raw.uuid, assistant);
     const echoed = new Map<Kind, string>();

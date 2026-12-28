@@ -60,6 +60,16 @@
     "quiet": {
       "name": "IDE 밖에서만 소리 재생"
     },
+    "selectionToolbar": {
+      "name": "코드 선택 시 CodeLens 작업 표시",
+      "keywords": "플로팅 도구 모음 팝업 편집기 빠른 작업 Send to CC GUI Ask CC GUI",
+      "hint": "현재 폴더에만 적용됩니다. 편집기에서 CodeLens를 켜야 합니다.",
+      "off": "추가 작업 없이 선택한 코드만 강조 표시됩니다.",
+      "on": "코드 참조나 질문을 CC GUI 초안에 추가합니다.",
+      "note": "도구 모음을 꺼도 편집기의 우클릭 메뉴와 단축키는 사용할 수 있습니다.",
+      "send": "CC GUI에 추가",
+      "ask": "CC GUI에 질문하기"
+    },
     "diff": {
       "name": "코드 차이 펼치기"
     },

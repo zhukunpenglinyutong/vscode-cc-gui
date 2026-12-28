@@ -11,6 +11,7 @@
  * the other CLI providers.
  */
 
+import { AsyncResource } from 'node:async_hooks';
 import { withExecutionScope } from '../../utils/execution-scope.js';
 import { requestPermissionFromJava } from '../../permission-ipc.js';
 import { isDeepStrictEqual } from 'node:util';
@@ -480,9 +481,10 @@ export async function sendMessagePersistent(params = {}, signal) {
   }
 
   // --- Drive the turn ---
+  // The subscription lives longer than a send. Bind its output to this turn.
   const normalizer = new ZcodeEventNormalizer(
-    (line) => console.log(line),
-    (line) => console.error(line),
+    AsyncResource.bind((line) => console.log(line)),
+    AsyncResource.bind((line) => console.error(line)),
   );
   signal?.throwIfAborted();
   const turnOutcome = waitForTurn(sessionId, normalizer, params.executionScope, signal);

@@ -1,3 +1,4 @@
+import { AsyncResource } from 'node:async_hooks';
 import favoritesService from '../favorites-service.cjs';
 import { applyCodexFavorites, readFavoriteCodexThreads } from './codex-history-metadata.js';
 import { filterAvailableCodexThreads } from './codex-history-availability.js';
@@ -106,12 +107,14 @@ function markerLine(text) {
 }
 
 function captureOperationMarkers(operation) {
-  operation.emitter = (event) => {
+  // Notifications from a warm app-server carry the bootstrapping command's
+  // async context. Bind these markers to their owning operation.
+  operation.emitter = AsyncResource.bind((event) => {
     if (typeof event === 'string') markerLine(event);
     else if (event?.marker === 'OPERATION_DONE') {
       markerLine(`[MESSAGE_END] ${JSON.stringify({ clientOperationId: event.clientOperationId })}`);
     }
-  };
+  });
 }
 
 // =============================================================================

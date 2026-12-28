@@ -10,9 +10,11 @@ import { NotificationSettingsGroup } from './NotificationSettingsGroup';
 import { HistoryLoadTimeoutSetting } from './HistoryLoadTimeoutSetting';
 import { DEFAULT_HISTORY_LOAD_TIMEOUT_SECONDS } from '../../../utils/historyLoadTimeout';
 import { MarkdownReviewSettings } from './MarkdownReviewSettings';
+import { SelectionToolbarSetting } from './SelectionToolbarSetting';
 
 export interface BehaviorTabProps {
   notifications?: React.ReactNode;
+  selectionToolbar?: React.ReactNode;
   sendShortcut?: 'enter' | 'cmdEnter';
   onSendShortcutChange?: (shortcut: 'enter' | 'cmdEnter') => void;
   streamingEnabled?: boolean;
@@ -74,6 +76,7 @@ export interface BehaviorTabProps {
 
 const BehaviorTab = ({
   notifications,
+  selectionToolbar,
   sendShortcut = 'enter',
   onSendShortcutChange = () => {},
   streamingEnabled = true,
@@ -171,6 +174,7 @@ const BehaviorTab = ({
       </SettingsGroup>
 
       <SettingsGroup group="tools" icon={Code}>
+        {selectionToolbar ?? <SelectionToolbarSetting />}
         <ToggleSetting id="diff" checked={diffExpandedByDefault} onChange={onDiffExpandedByDefaultChange} />
         <ToggleSetting id="expand" checked={toolActivityExpandedByDefault} onChange={onToolActivityExpandedByDefaultChange} />
         <ToggleSetting id="tools" checked={bashGroupCollapsedByDefault} onChange={onBashGroupCollapsedByDefaultChange} />

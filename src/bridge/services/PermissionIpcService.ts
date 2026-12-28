@@ -221,10 +221,10 @@ export class PermissionIpcService implements vscode.Disposable {
     const data = parseDialogObject(content);
     if (!data) return;
     const requestId = kind === 'permission' ? data.channelId : data.requestId;
-    if (typeof requestId !== 'string') return;
-    const pending = this.pendingShows.get(kind + ':' + requestId);
-    if (!pending || this.currentPage(pending.webview) !== webview
-      || pending.dialogToken !== data.dialogToken || !this.live(pending)) return;
+    if (typeof requestId !== 'string' || typeof data.dialogToken !== 'string') return;
+    const pending = this.pendingShows.get(data.dialogToken);
+    if (!pending || pending.kind !== kind || pending.requestId !== requestId
+      || this.currentPage(pending.webview) !== webview || !this.live(pending)) return;
 
     const decision = parseDialogResponse(kind, data, pending.payload);
     if (!decision || !this.resolve(pending, decision.result)) return;
@@ -246,7 +246,12 @@ export class PermissionIpcService implements vscode.Disposable {
 
   private scanToolPermissionRequestFiles(): void {
     if (!this.dir) return;
-    for (const pending of this.pendingShows.values()) this.live(pending);
+    // Different daemon namespaces can use the same channel ID. Only skip
+    // files still backing a live dialog in that namespace.
+    const shown = new Set<string>();
+    for (const pending of this.pendingShows.values()) {
+      if (this.live(pending)) shown.add(path.basename(pending.requestPath));
+    }
     let names: string[];
     try {
       names = fs.readdirSync(this.dir);
@@ -254,7 +259,7 @@ export class PermissionIpcService implements vscode.Disposable {
       this.log.appendLine('[BRIDGE] dialog_scan_failed');
       return;
     }
-    for (const name of names) this.inspectRequest(this.dir, name);
+    for (const name of names) if (!shown.has(name)) this.inspectRequest(this.dir, name);
   }
 
   private inspectRequest(dir: string, name: string): void {
@@ -265,7 +270,6 @@ export class PermissionIpcService implements vscode.Disposable {
     if (!file) return;
     const { kind, requestId, response } = file;
     const key = kind + ':' + requestId;
-    if (this.pendingShows.has(key)) return;
     const requestPath = path.join(dir, name);
     const responsePath = path.join(dir, response);
     const snapshot = readRequest(requestPath);
@@ -292,7 +296,7 @@ export class PermissionIpcService implements vscode.Disposable {
       payload: execution && execution.provider !== 'claude' ? { ...payload, provider: execution.provider } : payload,
       dialogToken: randomUUID(), deadlineMs: startedAt + this.getDialogTimeoutSeconds() * 1000,
     };
-    this.pendingShows.set(key, pending);
+    this.pendingShows.set(pending.dialogToken, pending);
     if (!this.live(pending)) return;
     if (payload.inputs) {
       const approval = buildRememberedApproval(payload.toolName, payload.inputs, payload.cwd);
@@ -356,7 +360,7 @@ export class PermissionIpcService implements vscode.Disposable {
 
   private finish({ kind, requestId, webview, dialogToken, bridgeRequestId }: PendingDialog, close: boolean): void {
     const key = kind + ':' + requestId;
-    this.pendingShows.delete(key);
+    this.pendingShows.delete(dialogToken);
     const done = this.completed.get(bridgeRequestId) ?? { webview, keys: new Set<string>() };
     done.keys.add(key);
     this.completed.set(bridgeRequestId, done);

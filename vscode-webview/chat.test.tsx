@@ -1,3 +1,4 @@
+import { requestEarlier } from './historyPages';
 import { Providers, attachment, sent } from './testPage';
 import { renderHook, act } from '@testing-library/react';
 import { useTranslation } from 'react-i18next';
@@ -50,6 +51,7 @@ it.each([
   ['history_not_ready', 'chat.historyNotReady'],
   ['codex_cli_unavailable', null],
   ['codex_unconfirmed', null],
+  ['send_cancelled', null],
   ['rejected', 'chat.bridgeUnavailable'],
   [undefined, 'chat.bridgeUnavailable'],
 ] as const)('keeps a rejected continuation for manual retry and shows only the matching error (%s)', async (code, key) => {
@@ -391,4 +393,173 @@ it('echoes native delivery identity for show, answer, close and malformed questi
     'codex_interaction_delivery_ack','codex_interaction_error']);
   expect(JSON.parse(sentEvents[1].slice(sentEvents[1].indexOf(':')+1))).toMatchObject(identity);
   expect(sentEvents[2]).toContain('"phase":"close"');
+});
+
+it.each(['direct', 'queued'])('does not claim that a refused %s Claude /plan changed the mode', async origin => {
+  const page = mount();
+  await act(async () => {});
+  sent.mockResolvedValueOnce(false);
+  if (origin === 'direct') {
+    await act(async () => page.result.current.controller.handleSubmit('/plan'));
+  } else {
+    await act(async () => page.result.current.controller.handleSubmit('/plan', undefined, undefined, 'outgoing'));
+  }
+  expect(sent).toHaveBeenCalledExactlyOnceWith('set_mode:plan');
+  expect(page.result.current.ui.toasts.some(toast => toast.type === 'info')).toBe(false);
+  expect(page.result.current.messages.messages).toHaveLength(0);
+});
+
+it.each(['direct', 'queued'])('waits for the %s Claude /plan receipt before sending the next turn', async origin => {
+  const page = mount();
+  await act(async () => {});
+  let finish: (ok: boolean) => void = () => { throw new Error('No mode request'); };
+  sent.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  const target = origin === 'queued' ? 'outgoing' : undefined;
+  await act(async () => page.result.current.controller.handleSubmit('/plan', undefined, undefined, target));
+  await act(async () => page.result.current.controller.handleSubmit('query', undefined, undefined, target));
+  expect(sent).toHaveBeenCalledExactlyOnceWith('set_mode:plan');
+  expect(page.result.current.controller.messageQueue).toMatchObject([
+    { content: '/plan', status: 'sending' }, { content: 'query' },
+  ]);
+  await act(async () => finish(true));
+  expect(sent).toHaveBeenCalledTimes(2);
+  expect(sent.mock.calls[1][0]).toMatch(/^send_message:/);
+  expect(sent.mock.calls[1][0]).toContain('"permissionMode":"plan"');
+  expect(page.result.current.controller.messageQueue).toHaveLength(0);
+});
+
+it('keeps a rejected Claude /plan and its dependent turn paused until a manual retry', async () => {
+  const page = mount();
+  await act(async () => {});
+  sent.mockResolvedValueOnce(false);
+  await act(async () => {
+    for (const text of ['/plan', 'query']) page.result.current.controller.handleSubmit(text, undefined, undefined, 'outgoing');
+  });
+  expect(sent).toHaveBeenCalledExactlyOnceWith('set_mode:plan');
+  expect(page.result.current.controller.messageQueue).toMatchObject([{ content: '/plan', manual: true }, { content: 'query' }]);
+  const [plan] = page.result.current.controller.messageQueue;
+  await act(async () => page.result.current.controller.handleSendQueuedMessage?.(plan.id));
+  expect(sent).toHaveBeenCalledTimes(3);
+  expect(sent.mock.calls[1][0]).toBe('set_mode:plan');
+  expect(sent.mock.calls[2][0]).toContain('"permissionMode":"plan"');
+});
+
+it.each([1, 2])('isolates a late Claude mode receipt on reload into binding %s', async binding => {
+  const page = mount();
+  await act(async () => {});
+  let finish: (ok: boolean) => void = () => { throw new Error('No mode request'); };
+  sent.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  await act(async () => {
+    page.result.current.controller.handleSubmit('/plan');
+    page.result.current.controller.handleSubmit('query');
+  });
+  expect(sent).toHaveBeenCalledExactlyOnceWith('set_mode:plan');
+  page.unmount();
+  window.__ccguiBinding = binding;
+  const reload = mount();
+  await act(async () => finish(true));
+  expect(reload.result.current.controller.messageQueue).toMatchObject(binding === 2 ? [] : [
+    { content: '/plan', manual: true }, { content: 'query', manual: true },
+  ]);
+  expect(sent).toHaveBeenCalledTimes(1);
+});
+
+it('reconciles tool results only after the VS Code page is complete, preserving live tools', async () => {
+  window.__deniedToolIds = new Set();
+  const page = mount();
+  const sessionId = 'history-tools';
+  const info = { pageId: 'latest', provider: 'claude', sessionId, mode: 'replace' as const,
+    totalTurns: 2, fromTurn: 1, toTurn: 2, loadedMessageCount: 2, hasMore: true };
+  await act(async () => {});
+  const tools = (id: string) => ({ type: 'assistant' as const, content: '', raw: {
+    content: [{ type: 'tool_use' as const, name: 'Read', id, input: {} }],
+  } });
+  const deliver = (detail: unknown) => window.dispatchEvent(new CustomEvent('ccgui-history', { detail }));
+  act(() => {
+    window.setSessionId?.(sessionId);
+    window.onStreamStart?.();
+    page.result.current.messages.setMessages([{ type: 'user', content: 'live' }, tools('running')]);
+  });
+  act(() => { deliver({ type: 'history_window', info }); });
+  expect(requestEarlier(info)).toBe(true);
+  const request = JSON.parse(sent.mock.calls.at(-1)?.[0].split('_page:')[1] ?? '{}');
+  const chunk = JSON.stringify([{ type: 'user', content: 'previous', raw: { uuid: 'prompt' } }, tools('interrupted')]);
+  const part = { type: 'history_part', requestId: request.requestId, count: 1, index: 0, chunk, serializedChars: chunk.length,
+    info: { ...info, pageId: 'earlier', mode: 'prepend', fromTurn: 0, toTurn: 1, hasMore: false } };
+  act(() => { deliver({ ...part, requestId: 'stale' }); });
+  expect(window.__deniedToolIds.size).toBe(0);
+  act(() => { deliver(part); });
+  expect(page.result.current.messages.messages).toHaveLength(4);
+  expect([...window.__deniedToolIds]).toEqual(['interrupted']);
+  act(() => page.result.current.messages.setMessages(rows => [...rows, {
+    type: 'user', content: '', raw: { content: [{ type: 'tool_result', tool_use_id: 'interrupted', content: 'late' }] },
+  }]));
+  expect(window.__deniedToolIds.size).toBe(0);
+});
+
+it.each([false, true])('keeps new input behind a rejected Claude /plan, reload=%s', async reload => {
+  let page = mount();
+  await act(async () => {});
+  await act(async () => window.applyBackendTabState?.(JSON.stringify({ provider: 'claude', permissionMode: 'bypassPermissions' })));
+  sent.mockClear();
+  sent.mockResolvedValueOnce(false);
+  await act(async () => page.result.current.controller.handleSubmit('/plan'));
+  if (reload) {
+    page.unmount();
+    page = mount();
+    await act(async () => {});
+  }
+  const [row] = page.result.current.controller.messageQueue;
+  expect(row).toMatchObject({ manual: true, content: '/plan' });
+  await act(async () => page.result.current.controller.handleSubmit('query'));
+  expect(sent).toHaveBeenCalledExactlyOnceWith('set_mode:plan');
+  expect(page.result.current.controller.messageQueue).toMatchObject([{ content: '/plan', manual: true }, { content: 'query' }]);
+  await act(async () => page.result.current.controller.handleSendQueuedMessage?.(row.id));
+  expect(sent).toHaveBeenCalledTimes(3);
+  expect(sent.mock.calls[1][0]).toBe('set_mode:plan');
+  expect(sent.mock.calls.at(-1)?.[0]).toContain('"permissionMode":"plan"');
+  expect(page.result.current.controller.messageQueue).toHaveLength(0);
+});
+
+it('rejects a malformed nested text block before advancing the message sequence', async () => {
+  window.__minAcceptedUpdateSequence = 0;
+  window.__previousTurnSequence = undefined;
+  const page = mount();
+  await act(async () => {});
+  const initial = [{ type: 'assistant', content: 'retained' }];
+  act(() => window.updateMessages?.(JSON.stringify(initial), 2));
+  const blocks = [{ type: 'text', text: 'test' }, { type: 'text', text: {} }];
+  const incoming = [{ type: 'assistant', content: 'test', raw: { message: { content: blocks } } }];
+  act(() => window.updateMessages?.(JSON.stringify(incoming), 4));
+  const afterBad = [window.__minAcceptedUpdateSequence, page.result.current.messages.messages[0]?.content];
+  act(() => window.updateMessages?.(JSON.stringify([{ type: 'assistant', content: 'corrected' }]), 3));
+  expect([afterBad, window.__minAcceptedUpdateSequence, page.result.current.messages.messages[0]?.content])
+    .toEqual([[2, 'retained'], 3, 'corrected']);
+});
+
+it('keeps a second native Codex call when its item id is reused in a different turn', async () => {
+  window.__INITIAL_TAB_PROVIDER__ = 'codex';
+  window.__deniedToolIds = new Set();
+  const page = mount();
+  await act(async () => {});
+  act(() => window.setSessionId?.('thread'));
+  const native = (turn: string, command: string) => ({
+    type: 'assistant', content: '', raw: {
+      type: 'assistant', codexThreadId: 'thread', codexTurnId: turn, codexItemId: 'same',
+      uuid: 'codex:thread:' + turn + ':same', codexItemType: 'commandExecution',
+      codexAuthoritative: true, codexSnapshot: true, historySource: 'native',
+      message: { role: 'assistant', content: [{ type: 'tool_use', id: 'same', name: 'Bash', input: { command } }] },
+    },
+  });
+  const receipt = { type: 'user', content: '', raw: {
+    codexTurnId: 't1', codexItemId: 'same:result', uuid: 'codex:thread:t1:same:result', codexSnapshot: true,
+    message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'same', content: 'done' }] },
+  } };
+  const rows = [{ type: 'user', content: 'first' }, native('t1', 'pwd'), receipt,
+    { type: 'user', content: 'new' }, native('t2', 'ls')];
+  act(() => {
+    window.updateMessages?.(JSON.stringify(rows), 17);
+    window.historyLoadComplete?.(rows.length);
+  });
+  expect([page.result.current.messages.messages.length, [...window.__deniedToolIds]]).toEqual([5, ['same']]);
 });

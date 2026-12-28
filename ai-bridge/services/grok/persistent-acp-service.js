@@ -12,6 +12,7 @@
  *   (abort handled at daemon level)
  */
 
+import { AsyncResource } from 'node:async_hooks';
 import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -386,7 +387,8 @@ async function executeTurn(runtime, params, normalizer, signal) {
   setActive(runtime);
   runtime.lastUsedAt = Date.now();
 
-  const emit = (type, payload) => normalizer.handleAcpEvent(type, payload);
+  // The ACP reader may have been created during an earlier send.
+  const emit = AsyncResource.bind((type, payload) => normalizer.handleAcpEvent(type, payload));
 
   try {
     // Ensure we have a live session id (in case previous was recreated)

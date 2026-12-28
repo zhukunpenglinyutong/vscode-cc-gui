@@ -1,13 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
+import { spawn } from 'node:child_process';
 import { join } from 'node:path';
 import { homedir, tmpdir } from 'node:os';
 import { loadHost } from './test/load-host.mjs';
 
 const pkg = '@anthropic-ai/claude-agent-sdk';
 const high = '0.3.311', low = '0.3.182';
-function fixture(t, overrides = {}, registry = () => { throw new Error('Unexpected SDK version query'); }) {
+function fixture(t, overrides = {}, registry = () => { throw new Error('Unexpected SDK version query'); }, detect = false) {
   const root = fs.realpathSync(fs.mkdtempSync(join(tmpdir(), 'g8-sdk-')));
   const old = { ...process.env };
   Object.assign(process.env, { HOME:root, USERPROFILE:root, CODEX_HOME:join(root,'.codex'),
@@ -38,7 +39,7 @@ function fixture(t, overrides = {}, registry = () => { throw new Error('Unexpect
   const window = { showWarningMessage:async (_,__,ok)=>ok };
   const { ManagedSdkHandler } = loadHost('src/bridge/handlers/ManagedSdkHandler.ts',
     {workspace,window,env:{language:'en'}},overrides);
-  const handler = new ManagedSdkHandler({},()=>busy,()=>({node:process.execPath,npm}),registry);
+  const handler = new ManagedSdkHandler({},()=>busy,detect ? undefined : ()=>({node:process.execPath,npm}),registry);
   let seq = 0;
   function page() {
     const output=[];
@@ -54,6 +55,96 @@ function fixture(t, overrides = {}, registry = () => { throw new Error('Unexpect
   }
   return {page,handler,base,root,target,script,record,workspace,window,setBusy:value=>{busy=value;}};
 }
+
+function localTools(root) {
+  const windows = process.platform === 'win32';
+  const install = join(root, 'Node install');
+  return {
+    install,
+    node: join(install, windows ? 'node.exe' : 'bin/node'),
+    npm: join(install, windows ? '' : 'lib', 'node_modules/npm/bin/npm-cli.js'),
+  };
+}
+
+test('SDK upgrade checks the user Node setting before consent and refuses a changed npm after consent', async t => {
+  let prompts = 0, launches = 0;
+  const {page, root, target, window, workspace, base} = fixture(t, {
+    'node:child_process': { spawn() { launches++; throw new Error('unexpected launch'); } },
+    'node:fs': { ...fs, lstatSync(file, options) {
+      return file.startsWith(root) ? fs.lstatSync(file, options) : undefined;
+    } },
+  }, undefined, true);
+  legacySdk(target);
+  const {send} = page();
+  const {install, node, npm} = localTools(root);
+  workspace.getConfiguration = () => ({ inspect: () => ({globalValue: node}) });
+  window.showWarningMessage = async (_, __, ok) => {
+    prompts++;
+    if (prompts === 1) {
+      fs.renameSync(npm, npm + '.old');
+      fs.writeFileSync(npm, 'changed');
+    }
+    return ok;
+  };
+  assert.equal((await send()).version, high);
+  assert.equal((await send('install', {version:low})).status, 'tool');
+  assert.equal(prompts, 0);
+  fs.mkdirSync(join(node, '..'), {recursive:true});
+  fs.mkdirSync(join(npm, '..'), {recursive:true});
+  fs.writeFileSync(node, 'fake', {mode:0o755});
+  fs.writeFileSync(npm, 'initial');
+  await send();
+  assert.equal((await send('install', {version:low})).status, 'toolChanged');
+  assert.equal(prompts, 1);
+  assert.equal(launches, 0);
+  assert.deepEqual(fs.readdirSync(base), ['claude-sdk']);
+  assert.equal((await send()).version, high);
+  workspace.workspaceFolders = [{uri:{scheme:'file',fsPath:install}}];
+  assert.equal((await send('install', {version:low})).status, 'tool');
+  assert.equal(prompts, 1);
+  await send();
+  assert.equal((await send('remove')).status, 'success');
+  assert.equal(prompts, 2);
+});
+
+test('SDK updates with the global Node and paired npm despite a workspace override', async t => {
+  const calls = [];
+  const {page, root, target, window, workspace} = fixture(t, {
+    'node:child_process': { spawn(executable, args, options) {
+      calls.push([executable, args[0], options.shell]);
+      return spawn(process.execPath, args, options);
+    } },
+  }, undefined, true);
+  legacySdk(target);
+  const {node, npm} = localTools(root);
+  fs.mkdirSync(join(node, '..'), {recursive:true});
+  fs.mkdirSync(join(npm, '..'), {recursive:true});
+  fs.writeFileSync(node, 'fake', {mode:0o755});
+  fs.copyFileSync(join(root, 'npm-cli.js'), npm);
+  workspace.getConfiguration = () => ({ inspect: () => ({globalValue: node, workspaceValue: join(root, 'project/node')}) });
+  let detail;
+  window.showWarningMessage = async (_, options, ok) => { detail=options.detail; return ok; };
+  const {send, output} = page();
+  await send();
+  assert.equal((await send('install', {version:low})).version, low);
+  assert.deepEqual(calls, [[node, npm, false]]);
+  assert.ok(detail.includes(node));
+  assert.doesNotMatch(detail, /backup-\*|reload/i);
+  assert.ok(!JSON.stringify(output).includes('Node install'));
+});
+
+test('SDK launch errors identify the failed stage without leaking process details or replacing files', async t => {
+  const {page, target, base} = fixture(t, {
+    'node:child_process': { spawn() { throw new Error('secret-launch-diagnostic'); } },
+  });
+  legacySdk(target);
+  const {send, output} = page();
+  await send();
+  assert.equal((await send('install', {version:low})).status, 'npmStart');
+  assert.doesNotMatch(JSON.stringify(output), /secret-launch-diagnostic/);
+  assert.equal((await send()).version, high);
+  assert.deepEqual(fs.readdirSync(base), ['claude-sdk']);
+});
 
 test('G8 SDK installs exact versions with an isolated npm and retains prior installations on change and removal',async t=>{
   const {page,base,target,record}=fixture(t);
@@ -117,7 +208,7 @@ test('G8 failed npm, wrong version, incomplete stage or external change keeps th
     "fs.writeFileSync(path+'/package.json',JSON.stringify({name:'"+pkg+"',version:'0.3.311'}))"]) {
     script(extra);
     await send();
-    assert.notEqual((await send('install',{version:low})).status,'success');
+    assert.equal((await send('install',{version:low})).status,extra.includes('private-npm-error')?'npm':'package');
     assert.equal(fs.readFileSync(entry,'utf8'),'export const test=true');
     assert.deepEqual(fs.readdirSync(base),['claude-sdk']);
   }
@@ -189,7 +280,7 @@ for(const conflict of [false,true]) {
     assert.equal((await send('install',{version:high})).status,'success');
     fail = true;
     const changed=await send('install',{version:low});
-    assert.equal(changed.status,conflict?'retained':'failed');
+    assert.equal(changed.status,conflict?'retained':'replace');
     const [backup] = fs.readdirSync(base).filter(n=>n.startsWith('claude-sdk.backup-'));
     if (conflict) assert.equal(fs.readFileSync(join(target,'external'),'utf8'),'user');
     else assert.equal(backup,undefined);

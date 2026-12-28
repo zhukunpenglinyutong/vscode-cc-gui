@@ -17,6 +17,9 @@ export class PreviewHistoryHandler {
 
   handle(message: BridgeMessage, binding: ChatBinding) {
     const { event, content, webview } = message;
+    if (binding.provider === 'gemini' && (event === 'load_subagent_statuses' || event === 'load_subagent_session')) {
+      return this.history(webview).cli.gemini.handle(message, binding, () => this.trusted(binding));
+    }
     if (isCliOnlyProvider(binding.provider) && (event === 'load_history_data' || event === 'deep_search_history')) {
       const provider = binding.provider;
       const request = content === provider ? undefined : requestObject(content);
