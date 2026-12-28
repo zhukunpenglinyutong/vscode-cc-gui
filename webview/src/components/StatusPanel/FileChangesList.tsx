@@ -8,7 +8,6 @@ import FileIcon from './FileIcon';
 
 interface FileChangesListProps {
   fileChanges: FileChangeSummary[];
-  allowReview?: boolean;
   undoingFiles: Set<string>;
   isDiscardingAll: boolean;
   onShowDiff: (fileChange: FileChangeSummary) => void;
@@ -19,7 +18,6 @@ interface FileChangesListProps {
 
 interface FileChangeRowProps {
   fileChange: FileChangeSummary;
-  allowReview: boolean;
   isUndoing: boolean;
   onOpen: (fileChange: FileChangeSummary) => void;
   onShowDiff: (fileChange: FileChangeSummary) => void;
@@ -27,7 +25,7 @@ interface FileChangeRowProps {
   t: TFunction;
 }
 
-const FileChangeRow = memo(({ fileChange, allowReview, isUndoing, onOpen, onShowDiff, onUndo, t }: FileChangeRowProps) => {
+const FileChangeRow = memo(({ fileChange, isUndoing, onOpen, onShowDiff, onUndo, t }: FileChangeRowProps) => {
   const status = String(fileChange.status || 'M');
   const statusClass = status === 'A' ? 'added' : 'modified';
 
@@ -104,7 +102,7 @@ const FileChangeRow = memo(({ fileChange, allowReview, isUndoing, onOpen, onShow
         >
           <span className="codicon codicon-diff" />
         </button>
-        {allowReview && <button
+        <button
           className="file-change-action-btn undo-btn"
           onClick={handleUndo}
           title={t('statusPanel.undoChanges')}
@@ -115,7 +113,7 @@ const FileChangeRow = memo(({ fileChange, allowReview, isUndoing, onOpen, onShow
           ) : (
             <span className="codicon codicon-discard" />
           )}
-        </button>}
+        </button>
       </div>
     </div>
   );
@@ -125,7 +123,6 @@ FileChangeRow.displayName = 'FileChangeRow';
 
 const FileChangesList = memo(({
   fileChanges,
-  allowReview = !window.__ccguiPageState,
   undoingFiles,
   isDiscardingAll,
   onShowDiff,
@@ -148,7 +145,7 @@ const FileChangesList = memo(({
   return (
     <div className="file-changes-container">
       {/* Batch action buttons */}
-      {allowReview && <div className="file-changes-actions-bar">
+      <div className="file-changes-actions-bar">
         <button
           className="file-changes-action-btn discard-all-btn"
           onClick={onDiscardAllClick}
@@ -171,7 +168,7 @@ const FileChangesList = memo(({
           <span className="codicon codicon-check-all" />
           <span>{t('statusPanel.keepAll')}</span>
         </button>
-      </div>}
+      </div>
 
       {/* File list */}
       <div className="file-changes-list">
@@ -179,7 +176,6 @@ const FileChangesList = memo(({
           <FileChangeRow
             key={fileChange.filePath}
             fileChange={fileChange}
-            allowReview={allowReview}
             isUndoing={isDiscardingAll || undoingFiles.has(fileChange.filePath)}
             onOpen={handleOpenFile}
             onShowDiff={onShowDiff}

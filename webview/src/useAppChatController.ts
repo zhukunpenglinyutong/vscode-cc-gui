@@ -1,8 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react';
 import type { Dispatch, SetStateAction } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
-  type UseMessageQueueReturn,
   useScrollBehavior,
   useSessionManagement,
   useStreamingMessages,
@@ -19,6 +18,7 @@ import type {
   SteerTurn,
   SteerSenderApi,
 } from './hooks/useWindowCallbacks';
+import { useHistoryToolCompletion } from './hooks/windowCallbacks/useHistoryToolCompletion';
 import { useCodexTurnActivity } from './hooks/useCodexTurnActivity';
 import { useClaudeFollowUpActivity } from './hooks/useClaudeFollowUpActivity';
 import { useCodexCompactionStatus } from './hooks/useCodexCompactionStatus';
@@ -59,7 +59,7 @@ function useChatView(
   const { currentProvider, currentProviderRef } = model;
   const { currentSessionId, currentSessionIdRef, customSessionTitle, restoredSessionTitle } = session;
   const {
-    findToolResult, getToolResultRaw,
+    findToolResult, getToolResultRaw, repeatedToolIds,
     fileChangeMgmt,
     filteredFileChanges, subagents, allSubagents, globalTodos, rewindableMessages, sessionTitle, resolvedSessionTitle,
   } = useChatComputations({
@@ -99,6 +99,7 @@ function useChatView(
       filteredFileChanges, rewindableMessages,
       subagentHistoryCtxValue, sessionIdCtxValue,
     },
+    repeatedToolIds,
     fileUndo,
     handleKeepAll,
   };
@@ -217,10 +218,13 @@ export const useAppChatController = ({
 
   const bindings = { ...state, scroll, streaming, sessions };
   const steerRefs = { steerQueueRef, steerSenderRef, steerCallbacksRef, steerTurnRef };
-  useWindowCallbacks(createWindowOptions(bindings, {
+  const windowOptions = createWindowOptions(bindings, {
     setTaskEvents, setPermissionDialogTimeoutSeconds, setStartupHistoryLoadState,
     clearQueuedMessages, ...steerRefs, applySteerCapabilities: setSteerCapabilities,
-  }));
+  });
+  const historyTools = useHistoryToolCompletion(messages, windowOptions, currentProvider === 'codex' && codexTurnActive);
+  windowOptions.historyTools = historyTools;
+  useWindowCallbacks(windowOptions);
 
   // ── Message processing ──
   const processed = useMessageProcessing({ messages, currentSessionId, t });
@@ -232,28 +236,22 @@ export const useAppChatController = ({
     forceCreateNewSessionWithProvider(providerId, () => handleProviderSelect(providerId));
   }, [currentProvider, forceCreateNewSessionWithProvider, handleProviderSelect, model.tabRecoveryApplied]);
 
-  // The sender is bound before the queue. Keep its receipt callbacks stable
-  // while the queue publishes new rows or the transcript streams.
-  type Receipts = Pick<UseMessageQueueReturn, 'restore' | 'settleSend'>;
-  const receipts = useRef<Receipts | null>(null);
-  const onRefused = useCallback<Receipts['restore']>(row => receipts.current?.restore(row), []);
-  const onQueueReceipt = useCallback<Receipts['settleSend']>((id, accepted) => receipts.current?.settleSend(id, accepted), []);
   const sender = useMessageSender(createSenderOptions(bindings, {
-    onRefused, onQueueReceipt,
     chatInputRef, startCodexCompaction, codexTurnActive, codexCompactionPending,
   }));
 
-  const turnActive = foregroundOrFollowUpActive || codexTurnActive
+  const turnBlocksSend = foregroundOrFollowUpActive || codexTurnActive
     || codexPlanExecutionPending || codexCompactionPending;
-  const { sessionTransitionPending, turnBlocksSend, actions: queueActions, queueReceipts } = useChatQueue({
+  const { sessionTransitionPending, actions: queueActions } = useChatQueue({
     t, model, ui, currentSessionId, chatInputRef, sender, forceCreateNewSession,
-    messages, loading, claudeFollowUpActive, turnActive, steerCapabilities, ...steerRefs,
+    loading, claudeFollowUpActive, turnBlocksSend, steerCapabilities, ...steerRefs,
     clearMessageQueueRef, queuedTransitionTokens,
   });
 
-  receipts.current = queueReceipts;
+  const { computed, fileUndo, handleKeepAll, repeatedToolIds } = useChatView(state, processed, sessionTransitionPending);
 
-  const { computed, fileUndo, handleKeepAll } = useChatView(state, processed, sessionTransitionPending);
+  const resolveHistoryTools = useEffectEvent(() => historyTools.resolve(computed.getToolResultRaw, repeatedToolIds));
+  useLayoutEffect(() => resolveHistoryTools(), [computed.getToolResultRaw, repeatedToolIds]);
 
   const handleNavigateToProviderSettings = useCallback(() => {
     setSettingsInitialTab('providers');

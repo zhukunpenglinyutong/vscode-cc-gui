@@ -1,4 +1,3 @@
-import { listEvidence, regenerateTitle } from '../../../vscode-webview/historyAnnotations';
 import { useCallback, useEffect, useRef, type RefObject } from 'react';
 import type { HistoryData } from '../types';
 import { sendBridgeEvent } from '../utils/bridge';
@@ -17,11 +16,7 @@ function withoutTitleRequest(previous: Set<string>, sessionId: string) {
 
 type TitleOptions = Pick<UseSessionManagementOptions, 'setRegeneratingTitleSessionIds' | 'addToast' | 't'>;
 
-function useTitleRegeneration(
-  { setRegeneratingTitleSessionIds, addToast, t, currentSessionId }: HistoryOptions,
-  historyDataRef: RefObject<HistoryData | null>,
-  pendingTitles: RefObject<Set<string>>,
-) {
+function useTitleRegeneration({ setRegeneratingTitleSessionIds, addToast, t }: TitleOptions) {
   // Request AI regeneration of a session title from its conversation content.
   // The backend relays the outcome via window.onTitleRegenerated (registered
   // once in sessionCallbacks), which applies the new title, clears the shared
@@ -66,21 +61,8 @@ function useTitleRegeneration(
     }, TITLE_REGENERATION_TIMEOUT_MS);
     titleRegenerationTimeoutsRef.current.set(sessionId, timer);
 
-    if (window.__ccguiPageState) {
-      const generation = window.__ccguiBinding;
-      const listId = sessionId === currentSessionId ? undefined : listEvidence(historyDataRef.current, sessionId);
-      void regenerateTitle(sessionId, listId).then(title => {
-        if (titleRegenerationTimeoutsRef.current.get(sessionId) !== timer) return;
-        const current = historyDataRef.current;
-        if (generation !== window.__ccguiBinding || pendingTitles.current.has(sessionId)
-          || current?.sessions?.some(s => s.sessionId === sessionId && s.hasCustomTitle)
-          || (listId && listEvidence(current, sessionId) !== listId)) return settleTitleRegeneration(sessionId);
-        window.onTitleRegenerated?.(JSON.stringify({ sessionId, success: !!title, title }));
-      });
-    } else {
-      sendBridgeEvent('regenerate_session_title', JSON.stringify({ sessionId }));
-    }
-  }, [setRegeneratingTitleSessionIds, settleTitleRegeneration, currentSessionId, addToast, t, historyDataRef, pendingTitles]);
+    sendBridgeEvent('regenerate_session_title', JSON.stringify({ sessionId }));
+  }, [setRegeneratingTitleSessionIds, addToast, t]);
 
   return { regenerateHistoryTitle, settleTitleRegeneration };
 }
@@ -89,28 +71,15 @@ type HistoryOptions = TitleOptions & Pick<UseSessionManagementOptions,
   'historyData' | 'currentSessionId' | 'currentProvider' | 'setHistoryData' | 'setCustomSessionTitle'
 >;
 
-function useHistoryTitles(options: HistoryOptions, historyDataRef: RefObject<HistoryData | null>) {
-  const { historyData, currentProvider, currentSessionId, setHistoryData, setCustomSessionTitle, addToast, t } = options;
-  const pendingTitles = useRef(new Set<string>());
-  const { regenerateHistoryTitle, settleTitleRegeneration } = useTitleRegeneration(options, historyDataRef, pendingTitles);
+function useHistoryTitles(options: HistoryOptions) {
+  const { historyData, currentSessionId, setHistoryData, setCustomSessionTitle, addToast, t } = options;
+  const { regenerateHistoryTitle, settleTitleRegeneration } = useTitleRegeneration(options);
 
-  const updateHistoryTitle = useCallback(async (sessionId: string, newTitle: string) => {
-    if (window.__ccguiPageState) {
-      const generation = window.__ccguiBinding;
-      const listId = sessionId === currentSessionId ? undefined : listEvidence(historyData, sessionId);
-      const payload = JSON.stringify({ sessionId, title: newTitle, provider: currentProvider || 'claude', listId });
-      if (pendingTitles.current.has(sessionId)) return;
-      pendingTitles.current.add(sessionId);
-      const accepted = await window.__ccguiRequest?.('update_title:' + payload).catch(() => false);
-      pendingTitles.current.delete(sessionId);
-      if (generation !== window.__ccguiBinding || (listId && listEvidence(historyDataRef.current, sessionId) !== listId)) return;
-      if (!accepted) {
-        addToast(t('chat.bridgeUnavailable'), 'error');
-        return;
-      }
-    } else {
-      sendBridgeEvent('update_title', JSON.stringify({ sessionId, customTitle: newTitle }));
-    }
+  // Update session title
+  const updateHistoryTitle = useCallback((sessionId: string, newTitle: string) => {
+    // Send update title request to backend
+    const updateData = JSON.stringify({ sessionId, customTitle: newTitle });
+    sendBridgeEvent('update_title', updateData);
 
     // The chat header derives its title from customSessionTitle, which only the
     // header editor used to update. Retitle the session on screen when the edit
@@ -133,7 +102,7 @@ function useHistoryTitles(options: HistoryOptions, historyDataRef: RefObject<His
       // Show success toast
       addToast(t('history.titleUpdated'), 'success');
     }
-  }, [historyData, historyDataRef, setHistoryData, addToast, t, currentProvider, currentSessionId, setCustomSessionTitle]);
+  }, [historyData, setHistoryData, addToast, t, currentSessionId, setCustomSessionTitle]);
 
   // AI-generated titles are already persisted by saveAiTitle to the JSONL
   // session file. This skips the round-trip through the customTitle endpoint,
@@ -150,7 +119,7 @@ function useHistoryTitles(options: HistoryOptions, historyDataRef: RefObject<His
 
 export function useHistoryActions(options: HistoryOptions, historyDataRef: RefObject<HistoryData | null>) {
   const { historyData, currentProvider, setHistoryData, addToast, t } = options;
-  const titles = useHistoryTitles(options, historyDataRef);
+  const titles = useHistoryTitles(options);
 
   // Export history session
   const exportHistorySession = useCallback((sessionId: string, title: string) => {
@@ -160,26 +129,13 @@ export function useHistoryActions(options: HistoryOptions, historyDataRef: RefOb
       title,
       provider: session?.provider || currentProvider || 'claude',
     });
-    if (window.__ccguiRequest) void window.__ccguiRequest('export_session:' + exportData);
-    else sendBridgeEvent('export_session', exportData);
+    sendBridgeEvent('export_session', exportData);
   }, [currentProvider, historyDataRef]);
 
-  const pendingFavorites = useRef(new Set<string>());
-  const toggleFavoriteSession = useCallback(async (sessionId: string) => {
-    if (window.__ccguiPageState) {
-      const generation = window.__ccguiBinding;
-      const row = historyData?.sessions?.find(s => s.sessionId === sessionId);
-      const listId = listEvidence(historyData, sessionId);
-      if (!row || !listId || pendingFavorites.current.has(sessionId)) return;
-      const payload = JSON.stringify({ sessionId, provider: currentProvider, listId, expectedFavorite: !!row.isFavorited });
-      pendingFavorites.current.add(sessionId);
-      const accepted = await window.__ccguiRequest?.('toggle_favorite:' + payload).catch(() => false);
-      pendingFavorites.current.delete(sessionId);
-      if (generation !== window.__ccguiBinding || listEvidence(historyDataRef.current, sessionId) !== listId) return;
-      if (!accepted) return addToast(t('chat.bridgeUnavailable'), 'error');
-    } else {
-      sendBridgeEvent('toggle_favorite', sessionId);
-    }
+  // Toggle favorite status
+  const toggleFavoriteSession = useCallback((sessionId: string) => {
+    // Send favorite toggle request to backend
+    sendBridgeEvent('toggle_favorite', sessionId);
 
     // Immediately update frontend state
     if (historyData && historyData.sessions) {
@@ -202,7 +158,7 @@ export function useHistoryActions(options: HistoryOptions, historyDataRef: RefOb
         addToast(t('history.favorited'), 'success');
       }
     }
-  }, [historyData, historyDataRef, setHistoryData, addToast, t, currentProvider]);
+  }, [historyData, setHistoryData, addToast, t]);
 
   // Convert SDK-created session to CLI-recognizable session.
   // The backend sends an onConversionResult callback with success/failure;

@@ -95,7 +95,6 @@ const DEFAULT_DARK_USER_MSG = '#005fb8';
 const DEFAULT_LIGHT_USER_MSG = '#0078d4';
 
 export interface AppearanceTabProps {
-  onLanguageChange?: (language: string) => void;
   theme: 'light' | 'dark' | 'system';
   onThemeChange: (theme: 'light' | 'dark' | 'system') => void;
   fontSizeLevel: number;
@@ -124,7 +123,6 @@ export interface AppearanceTabProps {
 }
 
 const AppearanceTab = ({
-  onLanguageChange,
   theme,
   onThemeChange,
   fontSizeLevel,
@@ -160,7 +158,7 @@ const AppearanceTab = ({
       <ThemeSection theme={theme} onThemeChange={onThemeChange} />
 
       {/* Language switcher */}
-      <LanguageSection onLanguageChange={onLanguageChange} />
+      <LanguageSection />
 
       {/* Font size selector */}
       <FontSizeSection fontSizeLevel={fontSizeLevel} onFontSizeLevelChange={onFontSizeLevelChange} />
@@ -186,8 +184,8 @@ const AppearanceTab = ({
       {/* Diff theme */}
       <DiffThemeSection diffTheme={diffTheme} onDiffThemeChange={onDiffThemeChange} />
 
-      {!window.__ccguiPageState && <ToggleSetting id="wall" ariaLabel={t('settings.basic.ideBackground.label')}
-        checked={followIdeBackground} onChange={setFollowIdeBackground} />}
+      <ToggleSetting id="wall" ariaLabel={t('settings.basic.ideBackground.label')}
+        checked={followIdeBackground} onChange={setFollowIdeBackground} />
 
       {/* Chat background color */}
       <ColorSettingSection

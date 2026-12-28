@@ -210,7 +210,7 @@ export function createUiBridge({
   /** @returns {boolean} false when OMP withdrew the request and the answer was dropped */
   const reply = (id, body) => {
     if (withdrawn.delete(id)) {
-      log('ui request withdrawn');
+      log(`ui request ${id} was withdrawn; the answer is not sent`);
       return false;
     }
     respond({ type: 'extension_ui_response', id, ...body });
@@ -264,8 +264,8 @@ export function createUiBridge({
     let allowed = false;
     try {
       allowed = await requestPermission(request.toolName, request.inputs);
-    } catch {
-      log('approval failed');
+    } catch (error) {
+      log(`approval for ${approval.toolName} failed: ${error?.message || error}`);
     }
     reply(frame.id, { value: allowed ? approval.approve : approval.deny });
   };
@@ -332,8 +332,8 @@ export function createUiBridge({
         return Promise.resolve();
       }
       // Everything else (notify, setStatus, setWidget, setTitle, ...) expects no answer.
-      if (typeof frame.method !== 'string' || !Object.hasOwn(handlers, frame.method)) return Promise.resolve();
       const handler = handlers[frame.method];
+      if (!handler) return Promise.resolve();
       queue = queue.then(async () => {
         const approval = parseApprovalRequest(frame);
         // Withdrawn while it waited its turn: there is nothing left to ask.
@@ -349,8 +349,8 @@ export function createUiBridge({
           // Typed "Other" text belongs to the request right after its select only.
           if (handler !== textRequest) session.pendingOther = null;
           await (approval ? handleApproval(frame, approval) : handler(frame));
-        } catch {
-          log(`ui request ${frame.method} failed`);
+        } catch (error) {
+          log(`ui request ${frame.method} failed: ${error?.message || error}`);
           reply(frame.id, { cancelled: true });
         }
       });

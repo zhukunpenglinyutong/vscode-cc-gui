@@ -1,5 +1,4 @@
-import { registerHistoryPages } from '../../../vscode-webview/historyPages';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react';
 import type { TFunction } from 'i18next';
 import type { ToastAction } from '../components/Toast';
 import type { MutableRefObject, RefObject } from 'react';
@@ -48,6 +47,9 @@ export interface UseWindowCallbacksOptions {
   addToast: (message: string, type?: 'info' | 'success' | 'warning' | 'error', action?: ToastAction) => void;
   clearToasts: () => void;
 
+  /** Schedule history cleanup after the provider commits its queued messages. */
+  historyTools?: { schedule: () => void; request?: object; afterCommit: () => 'ready' | 'pending' | 'stale' };
+
   // State setters
   setMessages: React.Dispatch<React.SetStateAction<ClaudeMessage[]>>;
   setStatus: React.Dispatch<React.SetStateAction<string>>;
@@ -76,7 +78,6 @@ export interface UseWindowCallbacksOptions {
   cliStateSetters?: Partial<Record<string, {
     setSelectedModel: (model: string) => void;
     setPermissionMode: (mode: PermissionMode) => void;
-    setDshPreset?: (preset: string) => void;
   }>>;
   setLongContextEnabled: React.Dispatch<React.SetStateAction<boolean>>;
   setReasoningEffort: React.Dispatch<React.SetStateAction<ReasoningEffort>>;
@@ -200,9 +201,12 @@ export interface UseWindowCallbacksOptions {
 }
 
 export function useWindowCallbacks(options: UseWindowCallbacksOptions): void {
-  useLayoutEffect(() => registerHistoryPages(options), []);
   const { t } = options;
   const [historyRenderCommitEpoch, setHistoryRenderCommitEpoch] = useState(0);
+
+  const historyRequest = options.historyTools?.request;
+  const finishHistoryTools = useEffectEvent(() => options.historyTools?.afterCommit() ?? 'ready');
+  const processedEpoch = useRef(0);
 
   // Store t in ref to avoid stale closures
   const tRef = useRef(t);
@@ -223,14 +227,14 @@ export function useWindowCallbacks(options: UseWindowCallbacksOptions): void {
   // This signal means only that React committed the restored message tree. Native OSR
   // publication is fenced separately by Java using real OnPaint callbacks.
   useLayoutEffect(() => {
-    // VS Code's MessageList acknowledges its specific page ID after commit.
-    if (window.__ccguiPageState) return;
+    const state = finishHistoryTools();
     if (
-      historyRenderCommitEpoch > 0
+      state !== 'pending' && historyRenderCommitEpoch > processedEpoch.current
       && window.__historySurfaceRefreshEpoch === historyRenderCommitEpoch
     ) {
-      sendBridgeEvent('history_dom_committed', String(historyRenderCommitEpoch));
+      processedEpoch.current = historyRenderCommitEpoch;
+      if (state === 'ready') sendBridgeEvent('history_dom_committed', String(historyRenderCommitEpoch));
     }
     return undefined;
-  }, [historyRenderCommitEpoch]);
+  }, [historyRenderCommitEpoch, historyRequest]);
 }

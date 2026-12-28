@@ -1,6 +1,4 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { changeAccess } from '../../../../vscode-webview/codexAccess';
-import { isRecord } from '../../../../vscode-webview/pageState';
 import { sendBridgeEvent } from '../../utils/bridge';
 import type { PermissionMode } from '../../components/ChatInputBox/types';
 import {
@@ -19,11 +17,6 @@ export function useCodexSettingsDispatch(currentProvider: string, { addToast, t 
   const pendingCodexSettingsRequest = useRef<string | null>(null);
   const submitCodexSettings = useCallback((settings: CodexRequest) => {
     const requestId = crypto.randomUUID();
-    if (window.__ccguiPageState) {
-      void changeAccess('codex_update_settings:' + JSON.stringify({ requestId, settings }),
-        () => addToast(t('toast.codexSettingsUpdateFailed'), 'error'));
-      return;
-    }
     pendingCodexSettingsRequest.current = requestId;
     setCodexSettingsPending(true);
     if (sendBridgeEvent('codex_update_settings', JSON.stringify({ requestId, settings })) === false) {
@@ -53,28 +46,35 @@ export function useCodexSettingsDispatch(currentProvider: string, { addToast, t 
 export type CodexSettingsDispatch = ReturnType<typeof useCodexSettingsDispatch>;
 
 function settingsMatch(payload: unknown, selection: ExpectedSelection) {
-  if (!isRecord(payload) || !isRecord(payload.collaborationMode)) return false;
-  const sandbox = payload.sandboxPolicy;
-  const sandboxType = isRecord(sandbox) ? sandbox.type : sandbox;
+  const settings = payload && typeof payload === 'object' ? payload as Record<string, unknown> : {};
+  const collaboration = settings.collaborationMode as { mode?: string } | undefined;
+  const sandbox = settings.sandboxPolicy as { type?: string } | string | undefined;
+  const sandboxType = typeof sandbox === 'string' ? sandbox : sandbox?.type;
   const expected = expectedCodexRuntimeSettings(selection);
-  return payload.collaborationMode.mode === expected.collaborationMode
-    && payload.approvalPolicy === expected.approvalPolicy
-    && payload.approvalsReviewer === expected.approvalsReviewer
+  return collaboration?.mode === expected.collaborationMode
+    && settings.approvalPolicy === expected.approvalPolicy
+    && settings.approvalsReviewer === expected.approvalsReviewer
     && (sandboxType === expected.sandboxPolicyType || sandboxType === expected.sandbox);
 }
 
 function matchingFailure(
-  response: Record<string, unknown>,
+  detail: unknown,
   pending: CodexSettingsDispatch['pendingCodexSettingsRequest'],
   expected: ExpectedSelection,
 ): string | null {
+  if (typeof detail === 'string') {
+    try { detail = JSON.parse(detail); } catch { return null; }
+  }
+  if (!detail || typeof detail !== 'object' || Array.isArray(detail)) return null;
+  const response = detail as Record<string, unknown>;
   if (response.requestType !== 'codex_update_settings' || typeof response.error !== 'string'
     || !pending.current || response.requestId !== pending.current) return null;
-  const values = response.requestedSettings;
-  if (!isRecord(values)) return null;
-  const keys = Object.entries(expected).filter(([key]) => Object.hasOwn(values, key));
+  const requested = response.requestedSettings;
+  if (!requested || typeof requested !== 'object' || Array.isArray(requested)) return null;
+  const values = requested as Record<string, unknown>;
+  const keys = (Object.keys(expected) as Array<keyof ExpectedSelection>).filter(key => Object.hasOwn(values, key));
   // A late failure from a previous selection must not clear the current selection's pending state.
-  if (!keys.length || keys.some(([key, value]) => values[key] !== value)) return null;
+  if (!keys.length || keys.some(key => values[key] !== expected[key])) return null;
   return response.error;
 }
 
@@ -107,10 +107,11 @@ export function useCodexSettingsEvents(
   // UI so a mid-turn selection is presented as “next turn” until confirmed.
   useEffect(() => {
     const handleRuntimeEvent = (event: Event) => {
-      const detail: unknown = event instanceof CustomEvent ? event.detail : null;
-      if (currentProvider !== 'codex' || !isRecord(detail)) return;
+      const detail = (event as CustomEvent<Record<string, unknown>>).detail;
+      if (currentProvider !== 'codex' || !detail) return;
       const payload = detail.payload;
-      const runtimeState = isRecord(payload) ? payload.state : undefined;
+      const runtimeState = payload && typeof payload === 'object'
+        ? (payload as Record<string, unknown>).state : undefined;
       if (detail.kind === 'runtimeReset' || (detail.kind === 'runtimeStateChanged'
         && typeof runtimeState === 'string'
         && ['starting', 'initializing', 'draining', 'stopped', 'failed'].includes(runtimeState))) {
@@ -119,7 +120,8 @@ export function useCodexSettingsEvents(
       }
       if (detail.kind !== 'thread/settings/updated'
         || (detail.rootThreadId && detail.threadId !== detail.rootThreadId)) return;
-      setCodexEffectiveSettings(isRecord(payload) ? payload : null);
+      setCodexEffectiveSettings(payload && typeof payload === 'object' && !Array.isArray(payload)
+        ? payload as Record<string, unknown> : null);
       const matches = settingsMatch(payload, { permissionMode, collaborationMode, approvalPreset, sandboxSelection });
       if (matches) pendingCodexSettingsRequest.current = null;
       setCodexSettingsPending((pending) => pending && !matches);
@@ -131,17 +133,8 @@ export function useCodexSettingsEvents(
 
   useEffect(() => {
     const handleSettingsResponse = (event: Event) => {
-      if (currentProvider !== 'codex' || !(event instanceof CustomEvent)) return;
-      let detail: unknown = event.detail;
-      if (typeof detail === 'string') {
-        try { detail = JSON.parse(detail); } catch { return; }
-      }
-      if (!isRecord(detail)) return;
-      if (detail.requestType === 'codex_preview_changed') {
-        addToast(t('permission.codexPreviewChanged'), 'warning');
-        return;
-      }
-      const error = matchingFailure(detail, pendingCodexSettingsRequest, {
+      if (currentProvider !== 'codex') return;
+      const error = matchingFailure((event as CustomEvent<unknown>).detail, pendingCodexSettingsRequest, {
         collaborationMode, approvalPreset, sandboxSelection, permissionMode,
       });
       if (error === null) return;

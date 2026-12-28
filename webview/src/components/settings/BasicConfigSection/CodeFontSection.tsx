@@ -46,7 +46,7 @@ const CodeFontSection = ({
       setSelectedCodeFontOption('customFile');
     }
     setCustomCodeFontPathDraft(codeFontConfig?.customFontPath || '');
-  }, [codeFontConfig?.mode, codeFontConfig?.customFontPath]);
+  }, [codeFontConfig]);
 
   const hasSavedCustomCodeFont = Boolean(codeFontConfig?.customFontPath);
   const isCustomCodeFontSelected = selectedCodeFontOption === 'customFile';
@@ -66,10 +66,6 @@ const CodeFontSection = ({
       }));
 
   const handleCodeFontSelectionChange = (nextSelection: string) => {
-    if (window.__ccguiPageState && nextSelection === 'followEditor' && hasSavedCustomCodeFont) {
-      onCodeFontSelectionChange(nextSelection);
-      return;
-    }
     setSelectedCodeFontOption(nextSelection);
 
     if (nextSelection === 'customFile' && hasSavedCustomCodeFont) {

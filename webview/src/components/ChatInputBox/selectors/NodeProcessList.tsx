@@ -128,8 +128,7 @@ export const NodeProcessList = ({
     <>
       <div style={REFRESH_ROW_STYLE}>
         <span>
-          {window.__ccguiPageState ? t('chatPreferences.sessionProcesses', { total: totalCount })
-            : t('config.nodeProcesses.summary', {
+          {t('config.nodeProcesses.summary', {
             total: totalCount,
             orphan: orphanCount,
             defaultValue: 'Total: {{total}} · Orphans: {{orphan}}',

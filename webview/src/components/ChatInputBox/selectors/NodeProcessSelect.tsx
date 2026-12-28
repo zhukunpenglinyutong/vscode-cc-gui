@@ -9,7 +9,6 @@ import {
   getEmbeddedNodeProcessDropdownLayout,
   type EmbeddedNodeProcessDropdownLayout,
 } from './nodeProcessDropdownLayout';
-import { getSubmenuLayout, toViewportTrigger } from '../../../hooks/dropdownPosition';
 import { getAppViewport } from '../../../utils/viewport';
 import {
   fetchNodeProcesses,
@@ -21,10 +20,8 @@ import {
   type NodeProcessInfo,
   type NodeProcessSnapshot,
 } from '../../../utils/nodeProcessCapabilities';
-import type { SessionProcess } from '../../../../../vscode-webview/useSessionProcess';
 
 interface NodeProcessSelectProps {
-  session?: SessionProcess;
   embedded?: boolean;
   onClose?: () => void;
   onToast?: (message: string) => void;
@@ -63,10 +60,9 @@ type PendingConfirm =
  * Designed to mirror RuntimeProviderSelect's `embedded` pattern so it can be
  * dropped into ConfigSelect's submenu slot.
  */
-export const NodeProcessSelect = ({ embedded = false, onClose, onToast, session }: NodeProcessSelectProps) => {
+export const NodeProcessSelect = ({ embedded = false, onClose, onToast }: NodeProcessSelectProps) => {
   const { t } = useTranslation();
-  const [legacySnapshot, setSnapshot] = useState<NodeProcessSnapshot | null>(null);
-  const snapshot = session ? session.snapshot : legacySnapshot;
+  const [snapshot, setSnapshot] = useState<NodeProcessSnapshot | null>(null);
   const [loading, setLoading] = useState(true);
   const [pendingPids, setPendingPids] = useState<Set<number>>(() => new Set());
   const [embeddedLayout, setEmbeddedLayout] = useState<EmbeddedNodeProcessDropdownLayout>(() => ({
@@ -93,20 +89,7 @@ export const NodeProcessSelect = ({ embedded = false, onClose, onToast, session 
     const viewport = getAppViewport();
     const parentRect = parent.getBoundingClientRect();
     const nodeRect = node.getBoundingClientRect();
-    // A narrow sidebar can fit only one menu. Allow the process panel to
-    // overlap the trigger like the other flyouts so both actions stay visible.
-    const scale = viewport.fixedPosDivisor;
-    const trigger = toViewportTrigger(parentRect, viewport);
-    const layout = window.__ccguiPageState && getSubmenuLayout({
-      trigger: { ...trigger, left: trigger.left / scale, right: trigger.right / scale, top: trigger.top / scale },
-      viewport: { ...viewport, width: viewport.width / scale, height: viewport.height / scale },
-      measuredHeight: Math.max(nodeRect.height / scale, node.scrollHeight),
-      minWidth: DROPDOWN_MIN_WIDTH_PX, measuredWidth: node.scrollWidth, maxHeight: DROPDOWN_MAX_HEIGHT_PX,
-    });
-    const nextLayout = layout ? {
-      flipToLeft: layout.side === 'left', horizontalOverlap: layout.overlap,
-      maxWidth: layout.maxWidth, maxHeight: layout.maxHeight, topOffset: layout.topOffset,
-    } : getEmbeddedNodeProcessDropdownLayout({
+    const nextLayout = getEmbeddedNodeProcessDropdownLayout({
       parentRect: {
         left: parentRect.left - viewport.left,
         right: parentRect.right - viewport.left,
@@ -135,7 +118,6 @@ export const NodeProcessSelect = ({ embedded = false, onClose, onToast, session 
 
   // Subscribe to backend pushes
   useEffect(() => {
-    if (window.__ccguiPageState) return;
     const unsubSnapshot = subscribeNodeProcesses((data) => {
       setSnapshot(data);
       setLoading(false);
@@ -174,7 +156,7 @@ export const NodeProcessSelect = ({ embedded = false, onClose, onToast, session 
 
   // Refresh on open (embedded mode)
   useEffect(() => {
-    if (!embedded || window.__ccguiPageState) return;
+    if (!embedded) return;
     requestRefresh();
     // Refresh once after 1.5 s in case the OS hasn't reaped a recently-killed process yet
     refreshTimerRef.current = window.setTimeout(() => {
@@ -239,9 +221,7 @@ export const NodeProcessSelect = ({ embedded = false, onClose, onToast, session 
   // tests can target the side-effect path independently of dialog rendering.
   const confirmExecute = useCallback(() => {
     if (!pendingConfirm) return;
-    if (session && pendingConfirm.kind !== 'killAll') {
-      void session.stop(pendingConfirm.proc, pendingConfirm.kind);
-    } else if (pendingConfirm.kind === 'kill') {
+    if (pendingConfirm.kind === 'kill') {
       markPending(pendingConfirm.proc.pid);
       killNodeProcess(pendingConfirm.proc.pid, pendingConfirm.proc.id);
     } else if (pendingConfirm.kind === 'restart') {
@@ -252,7 +232,7 @@ export const NodeProcessSelect = ({ embedded = false, onClose, onToast, session 
       killAllOrphanProcesses();
     }
     setPendingConfirm(null);
-  }, [markPending, pendingConfirm, session]);
+  }, [markPending, pendingConfirm]);
 
   const confirmCancel = useCallback(() => {
     setPendingConfirm(null);
@@ -271,7 +251,7 @@ export const NodeProcessSelect = ({ embedded = false, onClose, onToast, session 
     if (pendingConfirm.kind === 'restart') {
       return {
         title: t('config.nodeProcesses.restartConfirmTitle', { defaultValue: 'Restart daemon?' }),
-        message: session ? t('chatPreferences.restartConfirm') : t('config.nodeProcesses.restartConfirm'),
+        message: t('config.nodeProcesses.restartConfirm'),
         confirmText: t('config.nodeProcesses.restart'),
       };
     }
@@ -280,7 +260,7 @@ export const NodeProcessSelect = ({ embedded = false, onClose, onToast, session 
       message: t('config.nodeProcesses.killAllConfirm', { count: pendingConfirm.orphans.length }),
       confirmText: t('config.nodeProcesses.killAll', { count: pendingConfirm.orphans.length }),
     };
-  }, [pendingConfirm, session, t]);
+  }, [pendingConfirm, t]);
 
   const embeddedWidthStyle: React.CSSProperties = embedded
     ? {
@@ -318,13 +298,13 @@ export const NodeProcessSelect = ({ embedded = false, onClose, onToast, session 
       onMouseEnter={(e) => e.stopPropagation()}
     >
       <NodeProcessList
-        loading={session?.loading ?? loading}
+        loading={loading}
         snapshot={snapshot}
         grouped={grouped}
         orphanCount={orphanCount}
         totalCount={totalCount}
-        pendingPids={session?.pending ? new Set([session.pending]) : pendingPids}
-        onRefresh={session?.refresh ?? requestRefresh}
+        pendingPids={pendingPids}
+        onRefresh={requestRefresh}
         onKill={handleKill}
         onRestart={handleRestart}
         onKillAllOrphans={handleKillAllOrphans}

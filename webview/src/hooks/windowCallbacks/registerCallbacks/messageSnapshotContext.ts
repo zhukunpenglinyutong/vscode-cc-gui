@@ -1,8 +1,7 @@
 import type { UseWindowCallbacksOptions } from '../../useWindowCallbacks';
 import type { ClaudeMessage } from '../../../types';
-import { isRecord } from '../../../../../vscode-webview/pageState';
 import { assistantRaw } from '../../../utils/rawMessage';
-import { clearPendingStreamStart } from '../../../utils/streamLifecycle';
+import { clearPendingStreamStart, pendingSendPreflightId } from '../../../utils/streamLifecycle';
 import { findStreamingAssistantIndex } from '../../../utils/turnScope';
 import { ensureStreamingAssistantInList, stripDuplicateTrailingToolMessages } from '../messageSync';
 
@@ -32,20 +31,11 @@ export function createSnapshotContext(
 
 export type SnapshotContext = ReturnType<typeof createSnapshotContext>;
 
-// Reject the entire batch before committing its sequence. Both the regular
-// render and stream end check each row during their existing pass.
-export function isSnapshotRow(row: unknown): row is ClaudeMessage {
-  return isRecord(row) && typeof row.type === 'string' && row.type.length > 0
-    && (row.content === undefined || typeof row.content === 'string')
-    && (row.raw === undefined || typeof row.raw === 'string' || isRecord(row.raw));
-}
-
 export function parseMessageSnapshot(json: string): ClaudeMessage[] | null {
-  const rows: unknown = JSON.parse(json);
+  const rows = JSON.parse(json) as ClaudeMessage[];
   if (!Array.isArray(rows)) return null;
   for (const row of rows) {
-    if (!isSnapshotRow(row)) return null;
-    if (row.type === 'assistant' && typeof row.raw === 'string' && row.raw !== row.content) {
+    if (row?.type === 'assistant' && typeof row.raw === 'string' && row.raw !== row.content) {
       row.raw = assistantRaw(row.raw);
     }
   }
@@ -66,7 +56,7 @@ const releaseFailedStreamStart = (backendMessages: ClaudeMessage[]) => {
   const lastMessage = backendMessages.at(-1);
   if (window.__pendingStreamStartAt == null
       || (lastMessage?.type !== 'ERROR' && lastMessage?.type !== 'error')) return;
-  const pendingId = window.__pendingStreamClientMessageId;
+  const pendingId = pendingSendPreflightId() ?? window.__pendingStreamClientMessageId;
   const errorId = lastMessage.clientMessageId
     ?? (typeof lastMessage.raw === 'object' ? lastMessage.raw?.clientMessageId : undefined);
   // The producer tags terminal errors, so tails do not need a copied user prefix.

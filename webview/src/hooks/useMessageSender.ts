@@ -8,8 +8,6 @@ import type {
   ReasoningEffort,
   SelectedAgent,
 } from '../components/ChatInputBox/types';
-import type { UIStateContextValue } from '../contexts/UIStateContext';
-import type { QueuedMessage } from './useMessageQueue';
 import type { ClaudeMessage } from '../types';
 import { sendBridgeEvent } from '../utils/bridge';
 import { getClaudeModelMappingPending, subscribeClaudeModelMappingPending } from '../utils/claudeModelMapping';
@@ -17,7 +15,7 @@ import { getCodexReasoningCapabilities, subscribeCodexReasoningCapabilities } fr
 import { notifyBridgeUnavailable } from './messageSender/bridge';
 import { useMessageSubmit } from './messageSender/commands';
 import { useSteerMessage } from './messageSender/steer';
-import { useExecuteMessage, usePendingTurn } from './messageSender/turn';
+import { useExecuteMessage } from './messageSender/turn';
 import { codexRequiresManualFileReview } from './modelProviderStateHelpers';
 import type { ViewMode } from './useModelProviderState';
 
@@ -33,11 +31,6 @@ export {
 export type { SteerMessageOptions } from './messageSender/steer';
 
 export interface UseMessageSenderOptions {
-  sessionId?: string | null;
-  contextBarFile?: string;
-  streaming?: boolean;
-  onRefused?: (row: QueuedMessage) => void;
-  onQueueReceipt?: (id: string, accepted: boolean) => void;
   t: TFunction;
   addToast: (message: string, type?: 'info' | 'success' | 'warning' | 'error') => void;
   currentProvider: string;
@@ -66,10 +59,10 @@ export interface UseMessageSenderOptions {
   setLoading: React.Dispatch<React.SetStateAction<boolean>>;
   setLoadingStartTime: React.Dispatch<React.SetStateAction<number | null>>;
   setStreamingActive: React.Dispatch<React.SetStateAction<boolean>>;
-  setSettingsInitialTab: UIStateContextValue['setSettingsInitialTab'];
+  setSettingsInitialTab: React.Dispatch<React.SetStateAction<any>>;
   setCurrentView: React.Dispatch<React.SetStateAction<ViewMode>>;
   forceCreateNewSession: () => void;
-  handleModeSelect?: (mode: PermissionMode, trackRequest?: (request: Promise<boolean>) => void) => void;
+  handleModeSelect?: (mode: PermissionMode) => void;
   longContextEnabled?: boolean;
   openContextUsageDialog: (requestId?: string | null, loading?: boolean) => void;
   closeContextUsageDialog: (requestId?: string | null) => boolean;
@@ -101,16 +94,11 @@ export function useMessageSender(options: UseMessageSenderOptions) {
   const queueRetryKey = useMemo(() => ({}), [currentProvider, selectedModel,
     reasoningEffort, sdkStatusLoading, currentSdkInstalled, codexApprovalPreset, codexSandboxSelection]);
 
-  const handoff = usePendingTurn(options);
-  const executeMessage = useExecuteMessage(options, handoff);
-  const handleSubmit = useMessageSubmit(options, executeMessage, handoff);
+  const executeMessage = useExecuteMessage(options);
+  const handleSubmit = useMessageSubmit(options, executeMessage);
   const steerMessage = useSteerMessage(options);
 
   const interruptSession = useCallback(() => {
-    if (window.__ccguiPageState) {
-      // A successful postMessage only means the host received the request.
-      return window.__ccguiRequest?.(currentProvider === 'codex' ? 'codex_abort_turn:' : 'interrupt_session:').catch(() => false) ?? Promise.resolve(false);
-    }
     if (!sendBridgeEvent('interrupt_session')) {
       notifyBridgeUnavailable({ addToast, t });
       return false;
@@ -124,7 +112,7 @@ export function useMessageSender(options: UseMessageSenderOptions) {
       isStreamingRef.current = false;
     }
     return true;
-  }, [addToast, t, currentProvider, codexTurnActive, codexCompactionPending, setLoading, setLoadingStartTime, setStreamingActive, isStreamingRef]);
+  }, [addToast, t, codexTurnActive, codexCompactionPending, setLoading, setLoadingStartTime, setStreamingActive, isStreamingRef]);
 
   return {
     handleSubmit,

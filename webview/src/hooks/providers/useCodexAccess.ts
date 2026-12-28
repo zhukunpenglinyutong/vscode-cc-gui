@@ -1,5 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useState, useSyncExternalStore } from 'react';
-import { accessSnapshot, subscribeAccess } from '../../../../vscode-webview/codexAccess';
+import { useCallback, useEffect, useLayoutEffect, useState } from 'react';
 import type { PermissionMode } from '../../components/ChatInputBox/types';
 import { sendBridgeEvent } from '../../utils/bridge';
 import { isTabRecoveryPending } from '../../utils/sessionTransitionState';
@@ -23,7 +22,7 @@ function useCodexScope(currentProvider: string, tabRecoveryApplied: boolean, cod
   // The shared snapshot may have inherited Full Auto from another tab. Resolve
   // it during render so even the first queued turn sees the recovered scope.
   // Plan owns its approval policy independently. Keep explicitly narrower scopes.
-  const recoveredCodex = !window.__ccguiPageState && tabRecoveryApplied && currentProvider === 'codex';
+  const recoveredCodex = tabRecoveryApplied && currentProvider === 'codex';
   const recoveredAuto = recoveredCodex && codexPermissionMode === 'auto';
   const recoveredManual = recoveredCodex && (codexPermissionMode === 'acceptEdits' || codexPermissionMode === 'default');
   const resetDerivedAccess = recoveredManual && (codexSandboxSource === 'default'
@@ -65,36 +64,35 @@ function useCodexModeSelect(
     codexSandboxSelection, setCodexSandboxSelection,
     codexSandboxSource, setCodexSandboxSource,
   }: ReturnType<typeof useCodexScope>,
-  { codexPermissionMode, setCodexPermissionMode }: UseCodexProviderReturn,
+  setCodexPermissionMode: UseCodexProviderReturn['setCodexPermissionMode'],
   submitCodexSettings: CodexSettingsDispatch['submitCodexSettings'],
 ) {
   return useCallback((normalizedMode: PermissionMode) => {
     // Codex exposes plan as a native collaboration mode while approval
     // policy remains an independent setting carried by the next turn.
+    setCodexPermissionMode(normalizedMode);
     const collaborationMode: CodexCollaborationMode = normalizedMode === 'plan' ? 'plan' : 'default';
+    setCodexCollaborationMode(collaborationMode);
     const approvalPreset = approvalForMode(normalizedMode, codexCollaborationMode, codexApprovalPreset);
+    setCodexApprovalPreset(approvalPreset);
     let sandboxSelection = codexSandboxSelection;
     let sandboxSource = codexSandboxSource;
     if (normalizedMode === 'bypassPermissions') {
+      setCodexSandboxSelection('danger-full-access');
+      setCodexSandboxSource('user');
       sandboxSelection = 'danger-full-access';
       sandboxSource = 'user';
-    } else if (codexSandboxSelection === 'danger-full-access' && codexSandboxSource !== 'native'
-      && !(normalizedMode === 'acceptEdits' && codexPermissionMode === 'acceptEdits')) {
+    } else if (codexSandboxSelection === 'danger-full-access' && codexSandboxSource !== 'native') {
       // Auto review rejects a full-access sandbox, and default/plan no longer
       // carry bypass semantics — leaving the bypass-installed full-access in
       // place would silently run without a sandbox while the mode selector
       // shows a safer mode. Restore the workspace default; a user who truly
       // wants full access can re-select it in Settings afterwards. A 'native'
       // selection comes from the user's own Codex config and stays untouched.
+      setCodexSandboxSelection('workspace-write');
+      setCodexSandboxSource('user');
       sandboxSelection = 'workspace-write';
       sandboxSource = 'user';
-    }
-    if (!window.__ccguiPageState) {
-      setCodexPermissionMode(normalizedMode);
-      setCodexCollaborationMode(collaborationMode);
-      setCodexApprovalPreset(approvalPreset);
-      setCodexSandboxSelection(sandboxSelection);
-      setCodexSandboxSource(sandboxSource);
     }
     submitCodexSettings({
       collaborationMode,
@@ -103,14 +101,13 @@ function useCodexModeSelect(
       sandboxSource,
       permissionMode: normalizedMode,
     });
-    if (!window.__ccguiPageState) sendBridgeEvent('set_mode', normalizedMode);
+    sendBridgeEvent('set_mode', normalizedMode);
   }, [
     codexCollaborationMode,
     codexApprovalPreset,
     codexSandboxSelection,
     codexSandboxSource,
     submitCodexSettings,
-    codexPermissionMode,
     setCodexPermissionMode,
     setCodexCollaborationMode,
     setCodexApprovalPreset,
@@ -122,35 +119,18 @@ function useCodexModeSelect(
 export function useCodexAccess(
   currentProvider: string,
   tabRecoveryApplied: boolean,
-  codex: UseCodexProviderReturn,
-  setPermissionMode: (mode: PermissionMode) => void,
+  { codexPermissionMode, setCodexPermissionMode }: UseCodexProviderReturn,
   dispatch: CodexSettingsDispatch,
   { addToast, t }: UseProviderSettingsOptions,
 ) {
-  const { codexPermissionMode, setCodexPermissionMode } = codex;
   const access = useCodexScope(currentProvider, tabRecoveryApplied, codexPermissionMode);
   const {
-    codexCollaborationMode, setCodexCollaborationMode,
+    codexCollaborationMode,
     codexApprovalPreset, setCodexApprovalPreset,
     codexSandboxSelection, setCodexSandboxSelection,
     codexSandboxSource, setCodexSandboxSource,
   } = access;
   const { submitCodexSettings } = dispatch;
-
-  // VS Code reports the complete access selection for the current workspace.
-  // Do not publish changes locally while waiting for that host snapshot.
-  const workspace = useSyncExternalStore(subscribeAccess, accessSnapshot);
-  const { selection } = workspace;
-  useEffect(() => {
-    if (!window.__ccguiPageState || currentProvider !== 'codex') return;
-    setCodexCollaborationMode(selection.collaborationMode);
-    setCodexApprovalPreset(selection.approvalPreset);
-    setCodexSandboxSelection(selection.sandboxSelection);
-    setCodexSandboxSource(selection.sandboxSource);
-    setCodexPermissionMode(selection.permissionMode);
-    setPermissionMode(selection.permissionMode);
-  }, [currentProvider, selection, setPermissionMode, setCodexPermissionMode,
-    setCodexCollaborationMode, setCodexApprovalPreset, setCodexSandboxSelection, setCodexSandboxSource]);
 
   useCodexSettingsEvents(currentProvider, {
     permissionMode: codexPermissionMode,
@@ -168,7 +148,7 @@ export function useCodexAccess(
   // project. An explicit 'user'/'native'/'migrated' choice is never overridden.
   useEffect(() => {
     if (isTabRecoveryPending(tabRecoveryApplied)) return;
-    if (window.__ccguiPageState || currentProvider !== 'codex' || codexSandboxSource !== 'default') {
+    if (currentProvider !== 'codex' || codexSandboxSource !== 'default') {
       return;
     }
     const derived = deriveCodexAccessScopeFromMode(codexPermissionMode);
@@ -194,7 +174,7 @@ export function useCodexAccess(
     setCodexApprovalPreset, setCodexSandboxSelection,
   ]);
 
-  const selectCodexMode = useCodexModeSelect(access, codex, submitCodexSettings);
+  const selectCodexMode = useCodexModeSelect(access, setCodexPermissionMode, submitCodexSettings);
 
   /**
    * Settings → Permissions sandbox change. The chat state is the value every
@@ -207,10 +187,8 @@ export function useCodexAccess(
       addToast(t('chat.codexSandboxConflict'), 'warning');
       return;
     }
-    if (!window.__ccguiPageState) {
-      setCodexSandboxSelection(mode);
-      setCodexSandboxSource('user');
-    }
+    setCodexSandboxSelection(mode);
+    setCodexSandboxSource('user');
     submitCodexSettings({
       collaborationMode: codexCollaborationMode,
       approvalPreset: codexApprovalPreset,
@@ -221,6 +199,5 @@ export function useCodexAccess(
   }, [codexCollaborationMode, codexApprovalPreset, codexPermissionMode, submitCodexSettings,
     setCodexSandboxSelection, setCodexSandboxSource, addToast, t]);
 
-  const codexSettingsPending = window.__ccguiPageState ? workspace.pending : dispatch.codexSettingsPending;
-  return { access, selectCodexMode, handleCodexSandboxSelectionChange, codexSettingsPending };
+  return { access, selectCodexMode, handleCodexSandboxSelectionChange };
 }

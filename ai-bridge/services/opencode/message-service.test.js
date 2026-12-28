@@ -372,3 +372,4 @@ test('dispatcher emits error toolResult for 1.x tool parts with status failed', 
     isError: true,
   });
 });
+

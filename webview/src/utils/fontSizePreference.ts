@@ -1,4 +1,3 @@
-import { confirmChange } from '../../../vscode-webview/chatPreferences';
 import { sendBridgeEvent } from './bridge';
 import { BRIDGE_READY_EVENT } from './bridgeStartup';
 import { FONT_SIZE_LEVEL_STORAGE_KEY, fontSizeLevelToScale, isValidFontSizeLevel, parseFontSizeLevel } from './fontScale';
@@ -50,7 +49,7 @@ function applyLevel(level: number): void {
 }
 
 function publishPendingLevel(): void {
-  if (!window.__ccguiPageState && pendingLevel !== null) {
+  if (pendingLevel !== null) {
     sendBridgeEvent('set_font_size_level', JSON.stringify({
       fontSizeLevel: pendingLevel,
       fontSizeRequestId: latestRequestId,
@@ -66,15 +65,6 @@ export function saveFontSizeLevel(level: number): void {
   hasExplicitSelection = true;
   latestRequestId = `${Date.now()}-${++selectionSequence}`;
   pendingLevel = level;
-  if (window.__ccguiPageState) {
-    const id = latestRequestId;
-    void confirmChange('set_font_size_level:' + JSON.stringify({ fontSizeLevel: level, fontSizeRequestId: id })).then(ok => {
-      if (id !== latestRequestId) return;
-      pendingLevel = null;
-      if (ok) applyLevel(level);
-    });
-    return;
-  }
   applyLevel(level);
   publishPendingLevel();
 }

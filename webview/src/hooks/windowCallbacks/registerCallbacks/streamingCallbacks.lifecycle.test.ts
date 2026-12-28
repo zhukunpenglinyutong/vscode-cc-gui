@@ -10,6 +10,8 @@ import {
 import { clearPendingStreamStart, markPendingStreamStart } from '../../../utils/streamLifecycle';
 import { useStreamingMessages } from '../../useStreamingMessages';
 import type { UseWindowCallbacksOptions } from '../../useWindowCallbacks';
+import { buildResetTransientUiState } from '../sessionTransition';
+import { registerMessageStatus } from './messageStatus';
 import { registerStreamingCallbacks } from './streamingCallbacks';
 
 const completed = 'tab_status_changed:{"status":"completed"}';
@@ -18,6 +20,7 @@ beforeEach(() => {
   vi.useFakeTimers();
   vi.setSystemTime(new Date('2026-01-02T03:04:05Z'));
   for (const key of [
+    '__tabCompletion', 'showLoading', 'showThinkingStatus', 'showSummary', 'setHistoryData', 'updateStatus',
     'onStreamStart', 'onStreamEnd', 'onContentDelta', 'onThinkingDelta', 'onPermissionDenied',
     'onStreamingHeartbeat', 'onBlockReset', 'onCompactionBoundary', '__flushDeferredStreamingRenders',
     '__sessionTransitioning', '__seedStreamingReplay', '__turnStartedAt', '__lastStreamActivityAt',
@@ -80,8 +83,9 @@ function register(provider = 'claude', initial: ClaudeMessage[] = []) {
     steerCallbacksRef: { current: { settleUnsettledAtStreamEnd: () => events.push('settle') } },
     resetSteerCapabilities: () => events.push('reset'),
   };
-  const dispose = registerStreamingCallbacks(options as unknown as UseWindowCallbacksOptions, () => events.push('inter'));
-  return { state, refs, events, queue, commit, dispose, unmount: hook.unmount };
+  const callbacks = options as unknown as UseWindowCallbacksOptions;
+  const dispose = registerStreamingCallbacks(callbacks, () => events.push('inter'));
+  return { state, refs, events, queue, commit, dispose, unmount: hook.unmount, options: callbacks };
 }
 
 it('freezes the ended patch and keys before a deferred commit overlaps the next turn', () => {
@@ -312,14 +316,18 @@ it('flushes an unstreamed Codex terminal without overwriting the transcript', ()
 });
 
 it.each([
-  { first: 30, second: '30', notifications: 1 },
-  { first: undefined, second: -1, notifications: 2 },
-])('preserves Codex completion delivery for $first followed by $second', ({ first, second, notifications }) => {
+  { first: 30, second: '30' },
+  { first: undefined, second: -1 },
+  { first: -1, second: undefined },
+  { first: 0, second: 0 },
+  { first: 30, second: -1 },
+])('sends one Codex completion for $first followed by $second', ({ first, second }) => {
   const { state, events } = register('codex');
   window.onStreamStart!();
+  const turnUsage = { input_tokens: 19, output_tokens: 7 };
   window.__pendingUpdateJson = JSON.stringify([{
     type: 'assistant', content: 'done',
-    raw: { content: [{ type: 'tool_use', id: 'unresolved', name: 'bash', input: {} }] },
+    raw: { turnUsage, content: [{ type: 'tool_use', id: 'unresolved', name: 'bash', input: {} }] },
   }]);
   events.length = 0;
   window.onStreamEnd!(first);
@@ -328,24 +336,157 @@ it.each([
   expect([...window.__deniedToolIds!]).toEqual(['unresolved']);
   expect(state.rows).toMatchObject([{ content: 'done', isStreaming: false, __turnId: 1 }]);
 
-  // An unsequenced stop followed by -1 can notify the host again via the
-  // minimal path. It must never finalize the message or the steers twice.
+  // A late stop or alarm can still run minimal cleanup after the refs clear.
   window.onStreamEnd!(second);
   expect(state.rows).toBe(finalized);
-  expect(events.filter(event => event === completed)).toHaveLength(notifications);
+  expect(state.rows[0].raw).toMatchObject({ turnUsage });
+  expect(events.filter(event => event === completed)).toHaveLength(1);
   expect(events.filter(event => event.startsWith('messages:'))).toHaveLength(1);
   expect(events.filter(event => event === 'settle')).toHaveLength(1);
   expect(events.filter(event => event === 'reset')).toHaveLength(1);
 });
 
-it('does not let a malformed pending batch claim the terminal sequence or replace the live answer', () => {
-  const { state } = register();
-  window.onStreamStart?.();
-  window.onContentDelta?.('live');
-  window.__pendingUpdateJson = JSON.stringify([null, { type: 'assistant', content: 'live with invalid tail' }]);
-  window.__pendingUpdateSequence = 91;
-  window.onStreamEnd?.(42);
-  expect(window.__minAcceptedUpdateSequence).toBe(42);
-  expect(state.rows).toMatchObject([{ content: 'live', isStreaming: false }]);
-  expect(window.__pendingUpdateJson).toBeNull();
+it.each(['claude', 'codex'])('checks the %s stream owner before consuming a terminal sequence or pending snapshot', (provider) => {
+  const { refs, events, state } = register(provider);
+  window.onStreamStart!(false, undefined, undefined, '21');
+  window.onContentDelta!('first');
+  window.onStreamEnd!();
+  window.onStreamStart!(false, undefined, undefined, '22');
+  window.onContentDelta!('second');
+  const active = state.rows;
+  const pending = JSON.stringify([{ type: 'assistant', content: 'second' }]);
+  window.__pendingUpdateJson = pending;
+  events.length = 0;
+  for (const sequence of [undefined, 0, '-1', '99']) {
+    window.onStreamEnd!(sequence, '21');
+    window.onStreamEnd!(sequence, '0');
+    expect(refs.isStreamingRef.current).toBe(true);
+    expect(refs.streamingContentRef.current).toBe('second');
+    expect(window.__pendingUpdateJson).toBe(pending);
+    expect(state.rows).toBe(active);
+    expect(events).toEqual([]);
+  }
+
+  window.onStreamEnd!('12', '22');
+  expect(window.__minAcceptedUpdateSequence).toBe(12);
+  expect(refs.isStreamingRef.current).toBe(false);
+  expect(events.filter(event => event === completed)).toHaveLength(1);
+  expect(state.rows.at(-1)).toMatchObject({ content: 'second', isStreaming: false });
+});
+
+it.each([undefined, 0, -1])('keeps legacy stop %s valid when the host only identifies stream starts', sequence => {
+  const { refs, events } = register('codex');
+  window.onStreamStart!(false, undefined, undefined, '31');
+  window.onStreamEnd!(sequence);
+  expect(refs.isStreamingRef.current).toBe(false);
+  expect(events.filter(event => event === completed)).toHaveLength(1);
+});
+
+it.each([true, false])('retires a stopped Codex row before the next startup fails (active ref %s)', active => {
+  const { refs, events, state } = register('codex');
+  window.onStreamStart!(false, undefined, undefined, '21');
+  window.__pendingUpdateJson = JSON.stringify([{
+    type: 'assistant', content: 'partial',
+    raw: { content: [{ type: 'tool_use', id: 'stopped', name: 'bash', input: {} }] },
+  }]);
+  // Native Stop can clear isStreamingRef while leaving a live turn stamp.
+  refs.isStreamingRef.current = active;
+  markPendingStreamStart('queued');
+  events.length = 0;
+  window.onStreamEnd!(-1, '21');
+  expect(refs.streamingTurnIdRef.current).toBe(-1);
+  expect(refs.isStreamingRef.current).toBe(false);
+  expect([...window.__deniedToolIds!]).toEqual(['stopped']);
+  expect(state.rows).toMatchObject([{ content: 'partial', isStreaming: false, __turnId: 1 }]);
+  expect(window.__pendingStreamClientMessageId).toBe('queued');
+  expect(events).not.toContain('loading:false');
+
+  // The startup's own terminal does not finish the stopped message twice.
+  const stopped = state.rows;
+  clearPendingStreamStart();
+  window.onStreamEnd!(-1, '0');
+  expect(state.rows).toBe(stopped);
+  expect(events.filter(event => event === 'loading:false')).toHaveLength(1);
+  expect(events.filter(event => event.startsWith('messages:'))).toHaveLength(1);
+});
+
+it.each(['codex', 'gemini', 'grok'])('keeps one completion per %s stream across late final snapshots', provider => {
+  const { events, state } = register(provider);
+  for (const turn of [1, 2]) {
+    const id = String(40 + turn);
+    window.onStreamStart!(false, undefined, undefined, id);
+    window.onContentDelta!(`answer ${turn}`);
+    window.onStreamEnd!();
+    const ended = state.rows;
+    window.onStreamEnd!(turn * 10, id);
+    window.onStreamEnd!(-1);
+    expect(window.__minAcceptedUpdateSequence).toBe(turn * 10);
+    expect(events.filter(event => event === completed)).toHaveLength(turn);
+    expect(state.rows).toBe(ended);
+    expect(state.rows).toHaveLength(turn);
+    expect(state.rows.at(-1)).toMatchObject({ content: `answer ${turn}`, isStreaming: false, __turnId: turn });
+  }
+});
+
+it('allows independent unstreamed completions when a later request fails during startup', () => {
+  const { events, options } = register('codex');
+  registerMessageStatus(options);
+  window.onStreamStart!(false, undefined, undefined, '41');
+  window.onStreamEnd!();
+  window.showLoading!('false');
+  window.onStreamEnd!(-1, '41');
+  expect(events.filter(event => event === completed)).toHaveLength(1);
+
+  window.showLoading!('true');
+  window.onStreamEnd!(-1, '41');
+  expect(events.filter(event => event === completed)).toHaveLength(1);
+  window.onStreamEnd!(-1, '0');
+  window.onStreamEnd!();
+  expect(events.filter(event => event === completed)).toHaveLength(2);
+
+  window.showLoading!(true);
+  window.onStreamEnd!(0);
+  window.onStreamEnd!(-1);
+  expect(events.filter(event => event === completed)).toHaveLength(3);
+});
+
+it('keeps separately numbered unstreamed replies from older hosts independent', () => {
+  const { events } = register('codex');
+  for (const sequence of [1, 2]) {
+    window.onStreamEnd!(sequence);
+    window.onStreamEnd!(sequence);
+    window.onStreamEnd!(-1);
+    expect(events.filter(event => event === completed)).toHaveLength(sequence);
+  }
+});
+
+it('forgets a previous completion when the transcript is cleared', () => {
+  const { events, options } = register('codex');
+  window.onStreamEnd!();
+  const reset = buildResetTransientUiState({ ...options, clearToasts: vi.fn(), setStatus: vi.fn() });
+  reset();
+  window.onStreamEnd!();
+  expect(events.filter(event => event === completed)).toHaveLength(2);
+});
+
+it.each([undefined, '0'])('records the late sequence of a stopped stream before unstreamed replies (%s)', owner => {
+  const { events } = register('codex');
+  window.onStreamStart!(false, undefined, undefined, '41');
+  window.onStreamEnd!();
+  window.onStreamEnd!(10, '41');
+  expect(events.filter(event => event === completed)).toHaveLength(1);
+  for (const [index, sequence] of [11, 12].entries()) {
+    window.onStreamEnd!(sequence, owner);
+    window.onStreamEnd!(-1);
+    expect(events.filter(event => event === completed)).toHaveLength(index + 2);
+  }
+});
+
+it('recognizes startup failure after a stopped stream when loading updates coalesce', () => {
+  const { events } = register('codex');
+  window.onStreamStart!(false, undefined, undefined, '41');
+  window.onStreamEnd!(-1, '41');
+  window.onStreamEnd!(-1, '0');
+  window.onStreamEnd!();
+  expect(events.filter(event => event === completed)).toHaveLength(2);
 });

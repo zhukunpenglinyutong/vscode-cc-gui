@@ -10,9 +10,9 @@ import { NotificationSettingsGroup } from './NotificationSettingsGroup';
 import { HistoryLoadTimeoutSetting } from './HistoryLoadTimeoutSetting';
 import { DEFAULT_HISTORY_LOAD_TIMEOUT_SECONDS } from '../../../utils/historyLoadTimeout';
 import { MarkdownReviewSettings } from './MarkdownReviewSettings';
+import { SelectionToolbarSetting } from './SelectionToolbarSetting';
 
 export interface BehaviorTabProps {
-  notifications?: React.ReactNode;
   sendShortcut?: 'enter' | 'cmdEnter';
   onSendShortcutChange?: (shortcut: 'enter' | 'cmdEnter') => void;
   streamingEnabled?: boolean;
@@ -73,7 +73,6 @@ export interface BehaviorTabProps {
 }
 
 const BehaviorTab = ({
-  notifications,
   sendShortcut = 'enter',
   onSendShortcutChange = () => {},
   streamingEnabled = true,
@@ -137,21 +136,24 @@ const BehaviorTab = ({
       </SettingsGroup>
 
       <SettingsGroup group="sessions" icon={History}>
-        {!window.__ccguiPageState && <ToggleSetting id="title" checked={aiTitleGenerationEnabled} onChange={onAiTitleGenerationEnabledChange} />}
+        <ToggleSetting id="title" checked={aiTitleGenerationEnabled} onChange={onAiTitleGenerationEnabledChange} />
         <ToggleSetting id="confirm" checked={newSessionConfirmEnabled} onChange={onNewSessionConfirmEnabledChange} />
         <ToggleSetting id="restore" checked={loadHistoryOnStartup} onChange={onLoadHistoryOnStartupChange} />
         <ToggleSetting id="repo" checked={sessionGitRepositoryMatchingEnabled} onChange={onSessionGitRepositoryMatchingEnabledChange} />
       </SettingsGroup>
 
-      {notifications ?? <NotificationSettingsGroup
+      <NotificationSettingsGroup
         soundNotificationEnabled={soundNotificationEnabled}
         onSoundNotificationEnabledChange={onSoundNotificationEnabledChange}
         soundOnlyWhenUnfocused={soundOnlyWhenUnfocused}
         onSoundOnlyWhenUnfocusedChange={onSoundOnlyWhenUnfocusedChange}
-        soundControls={{
-          selectedSound, onSelectedSoundChange, customSoundPath, onCustomSoundPathChange,
-          onSaveCustomSoundPath, onTestSound, onBrowseSound,
-        }}
+        selectedSound={selectedSound}
+        onSelectedSoundChange={onSelectedSoundChange}
+        customSoundPath={customSoundPath}
+        onCustomSoundPathChange={onCustomSoundPathChange}
+        onSaveCustomSoundPath={onSaveCustomSoundPath}
+        onTestSound={onTestSound}
+        onBrowseSound={onBrowseSound}
         taskCompletionNotificationEnabled={taskCompletionNotificationEnabled}
         onTaskCompletionNotificationEnabledChange={onTaskCompletionNotificationEnabledChange}
         askUserQuestionNotificationEnabled={askUserQuestionNotificationEnabled}
@@ -160,7 +162,7 @@ const BehaviorTab = ({
         onSystemNotificationOnlyWhenUnfocusedChange={onSystemNotificationOnlyWhenUnfocusedChange}
         askUserQuestionSoundNotificationEnabled={askUserQuestionSoundNotificationEnabled}
         onAskUserQuestionSoundNotificationEnabledChange={onAskUserQuestionSoundNotificationEnabledChange}
-      />}
+      />
 
       <SettingsGroup group="time" icon={Timer}>
         <PermissionDialogTimeoutSetting
@@ -171,11 +173,12 @@ const BehaviorTab = ({
       </SettingsGroup>
 
       <SettingsGroup group="tools" icon={Code}>
+        <SelectionToolbarSetting />
         <ToggleSetting id="diff" checked={diffExpandedByDefault} onChange={onDiffExpandedByDefaultChange} />
         <ToggleSetting id="expand" checked={toolActivityExpandedByDefault} onChange={onToolActivityExpandedByDefaultChange} />
         <ToggleSetting id="tools" checked={bashGroupCollapsedByDefault} onChange={onBashGroupCollapsedByDefaultChange} />
         <ToggleSetting id="batch" checked={editGroupCollapsedByDefault} onChange={onEditGroupCollapsedByDefaultChange} />
-        {!window.__ccguiPageState && <ToggleSetting id="commit" checked={commitGenerationEnabled} onChange={onCommitGenerationEnabledChange} />}
+        <ToggleSetting id="commit" checked={commitGenerationEnabled} onChange={onCommitGenerationEnabledChange} />
         <ToggleSetting id="status" checked={statusBarWidgetEnabled} onChange={onStatusBarWidgetEnabledChange} />
       </SettingsGroup>
 

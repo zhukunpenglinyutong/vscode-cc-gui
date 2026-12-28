@@ -11,16 +11,7 @@ import { PreviewTrigger } from '../settings/preview/SettingRow';
 import { ActionMenu, ListEntry, ListSwitch } from '../settings/shared/GroupedList';
 import styles from '../settings/shared/grouped-list.module.less';
 
-export interface ServerAccess {
-  disabled: boolean;
-  toggleable: boolean;
-  editable: boolean;
-  removable: boolean;
-  details: React.ReactNode;
-  scope?: string;
-}
-
-type ServerCardProps = {
+interface ServerCardProps {
   server: McpServer;
   isExpanded: boolean;
   isCodexMode: boolean;
@@ -32,17 +23,16 @@ type ServerCardProps = {
   onToggleServer: (enabled: boolean) => void;
   onEdit: () => void;
   onDelete: () => void;
-} & ({ access: ServerAccess } | {
   onCopy: () => void;
   onLoadTools: (forceRefresh: boolean) => void;
   onCopyUrl: (url: string) => void;
   onToolHover: (tool: McpTool | null, position?: { x: number; y: number }) => void;
-});
+}
 
-export function ServerCard(props: ServerCardProps) {
-  const { server, isExpanded, isCodexMode, statusInfo, effectiveStatus, toolsInfo, t, onToggleExpand,
-    onToggleServer, onEdit, onDelete } = props;
-  const access = 'access' in props ? props.access : undefined;
+export function ServerCard({
+  server, isExpanded, isCodexMode, statusInfo, effectiveStatus, toolsInfo, t, onToggleExpand,
+  onToggleServer, onEdit, onDelete, onCopy, onLoadTools, onCopyUrl, onToolHover,
+}: ServerCardProps) {
   const name = server.name || server.id;
   const enabled = isServerEnabled(server, isCodexMode);
   const empty = hasEmptyToolsWarning(effectiveStatus, toolsInfo, enabled);
@@ -51,32 +41,30 @@ export function ServerCard(props: ServerCardProps) {
     color: empty ? 'var(--color-warning)' : getStatusColor(server, effectiveStatus, isCodexMode),
   };
   const actions = [
-    { available: access?.editable !== false, label: t('chat.editConfig'), short: t('common.edit'), icon: <Pencil size={14} trigger="none" />, run: onEdit },
-    { available: 'onCopy' in props, label: t('chat.copyConfig'), short: t('contextMenu.copy'), icon: <Copy size={14} trigger="none" />, run: 'onCopy' in props ? props.onCopy : undefined },
-    { available: access?.removable !== false, label: t('chat.deleteServer'), short: t('common.delete'), icon: <Trash size={14} trigger="none" />, run: onDelete, danger: true },
-  ].flatMap(action => action.available && action.run ? [{ ...action, run: action.run }] : []);
+    { label: t('chat.editConfig'), short: t('common.edit'), icon: <Pencil size={14} trigger="none" />, run: onEdit },
+    { label: t('chat.copyConfig'), short: t('contextMenu.copy'), icon: <Copy size={14} trigger="none" />, run: onCopy },
+    { label: t('chat.deleteServer'), short: t('common.delete'), icon: <Trash size={14} trigger="none" />, run: onDelete, danger: true },
+  ];
   return (
     <ListEntry className="server-card" enabled={enabled} expanded={isExpanded} title={name} onExpand={onToggleExpand}
       label={<>
         {empty ? <Warning size={14} trigger="none" style={statusColorStyle} aria-label={t('mcp.noTools')} /> :
           <span className={styles.dot} style={statusColorStyle} title={status} aria-label={status} />}
         <span className={styles.name}>{name}</span>
-        {access?.scope && <span className={styles.meta}>{access.scope}</span>}
       </>}
       controls={<>
-        {actions.length > 0 && <ActionMenu disabled={access?.disabled} label={t('settings.hooks.moreActions') + ' · ' + name} actions={actions} />}
-        <ListSwitch enabled={enabled} disabled={access && (access.disabled || !access.toggleable)}
-          label={access ? name : t('preview.mcp.name') + ' · ' + name}
+        <ActionMenu label={t('settings.hooks.moreActions') + ' · ' + name} actions={actions} />
+        <ListSwitch enabled={enabled} label={t('preview.mcp.name') + ' · ' + name}
           title={t(enabled ? 'chat.clickToDisable' : 'chat.clickToEnable')} onToggle={() => onToggleServer(!enabled)} />
       </>}>
       {() => <>
-        {'access' in props ? props.access.details : <ServerCardDetails server={server} statusInfo={statusInfo} effectiveStatus={effectiveStatus}
+        <ServerCardDetails server={server} statusInfo={statusInfo} effectiveStatus={effectiveStatus}
           isConnected={effectiveStatus === 'connected'} isCodexMode={isCodexMode} toolsInfo={toolsInfo}
-          statusColorStyle={statusColorStyle} t={t} onLoadTools={props.onLoadTools} onCopyUrl={props.onCopyUrl} onToolHover={props.onToolHover} />}
+          statusColorStyle={statusColorStyle} t={t} onLoadTools={onLoadTools} onCopyUrl={onCopyUrl} onToolHover={onToolHover} />
         <div className={styles.actions}>
           <PreviewTrigger id="mcp" label={t('settings.lists.preview')} />
           {actions.map(action => (
-            <button key={action.label} type="button" disabled={access?.disabled} title={action.label} onClick={action.run}
+            <button key={action.label} type="button" title={action.label} onClick={action.run}
               className={action.danger ? styles.danger : undefined}>
               {action.icon}{action.short}
             </button>

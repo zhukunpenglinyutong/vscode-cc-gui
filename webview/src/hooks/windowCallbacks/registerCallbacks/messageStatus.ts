@@ -3,19 +3,19 @@ import type { ContextUsageData } from '../../../components/ContextUsageDialog';
 import { sendBridgeEvent } from '../../../utils/bridge';
 import { debugError } from '../../../utils/debug';
 import { historyForProvider } from '../../../utils/historyProvider';
-import { acceptCliHistory, hasCliHistory } from '../../../../../vscode-webview/cliHistory';
-import { isSessionTransitionPreparing } from '../../../utils/sessionTransitionState';
 import { handleSideQuestionResult } from '../../../utils/sideQuestion';
 import {
+  acceptSendPreflight,
   clearPendingStreamStart,
-  isPendingStreamStartActive,
+  shouldSuppressLoadingReset,
+  rejectSendPreflight,
   scheduleLoadingResyncAfterImmunity,
 } from '../../../utils/streamLifecycle';
 
 const isTruthy = (v: unknown) => v === true || v === 'true';
 
 function registerLoading({ isStreamingRef, setLoading, setLoadingStartTime, setMessages }: UseWindowCallbacksOptions) {
-  window.showLoading = (value) => {
+  window.showLoading = (value, streamId) => {
     const isLoading = isTruthy(value);
 
     // FIX: Ignore loading=false during streaming — onStreamEnd handles it uniformly.
@@ -32,11 +32,13 @@ function registerLoading({ isStreamingRef, setLoading, setLoadingStartTime, setM
     // previous send is still booting (overlapping turns on one Codex thread).
     // The swallowed reset may also be the new turn's own, so re-check with
     // the backend once the window closes.
-    if (!isLoading && isPendingStreamStartActive() && !isSessionTransitionPreparing()) {
+    if (!isLoading && shouldSuppressLoadingReset(streamId)) {
       scheduleLoadingResyncAfterImmunity();
       return;
     }
     if (!isLoading) clearPendingStreamStart();
+    // Streaming can be disabled, or startup can fail before onStreamStart.
+    if (isLoading && !isStreamingRef.current) window.__tabCompletion = undefined;
 
     // Notify backend about loading state change for tab indicator
     sendBridgeEvent('tab_loading_changed', JSON.stringify({ loading: isLoading }));
@@ -97,7 +99,6 @@ export function registerMessageStatus(options: UseWindowCallbacksOptions) {
       setHistoryData(data);
       return;
     }
-    if (hasCliHistory(provider) && !acceptCliHistory(data)) return;
     const scoped = historyForProvider(data, provider);
     if (scoped) setHistoryData(scoped.provider ? scoped : { ...scoped, provider });
   };
@@ -130,7 +131,17 @@ export function registerMessageStatus(options: UseWindowCallbacksOptions) {
 export function registerMessageDialogs(
   { addToast, updateContextUsageData, closeContextUsageDialog }: UseWindowCallbacksOptions,
 ) {
-  window.addErrorMessage = (message) => {
+  window.onSendPreflightResult = (id, result) => {
+    if (result === 'accepted') acceptSendPreflight(id);
+    if (result === 'cancelled' && rejectSendPreflight(id)) {
+      sendBridgeEvent('tab_loading_changed', JSON.stringify({ loading: false }));
+    }
+  };
+  window.addErrorMessage = (message, rejectedClientMessageId) => {
+    if (rejectedClientMessageId) {
+      if (!rejectSendPreflight(rejectedClientMessageId)) return;
+      sendBridgeEvent('tab_loading_changed', JSON.stringify({ loading: false }));
+    }
     addToast(message, 'error');
   };
 
@@ -146,8 +157,8 @@ export function registerMessageDialogs(
         return;
       }
       updateContextUsageData(requestId, data);
-    } catch {
-      debugError('[ContextUsage] Failed to parse context usage result');
+    } catch (e) {
+      debugError('[ContextUsage] Failed to parse context usage result:', e);
       closeContextUsageDialog();
       addToast('Failed to parse context usage data', 'error');
     }

@@ -1,16 +1,13 @@
-import { savePageState, type QueueEdit } from '../../../vscode-webview/pageState';
-import { recoverQueue } from '../../../vscode-webview/queueRecovery';
 import { useState, useCallback, useEffect, useMemo, useRef } from 'react';
+import { hasPendingSendPreflight, restoreOnPreflightRejection } from '../utils/streamLifecycle';
 import { invalidateRecoveryDraft } from '../contexts/draftStorage';
 import { useRecoveryDraftGuard } from '../components/ChatInputBox/hooks/useAttachmentPersistence';
 import type { Attachment, QueueMessageMetadata } from '../components/ChatInputBox/types';
-import { snapshotQuotes } from '../components/ChatInputBox/utils/quoteRegistry';
 import { setQueuePending } from './queueRecoveryPending';
 import { dispatchNextMessage, type DispatchState } from './queueDispatch';
-import { applyQueueOrder, withoutStatus } from './queueRows';
+import { applyQueueOrder, createQueueRow } from './queueRows';
 import { useQueueRestoration, type RestoreState } from './useQueueRestoration';
 import { useQueueSteering } from './useQueueSteering';
-import { selectedCodexSkillInputs } from '../components/ChatInputBox/providers/codexSkillSelection';
 import { useQueueRecovery } from './useQueueRecovery';
 import type { QueueRecoveryScope } from './useQueueRecovery';
 import type { QueueBackup } from './queueRecoveryBridge';
@@ -18,7 +15,6 @@ import type { QueueBackup } from './queueRecoveryBridge';
 /**
  * Delivery state of a queued row.
  * - `queued` waits for the idle dispatcher (absent means `queued`).
- * - `sending` waits in place for the VS Code host to accept the request.
  * - `steering` is already injected into the live turn and waits for a receipt.
  * - `steered` is a legacy status. A confirmed fold now removes the queue row.
  * - `steered-unconfirmed` was sent, but the CLI never confirmed the insertion.
@@ -29,7 +25,6 @@ import type { QueueBackup } from './queueRecoveryBridge';
  */
 export type QueuedMessageStatus =
   | 'queued'
-  | 'sending'
   | 'steering'
   | 'steered'
   | 'steered-unconfirmed'
@@ -47,11 +42,6 @@ export interface QueuedMessage extends QueueMessageMetadata {
    * Only `queued` (and absent) rows are handed to the idle dispatcher.
    */
   status?: QueuedMessageStatus;
-  /** VS Code resumes uncertain work only after an explicit user action. */
-  manual?: boolean;
-  steerId?: string;
-  steerSession?: string;
-  steerTarget?: { turnId: string; runtimeSessionEpoch: string };
   /**
    * Why the last steer attempt on this row ended the way it did.
    *
@@ -63,14 +53,14 @@ export interface QueuedMessage extends QueueMessageMetadata {
 }
 
 /** Readiness can unblock a send. A bridge refusal needs an explicit retry. */
-export type MessageDispatchResult = 'started' | 'pending' | 'handled' | 'blocked' | 'refused';
+export type MessageDispatchResult = 'started' | 'handled' | 'blocked' | 'refused';
 type DirectRefusal = { retryKey: unknown } | 'refused';
 
 export interface UseMessageQueueOptions {
   /** Whether AI is currently processing */
   isLoading: boolean;
-  /** VS Code retains pending rows until a matching host receipt. */
-  onExecute: (content: string, attachments?: Attachment[], fileReferences?: QueuedMessage['fileReferences'], queued?: QueuedMessage) => MessageDispatchResult;
+  /** Synchronous handoff: started a turn, handled locally, or refused the message. */
+  onExecute: (content: string, attachments?: Attachment[], fileReferences?: QueuedMessage['fileReferences'], metadata?: QueueMessageMetadata) => MessageDispatchResult;
   /** Changes only when a condition that refused dispatch can have changed. */
   retryKey?: unknown;
   recoveryScope?: QueueRecoveryScope;
@@ -80,9 +70,7 @@ export interface UseMessageQueueReturn {
   /** Current queue */
   queue: QueuedMessage[];
   /** Add a message and retain the outcome of an earlier direct attempt, if any. */
-  enqueue: (content: string, attachments?: Attachment[], options?: QueueMessageMetadata | DirectRefusal, explicitRefusal?: DirectRefusal, edit?: QueueEdit) => string;
-  settleSend: (id: string, accepted: boolean) => void;
-  pause: (item: QueuedMessage) => void;
+  enqueue: (content: string, attachments?: Attachment[], options?: QueueMessageMetadata | DirectRefusal, explicitRefusal?: DirectRefusal) => string;
   /** Remove message from queue by id */
   dequeue: (id: string) => void;
   /**
@@ -98,7 +86,7 @@ export interface UseMessageQueueReturn {
   /** Reorder the queue by an ordered list of ids (index 0 executes first) */
   reorder: (orderedIds: string[]) => void;
   /** Mark a row as injected into the live turn and waiting for a receipt */
-  markSteering: (id: string, steerId?: string, sessionId?: string, target?: QueuedMessage['steerTarget']) => void;
+  markSteering: (id: string, attemptId?: string) => void;
   /**
    * Settle a row as sent but not confirmed (TTL or turn-end backstop).
    *
@@ -133,7 +121,7 @@ export interface UseMessageQueueReturn {
   /** Request an explicit send on the next idle cycle. False if the row is gone. */
   prioritizeForSend: (id: string) => boolean;
   /** A direct send started; earlier refused direct sends now wait for an edit instead of overtaking it later. */
-  noteDirectSend: () => void;
+  noteDirectSend: (content?: string, attachments?: Attachment[], metadata?: QueueMessageMetadata) => void;
   /** Whether queue has items */
   hasQueuedMessages: boolean;
   shouldEnqueue: () => boolean;
@@ -157,6 +145,7 @@ export function useMessageQueue({
   recoveryScope,
 }: UseMessageQueueOptions): UseMessageQueueReturn {
   const backend = useQueueRecovery(recoveryScope);
+  const provider = recoveryScope?.provider;
   const state = useRef<DispatchState & RestoreState>({
     restoredIds: new Set(),
     unresolvedRestore: null,
@@ -168,7 +157,7 @@ export function useMessageQueue({
     directRefusals: new WeakMap(),
     directSendEpoch: 0,
   }).current;
-  const [queue, setQueue] = useState<QueuedMessage[]>(recoverQueue);
+  const [queue, setQueue] = useState<QueuedMessage[]>([]);
   const paused = state.restoredIds.size > 0;
   const latest = useRef({ isLoading, onExecute, paused, backend, retryKey });
   latest.current = { isLoading, onExecute, paused, backend, retryKey };
@@ -180,7 +169,7 @@ export function useMessageQueue({
   // A queued message belongs to this page until the host confirms its attachments and manifest.
   const queueSaved = useRef(true);
   useRecoveryDraftGuard(useCallback(() =>
-    state.restoring || state.dispatching || !queueSaved.current, [state]));
+    hasPendingSendPreflight() || state.restoring || state.dispatching || !queueSaved.current, [state]));
 
   const save = useCallback((items: QueuedMessage[]) => {
     const current = latest.current.backend;
@@ -202,7 +191,6 @@ export function useMessageQueue({
       }
     }
     queueRef.current = next;
-    if (window.__ccguiPageState) savePageState({ queue: next });
     queueSaved.current = next.length === 0;
     if (state.restoredIds.size > 0) {
       const retained = new Set(next.map(item => item.id));
@@ -214,51 +202,35 @@ export function useMessageQueue({
     if (persist) save(next);
   }, [save, state]);
 
-  useEffect(() => {
-    if (window.__ccguiPageState) savePageState({ queue: queueRef.current, handoff: null });
-  }, []);
-
-  // Generate unique ID
-  const generateId = useCallback(() => {
-    return `queue-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`;
-  }, []);
+  const trackSubmission = useCallback((item: QueuedMessage) => {
+    invalidateRecoveryDraft();
+    restoreOnPreflightRejection(() => {
+      // The bridge refused the send before starting any work. Keep it and
+      // later rows paused until the user fixes Node and explicitly resumes.
+      const next = [item, ...queueRef.current.filter(row => row.id !== item.id)];
+      for (const row of next) {
+        if (!row.dispatching && (!row.status || row.status === 'queued')) state.restoredIds.add(row.id);
+      }
+      state.dispatchedAt = null;
+      commitQueue(next);
+    });
+  }, [commitQueue, state]);
 
   // Add message to queue
-  const enqueue = useCallback((content: string, attachments?: Attachment[], options?: QueueMessageMetadata | DirectRefusal, explicitRefusal?: DirectRefusal, edit?: QueueEdit) => {
+  const enqueue = useCallback((content: string, attachments?: Attachment[], options?: QueueMessageMetadata | DirectRefusal, explicitRefusal?: DirectRefusal) => {
     const isRefusal = options === 'refused' || (options != null && 'retryKey' in options);
     const metadata = isRefusal ? undefined : options;
     const refusal = isRefusal ? options : explicitRefusal;
-    const quotes = metadata?.quotes ?? snapshotQuotes(content);
-    const items = [...queueRef.current];
-    const origin = edit && !items.some(item => item.id === edit.id) ? edit : undefined;
-    const newItem: QueuedMessage = {
-      id: origin?.id ?? generateId(),
-      content,
-      attachments,
-      ...(quotes ? { quotes } : {}),
-      ...(metadata?.draftContent !== undefined ? {
-        draftContent: metadata.draftContent,
-        ...(metadata.draftFileReferences ? { draftFileReferences: { ...metadata.draftFileReferences } } : {}),
-      } : {}),
-      ...(metadata?.draftFileSpans ? { draftFileSpans: metadata.draftFileSpans } : {}),
-      ...(metadata?.fileReferences ? { fileReferences: { ...metadata.fileReferences } } : {}),
-      ...(metadata?.fileTags ? { fileTags: metadata.fileTags.map(tag => ({ ...tag })) } : {}),
-      ...(metadata?.skills || (recoveryScope?.provider === 'codex' && content.includes('$')) ? {
-        skills: (metadata?.skills ?? selectedCodexSkillInputs(content)).map(skill => ({ ...skill })),
-      } : {}),
-      queuedAt: origin?.queuedAt ?? Date.now(),
-    };
+    const newItem = createQueueRow(content, attachments, metadata, provider);
     if (refusal) {
-      if (window.__ccguiPageState) newItem.manual = true;
       if (refusal === 'refused') state.bridgeRefusals.add(newItem);
       state.directRefusals.set(newItem, {
         retryKey: refusal === 'refused' ? undefined : refusal.retryKey, epoch: state.directSendEpoch,
       });
     }
-    items.splice(origin?.index ?? items.length, 0, newItem);
-    commitQueue(items);
+    commitQueue([...queueRef.current, newItem]);
     return newItem.id;
-  }, [generateId, commitQueue, recoveryScope?.provider, state]);
+  }, [commitQueue, state, provider]);
 
   // Remove a message for editing: the caller gets its payload back so the
   // draft can be restored in the same interaction (same semantics as dequeue
@@ -266,7 +238,7 @@ export function useMessageQueue({
   // a state read would hand the same message out twice.
   const dequeueForEdit = useCallback((id: string): QueuedMessage | undefined => {
     const removed = queueRef.current.find(item => item.id === id);
-    if (!removed || removed.status === 'sending') return undefined;
+    if (!removed) return undefined;
     if (latest.current.backend.enabled) setQueuePending(id, false);
     commitQueue(queueRef.current.filter(item => item.id !== id));
     return removed;
@@ -308,25 +280,9 @@ export function useMessageQueue({
     commitQueue(applyQueueOrder(queueRef.current, orderedIds, fixedIds));
   }, [commitQueue]);
 
-  // A refusal must leave the submitted draft editable in its original slot.
-  // A catalog refresh, an older stop or an idle cycle cannot override it.
-  const pause = useCallback((item: QueuedMessage) => {
-    if (!queueRef.current.includes(item) || item.manual) return;
-    const paused = { ...withoutStatus(item), manual: true };
-    state.bridgeRefusals.add(paused);
-    commitQueue(queueRef.current.map(row => row === item ? paused : row));
-  }, [commitQueue, state]);
-
-  const settleSend = useCallback((id: string, accepted: boolean) => {
-    const item = peekQueuedMessage(id);
-    if (item?.status !== 'sending') return;
-    if (!accepted) return pause(item);
-    commitQueue(queueRef.current.filter(row => row !== item));
-  }, [peekQueuedMessage, pause, commitQueue]);
-
   const live = useMemo(() => ({
-    queueRef, latest, commitQueue, save, setQueue, pause,
-  }), [commitQueue, save, pause]);
+    queueRef, latest, commitQueue, save, setQueue, trackSubmission,
+  }), [commitQueue, save, trackSubmission]);
   const recovery = useQueueRestoration(live, state, recoveryScope?.sessionId);
   const steering = useQueueSteering(live);
 
@@ -339,12 +295,9 @@ export function useMessageQueue({
     state.bridgeRefusals.delete(item);
     state.directRefusals.delete(item);
     state.queuedRefusals.delete(item);
-    if (item.manual) {
-      commitQueue(queueRef.current.map(row => row === item ? withoutStatus(row) : row));
-    }
     reorder([id]);
     return true;
-  }, [peekQueuedMessage, reorder, state, commitQueue]);
+  }, [peekQueuedMessage, reorder, state]);
 
   // Read the live queue so an edit between render and effects cannot be sent.
   // Accepted model turns retain the single-flight gate until loading cycles;
@@ -363,13 +316,14 @@ export function useMessageQueue({
     backend.enabled, backend.ready, backend.status, backend.generation, recoveryScope?.transitioning,
   ]);
 
-  const noteDirectSend = useCallback(() => { state.directSendEpoch += 1; }, [state]);
+  const noteDirectSend = useCallback<UseMessageQueueReturn['noteDirectSend']>((content, attachments, metadata) => {
+    state.directSendEpoch += 1;
+    if (content !== undefined) trackSubmission(createQueueRow(content, attachments, metadata, provider));
+  }, [state, trackSubmission, provider]);
 
   return {
     queue,
     enqueue,
-    settleSend,
-    pause,
     dequeue,
     dequeueForEdit,
     peekQueuedMessage,
@@ -379,9 +333,10 @@ export function useMessageQueue({
     prioritizeForSend,
     noteDirectSend,
     hasQueuedMessages: queue.length > 0,
-    shouldEnqueue: () => state.restoredIds.size > 0 || state.dispatching || state.restoring
-      || queueRef.current.some(item => item.status === 'sending'
-        || (!item.manual && !state.directRefusals.has(item) && (!item.status || item.status === 'queued'))),
+    // A second submit can use the same render before loading becomes visible.
+    // Do not replace the first request's rejection handler in that gap.
+    shouldEnqueue: () => hasPendingSendPreflight() || state.restoredIds.size > 0 || state.dispatching || state.restoring
+      || queueRef.current.some(item => !state.directRefusals.has(item) && (!item.status || item.status === 'queued')),
     recovery,
   };
 }

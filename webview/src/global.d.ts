@@ -67,9 +67,9 @@ interface Window {
   updateStatus?: (text: string) => void;
 
   /**
-   * Show loading indicator
+   * Show loading indicator. A stream-owned reset carries the ID from onStreamStart.
    */
-  showLoading?: (value: string | boolean) => void;
+  showLoading?: (value: string | boolean, streamId?: string) => void;
 
   /**
    * Show thinking status
@@ -101,7 +101,8 @@ interface Window {
   /**
    * Add error message
    */
-  addErrorMessage?: (message: string) => void;
+  onSendPreflightResult?: (clientMessageId: string, result: 'accepted' | 'cancelled') => void;
+  addErrorMessage?: (message: string, rejectedClientMessageId?: string) => void;
 
   /**
    * Context usage dialog callback - receives JSON string with context usage data to show in a dialog.
@@ -150,7 +151,7 @@ interface Window {
    */
   historyLoadComplete?: (expectedMessageCount?: string | number, transitionToken?: string) => void;
   /** A rejected session transition preserves the existing binding and draft/queue. */
-  sessionTransitionFailed?: (error: string, transitionToken?: string, reason?: string) => void;
+  sessionTransitionFailed?: (error: string, transitionToken?: string) => void;
   /** IDE-initiated transitions pause frontend sends before stopping the old session. */
   sessionTransitionStarted?: (nextSessionId: string, nextTitle: string, transitionToken?: string) => void;
   updateStartupHistoryLoadState?: (json: string) => void;

@@ -69,8 +69,8 @@ function processUpdateMessages(
     applyFullSnapshot(ctx, backendMessages, sequence, forceSnapshot);
     window.__lastAcceptedMessageCount = backendMessages.length;
     ctx.refreshRestoredHistoryIfPending(backendMessages.length);
-  } catch {
-    console.error('[Frontend] Failed to parse messages');
+  } catch (error) {
+    console.error('[Frontend] Failed to parse messages:', error);
   }
 }
 
@@ -216,8 +216,8 @@ export function registerSnapshotCallbacks(ctx: SnapshotContext): PendingSnapshot
         window.__minAcceptedUpdateSequence = sequence;
       }
       applyMessageTail(ctx, tail, baseIndex);
-    } catch {
-      console.error('[Frontend] Failed to parse message tail');
+    } catch (error) {
+      console.error('[Frontend] Failed to parse message tail:', error);
     }
   };
   window.updateMessageTail = processMessageTail;

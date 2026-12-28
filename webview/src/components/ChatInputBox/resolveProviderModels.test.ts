@@ -1,37 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { resolveProviderModels, resolveSessionClaudeModel } from './resolveProviderModels';
-import { setSessionClaudeModelCatalog } from '../../utils/sessionClaudeModelCatalog';
+import { resolveProviderModels } from './resolveProviderModels';
 import { CODEX_MODELS, GROK_MODELS, CLAUDE_MODELS, OMP_MODELS } from './types';
 
 describe('resolveProviderModels', () => {
-  it('keeps an explicit Claude selection and only migrates it once the supplier and custom list omit it', () => {
-    const id = 'claude-opus-5';
-    const next = 'claude-opus-5-5';
-    try {
-      setSessionClaudeModelCatalog({ models: [next, id].map(id => ({ id, label: id })),
-        defaultModel: next, replaceBuiltInOptions: true });
-      expect(resolveSessionClaudeModel(id)).toBe(id);
-      localStorage.setItem('claude-custom-models', JSON.stringify([{ id }]));
-      setSessionClaudeModelCatalog({ models: [], defaultModel: null, replaceBuiltInOptions: false });
-      expect(resolveSessionClaudeModel(id)).toBe(id);
-      localStorage.removeItem('claude-custom-models');
-      expect(resolveSessionClaudeModel(id)).toBe(next);
-    } finally {
-      localStorage.removeItem('claude-custom-models');
-      setSessionClaudeModelCatalog(null);
-    }
-  });
-
-  it('uses the replacement picker default when neither the old id nor its alias is offered', () => {
-    const id = 'ccs-claude-provider-b--glm';
-    try {
-      setSessionClaudeModelCatalog({ models: [{ id, label: 'GLM' }], defaultModel: id, replaceBuiltInOptions: true });
-      expect(resolveSessionClaudeModel('claude-sonnet-5')).toBe(id);
-    } finally {
-      setSessionClaudeModelCatalog(null);
-    }
-  });
-
   it('uses cc-switch picker routes instead of mapped Claude family slots or customs', () => {
     const catalog = [
       { id: 'ccs-claude-provider-a--grok-4.7', label: 'grok-4.7（供应商 A）' },

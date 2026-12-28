@@ -1,9 +1,9 @@
-import { useEffect, useLayoutEffect, useState, useRef } from 'react';
+import { useEffect, useState, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import styles from './style.module.less';
+import { AVAILABLE_PROVIDERS } from '../ChatInputBox/types';
 import { ProviderModelIcon } from '../shared/ProviderModelIcon';
-import { useVisibleProviders } from '../../hooks/useCliProviderVisibility';
-import { getAppViewport } from '../../utils/viewport';
+import { useHiddenCliProviders } from '../../hooks/useCliProviderVisibility';
 
 const ROOT_STYLE: React.CSSProperties = {
   position: 'relative',
@@ -13,10 +13,11 @@ const ROOT_STYLE: React.CSSProperties = {
 };
 
 const DROPDOWN_STYLE: React.CSSProperties = {
-  position: 'fixed',
+  position: 'absolute',
+  top: '100%',
+  left: '50%',
   transform: 'translateX(-50%)',
-  overflowY: 'auto',
-  overscrollBehavior: 'contain',
+  marginTop: '8px',
   zIndex: 10000,
 };
 // The centered entry animation repeats the inline `translateX(-50%)` above; the
@@ -47,7 +48,8 @@ export const BlinkingLogo = ({ provider, onProviderChange }: BlinkingLogoProps) 
   const [toastMessage, setToastMessage] = useState('');
   const dropdownRef = useRef<HTMLDivElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
-  const visibleProviders = useVisibleProviders();
+  const hiddenProviders = useHiddenCliProviders();
+  const visibleProviders = AVAILABLE_PROVIDERS.filter((p) => !hiddenProviders.has(p.id));
 
   // Render-time adjustment on provider change: start the close animation
   // (unless one is already running). Same transitions the old prop-change
@@ -79,58 +81,30 @@ export const BlinkingLogo = ({ provider, onProviderChange }: BlinkingLogoProps) 
     };
   }, [animationState, provider]);
 
-  // Leave the transcript's scroll area so the footer cannot clip the last providers.
-  useLayoutEffect(() => {
-    const menu = dropdownRef.current;
-    const anchor = menu?.parentElement;
-    if (!isOpen || !menu || !anchor) return;
-    const position = () => {
-      const rect = anchor.getBoundingClientRect();
-      const { top, left, height, fixedPosDivisor: scale } = getAppViewport();
-      const y = (rect.bottom - top) / scale + 8;
-      menu.style.left = `${(rect.left + rect.width / 2 - left) / scale}px`;
-      menu.style.top = `${y}px`;
-      menu.style.maxHeight = `${Math.max(0, height / scale - y - 8)}px`;
-    };
-    position();
-    const scroller = anchor.closest('.messages-container');
-    const observer = new ResizeObserver(position);
-    if (scroller) observer.observe(scroller);
-    scroller?.addEventListener('scroll', position);
-    window.addEventListener('resize', position);
-    return () => {
-      observer.disconnect();
-      scroller?.removeEventListener('scroll', position);
-      window.removeEventListener('resize', position);
-    };
-  }, [isOpen]);
-
+  // Click outside handler
   useEffect(() => {
     if (!isOpen) return;
 
     const handleClickOutside = (e: MouseEvent) => {
-      if (e.target instanceof Node && !dropdownRef.current?.contains(e.target) && !containerRef.current?.contains(e.target)) {
+      if (
+        dropdownRef.current &&
+        !dropdownRef.current.contains(e.target as Node) &&
+        containerRef.current &&
+        !containerRef.current.contains(e.target as Node)
+      ) {
         setIsOpen(false);
       }
     };
 
-    const handleEscape = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return;
-      setIsOpen(false);
-      containerRef.current?.focus();
-    };
     document.addEventListener('mousedown', handleClickOutside);
-    document.addEventListener('keydown', handleEscape);
-    return () => {
-      document.removeEventListener('mousedown', handleClickOutside);
-      document.removeEventListener('keydown', handleEscape);
-    };
+    return () => document.removeEventListener('mousedown', handleClickOutside);
   }, [isOpen]);
 
-  const handleToggle = (e: React.SyntheticEvent) => {
-    if (!onProviderChange) return;
-    e.stopPropagation();
-    setIsOpen(open => !open);
+  const handleToggle = (e: React.MouseEvent) => {
+    if (onProviderChange) {
+       e.stopPropagation();
+       setIsOpen(!isOpen);
+    }
   };
 
   const showToastMessage = (message: string) => {
@@ -142,11 +116,10 @@ export const BlinkingLogo = ({ provider, onProviderChange }: BlinkingLogoProps) 
   };
 
   const handleSelect = (providerId: string) => {
-    const selected = visibleProviders.find(p => p.id === providerId);
+    const selected = AVAILABLE_PROVIDERS.find(p => p.id === providerId);
     if (!selected) return;
 
     setIsOpen(false);
-    if (providerId === provider) return;
     if (!selected.enabled) {
       showToastMessage(t('settings.provider.featureComingSoon'));
       return;
@@ -170,13 +143,11 @@ export const BlinkingLogo = ({ provider, onProviderChange }: BlinkingLogoProps) 
         onClick={handleToggle}
         style={logoStyle}
         role={onProviderChange ? 'button' : undefined}
-        aria-label={onProviderChange ? `${t('config.switchProvider')}: ${getProviderLabel(provider)}` : undefined}
-        aria-expanded={onProviderChange ? isOpen : undefined}
         tabIndex={onProviderChange ? 0 : undefined}
         onKeyDown={(e) => {
           if (onProviderChange && (e.key === 'Enter' || e.key === ' ')) {
             e.preventDefault();
-            handleToggle(e);
+            handleToggle(e as unknown as React.MouseEvent);
           }
         }}
       >
@@ -196,8 +167,6 @@ export const BlinkingLogo = ({ provider, onProviderChange }: BlinkingLogoProps) 
           {visibleProviders.map((p) => (
             <div
               key={p.id}
-              data-provider-id={p.id}
-              aria-pressed={p.id === provider}
               className={`selector-option ${p.id === provider ? 'selected' : ''} ${!p.enabled ? 'disabled' : ''}`}
               onClick={(e) => {
                 e.stopPropagation();

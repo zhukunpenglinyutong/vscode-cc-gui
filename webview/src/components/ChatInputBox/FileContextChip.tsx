@@ -49,7 +49,7 @@ export const FileContextChip: React.FC<FileContextChipProps> = memo(({
   const [prevAutoOpenFileEnabled, setPrevAutoOpenFileEnabled] = useState(autoOpenFileEnabled);
   if (prevAutoOpenFileEnabled !== autoOpenFileEnabled) {
     setPrevAutoOpenFileEnabled(autoOpenFileEnabled);
-    if (autoOpenFileEnabled || window.__ccguiPageState) {
+    if (autoOpenFileEnabled) {
       setShowEnablePopover(false);
     }
   }
@@ -134,7 +134,7 @@ export const FileContextChip: React.FC<FileContextChipProps> = memo(({
     );
   }
 
-  if (autoOpenFileEnabled || window.__ccguiPageState) {
+  if (autoOpenFileEnabled) {
     return null;
   }
 

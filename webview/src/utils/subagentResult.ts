@@ -1,10 +1,6 @@
 import type { SubagentHistoryResponse, SubagentInfo, ToolResultBlock } from '../types';
 import type { GetToolResultRawFn } from '../contexts/SubagentContext';
 
-export function supportsSubagentHistory(provider: string) {
-  return !window.__ccguiPageState || provider === 'codex' || provider === 'gemini';
-}
-
 /**
  * Extract concatenated text content from a tool_result block.
  *
@@ -234,7 +230,7 @@ const CONVERSATION_ID_RE = /(?:conversationId|conversation_id)["']?\s*[:=]\s*["'
 /** Extract all Gemini subagent conversationId UUIDs from a launch receipt string. */
 export function extractConversationIds(text?: string): string[] {
   if (!text) return [];
-  return [...new Set([...text.matchAll(CONVERSATION_ID_RE)].map((m) => m[1].toLowerCase()))];
+  return [...text.matchAll(CONVERSATION_ID_RE)].map((m) => m[1]);
 }
 
 function normalizeInvokeSubagentChild(item: Record<string, unknown> | undefined): InvokeSubagentChild {
@@ -287,7 +283,7 @@ export function parseGeminiSubagentStates(text: string | undefined): GeminiSubag
     const state = body.match(/"state"\s*:\s*"([^"]+)"/)?.[1];
     if (!state) continue;
     const role = body.match(/"role"\s*:\s*"([^"]+)"/)?.[1];
-    states.push({ conversationId: match[1].toLowerCase(), state, ...(role ? { role } : {}) });
+    states.push({ conversationId: match[1], state, ...(role ? { role } : {}) });
   }
   return states;
 }

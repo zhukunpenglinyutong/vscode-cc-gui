@@ -1,7 +1,4 @@
-import { isQueueRow } from '../../../../vscode-webview/queueRecovery';
-import { savePageState } from '../../../../vscode-webview/pageState';
-import { snapshotQuotes } from '../../components/ChatInputBox/utils/quoteRegistry';
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback } from 'react';
 import type { Attachment, PermissionMode, QueueMessageMetadata } from '../../components/ChatInputBox/types';
 import { unsupportedCodexAttachment } from '../../components/ChatInputBox/utils/codexAttachments';
 import type { ClaudeContentBlock, ClaudeMessage } from '../../types';
@@ -10,11 +7,11 @@ import { getClaudeModelMappingPending } from '../../utils/claudeModelMapping';
 import { isOversizedReview, messageText } from '../../utils/claudeMessageText';
 import { getCodexReasoningCapabilities, isCodexUltraCapabilityUnconfirmed } from '../../utils/codexReasoningCapabilities';
 import { getSessionTransitionPending, isTabRecoveryPending } from '../../utils/sessionTransitionState';
-import { clearPendingStreamStart, markPendingStreamStart } from '../../utils/streamLifecycle';
+import { clearPendingStreamStart, markPendingStreamStart, trackSendPreflight } from '../../utils/streamLifecycle';
 import { codexRequiresManualFileReview } from '../modelProviderStateHelpers';
-import type { MessageDispatchResult, QueuedMessage } from '../useMessageQueue';
+import type { MessageDispatchResult } from '../useMessageQueue';
 import type { UseMessageSenderOptions } from '../useMessageSender';
-import { createMessageRequestId, fileTagsFromReferences } from './bridge';
+import { createMessageRequestId, fileTagsFromReferences, notifyBridgeUnavailable } from './bridge';
 import { useSendMessageToBackend } from './payload';
 
 function buildUserContentBlocks(text: string, attachments?: Attachment[]): ClaudeContentBlock[] {
@@ -123,7 +120,8 @@ type OptimisticTurn = Pick<UseMessageSenderOptions,
 function beginOptimisticTurn({
   currentProvider, setMessages, setLoading, setLoadingStartTime,
   isUserAtBottomRef, userPausedRef, messagesContainerRef,
-}: OptimisticTurn, text: string, userContentBlocks: ClaudeContentBlock[], clientMessageId = createMessageRequestId()) {
+}: OptimisticTurn, text: string, userContentBlocks: ClaudeContentBlock[]) {
+  const clientMessageId = createMessageRequestId();
   const userMessage: ClaudeMessage = {
     type: 'user',
     content: text || '',
@@ -153,74 +151,24 @@ function beginOptimisticTurn({
   return { clientMessageId, userMessage };
 }
 
-function sendFailure(t: UseMessageSenderOptions['t'], code?: string) {
-  switch (code) {
-    // The host has already reported the CLI issue or uncertain delivery.
-    case 'codex_cli_unavailable':
-    case 'codex_unconfirmed': return;
-    case 'codex_other_writer': return t('chat.codexThreadInUse');
-    case 'codex_busy': return t('chat.codexThreadBusy');
-    case 'codex_archived': return t('chat.codexThreadArchived');
-    case 'claude_skill_changed': return t('chat.claudeSkillChanged');
-    case 'history_not_ready': return t('chat.historyNotReady');
-    default: return t('chat.bridgeUnavailable', { defaultValue: 'Bridge is not available right now' });
-  }
-}
-
 function rollbackTurn({
-  setMessages, setLoading, setLoadingStartTime, setStreamingActive, addToast, t,
+  setMessages, setLoading, setLoadingStartTime, setStreamingActive,
 }: Pick<UseMessageSenderOptions,
-  'setMessages' | 'setLoading' | 'setLoadingStartTime' | 'setStreamingActive' | 'addToast' | 't'
->, userMessage: ClaudeMessage, code?: string) {
+  'setMessages' | 'setLoading' | 'setLoadingStartTime' | 'setStreamingActive'
+>, userMessage: ClaudeMessage) {
   clearPendingStreamStart();
   setLoading(false);
   setLoadingStartTime(null);
   setStreamingActive(false);
   // The queue/draft still owns refused work; remove only this speculative
   // bubble so retrying it cannot produce a duplicate user message.
-  setMessages(prev => prev.filter(message => message !== userMessage));
-  const message = sendFailure(t, code);
-  if (message) addToast(message, 'error');
-}
-
-// Each page owns a single handoff. A stale receipt must not settle a retry
-// that reused its row ID after a session transition or page reload.
-export function usePendingTurn({ onRefused, onQueueReceipt }: UseMessageSenderOptions) {
-  const pending = useRef<string | null>(null);
-  useEffect(() => {
-    const invalidate = () => { pending.current = null; };
-    window.addEventListener('ccgui-binding', invalidate);
-    return () => {
-      window.removeEventListener('ccgui-binding', invalidate);
-      invalidate();
-    };
-  }, []);
-
-  const waitForReceipt = useCallback((
-    request: Promise<boolean | { success: boolean; code?: string }>,
-    row: QueuedMessage,
-    queued: boolean,
-    refuse?: (code?: string) => void,
-  ) => {
-    pending.current = row.id;
-    if (!queued) savePageState({ handoff: row });
-    const generation = window.__ccguiBinding;
-    void request.catch(() => false).then(receipt => {
-      if (generation !== window.__ccguiBinding || pending.current !== row.id) return;
-      pending.current = null;
-      const accepted = typeof receipt === 'boolean' ? receipt : receipt.success;
-      if (!accepted) refuse?.(typeof receipt === 'boolean' ? undefined : receipt.code);
-      if (queued) return onQueueReceipt?.(row.id, accepted);
-      if (!accepted) onRefused?.(row);
-      savePageState({ handoff: null });
-    });
-  }, [onRefused, onQueueReceipt]);
-
-  return { pending, waitForReceipt };
+  const id = typeof userMessage.raw === 'object' ? userMessage.raw?.clientMessageId : undefined;
+  setMessages(prev => prev.filter(message => message !== userMessage
+    && !(id && message.isOptimistic && typeof message.raw === 'object' && message.raw?.clientMessageId === id)));
 }
 
 /** Both direct and queued submissions reach this same turn boundary. */
-export function useExecuteMessage(options: UseMessageSenderOptions, { pending, waitForReceipt }: ReturnType<typeof usePendingTurn>) {
+export function useExecuteMessage(options: UseMessageSenderOptions) {
   const sendMessageToBackend = useSendMessageToBackend(options);
   const {
     currentProvider, selectedModel, reasoningEffort, sdkStatusLoading, currentSdkInstalled,
@@ -256,16 +204,14 @@ export function useExecuteMessage(options: UseMessageSenderOptions, { pending, w
       codexApprovalPreset, codexSandboxSelection, setSettingsInitialTab, setCurrentView,
     }, turnMode, attachments)) return 'blocked';
 
-    if (window.__ccguiPageState && pending.current) return 'refused';
-    const queued = metadata && 'id' in metadata && 'queuedAt' in metadata && isQueueRow(metadata) ? metadata : undefined;
     const userContentBlocks = buildUserContentBlocks(text, attachments);
     if (userContentBlocks.length === 0) return 'handled';
     const { clientMessageId, userMessage } = beginOptimisticTurn({
       currentProvider, setMessages, setLoading, setLoadingStartTime,
       isUserAtBottomRef, userPausedRef, messagesContainerRef,
-    }, text, userContentBlocks, queued?.id);
+    }, text, userContentBlocks);
 
-    const providerSynced = !!window.__ccguiPageState || sendBridgeEvent('set_provider', currentProvider);
+    const providerSynced = sendBridgeEvent('set_provider', currentProvider);
     const agent = selectedAgent ? {
       id: selectedAgent.id,
       name: selectedAgent.name,
@@ -280,26 +226,17 @@ export function useExecuteMessage(options: UseMessageSenderOptions, { pending, w
       text, attachments, agent, fileTags: fileTags.length ? fileTags : null,
       permissionMode: turnMode, clientMessageId, skills: metadata?.skills,
     });
-    const refuse = (code?: string) => rollbackTurn({
-      setMessages, setLoading, setLoadingStartTime, setStreamingActive, addToast, t,
-    }, userMessage, code);
-    if (!sent) {
-      refuse();
-      return 'refused';
+    const rollback = () => rollbackTurn({ setMessages, setLoading, setLoadingStartTime, setStreamingActive }, userMessage);
+    if (sent) {
+      trackSendPreflight(clientMessageId, rollback);
+      return 'started';
     }
-    if (typeof sent !== 'boolean') {
-      // A direct send clears the composer. Preserve its editable chips and
-      // selected skills alongside the resolved text until the host accepts.
-      const row = queued ?? {
-        ...metadata, id: clientMessageId, content, quotes: metadata?.quotes ?? snapshotQuotes(content),
-        attachments, fileTags, fileReferences, queuedAt: Date.now(),
-      };
-      waitForReceipt(sent, row, !!queued, refuse);
-      if (queued) return 'pending';
-    }
-    return 'started';
+
+    rollback();
+    notifyBridgeUnavailable({ addToast, t });
+    return 'refused';
   }, [
     sdkStatusLoading, currentSdkInstalled, tabRecoveryApplied, currentProvider, selectedModel, reasoningEffort,
-    permissionMode, codexApprovalPreset, codexSandboxSelection, selectedAgent, sendMessageToBackend, addToast, t, pending, waitForReceipt,
+    permissionMode, codexApprovalPreset, codexSandboxSelection, selectedAgent, sendMessageToBackend, addToast, t,
   ]);
 }

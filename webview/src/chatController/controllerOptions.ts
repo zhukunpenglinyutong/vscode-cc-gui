@@ -1,5 +1,6 @@
 import type { TFunction } from 'i18next';
 import type { ChatScreenProps } from '../components/ChatScreen';
+import type { PermissionMode } from '../components/ChatInputBox/types';
 import type { useDialogs } from '../contexts/DialogContext';
 import type { MessagesContextValue } from '../contexts/MessagesContext';
 import type { SessionContextValue } from '../contexts/SessionContext';
@@ -32,7 +33,7 @@ export interface ChatControllerModelSlice {
   dshPreset: UseMessageSenderOptions['dshPreset'];
   ompApprovalMode: UseMessageSenderOptions['ompApprovalMode'];
   longContextEnabled: UseMessageSenderOptions['longContextEnabled'];
-  handleModeSelect: NonNullable<UseMessageSenderOptions['handleModeSelect']>;
+  handleModeSelect: (mode: PermissionMode) => void;
   handleProviderSelect: (providerId: string) => void;
   currentProviderRef: UseWindowCallbacksOptions['currentProviderRef'];
   syncActiveProviderModelMapping: UseWindowCallbacksOptions['syncActiveProviderModelMapping'];
@@ -58,8 +59,6 @@ export interface ChatControllerModelSlice {
   setClaudeSettingsAlwaysThinkingEnabled: UseWindowCallbacksOptions['setClaudeSettingsAlwaysThinkingEnabled'];
   setStreamingEnabledSetting: UseWindowCallbacksOptions['setStreamingEnabledSetting'];
   setSendShortcut: UseWindowCallbacksOptions['setSendShortcut'];
-  autoOpenFileEnabled?: boolean;
-  streamingEnabledSetting?: boolean;
   setAutoOpenFileEnabled: UseWindowCallbacksOptions['setAutoOpenFileEnabled'];
   setSdkStatus: UseWindowCallbacksOptions['setSdkStatus'];
   setSdkStatusLoaded: UseWindowCallbacksOptions['setSdkStatusLoaded'];
@@ -212,11 +211,11 @@ export function createWindowOptions(
 }
 
 type SenderState = Pick<UseMessageSenderOptions,
-  'chatInputRef' | 'startCodexCompaction' | 'codexTurnActive' | 'codexCompactionPending' | 'onRefused' | 'onQueueReceipt'>;
+  'chatInputRef' | 'startCodexCompaction' | 'codexTurnActive' | 'codexCompactionPending'>;
 
 export function createSenderOptions(
-  { t, model, messageState, session, ui, dialogs, scroll, streaming, sessions }: ControllerBindings,
-  { chatInputRef, startCodexCompaction, codexTurnActive, codexCompactionPending, onRefused, onQueueReceipt }: SenderState,
+  { t, model, messageState, ui, dialogs, scroll, streaming, sessions }: ControllerBindings,
+  { chatInputRef, startCodexCompaction, codexTurnActive, codexCompactionPending }: SenderState,
 ): UseMessageSenderOptions {
   const {
     currentProvider, selectedModel, permissionMode, reasoningEffort, claudeUltracode, geminiSandbox,
@@ -231,9 +230,6 @@ export function createSenderOptions(
   const { forceCreateNewSession } = sessions;
   const { openContextUsageDialog, closeContextUsageDialog } = dialogs;
   return {
-    sessionId: session.currentSessionId, streaming: model.streamingEnabledSetting,
-    contextBarFile: model.autoOpenFileEnabled ? ui.contextInfo?.file : undefined,
-    onRefused, onQueueReceipt,
     t, addToast,
     currentProvider, selectedModel, permissionMode, reasoningEffort, claudeUltracode, geminiSandbox,
     selectedAgent, codexFastMode, tabRecoveryApplied, codexCollaborationMode, codexApprovalPreset,

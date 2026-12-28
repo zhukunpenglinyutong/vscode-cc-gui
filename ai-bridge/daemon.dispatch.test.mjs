@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
@@ -180,35 +180,31 @@ function installControlledQuery(home) {
   }));
   const fixture = new URL('./services/claude/testing/scripted-query.js', import.meta.url);
   writeFileSync(join(sdk, 'sdk.mjs'), `
-    import { createScriptedQuery, streamTextDelta } from ${JSON.stringify(fixture)};
+    import { createScriptedQuery } from ${JSON.stringify(fixture)};
     export function query(args) {
       const query = createScriptedQuery(args);
       query.waitForInput().then(input => {
         const finish = () => query.channel.enqueue({ type: 'result', is_error: false });
         const text = input.message.content[0].text;
-        if (text === 'reuse') {
-          query.channel.enqueue(streamTextDelta('first delta'));
-          finish();
-          query.waitForInput().then(() => {
-            query.channel.enqueue(streamTextDelta('second delta'));
+        if (text === 'first input') {
+          query.waitForInput().then(next => {
+            query.channel.enqueue({
+              type: 'assistant',
+              message: { role: 'assistant', content: [{ type: 'text', text: next.message.content[0].text }] },
+            });
             finish();
           });
+          finish();
           return;
         }
         if (text === 'schedule exit') {
           // The continuation belongs to this query even when another turn
           // triggers it after this runtime has been retired.
           new Promise(resolve => process.once('message', resolve)).then(() => {
-            console.log('[SEND_ERROR] stale');
-            console.error('stale');
-            process.stdout.write(Buffer.from('stale buffer\\n'), () => {
-              process.stdout.write('stale text\\n', 'utf8', () => {
-                process.stdout._originalStdoutWrite(JSON.stringify({
-                  type: 'daemon', event: 'session_updated', sessionId: 'previous',
-                }) + '\\n');
-                try { process.exit(8); } catch { process.send('observed'); }
-              });
-            });
+            console.log('[CONTENT_DELTA] retired-content');
+            console.error('retired-stderr');
+            process.stdout.write(Buffer.from('retired-output'), () => process.send('flushed'));
+            try { process.exit(8); } catch { process.send('observed'); }
           });
           finish();
           return;
@@ -259,8 +255,7 @@ for (const fault of ['unhandledRejection', 'uncaughtException', 'exit']) {
     d.write({ id: 'exit', method: 'shutdown' });
     await d.readUntil(m => m.id === 'exit' && m.done);
     assert.deepEqual(await d.closed, [0, null]);
-    assert.match(d.stderr(), fault === 'unhandledRejection' ? /Unhandled rejection/ : /Uncaught exception/);
-    assert.doesNotMatch(d.stderr(), /background task|process\.exit\(2\) intercepted/);
+    assert.match(d.stderr(), fault === 'exit' ? /process\.exit\(2\) intercepted/ : /background task/);
     assert.deepEqual(d.messages.filter(m => m.done).map(m => [m.id, m.success]), [
       ['turn', true], ['queued', true], ['exit', true],
     ]);
@@ -270,45 +265,39 @@ for (const fault of ['unhandledRejection', 'uncaughtException', 'exit']) {
   });
 }
 
-test('the Claude turn sink owns deltas read by a persistent query from the previous send', async t => {
+test('retired output and exit cannot affect a new turn reusing its request ID', async t => {
   const d = await startDaemon(t, '', installControlledQuery);
-  const params = { cwd: d.home, runtimeSessionEpoch: 'warm', streaming: true };
-  d.write(
-    { id: 'one', method: 'claude.send', params: { ...params, message: 'reuse' } },
-    { id: 'two', method: 'claude.send', params: { ...params, message: 'again' } },
-    { id: 'exit', method: 'shutdown' },
-  );
+  const send = message => ({ id: 'same', method: 'claude.send', params: { cwd: d.home, message } });
+  d.write(send('schedule exit'), { id: 'reset', method: 'claude.resetRuntime' });
+  await d.readUntil(m => m.id === 'reset' && m.done);
+  d.write(send('wait'));
+  await d.readUntil(m => m.line === 'provider waiting');
+  const observed = once(d.child, 'message');
+  d.child.send('trigger old exit');
+  assert.equal((await Promise.race([observed, d.closed]))[0], 'flushed');
+  d.child.send('resume');
+  d.write({ id: 'exit', method: 'shutdown' });
   await d.readUntil(m => m.id === 'exit' && m.done);
   assert.deepEqual(await d.closed, [0, null]);
-  assert.ok(d.messages.some(m => m.id === 'two' && m.line === '[LIFECYCLE] reuseRuntime'));
-  assert.deepEqual(d.messages.filter(m => m.line?.startsWith('[CONTENT_DELTA]')).map(m => [m.id, m.line]), [
-    ['one', '[CONTENT_DELTA] "first delta"'], ['two', '[CONTENT_DELTA] "second delta"'],
+  assert.deepEqual(d.messages.filter(m => m.done).map(m => [m.id, m.success]), [
+    ['same', true], ['reset', true], ['same', true], ['exit', true],
   ]);
+  assert.ok(d.samples.includes('observed'));
+  assert.ok(d.messages.some(m => m.id === 'same' && m.line === 'provider resumed'));
+  assert.deepEqual(d.messages.filter(m => /retired-/.test(m.line || m.stderr || '')), []);
 });
 
-for (const id of ['same', 'next']) {
-  test(`retired query cannot write to or finish a turn with ${id} request ID`, async t => {
-    const d = await startDaemon(t, '', installControlledQuery);
-    const send = (id, message) => ({ id, method: 'claude.send', params: { cwd: d.home, message } });
-    d.write(send('same', 'schedule exit'), { id: 'reset', method: 'claude.resetRuntime' });
-    await d.readUntil(m => m.id === 'reset' && m.done);
-    d.write(send(id, 'wait'));
-    await d.readUntil(m => m.line === 'provider waiting');
-    const observed = once(d.child, 'message');
-    d.child.send('trigger old exit');
-    assert.equal((await Promise.race([observed, d.closed]))[0], 'observed');
-    d.child.send('resume');
-    d.write({ id: 'exit', method: 'shutdown' });
-    await d.readUntil(m => m.id === 'exit' && m.done);
-    assert.deepEqual(await d.closed, [0, null]);
-    assert.deepEqual(d.messages.filter(m => m.done).map(m => [m.id, m.success]), [
-      ['same', true], ['reset', true], [id, true], ['exit', true],
-    ]);
-    assert.ok(d.messages.some(m => m.event === 'session_updated' && m.sessionId === 'previous'));
-    assert.deepEqual(d.messages.filter(m => /stale/.test(m.line ?? m.stderr ?? m.message)), []);
-    assert.doesNotMatch(d.stderr(), /stale/);
+test('a reused Claude reader still delivers second-turn messages to the new command', async t => {
+  const d = await startDaemon(t, '', installControlledQuery);
+  const send = (id, message) => ({
+    id, method: 'claude.send', params: { cwd: d.home, sessionId: 'shared', message },
   });
-}
+  d.write(send('a', 'first input'), send('b', 'second input'));
+  await d.readUntil(m => m.id === 'b' && m.done);
+  assert.ok(d.messages.some(m => m.id === 'b' && m.line?.includes('reuseRuntime')));
+  const reply = d.messages.filter(m => m.line?.startsWith('[MESSAGE]') && m.line.includes('second input'));
+  assert.deepEqual(reply.map(m => m.id), ['b']);
+});
 
 test('a provider that catches process.exit cannot send a second terminal', async t => {
   const d = await startDaemon(t, '', installControlledQuery);
@@ -322,116 +311,4 @@ test('a provider that catches process.exit cannot send a second terminal', async
     { id: 'turn', done: true, success: false, error: 'process.exit(7) intercepted by daemon' },
     { id: 'exit', done: true, success: true },
   ]);
-});
-
-function installOfflineCli(home) {
-  for (const name of ['grok.cjs', 'agy.cjs', 'zcode.cjs']) {
-    const file = join(home, name);
-    copyFileSync(new URL('../scripts/test/offline-cli.cjs', import.meta.url), file);
-    chmodSync(file, 0o700);
-  }
-  if (process.platform === 'win32') {
-    writeFileSync(join(home, 'agy.cmd'), '@node "%~dp0agy.cjs" %*');
-  }
-}
-
-const offlineCli = `
-  import { join } from 'node:path';
-  process.env.ZCODE_CLI_PATH = join(process.env.HOME, 'zcode.cjs');
-  process.env.GROK_CLI_PATH = join(process.env.HOME, 'grok.cjs');
-  process.env.GEMINI_BIN = join(process.env.HOME, process.platform === 'win32' ? 'agy.cmd' : 'agy.cjs');
-  process.env.CCGUI_AGY_VERSION = '1.5.22';
-  process.env.CCGUI_OFFLINE = '1';
-  process.env.CCGUI_VSCODE_CLI = '1';
-`;
-
-test('VS routes queued CLI cancellation and Codex quota independently of the active send', async t => {
-  const d = await startDaemon(t, offlineCli, installOfflineCli);
-  const send = (id, message) => ({ id, method: 'zcode.send', params: { turnId: id, message, cwd: d.home } });
-  const stop = (id, turnId, provider = 'zcode') => ({ id, method: 'cli.abortTurn', params: { provider, turnId } });
-  d.write(send('active', 'hold'));
-  await d.readUntil(m => m.id === 'active' && m.line?.includes('offline response'));
-  d.write(
-    send('queued', 'must not reach the CLI'),
-    stop('wrong', 'active', 'grok'),
-    { id: 'stale', method: 'abort', params: { targetRequestIds: ['other'] } },
-    stop('cancel', 'queued'),
-    stop('duplicate', 'queued'),
-    { id: 'quota', method: 'codex.getRateLimits', params: {
-      authMode: 'managed', channelId: 'managed', codexCommandPrefix: [process.execPath, '--version'],
-    } },
-  );
-  const quota = await d.readUntil(m => m.id === 'quota' && m.done);
-  assert.deepEqual(quota.result, { reasonCode: 'api_key_mode' });
-  assert.deepEqual(d.messages.filter(m => m.done).map(m => [m.id, m.success]).sort(), [
-    ['cancel', true], ['duplicate', false], ['quota', true], ['stale', false], ['wrong', false],
-  ]);
-  d.write(stop('stop', 'active'), send('failed', 'auth-fail'), send('next', 'ok'));
-  await d.readUntil(m => m.id === 'next' && m.done);
-  d.write(stop('late', 'active'), { id: 'exit', method: 'shutdown' });
-  await d.readUntil(m => m.id === 'exit' && m.done);
-  assert.deepEqual(await d.closed, [0, null]);
-  assert.deepEqual(d.messages.filter(m => m.done).map(m => [m.id, m.success]).sort(), [
-    ['active', false], ['cancel', true], ['duplicate', false], ['exit', true], ['failed', false],
-    ['late', false], ['next', true], ['queued', false], ['quota', true], ['stale', false], ['stop', true], ['wrong', false],
-  ]);
-  assert.ok(!d.messages.some(m => m.id === 'queued' && m.line));
-  assert.equal(d.messages.find(m => m.id === 'failed' && m.done).error, 'ZCode send failed');
-});
-
-test('invalid command input is rejected without logging its payload or losing the next probe', async t => {
-  const d = await startDaemon(t, '');
-  d.child.stdin.write('{"method":"private-payload"\n');
-  d.write(
-    null,
-    { id: 'broken', method: 'claude.resetRuntime', params: ['private-payload'] },
-    { id: 'next', method: 'heartbeat' },
-    { id: 'exit', method: 'shutdown' },
-  );
-  await d.readUntil(m => m.id === 'exit' && m.done);
-  assert.deepEqual(await d.closed, [0, null]);
-  assert.equal(d.messages.find(m => m.id === 'broken' && m.done)?.success, false);
-  assert.equal(d.messages.find(m => m.id === 'next')?.type, 'heartbeat');
-  assert.doesNotMatch(d.stderr(), /private-payload/);
-});
-
-for (const provider of ['grok', 'gemini', 'zcode']) {
-  test(`${provider} reuses a CLI session and streams deltas under each send ID`, async t => {
-    const d = await startDaemon(t, offlineCli, installOfflineCli);
-    let sessionId;
-    for (const id of ['first', 'second']) {
-      d.write({ id, method: provider + '.send', params: { cwd: d.home, message: id, sessionId } });
-      const done = await d.readUntil(m => m.id === id && m.done);
-      assert.equal(done.success, true, done.error);
-      const lines = d.messages.filter(m => m.id === id && m.line).map(m => m.line);
-      const session = lines.find(line => line.startsWith('[SESSION_ID] '))?.slice(13);
-      assert.ok(session);
-      if (id === 'first') sessionId = session;
-      else assert.equal(session, sessionId);
-      assert.ok(lines.some(line => line.startsWith('[CONTENT_DELTA]') && line.includes('offline response')), id);
-      assert.ok(!lines.some(line => line.includes('late-frame')));
-    }
-    d.write({ id: 'exit', method: 'shutdown' });
-    await d.readUntil(m => m.id === 'exit' && m.done);
-    assert.deepEqual(await d.closed, [0, null]);
-  });
-}
-
-test('retained Codex peer emits end markers under each send ID and independent daemon events', async t => {
-  const d = await startDaemon(t, '');
-  const peer = fileURLToPath(new URL('./services/codex/testing/codex-stdio-peer.js', import.meta.url));
-  for (const id of ['first', 'second']) {
-    d.write({ id, method: 'codex.send', params: {
-      cwd: d.home, channelId: 'markers', threadId: 'th-test-root-0001', clientMessageId: id, message: id,
-      codexCommandPrefix: [process.execPath, peer, '--scenario', 'editor-context'],
-    } });
-    const done = await d.readUntil(m => m.id === id && m.done);
-    assert.equal(done.success, true, done.error);
-    assert.equal(d.messages.filter(m => m.id === id && m.line?.startsWith('[MESSAGE_END]')).length, 1, id);
-  }
-  const starts = d.messages.filter(m => m.event === 'codex_event' && m.kind === 'turnStarted');
-  assert.deepEqual(starts.map(m => m.runtimeGeneration), [1, 1]);
-  d.write({ id: 'exit', method: 'shutdown' });
-  await d.readUntil(m => m.id === 'exit' && m.done);
-  assert.deepEqual(await d.closed, [0, null]);
 });

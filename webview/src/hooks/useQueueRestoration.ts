@@ -3,7 +3,7 @@ import { invalidateRecoveryDraft } from '../contexts/draftStorage';
 import type { DispatchState, LiveQueue } from './queueDispatch';
 import { checkPendingRows } from './queueRecoveryPending';
 import type { QueueBackup } from './queueRecoveryBridge';
-import { rekeyRestoredQuotes, requeuedCopy } from './queueRows';
+import { applyLocalRecovery, rekeyRestoredQuotes } from './queueRows';
 import type { QueuedMessage, UseMessageQueueReturn } from './useMessageQueue';
 
 interface RestoreRequest {
@@ -65,12 +65,7 @@ export function useQueueRestoration(
   const recover = useCallback(async (action: 'restore' | 'retryItem' | 'discard' | 'list', owner?: string, itemId?: string) => {
     if (owner === '' && itemId) {
       if (action === 'retryItem') state.restoredIds.add(itemId);
-      commitQueue(action === 'discard' ? queueRef.current.filter(item => item.id !== itemId)
-        // A live row put back through the recovery surface is an explicit retry
-        // behind its confirm dialog: clear the steer outcome AND the recovery
-        // marker in one step so it becomes a plain queued row immediately
-        // (one Requeue, not two), keeping id / attachments / quotes / position.
-        : queueRef.current.map(item => item.id === itemId ? requeuedCopy(item) : item));
+      commitQueue(applyLocalRecovery(queueRef.current, itemId, action === 'discard'));
       return;
     }
     if ((state.restoring && action !== 'list') || state.dispatching) return;
@@ -85,7 +80,9 @@ export function useQueueRestoration(
         if (!requestedIds.size) return;
         selection = [...requestedIds];
       }
-      state.unresolvedRestore = { owner: current.owner, generation: current.generation, requestedIds, retryId: itemId };
+      state.unresolvedRestore = {
+        owner: current.owner, generation: current.generation, requestedIds, retryId: itemId,
+      };
     }
     state.restoring = true;
     invalidateRecoveryDraft();
@@ -115,11 +112,10 @@ export function useQueueRestoration(
 
   useEffect(() => {
     if (!backend.generation || !backend.ready) return;
-    const pending = state.unresolvedRestore;
-    // A click can start a restore before this binding effect runs. Only reconcile an earlier binding.
-    if (pending?.generation === backend.generation) return;
-    if (pending && pending.owner === backend.owner) {
-      void recover('list');
+    if (state.unresolvedRestore && state.unresolvedRestore.owner === backend.owner) {
+      // The user can start a restore before this effect runs. Only reconcile
+      // an earlier binding; a lost reply on this binding waits for Retry.
+      if (state.unresolvedRestore.generation !== backend.generation) void recover('list');
       return;
     }
     state.unresolvedRestore = null;

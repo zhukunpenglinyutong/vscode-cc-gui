@@ -1,4 +1,3 @@
-import { hasCliHistory } from '../../../vscode-webview/cliHistory';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { sendBridgeEvent } from '../utils/bridge';
 import { getSkipNewSessionConfirm } from '../utils/skipNewSessionConfirm';
@@ -135,12 +134,7 @@ export function useSessionManagement(options: UseSessionManagementOptions): UseS
   ) => {
     const session = historyDataRef.current?.sessions?.find(s => s.sessionId === sessionId);
     const effectiveProvider = provider || session?.provider || currentProvider || 'claude';
-    const cli = hasCliHistory(effectiveProvider);
-    if (window.__ccguiPageState && (effectiveProvider !== currentProvider
-      || (effectiveProvider !== 'claude' && effectiveProvider !== 'codex' && !cli))) return;
-    // CLI lists can predate a manual model change. Only the host's newly read
-    // transcript may restore the model, and reopening the active chat keeps it.
-    const effectiveModel = cli ? '' : (model || session?.model || '').trim();
+    const effectiveModel = (model || session?.model || '').trim();
     const effectiveAgent = (agent || session?.agent || '').trim();
 
     const applyTargetModel = () => {

@@ -1,4 +1,3 @@
-import { insertDroppedReferences } from '../../../../../vscode-webview/dropReferences';
 import { useCallback } from 'react';
 import type { Attachment } from '../types.js';
 import { firstClipboardImage, queueClipboardImage, queueDroppedImages } from './pasteAndDropImages.js';
@@ -25,7 +24,6 @@ interface UsePasteAndDropOptions {
 interface UsePasteAndDropReturn {
   /** Handle paste event - detect images and plain text */
   handlePaste: (e: React.ClipboardEvent) => void;
-  addDraftFiles: (files: FileList) => void;
   /** Handle drag over event */
   handleDragOver: (e: React.DragEvent) => void;
   /** Handle drop event - detect images and file paths */
@@ -61,28 +59,18 @@ export function usePasteAndDrop({
   handleInput,
   flushInput,
 }: UsePasteAndDropOptions): UsePasteAndDropReturn {
-  const { queuePastedImage, requestNativeImage, attachFile, draftSignal, ...imageState } = useDraftImageQueue(
+  const { queuePastedImage, requestNativeImage, ...imageState } = useDraftImageQueue(
     currentSessionId,
     setInternalAttachments,
   );
-
-  const addDraftFiles = useCallback((files: FileList) => Array.from(files).forEach(attachFile), [attachFile]);
 
   /** Handle paste event - detect images and plain text */
   const handlePaste = useCallback(
     (e: React.ClipboardEvent) => {
       const items = e.clipboardData?.items;
-      e.preventDefault();
-      // VS Code only exposes clipboard images during this gesture. Prefer files
-      // when the browser also reports the same images as clipboard items.
-      if (window.__ccguiPageState) {
-        const files = Array.from(e.clipboardData?.files ?? []).filter(file => file.type.startsWith('image/'));
-        if (files.length) return files.forEach(attachFile);
-        const images = Array.from(items ?? []).filter(item => item.type.startsWith('image/'));
-        if (images.length) return images.forEach(item => attachFile(item.getAsFile() ?? undefined));
-      }
       const hasItems = items && items.length > 0;
       const image = hasItems ? firstClipboardImage(items) : undefined;
+      e.preventDefault();
       if (!hasItems || image) {
         queueClipboardImage(image, queuePastedImage, requestNativeImage);
         return;
@@ -102,7 +90,6 @@ export function usePasteAndDrop({
       pathMappingRef,
       renderFileTags,
       queuePastedImage,
-      attachFile,
       requestNativeImage,
       handleInput,
       flushInput,
@@ -127,11 +114,7 @@ export function usePasteAndDrop({
       const text = e.dataTransfer?.getData('text/plain');
       const files = e.dataTransfer?.files;
       // If there are image files, don't process text
-      if (window.__ccguiPageState) {
-        const images = Array.from(files ?? []).filter(file => file.type.startsWith('image/'));
-        if (images.length) return images.forEach(attachFile);
-        if (insertDroppedReferences(e.dataTransfer, draftSignal())) return;
-      } else if (files && queueDroppedImages(files, queuePastedImage)) return;
+      if (files && queueDroppedImages(files, queuePastedImage)) return;
       if (!text || !text.trim()) return;
 
       insertDroppedText(text, pathMappingRef.current, editableRef.current);
@@ -157,12 +140,10 @@ export function usePasteAndDrop({
       renderFileTags,
       setHasContent,
       queuePastedImage,
-      attachFile,
-      draftSignal,
       onInput,
       closeAllCompletions,
     ]
   );
 
-  return { handlePaste, addDraftFiles, handleDragOver, handleDrop, ...imageState };
+  return { handlePaste, handleDragOver, handleDrop, ...imageState };
 }

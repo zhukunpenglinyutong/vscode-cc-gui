@@ -26,8 +26,8 @@ export function finalizeUnresolvedToolUses(setMessages: UseWindowCallbacksOption
       for (const id of interruptedIds) denied.add(id);
       // New array ref so the now-denied tool cards re-render out of "pending".
       return [...currentMessages];
-    } catch {
-      console.error('[Frontend] Failed to finalize unresolved tool ids');
+    } catch (error) {
+      console.error('[Frontend] Failed to finalize unresolved tool ids:', error);
       return currentMessages;
     }
   });
@@ -103,7 +103,7 @@ export function markInterruptedTools(newMessages: ClaudeMessage[]) {
     for (const id of interruptedIds) {
       deniedToolIds.add(id);
     }
-  } catch {
-    console.error('[Frontend] Failed to collect interrupted tool ids');
+  } catch (error) {
+    console.error('[Frontend] Failed to collect interrupted tool ids:', error);
   }
 }

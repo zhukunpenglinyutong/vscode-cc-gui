@@ -111,7 +111,7 @@ function planReplay(state, round, answered, log) {
     .filter((label) => wanted.has(label) && !state.checked.has(label))
     .map((label) => ({ value: label }));
   if (typed !== undefined && round.other === null) {
-    log('checkbox question takes no typed answer');
+    log(`checkbox question "${state.question}" takes no typed answer; the text is not sent`);
   } else if (typed !== undefined) {
     // Selecting "Other" while it holds text clears it; selecting it again asks for the text.
     if (state.otherSet) state.steps.push({ value: round.other, typed: null });
@@ -160,7 +160,7 @@ export async function handleCheckboxRound(frame, round, session, { ask, reply, w
   state.lastReplyId = null;
   if (state.plain) return false;
   const showPlainly = (reason) => {
-    log(`checkbox question ${reason}`);
+    log(`checkbox question "${state.question}" ${reason}; showing its rounds one by one`);
     state.plain = true;
     return false;
   };

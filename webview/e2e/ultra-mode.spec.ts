@@ -16,8 +16,7 @@ async function boot(page: Page, provider: 'claude' | 'codex', deferCatalog = fal
     bridge.sendToJava = (message: string) => {
       if (message.startsWith('get_session_suppliers:')) {
         const request = JSON.parse(message.slice('get_session_suppliers:'.length));
-        window.onSessionSuppliers?.(JSON.stringify({ ...request, bindingToken: 'test-chat', modelMappingEnv: {},
-          supplierId: 'local', suppliers: [{ id: 'local', name: 'Local settings', available: true }] }));
+        window.onSessionSuppliers?.(JSON.stringify({ ...request, bindingToken: 'test-chat', modelMappingEnv: {} }));
       }
       bridge.__ultraMessages.push(message);
       const respond = (callback: string, payload: unknown) => setTimeout(() => bridge[callback]?.(JSON.stringify(payload)), 0);

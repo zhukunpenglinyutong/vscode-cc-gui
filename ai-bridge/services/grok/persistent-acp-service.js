@@ -12,7 +12,7 @@
  *   (abort handled at daemon level)
  */
 
-import { AsyncLocalStorage } from 'node:async_hooks';
+import { AsyncResource } from 'node:async_hooks';
 import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -39,7 +39,6 @@ import {
   resolveEffectiveGrokAuth,
   normalizeGrokModelId,
 } from './grok-utils.js';
-import { withExecutionScope } from '../../utils/execution-scope.js';
 import { requestPermissionFromJava } from '../../permission-ipc.js';
 import { AcpTerminalHost } from './acp-terminal-host.js';
 import {
@@ -180,16 +179,6 @@ runtimeCleanupTimer.unref();
 
 async function createRuntime(params, { log } = {}) {
   const key = makeRuntimeKey(params);
-  const requested = { ...params };
-  if (process.env.CCGUI_VSCODE_CLI === '1' && params.sessionId) {
-    // A permission or model change must not leave an earlier in-memory copy
-    // available if the next turn switches back to the old configuration.
-    for (const previous of getAllRuntimes()) {
-      if (previous.key !== key && previous.sessionId === params.sessionId && !previous.activeTurnCount) {
-        await disposeRuntime(previous);
-      }
-    }
-  }
   const existing = getRuntime(key);
   if (existing && !existing.closed) {
     // Drop half-dead clients left after ACP timeout so the next turn recovers.
@@ -266,7 +255,6 @@ async function createRuntime(params, { log } = {}) {
       // notifications are handled per-turn via the turn's normalizer
     },
     onServerRequest: async (method, paramsReq, id, acp) => {
-      if (process.env.CCGUI_VSCODE_CLI === '1') return false;
       if (isPermissionRequestMethod(method)) {
         const mode = live.permissionMode || 'default';
         const decision = await resolveAcpPermissionDecision(paramsReq, mode, {
@@ -334,13 +322,7 @@ async function createRuntime(params, { log } = {}) {
       initResult: init,
     };
 
-    if (process.env.CCGUI_VSCODE_CLI === '1' && !requested.sessionId) {
-      // Resume the just-created ACP client by its actual native session ID.
-      runtime.key = makeRuntimeKey({ ...requested, sessionId: runtime.sessionId });
-      rememberRuntime(runtime.key, runtime);
-    } else {
-      rememberRuntime(key, runtime);
-    }
+    rememberRuntime(key, runtime);
     console.log('[GROK-DAEMON] runtime created key=' + key.slice(0, 80) + ' sessionId=' + runtime.sessionId
       + ' permissionMode=' + live.permissionMode);
     return runtime;
@@ -377,8 +359,7 @@ async function resetRuntimesByFilter(filterFn) {
 // Turn execution (serialized per runtime via simple lock)
 // =============================================================================
 
-async function executeTurn(runtime, params, normalizer, signal) {
-  signal?.throwIfAborted();
+async function executeTurn(runtime, params, normalizer) {
   if (!runtime || runtime.closed) {
     throw new Error('Grok runtime is closed');
   }
@@ -387,8 +368,8 @@ async function executeTurn(runtime, params, normalizer, signal) {
   setActive(runtime);
   runtime.lastUsedAt = Date.now();
 
-  // The ACP reader may have been created during an earlier send.
-  const emit = AsyncLocalStorage.bind((type, payload) => normalizer.handleAcpEvent(type, payload));
+  // ACP reads can run in the async context of an earlier turn.
+  const emit = AsyncResource.bind((type, payload) => normalizer.handleAcpEvent(type, payload));
 
   try {
     // Ensure we have a live session id (in case previous was recreated)
@@ -408,7 +389,6 @@ async function executeTurn(runtime, params, normalizer, signal) {
     // Inside the turn queue, before installing stream handlers: config updates
     // must complete before inference and must not appear as assistant content.
     await applyReasoningEffortToSession(runtime.client, sid, params.reasoningEffort);
-    signal?.throwIfAborted();
     normalizer.begin();
     emit('session_id', sid);
 
@@ -428,17 +408,7 @@ async function executeTurn(runtime, params, normalizer, signal) {
     const originalOnNotif = runtime.client.onNotification;
     const originalOnFsWrite = runtime.client.onFsWrite;
     const originalOnServerRequest = runtime.client.onServerRequest;
-    let live = true;
-    const observed = new Set();
-    const belongs = data => {
-      if (!live || signal?.aborted || (data?.sessionId && data.sessionId !== sid)) return false;
-      const turn = data?.turnId ?? data?.update?.turnId;
-      if (turn && runtime.retiredTurns?.has(turn)) return false;
-      if (turn) observed.add(turn);
-      return true;
-    };
     runtime.client.onNotification = (method, p) => {
-      if (!belongs(p)) return;
       const usage = usageFromNotification(method, p);
       if (usage) rememberUsageOnRuntime(runtime, usage);
       emit('notification', { method, params: p });
@@ -452,8 +422,7 @@ async function executeTurn(runtime, params, normalizer, signal) {
         try { originalOnFsWrite(payload); } catch {}
       }
     };
-    const handleRequest = async (method, paramsReq, id, acp) => {
-      if (!belongs(paramsReq)) return false;
+    runtime.client.onServerRequest = async (method, paramsReq, id, acp) => {
       emit('server_request', { method, params: paramsReq });
       if (isPermissionRequestMethod(method)) {
         const mode =
@@ -463,7 +432,6 @@ async function executeTurn(runtime, params, normalizer, signal) {
         const decision = await resolveAcpPermissionDecision(paramsReq, mode, {
           autoApprove: isAutoApproveMode(mode),
         });
-        if (!belongs(paramsReq)) return false;
         const info = extractPermissionToolInfo(paramsReq || {});
         emit('permission_decision', {
           method,
@@ -492,7 +460,6 @@ async function executeTurn(runtime, params, normalizer, signal) {
       return false;
     };
 
-    runtime.client.onServerRequest = (...args) => withExecutionScope(params.executionScope, () => handleRequest(...args));
     try {
       const result = await runtime.client.prompt(sid, promptBlocks, TURN_PROMPT_TIMEOUT_MS);
       runtime.globalRulesInjected = true;
@@ -511,9 +478,6 @@ async function executeTurn(runtime, params, normalizer, signal) {
       runtime.sessionId = sid || runtime.client.activeSessionId;
       return { sessionId: runtime.sessionId, success: true };
     } finally {
-      live = false;
-      runtime.retiredTurns ??= new Set();
-      for (const turn of observed) runtime.retiredTurns.add(turn);
       runtime.client.onNotification = originalOnNotif;
       runtime.client.onFsWrite = originalOnFsWrite;
       runtime.client.onServerRequest = originalOnServerRequest;
@@ -545,8 +509,7 @@ async function executeTurn(runtime, params, normalizer, signal) {
 // Public API (called by daemon and fallback paths)
 // =============================================================================
 
-export async function sendMessagePersistent(params = {}, signal) {
-  signal?.throwIfAborted();
+export async function sendMessagePersistent(params = {}) {
   const key = makeRuntimeKey(params);
   let runtime;
   try {
@@ -567,7 +530,7 @@ export async function sendMessagePersistent(params = {}, signal) {
   // A rejected option must fail that turn, but allow a corrected selection on
   // the next turn to use this otherwise healthy runtime.
   runtime._turnQueue = runtime._turnQueue.catch(() => {}).then(async () => {
-    return executeTurn(runtime, params, normalizer, signal);
+    return executeTurn(runtime, params, normalizer);
   });
 
   try {

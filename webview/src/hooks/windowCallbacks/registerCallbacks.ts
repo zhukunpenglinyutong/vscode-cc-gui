@@ -139,7 +139,7 @@ export function registerWindowCallbacks(
           ? { threadId: '', turnId: '', requestId, sessionId: options.currentSessionIdRef.current }
           : { threadId: '', turnId: '' };
       }
-      options.applySteerCapabilities?.({ steer: provider === 'claude' && !window.__ccguiPageState });
+      options.applySteerCapabilities?.({ steer: provider === 'claude' });
       sendBridgeEvent('steerCapabilitiesRequest', requestId);
     };
   }
@@ -391,17 +391,9 @@ export function registerWindowCallbacks(
   // Request Initial States
   // =========================================================================
 
-  if (!window.__ccguiPageState) {
-    startActiveProviderRequest();
-    startModeRequest();
-    startThinkingEnabledRequest();
-  }
+  startActiveProviderRequest();
+  startModeRequest();
+  startThinkingEnabledRequest();
 
-  const retireCapabilities = () => options.resetSteerCapabilities?.();
-  if (window.__ccguiPageState) window.addEventListener('ccgui-turn', retireCapabilities);
-  return () => {
-    window.removeEventListener('ccgui-turn', retireCapabilities);
-    steerCallbacks?.resetSteerState();
-    disposeStreamingReplay();
-  };
+  return disposeStreamingReplay;
 }

@@ -16,9 +16,9 @@ const permissionHandlers = new Map([
   ['gemini.setPermissionMode', geminiSetPermissionModePersistent],
 ]);
 
-export function dispatchRuntimeControl(request, context, activeRequest) {
-  if (request.method === 'abort' || request.method === 'cli.abortTurn') {
-    abortCurrentRequest(request, context, activeRequest);
+export function dispatchRuntimeControl(request, context, activeRequestId) {
+  if (request.method === 'abort') {
+    abortCurrentRequest(request, context, activeRequestId);
     return true;
   }
   if (request.method === 'gemini.abortTurn') {
@@ -32,38 +32,25 @@ export function dispatchRuntimeControl(request, context, activeRequest) {
   return true;
 }
 
-// A stop must never fan out to other providers. Codex has its own
-// channelId/sessionEpoch control and cannot be interrupted by a keyless abort.
-async function abortCurrentRequest(request, { writeRawLine, cliSends }, active) {
-  const id = request.id || '0';
-  const reply = success => writeRawLine({ id, done: true, success });
-  const { targetRequestIds, turnId, provider } = request.params ?? {};
-  const cliStop = request.method === 'cli.abortTurn';
-  const target = cliStop ? turnId : active?.id;
-  if (typeof target !== 'string' || !target) return reply(false);
-  if (!cliStop && targetRequestIds !== undefined
-      && (!Array.isArray(targetRequestIds) || !targetRequestIds.includes(target))) return reply(false);
-
-  const send = cliSends.get(target);
-  if (cliStop && (!send || typeof provider !== 'string' || send.method !== provider + '.send')) return reply(false);
-  try {
-    if (send) {
-      if (send.controller.signal.aborted) return reply(false);
-      send.controller.abort();
-      // Queued sends have no native turn. Gemini listens to the signal itself.
-      if (active?.id === target && active.method === send.method) {
-        if (send.method === 'grok.send') await grokAbortCurrentTurn();
-        if (send.method === 'zcode.send') await zcodeAbortCurrentTurn();
-      }
-    } else if (active?.method === 'claude.send' || active?.method === 'claude.sendWithAttachments') {
-      await abortCurrentTurn();
-    } else {
-      return reply(false);
-    }
-    reply(true);
-  } catch {
-    reply(false);
+// Abort bypasses the command queue — must run immediately to cancel active work
+function abortCurrentRequest(request, { writeRawLine, writeError }, targetId) {
+  writeError(
+    `[daemon] Abort requested, active request: ${targetId || 'none'}\n`,
+    'utf8'
+  );
+  if (targetId) {
+    // Fire-and-forget for every provider with a persistent runtime.
+    // Codex is absent here on purpose: its stop intent targets a specific
+    // channelId/sessionEpoch and goes through `codex.abortTurn`, which
+    // bypasses the queue with the session key attached. A keyless call
+    // could never resolve the right session service.
+    Promise.all([
+      abortCurrentTurn().catch((e) => writeError(`[daemon] Claude abort error: ${e.message}\n`, 'utf8')),
+      grokAbortCurrentTurn().catch((e) => writeError(`[daemon] Grok abort error: ${e.message}\n`, 'utf8')),
+      zcodeAbortCurrentTurn().catch((e) => writeError(`[daemon] ZCode abort error: ${e.message}\n`, 'utf8')),
+    ]);
   }
+  writeRawLine({ id: request.id || '0', done: true, success: true });
 }
 
 // Live permission-mode switch bypasses the command queue: it targets the

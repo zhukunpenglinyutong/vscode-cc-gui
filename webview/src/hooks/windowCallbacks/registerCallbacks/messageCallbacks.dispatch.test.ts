@@ -249,25 +249,3 @@ it.each(['full', 'tail'])('uses the captured Claude segment for a %s even after 
   expect(state.streamingIndex.current).toBe(1);
   expect(state.patch).not.toHaveBeenCalled();
 });
-
-it('rejects malformed snapshots before advancing the sequence and keeps message text out of diagnostics', () => {
-  const state = register([prompt('retained')]);
-  const error = vi.spyOn(console, 'error').mockImplementation(() => {});
-  const debug = vi.spyOn(console, 'debug').mockImplementation(() => {});
-  try {
-    window.patchMessageUuid?.('sensitive prompt', 'id');
-    window.updateMessages?.('sensitive prompt', 20);
-    window.updateMessageTail?.('sensitive prompt', 1, 21);
-    window.updateMessages?.(JSON.stringify([answer('invalid'), null]), 22);
-    window.updateMessageTail?.(JSON.stringify([{ type: 'assistant', content: {} }]), 1, 23);
-    expect(window.__minAcceptedUpdateSequence).toBe(0);
-    expect(state.rows()).toEqual([prompt('retained')]);
-    expect([...error.mock.calls, ...debug.mock.calls].flat().map(String).join()).not.toContain('sensitive prompt');
-    window.updateMessages?.('[]', 1);
-    expect(state.rows()).toEqual([]);
-    expect(window.__minAcceptedUpdateSequence).toBe(1);
-  } finally {
-    error.mockRestore();
-    debug.mockRestore();
-  }
-});

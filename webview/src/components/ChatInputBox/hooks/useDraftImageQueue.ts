@@ -1,5 +1,3 @@
-import { carriesDraft } from '../../../../../vscode-webview/pageState';
-import { readDraftFile } from '../../../../../vscode-webview/imageAttachment';
 import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { invalidateRecoveryDraft } from '../../../contexts/draftStorage.js';
 import { BRIDGE_READY_EVENT } from '../../../utils/bridgeStartup.js';
@@ -19,12 +17,12 @@ interface ImagePasteScope {
 // Attach the rejection handler now so a later read cannot reject unobserved while waiting its turn.
 function startImageRead(prepare: () => Promise<Attachment | null>) {
   try {
-    return prepare().catch(() => {
-      console.warn('Failed to prepare clipboard image');
+    return prepare().catch((error) => {
+      console.warn('Failed to prepare clipboard image', error);
       return null;
     });
-  } catch {
-    console.warn('Failed to prepare clipboard image');
+  } catch (error) {
+    console.warn('Failed to prepare clipboard image', error);
     return Promise.resolve(null);
   }
 }
@@ -75,8 +73,8 @@ export function useDraftImageQueue(
           setInternalAttachments((prev) => pasteScopeRef.current === scope ? [...prev, attachment] : prev);
           setPublication(scope.publication);
         }
-      } catch {
-        console.warn('Failed to prepare clipboard image');
+      } catch (error) {
+        console.warn('Failed to prepare clipboard image', error);
       } finally {
         scope.pending--;
         if (mountedRef.current && pasteScopeRef.current === scope) {
@@ -91,15 +89,7 @@ export function useDraftImageQueue(
     queuePastedImage,
   );
 
-  const reads = useRef<AbortController | null>(null);
-  const draftSignal = useCallback(() => (reads.current ??= new AbortController()).signal, []);
-  const attachFile = useCallback((file: File | undefined) => {
-    queuePastedImage(() => readDraftFile(file, draftSignal()), null);
-  }, [draftSignal, queuePastedImage]);
-
   const invalidateImagePastes = useCallback(() => {
-    reads.current?.abort();
-    reads.current = null;
     pasteScopeRef.current = null;
     resetNativeImages();
     if (mountedRef.current) {
@@ -109,15 +99,10 @@ export function useDraftImageQueue(
 
   useLayoutEffect(() => {
     mountedRef.current = true;
-    const onBinding = (event: Event) => { if (!carriesDraft(event)) invalidateImagePastes(); };
-    window.addEventListener('ccgui-binding', onBinding);
-    window.addEventListener('pagehide', invalidateImagePastes);
     window.addEventListener(BRIDGE_READY_EVENT, republishImageScope);
     invalidateImagePastes();
     return () => {
       mountedRef.current = false;
-      window.removeEventListener('ccgui-binding', onBinding);
-      window.removeEventListener('pagehide', invalidateImagePastes);
       window.removeEventListener(BRIDGE_READY_EVENT, republishImageScope);
       invalidateImagePastes();
     };
@@ -133,8 +118,6 @@ export function useDraftImageQueue(
 
   return {
     queuePastedImage,
-    attachFile,
-    draftSignal,
     requestNativeImage,
     isPreparingImages,
     hasPendingImagePastes,

@@ -2,7 +2,6 @@ import { useEffect } from 'react';
 import { createTextFragment } from '../utils/selectionUtils.js';
 import { makeQuoteToken, registerQuote } from '../utils/quoteRegistry.js';
 import {
-  parseExplicitFileReferences,
   registerAbsoluteFileReference,
   registerLineFileReference,
 } from '../utils/fileReferences.js';
@@ -290,11 +289,6 @@ export function useGlobalCallbacks({
         // single line-number form is registered as a file reference; ordinary
         // code and arbitrary @ text are inserted byte-for-byte as snippets.
         const lineReference = registerLineFileReference(pathMappingRef.current, selectionInfo);
-        const paths = window.__ccguiPageState && !lineReference && parseExplicitFileReferences(selectionInfo);
-        if (paths && window.insertFileReferencesAtCursor) {
-          window.insertFileReferencesAtCursor(paths);
-          return;
-        }
         const normalizedSelectionInfo = lineReference
           ? `@${lineReference}`
           : selectionInfo;

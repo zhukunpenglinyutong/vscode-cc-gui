@@ -5,7 +5,6 @@ import { appliedEdits, canPreviewInline, type EditRow } from './useEditToolState
 export default function EditDiffTopBar({ row, toggle }: { row: EditRow; toggle: () => void }) {
   const { t } = useTranslation();
   const preview = canPreviewInline(row);
-  if (window.__ccguiPageState && !preview) return null;
   function handleDiff() {
     if (preview) { toggle(); return; }
     // Only applied pairs can be reversed against the file on disk.
@@ -21,9 +20,9 @@ export default function EditDiffTopBar({ row, toggle }: { row: EditRow; toggle: 
     <button type="button" title={t(preview ? 'tools.diffButton' : 'tools.showDiffInIdea')} onClick={handleDiff}>
       <span className="codicon codicon-diff" />
     </button>
-    {!window.__ccguiPageState && <button type="button" title={t('tools.refreshFileInIdea')} onClick={() => {
+    <button type="button" title={t('tools.refreshFileInIdea')} onClick={() => {
       refreshFile(row.openPath);
       window.addToast?.(t('tools.refreshFileInIdeaSuccess'), 'success');
-    }}><span className="codicon codicon-refresh" /></button>}
+    }}><span className="codicon codicon-refresh" /></button>
   </div>;
 }

@@ -68,7 +68,7 @@ test('recovers mixed tasks after closing the page and waits for explicit resume'
     window.sendToJava = line => {
       if (line.startsWith('get_session_suppliers:')) {
         const request = JSON.parse(line.slice('get_session_suppliers:'.length));
-        window.onSessionSuppliers?.(JSON.stringify({ ...request, bindingToken: 'recovered-chat', modelMappingEnv: {}, suppliers: [] }));
+        window.onSessionSuppliers?.(JSON.stringify({ ...request, bindingToken: 'recovered-chat', modelMappingEnv: {} }));
         return;
       }
       const host = window as typeof window & { queueTestHost: (raw: string) => Promise<unknown> };

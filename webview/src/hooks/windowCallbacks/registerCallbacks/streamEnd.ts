@@ -2,7 +2,7 @@ import type { UseWindowCallbacksOptions } from '../../useWindowCallbacks';
 import { sendBridgeEvent } from '../../../utils/bridge';
 import {
   clearPendingStreamStart,
-  isPendingStreamStartActive,
+  shouldSuppressLoadingReset,
   scheduleLoadingResyncAfterImmunity,
 } from '../../../utils/streamLifecycle';
 import { isSessionTransitionPreparing } from '../../../utils/sessionTransitionState';
@@ -22,10 +22,14 @@ import type { StreamReplay } from './streamReplay';
 
 function createEndGuard(options: UseWindowCallbacksOptions, state: StreamReplay['state']) {
   const { isStreamingRef, streamingTurnIdRef } = options;
-  return (sequence?: string | number) => {
+  return (sequence?: string | number, streamId?: string) => {
     // Before cleanup is accepted the old conversation still owns its stream.
     // Its observed terminal must remain valid if the attempted swap fails.
     if (window.__sessionTransitioning && !isSessionTransitionPreparing()) return;
+    // An old flush or fallback may reach the page after another stream starts.
+    // Check ownership before moving any sequence barrier or touching the live snapshot.
+    if (streamId && state.activeStreamId && streamId !== state.activeStreamId
+        && (isStreamingRef.current || streamingTurnIdRef.current > 0)) return;
     const parsedSequence = parseSequence(sequence);
     // An older, in-flight terminal event cannot end the replay that superseded it.
     if (state.activeReplaySequence != null && parsedSequence != null && parsedSequence >= 0
@@ -35,16 +39,8 @@ function createEndGuard(options: UseWindowCallbacksOptions, state: StreamReplay[
       state.closedThroughSequence = parsedSequence;
     }
 
-    // Idempotency guard: dual-path delivery (primary via flush callback +
-    // fallback via Alarm) may send onStreamEnd twice for the same turn.
-    // Only the first arrival may finalize the streaming row.
-    //
-    // After the first onStreamEnd processes, streamingTurnIdRef is cleared to -1
-    // and isStreamingRef is set to false. The second arrival sees these cleared
-    // refs. An unsequenced terminal can still run provider-specific cleanup
-    // (e.g. Codex sends a completion status on the minimal path). We check:
-    // 1. If the current turn ID was already processed (before refs were cleared)
-    // 2. If streaming is already inactive (refs were already cleared by first call)
+    // The row guard only applies while the positive turn ID is still live.
+    // An unsequenced stop may still need provider cleanup after the refs clear.
     const currentTurnId = streamingTurnIdRef.current;
     const handlingMode = getStreamEndHandlingMode(
       options.currentProviderRef.current,
@@ -58,6 +54,35 @@ function createEndGuard(options: UseWindowCallbacksOptions, state: StreamReplay[
   };
 }
 
+/** Deduplicate only the notification. Late snapshots still need minimal cleanup. */
+function notifyTabCompletion(
+  mode: 'full' | 'minimal',
+  parsedSequence: number | null,
+  streamId?: string,
+  activeStreamId?: string,
+) {
+  const sequence = Math.max(0, parsedSequence ?? 0);
+  if (mode === 'minimal') {
+    const previous = window.__tabCompletion;
+    // A tagged echo cannot claim the next request while it is booting.
+    const closedStream = streamId && streamId === activeStreamId;
+    // A startup failure can follow a stopped stream even when the queue
+    // coalesced loading=true. Legacy hosts may send only numbered replies.
+    const startup = previous?.streamed && streamId === '0';
+    const newer = previous && previous.sequence > 0 && sequence > previous.sequence;
+    if (closedStream || (previous && !startup && !newer)) {
+      // Stop can precede the numbered final snapshot. Record its sequence so
+      // the next independently numbered reply can still announce completion.
+      if (previous?.sequence === 0 && sequence > 0 && (!closedStream || previous.streamed)) {
+        previous.sequence = sequence;
+      }
+      return;
+    }
+  }
+  window.__tabCompletion = { sequence, streamed: mode === 'full' };
+  sendBridgeEvent('tab_status_changed', JSON.stringify({ status: 'completed' }));
+}
+
 function settleSteers(options: UseWindowCallbacksOptions) {
   options.steerCallbacksRef?.current?.settleUnsettledAtStreamEnd();
   if (options.currentProviderRef.current === 'codex') options.resetSteerCapabilities?.();
@@ -66,6 +91,7 @@ function settleSteers(options: UseWindowCallbacksOptions) {
 function finishWithoutStream(
   options: UseWindowCallbacksOptions,
   setMessages: UseWindowCallbacksOptions['setMessages'],
+  suppressLoadingReset: boolean,
   flushDeferredInterTurnOutput?: () => void,
 ) {
   // No active stream to finalize (refs already cleared by a prior
@@ -79,7 +105,7 @@ function finishWithoutStream(
   // stop waiting for a receipt (R1-1). Settlement is delivered, not requeue.
   // While a freshly dispatched turn is still booting this end belongs to an
   // older turn, so its attempts stay pending.
-  if (!(isPendingStreamStartActive() && !isSessionTransitionPreparing())) settleSteers(options);
+  if (!suppressLoadingReset) settleSteers(options);
   flushDeferredInterTurnOutput?.();
 }
 
@@ -110,6 +136,7 @@ export function registerStreamEnd(
     setMessages, setStreamingActive, setLoading, setLoadingStartTime,
     setIsThinking, setExpandedThinking, findLastAssistantIndex,
   } = options;
+  window.__tabCompletion = undefined;
   const acceptTerminal = createEndGuard(options, replay.state);
   const ctx = createStreamEndContext(options, replay, rendering);
 
@@ -134,29 +161,25 @@ export function registerStreamEnd(
     window.__streamEndProcessedTurnId = currentTurnId > 0 ? currentTurnId : undefined;
   };
 
-  window.onStreamEnd = (sequence?: string | number) => {
-    const terminal = acceptTerminal(sequence);
+  window.onStreamEnd = (sequence, streamId) => {
+    const terminal = acceptTerminal(sequence, streamId);
     if (!terminal) return;
     const { currentTurnId, parsedSequence, handlingMode } = terminal;
+    // Finalize the interrupted bubble, but do not clear the new request's
+    // loading marker or rearm the queue. A known stream can still finish
+    // after an unusually slow startup outlasts the legacy timer.
+    const suppressLoadingReset = shouldSuppressLoadingReset(streamId);
     if (handlingMode === 'skip') {
-      finishWithoutStream(options, setMessages, flushDeferredInterTurnOutput);
+      finishWithoutStream(options, setMessages, suppressLoadingReset, flushDeferredInterTurnOutput);
       return;
     }
 
-    // A dispatched turn that has not streamed yet owns the loading state; an
-    // onStreamEnd arriving within that window belongs to an older (e.g.
-    // interrupted) turn — its loading reset would tear the new turn's state
-    // down and re-arm the message-queue drain mid-boot (repeat sends).
-    // Finalize the old turn's bubble below, but keep the marker and the
-    // loading state; the dispatched turn's own stream end will reset both.
-    const suppressLoadingReset = isPendingStreamStartActive() && !isSessionTransitionPreparing();
     if (suppressLoadingReset) scheduleLoadingResyncAfterImmunity();
 
     clearStallWatchdog();
     const captured = captureReplay(ctx, currentTurnId);
     acceptFinalSequence(parsedSequence);
-    // Notify backend about stream completion for tab status indicator
-    sendBridgeEvent('tab_status_changed', JSON.stringify({ status: 'completed' }));
+    notifyTabCompletion(handlingMode, parsedSequence, streamId, replay.state.activeStreamId);
 
     if (handlingMode === 'minimal') {
       finishMinimal(currentTurnId, suppressLoadingReset);

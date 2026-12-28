@@ -1,4 +1,3 @@
-import { isRecord } from '../../../../vscode-webview/pageState';
 import { normalizeSessionClaudeModelId, readCustomClaudeModelIds } from '../../utils/customClaudeModels';
 import { getSessionClaudeModelCatalog } from '../../utils/sessionClaudeModelCatalog';
 import {
@@ -115,12 +114,6 @@ export interface RestoredModelState {
 
 function isProvider(value: unknown): value is Provider {
   return typeof value === 'string' && (value === 'claude' || value === 'codex' || isCliOnlyProvider(value));
-}
-
-export function readInitialTabProvider(): Provider | undefined {
-  const value = window.__INITIAL_TAB_PROVIDER__;
-  const id = typeof value === 'string' ? value.trim() : '';
-  return isProvider(id) ? id : undefined;
 }
 
 function restoredPermissionModes(state: Snapshot): ProviderPermissionModes {
@@ -275,7 +268,7 @@ function applyTabPreferences(geminiSandbox: boolean | undefined, setters: ModelS
 
 function applyPermissionModes(provider: Provider, modes: ProviderPermissionModes, setters: ModelStateSetters) {
   setters.setClaudePermissionMode(modes.claude);
-  if (!window.__ccguiPageState) setters.setCodexPermissionMode(modes.codex);
+  setters.setCodexPermissionMode(modes.codex);
   setters.setGrokPermissionMode(modes.grok);
   setters.setKimiPermissionMode(modes.kimi);
   setters.setMiniMaxPermissionMode(modes.minimax);
@@ -285,22 +278,23 @@ function applyPermissionModes(provider: Provider, modes: ProviderPermissionModes
   setters.setOmpPermissionMode(modes.omp);
   setters.setDshPermissionMode(modes.dsh);
   setters.setGeminiPermissionMode(modes.gemini);
-  if (!window.__ccguiPageState || provider !== 'codex') setters.setPermissionMode(modes[provider]);
+  setters.setPermissionMode(modes[provider]);
 }
 
 export function restoreModelState(saved: string | null, setters: ModelStateSetters): RestoredModelState {
   // Per-tab restore (#1353): Java injects the saved provider/model before React
   // boots. Only those fields override localStorage shared by all JCEF tabs.
-  const tabProvider = readInitialTabProvider();
+  const tabProvider = typeof window.__INITIAL_TAB_PROVIDER__ === 'string'
+    ? window.__INITIAL_TAB_PROVIDER__.trim()
+    : '';
   const tabModel = typeof window.__INITIAL_TAB_MODEL__ === 'string'
     ? window.__INITIAL_TAB_MODEL__.trim()
     : '';
-  const state: unknown = saved ? JSON.parse(saved) : {};
-  if (!isRecord(state)) throw new TypeError('Invalid stored model selection');
+  const state: Snapshot = saved ? JSON.parse(saved) : {};
   const codexSettings = migrateCodexSettingsSnapshot(state);
   if (saved) applyCodexSettings(codexSettings, setters);
 
-  const candidate = tabProvider ?? state.provider;
+  const candidate = isProvider(tabProvider) ? tabProvider : state.provider;
   let provider: Provider = 'claude';
   if (isProvider(candidate)) {
     provider = candidate;
@@ -311,10 +305,10 @@ export function restoreModelState(saved: string | null, setters: ModelStateSette
   const models = restoreModels(
     saved ? state : undefined,
     provider,
-    saved || tabProvider ? tabModel : '',
+    saved || isProvider(tabProvider) ? tabModel : '',
     setters,
   );
-  if (!window.__ccguiPageState && !saved && tabProvider) {
+  if (!saved && isProvider(tabProvider)) {
     // A fresh tab applies its own selection before seeding Codex defaults.
     applyCodexSettings(codexSettings, setters);
   }

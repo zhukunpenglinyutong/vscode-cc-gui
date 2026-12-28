@@ -14,8 +14,6 @@ export function useUsage() {
   const request = useRef('');
   const scope = useRef<Source | undefined>(undefined);
   const published = useRef(false);
-  const sequence = useRef(0);
-  const received = useRef(false);
 
   const openShare = useCallback(() => {
     const { port1, port2 } = new MessageChannel();
@@ -29,8 +27,6 @@ export function useUsage() {
   }
   function sync(source?: Source) {
     stop();
-    received.current = false;
-    sequence.current++;
     scope.current = source;
     setRetry(source);
     worker.current?.postMessage({ reset: true });
@@ -51,41 +47,33 @@ export function useUsage() {
       saveTimeRange(filter);
     }
     filterRef.current = filter;
-    if (published.current) worker.current?.postMessage({ filter, sequence: ++sequence.current });
+    if (published.current) worker.current?.postMessage({ filter });
   }, [filter]);
 
   useEffect(() => {
     const w = new ReportWorker();
     worker.current = w;
-    w.onmessage = ({ data }) => {
-      if (worker.current === w && data.sequence === sequence.current) setReport(data.report);
-    };
+    w.onmessage = (e) => setReport(e.data);
     w.onerror = () => {
-      if (worker.current !== w) return;
       stop();
       setStatus({ phase: 'failed' });
     };
-
+    let received = false;
     window.onUsageStatistics = (id, update) => {
       if (!id || id !== request.current) return;
-      if (update.phase === 'paused') {
-        resume = document.hidden;
-        pause();
-        return;
-      }
       if (update.batch) {
-        received.current = true;
+        received = true;
         w.postMessage({ batch: update.batch });
         return;
       }
       if (
         ['cached', 'error', 'done'].includes(update.phase) &&
         update.updated &&
-        (received.current || !published.current)
+        (received || !published.current)
       ) {
-        received.current = false;
+        received = false;
         published.current = true;
-        w.postMessage({ publish: true, filter: filterRef.current, sequence: ++sequence.current });
+        w.postMessage({ publish: true, filter: filterRef.current });
       }
       const partial = scope.current;
       if (['done', 'error', 'busy', 'failed'].includes(update.phase)) request.current = '';

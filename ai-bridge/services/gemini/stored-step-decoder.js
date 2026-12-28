@@ -149,7 +149,7 @@ export function agentDisplayText(payload) {
   return null;
 }
 
-export function walkLengthDelimited(buf, onField) {
+function walkLengthDelimited(buf, onField) {
   let i = 0;
   while (i < buf.length) {
     const tagRes = readVarint(buf, i);
