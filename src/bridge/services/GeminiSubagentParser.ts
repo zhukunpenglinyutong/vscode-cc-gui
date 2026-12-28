@@ -5,14 +5,17 @@ export const geminiId = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i;
 const childId = /(?:conversationId|conversation_id)["']?\s*[:=]\s*["']?([\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12})/gi;
 const envelope = /\[Message\]\s+timestamp=\S+\s+sender=(\S+)\s+priority=\S+\s+content=/g;
 
-function completion(payload: Uint8Array) {
+function collectCompletions(payload: Uint8Array, completions: Map<string, string>) {
   const body = Buffer.from(payload).toString('utf8');
-  for (const match of body.matchAll(envelope)) {
+  // Every envelope terminates the preceding report, even a background task
+  // whose sender cannot identify a child. Plain newlines belong to the body.
+  const headers = [...body.matchAll(envelope)];
+  for (const [index, match] of headers.entries()) {
     const sender = match[1];
-    // Background task notifications can precede the child report in the same step.
     if (match.index === undefined || !geminiId.test(sender)) continue;
-    const result = body.slice(match.index + match[0].length).split(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/, 1)[0].trim();
-    if (result) return { sender: sender.toLowerCase(), result };
+    const result = body.slice(match.index + match[0].length, headers[index + 1]?.index)
+      .split(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/, 1)[0].trim();
+    if (result) completions.set(sender.toLowerCase(), result);
   }
 }
 
@@ -23,8 +26,7 @@ export function geminiParentSteps(steps: Json[]) {
   for (const { step_type: type, step_payload: data } of steps) {
     if (!(data instanceof Uint8Array)) continue;
     if (type === 101 || type === '101') {
-      const report = completion(data);
-      if (report) completions.set(report.sender, report.result);
+      collectCompletions(data, completions);
       continue;
     }
     const [call] = extractStepToolCalls(132, data);

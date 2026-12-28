@@ -331,3 +331,78 @@ test('Gemini resolves only native child receipts in the bound workspace and reti
   assert.deepEqual(data, []);
   assert.equal(binding.sessionId, parent);
 });
+
+for (const scenario of ['no loop', 'prompt before append']) {
+  test('Kimi restores a single exchange with ' + scenario, async t => {
+    const { list, read, binding } = setup(t);
+    const [{ sessionId }] = (await list('kimi')).sessions;
+    const file = join(process.env.KIMI_CODE_HOME, 'sessions', 'wd_' + sessionId.slice('session_'.length),
+      sessionId, 'agents/main/wire.jsonl');
+    const append = (role, content) => ({ type: 'context.append_message', message: { role, content } });
+    const rows = scenario === 'no loop'
+      ? [append('user', 'first'), append('assistant', 'answer')]
+      : [{ type: 'turn.prompt', input: ['first'] }, append('user', 'first'),
+        { type: 'context.append_loop_event', event: { type: 'content.part', part: { type: 'text', text: 'answer' } } }];
+    const wire = rows.map(row => JSON.stringify(row)).join('\n');
+    writeFileSync(file, wire);
+    const listed = (await list('kimi')).sessions[0].messageCount;
+    const shown = (await read(sessionId)).rows.map(row => row.content);
+    assert.equal(readFileSync(file, 'utf8'), wire);
+    assert.equal(binding.sessionId, 'unchanged');
+    assert.deepEqual({ listed, shown }, { listed: 2, shown: ['first', 'answer'] });
+  });
+}
+
+test('Kimi pairs only matching input records and keeps identical answers in subsequent turns', async t => {
+  const { list, read } = setup(t);
+  const [{ sessionId }] = (await list('kimi')).sessions;
+  const file = join(process.env.KIMI_CODE_HOME, 'sessions', 'wd_' + sessionId.slice('session_'.length),
+    sessionId, 'agents/main/wire.jsonl');
+  const prompt = { type: 'turn.prompt', input: ['again'] };
+  const append = (role, content) => ({ type: 'context.append_message', message: { role, content } });
+  const loop = text => ({ type: 'context.append_loop_event', event: { type: 'content.part', part: { type: 'text', text } } });
+  const wire = [
+    prompt, append('user', ['again', { type: 'attachment', fileName: 'a.txt' }]),
+    loop('one'), loop('two'), append('assistant', 'onetwo'),
+    append('user', 'again'), prompt, append('assistant', [{ type: 'text', text: 'onetwo' }]),
+    prompt, append('user', 'different'), loop('partial'), append('assistant', 'separate'),
+  ];
+  writeFileSync(file, wire.map(row => JSON.stringify(row)).join('\n'));
+  const listed = (await list('kimi')).sessions[0].messageCount;
+  const { rows } = await read(sessionId);
+  assert.deepEqual(rows.map(row => row.content),
+    ['again', 'one', 'two', 'again', 'onetwo', 'again', 'different', 'partial', 'separate']);
+  assert.equal(rows[0].raw.message.content[1].fileName, 'a.txt');
+  assert.equal(listed, rows.length);
+  assert.equal(new Set(rows.map(row => row.raw.uuid)).size, rows.length);
+});
+
+test('Gemini siblings reporting in one step keep separate results', async t => {
+  const { home, workspace, binding, handler, data, webview } = setup(t);
+  const dir = join(home, '.gemini/antigravity-cli/conversations');
+  const parent = 'aaaaaaaa-1111-1111-1111-111111111111';
+  const a = 'aaaaaaaa-2222-2222-2222-222222222222';
+  const b = 'bbbbbbbb-3333-3333-3333-333333333333';
+  const tool = Buffer.concat([
+    field(5, field(4, Buffer.concat([field(1, 'call'), field(2, 'invoke_subagent')]))),
+    field(140, field(2, field(1, 'conversationId=' + a + '\nconversationId=' + b))),
+  ]);
+  const schema = 'CREATE TABLE trajectory_metadata_blob (id INTEGER PRIMARY KEY,data BLOB);'
+    + 'CREATE TABLE steps (idx INTEGER PRIMARY KEY,step_type INTEGER,status INTEGER,step_payload BLOB);';
+  database(dir, parent + '.db', schema, db => {
+    db.prepare('INSERT INTO trajectory_metadata_blob VALUES(1,?)').run(field(7, pathToFileURL(workspace).href));
+    const stmt = db.prepare('INSERT INTO steps VALUES(?,?,3,?)');
+    stmt.run(0, 132, tool);
+    stmt.run(1, 101, Buffer.from('[Message] timestamp=0 sender=' + a + ' priority=HIGH content=Answer A\nMore\n'
+      + '[Message] timestamp=1 sender=task-1 priority=LOW content=ignore\n'
+      + '[Message] timestamp=2 sender=' + b + ' priority=HIGH content=Answer B\u007fignored'));
+  });
+  binding.sessionId = parent;
+  binding.provider = 'gemini';
+  const content = JSON.stringify({ sessionId: parent, provider: 'gemini', requestId: 'q',
+    agents: [{ toolUseId: 'call--0' }, { toolUseId: 'call--1' }] });
+  await handler.handle({ event: 'load_subagent_statuses', webview, content }, binding);
+  const rows = JSON.parse(data.at(-1).args[0]).statuses;
+  assert.equal(binding.sessionId, parent);
+  assert.deepEqual(rows.map(r => [r.status, r.resultText]), [['completed', 'Answer A\nMore'], ['completed', 'Answer B']]);
+});

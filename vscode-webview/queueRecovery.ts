@@ -29,7 +29,7 @@ export function isQueueRow(item: unknown): item is QueuedMessage {
     || typeof item.content !== 'string' || !Number.isSafeInteger(item.queuedAt)) return false;
   if (item.attachments !== undefined && (!Array.isArray(item.attachments) || !item.attachments.every(isAttachment))) return false;
   if (!validDraft(item, item.content)) return false;
-  for (const flag of [item.dispatching, item.manual, item.verifyPending]) {
+  for (const flag of [item.dispatching, item.manual, item.blocksFollowing, item.verifyPending]) {
     if (flag !== undefined && typeof flag !== 'boolean') return false;
   }
   if (item.error !== undefined && typeof item.error !== 'string') return false;

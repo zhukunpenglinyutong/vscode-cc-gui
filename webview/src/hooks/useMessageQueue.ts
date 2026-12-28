@@ -6,7 +6,7 @@ import { invalidateRecoveryDraft } from '../contexts/draftStorage';
 import { useRecoveryDraftGuard } from '../components/ChatInputBox/hooks/useAttachmentPersistence';
 import type { Attachment, QueueMessageMetadata } from '../components/ChatInputBox/types';
 import { setQueuePending } from './queueRecoveryPending';
-import { dispatchNextMessage, type DispatchState } from './queueDispatch';
+import { dispatchNextMessage, holdsQueuePosition, type DispatchState } from './queueDispatch';
 import { applyQueueOrder, createQueueRow, withoutStatus } from './queueRows';
 import { useQueueRestoration, type RestoreState } from './useQueueRestoration';
 import { useQueueSteering } from './useQueueSteering';
@@ -48,6 +48,8 @@ export interface QueuedMessage extends QueueMessageMetadata {
   status?: QueuedMessageStatus;
   /** VS Code resumes uncertain work only after an explicit user action. */
   manual?: boolean;
+  /** Persist the dependency across reloads, separately from ordinary manual drafts. */
+  blocksFollowing?: boolean;
   steerId?: string;
   steerSession?: string;
   steerTarget?: { turnId: string; runtimeSessionEpoch: string };
@@ -264,8 +266,7 @@ export function useMessageQueue({
     const remaining = queueRef.current.filter(item => item.id !== id);
     // Editing or removing the refused prompt is not permission to run the
     // prompts that were waiting on it. Keep those rows available for retry.
-    if (window.__ccguiPageState && removed.manual && state.bridgeRefusals.has(removed)
-        && !state.directRefusals.has(removed)) {
+    if (window.__ccguiPageState && removed.manual && holdsQueuePosition(removed, state)) {
       commitQueue(remaining.map(row => !row.manual && !row.dispatching && (!row.status || row.status === 'queued')
         ? { ...row, manual: true } : row));
     } else commitQueue(remaining);
@@ -312,12 +313,11 @@ export function useMessageQueue({
   // A catalog refresh, an older stop or an idle cycle cannot override it.
   const pause = useCallback((item: QueuedMessage, direct = false) => {
     if (item.manual || (!direct && !queueRef.current.includes(item))) return;
-    const paused = { ...withoutStatus(item), manual: true };
-    state.bridgeRefusals.add(paused);
+    const paused = { ...withoutStatus(item), manual: true, blocksFollowing: true };
     // A direct send only exists in the page handoff. Put it ahead of
     // dependent rows so they cannot run on a rejected first prompt.
     commitQueue(direct ? [paused, ...queueRef.current] : queueRef.current.map(row => row === item ? paused : row));
-  }, [commitQueue, state]);
+  }, [commitQueue]);
 
   const settleSend = useCallback((id: string, accepted: boolean) => {
     const item = peekQueuedMessage(id);
@@ -388,8 +388,7 @@ export function useMessageQueue({
     // A second submit can use the same render before loading becomes visible.
     // Do not replace the first request's rejection handler in that gap.
     shouldEnqueue: () => hasPendingSendPreflight() || state.restoredIds.size > 0 || state.dispatching || state.restoring
-      || queueRef.current.some(item => item.status === 'sending'
-        || (!item.manual && !state.directRefusals.has(item) && (!item.status || item.status === 'queued'))),
+      || queueRef.current.some(item => item.status === 'sending' || holdsQueuePosition(item, state)),
     recovery,
   };
 }

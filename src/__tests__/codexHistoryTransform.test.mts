@@ -379,6 +379,24 @@ describe('Codex exec plan replay in source order', () => {
     { type: 'response_item', payload: { type: 'custom_tool_call_output', call_id: 'plan', output: '{}' } },
   ], imageLoader);
 
+  it('distinguishes exit calls from property names, parameters and references', () => {
+    for (const prefix of [
+      'const result = {exit: 0, throw: false};',
+      'const result = { exit() { return 0; } };',
+      'function exit() { return 0; }',
+      'const { exit: code } = result;',
+      'const onStop = exit;',
+      'function cleanup(exit) { exit(); }',
+      'const later = () => { throw new Error(); };',
+    ]) assert.equal(replay(prefix + ' await ' + call).length, 2, prefix);
+  });
+
+  it('stops at a top-level throw and retains the earlier plan', () => {
+    assert.equal(replay("throw new Error('failed'); await " + call).length, 0);
+    const rows = replay(call + "; throw new Error('failed'); tools.update_plan({plan: []});");
+    assert.equal(rows[0].raw.message.content[0].input.plan[0].step, 'visible');
+  });
+
   it('omits both the plan and its receipt for deferred or conditional calls', () => {
     for (const script of [
       'if (ready) await ' + call,
@@ -403,6 +421,8 @@ describe('Codex exec plan replay in source order', () => {
       'exit?.(); ' + call,
       '(exit)(); ' + call,
       'exit.call(null); ' + call,
+      'exit.apply(null, []); ' + call,
+      'exit?.call(null); ' + call,
       'const lookalike = /' + call + '/;',
       'other. /* property */ ' + call,
     ]) assert.deepEqual(replay(script), [], script);

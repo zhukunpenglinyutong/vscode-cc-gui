@@ -1,7 +1,7 @@
 {
   "raw": "0bca54e183f0f099513f5133c0c33226cfc58d65",
   "patched": {
-    "webview": "fbcc80b8bb26d6484785fd9ea1bbf1017c2cb35e",
+    "webview": "ea7b727885bd72a17b8b3a3a5780b63de57a1a73",
     "ai-bridge": "0c6ded7b5c834211acd99255dbf87d3bb867170f"
   },
   "samples": {
@@ -284,8 +284,11 @@
     {
       "responsibility": "F3 历史响应归属、流式快照验证和结束时的工具状态",
       "paths": [
+        "webview/src/hooks/windowCallbacks/messageSync.ts",
+        "webview/src/hooks/windowCallbacks/registerCallbacks/codexSnapshots.test.ts",
         "webview/src/hooks/windowCallbacks/registerCallbacks/messageCallbacks.ts",
         "webview/src/hooks/windowCallbacks/registerCallbacks/messageCallbacks.dispatch.test.ts",
+        "webview/src/hooks/windowCallbacks/registerCallbacks/messageHistory.ts",
         "webview/src/hooks/windowCallbacks/registerCallbacks/messageSnapshotBuffer.ts",
         "webview/src/hooks/windowCallbacks/registerCallbacks/messageSnapshotContext.ts",
         "webview/src/hooks/windowCallbacks/registerCallbacks/messageStatus.ts",
@@ -293,8 +296,8 @@
         "webview/src/hooks/windowCallbacks/registerCallbacks/streamEndTools.ts",
         "webview/src/hooks/windowCallbacks/registerCallbacks/streamingCallbacks.lifecycle.test.ts"
       ],
-      "tests": "cliHistory、cli-runtime-history-f、messageCallbacks.dispatch、streamingCallbacks.lifecycle",
-      "retireWhen": "上游原生携带页面代次及列表请求号，且拒绝无效快照并保留工具状态"
+      "tests": "cliHistory、cli-runtime-history-f、chat、codexSnapshots、messageCallbacks.dispatch、streamingCallbacks.lifecycle",
+      "retireWhen": "上游原生携带页面代次及列表请求号，拒绝损坏的内容块并按轮次保留工具状态"
     },
     {
       "responsibility": "F6 安装回执与说明",
@@ -497,8 +500,8 @@
         "webview/src/hooks/queueRows.ts",
         "webview/src/hooks/useQueueSteering.ts"
       ],
-      "tests": "chat-071、queueRecovery、useMessageQueue.recovery、messageQueue",
-      "retireWhen": "上游支持 VS 发送回执、未绑定页面和队列草稿校验"
+      "tests": "chat、chat-071、queueRecovery、useMessageQueue.recovery、messageQueue",
+      "retireWhen": "上游支持 VS 发送回执、拒绝后的队列顺序、未绑定页面和队列草稿校验"
     },
     {
       "responsibility": "更新日志按需加载 VS 双语版本，用打包模块的资源 URI 定位历史文件",

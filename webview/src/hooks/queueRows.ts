@@ -77,6 +77,7 @@ export function withoutStatus(item: QueuedMessage): QueuedMessage {
   const next = { ...item };
   delete next.status;
   delete next.manual;
+  delete next.blocksFollowing;
   delete next.steerId;
   delete next.steerSession;
   delete next.steerTarget;

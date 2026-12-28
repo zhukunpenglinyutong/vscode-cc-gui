@@ -64,7 +64,7 @@ export function createHistoryRefresh(requestHistoryRenderCommit: (epoch: number)
 }
 
 interface TranscriptReset {
-  pending: Pick<PendingSnapshot, 'sequence' | 'clear'>;
+  pending: Pick<PendingSnapshot, 'isNewerThan' | 'clear'>;
   resetHistoryPages: () => void;
   followUps: { clear: () => void };
   resetTransientUiState: () => void;
@@ -81,7 +81,7 @@ export function registerTranscriptClear(
     // An explicit transition owns its clear. A delayed, unscoped clear must
     // not retire a more recent transcript or cancel its buffered render.
     if (!getSessionTransitionPending() && (isOlderSequence(barrierSequence, window.__minAcceptedUpdateSequence)
-        || isOlderSequence(barrierSequence, pending.sequence))) return;
+        || pending.isNewerThan(barrierSequence))) return;
     advanceTranscriptIdentity(transitionToken);
     const committedTransition = commitPendingSessionTransition(transitionToken);
     // Advance the sequence barrier so any updateMessages still in flight from

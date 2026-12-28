@@ -44,18 +44,23 @@ export interface DispatchState {
   directSendEpoch: number;
 }
 
-// A refused direct submission can be bypassed. An ordinary held queue head
-// must keep its place until the next eligibility change.
+// A refused queue head (e.g. /plan) holds both later submissions and the
+// idle dispatcher. A recovered draft without that dependency can be bypassed.
+export function holdsQueuePosition(item: QueuedMessage, state: DispatchState) {
+  if (item.manual) return item.blocksFollowing === true;
+  return (!item.status || item.status === 'queued') && !state.directRefusals.has(item);
+}
+
 function selectNextMessage(pending: QueuedMessage[], state: DispatchState, retryKey: unknown) {
   if (pending.some(item => item.status === 'sending')) return;
   const candidate = pending.find(item => {
-    if (item.manual) return state.bridgeRefusals.has(item) && !state.directRefusals.has(item);
-    if (item.status && item.status !== 'queued') return false;
+    if (holdsQueuePosition(item, state)) return true;
+    if (item.manual || (item.status && item.status !== 'queued')) return false;
     const refusal = state.directRefusals.get(item);
-    return !refusal || (!state.bridgeRefusals.has(item)
-      && refusal.epoch === state.directSendEpoch && !Object.is(refusal.retryKey, retryKey));
+    return refusal && !state.bridgeRefusals.has(item)
+      && refusal.epoch === state.directSendEpoch && !Object.is(refusal.retryKey, retryKey);
   });
-  if (!candidate || candidate.dispatching || state.bridgeRefusals.has(candidate)) return;
+  if (!candidate || candidate.manual || candidate.dispatching || state.bridgeRefusals.has(candidate)) return;
   if (state.queuedRefusals.has(candidate) && Object.is(state.queuedRefusals.get(candidate), retryKey)) return;
   return candidate;
 }

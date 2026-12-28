@@ -1012,41 +1012,21 @@ export const stripDuplicateTrailingToolMessages = (
   if (provider !== 'codex') return nextList;
   if (nextList.length === 0 || !isToolOnlyMessage(nextList[nextList.length - 1])) return nextList;
 
-  // Pre-compute keys per message once, then use a reference-count map so we
-  // can walk backwards from the tail in O(n) total instead of rebuilding a
-  // Set on every iteration.
-  const allKeys = nextList.map((msg) => getMessageToolEventKeys(msg));
-  const keyCounts = new Map<string, number>();
-  for (const keys of allKeys) {
-    for (const key of keys) {
-      keyCounts.set(key, (keyCounts.get(key) ?? 0) + 1);
+  // Old snapshots only have prompt boundaries. A partial native page can
+  // contain more than one turn even when neither prompt is present.
+  const start = findLatestConversationTurnStart(nextList) + 1;
+  const seen = new Set<string>();
+  let endIndex = start;
+  for (let i = start; i < nextList.length; i++) {
+    const row = nextList[i];
+    const keys = getMessageToolEventKeys(row);
+    const turn = keys.length ? parseRawMessage(row.raw)?.codexTurnId : undefined;
+    const scoped = typeof turn === 'string' && turn ? keys.map(key => JSON.stringify([turn, key])) : keys;
+    // Only a contiguous suffix of repeated tool events can be discarded.
+    if (!scoped.length || scoped.some(key => !seen.has(key)) || !isToolOnlyMessage(row)) {
+      endIndex = i + 1;
     }
-  }
-
-  let endIndex = nextList.length;
-  while (endIndex > 0) {
-    const lastMessage = nextList[endIndex - 1];
-    if (endIndex < nextList.length && !isToolOnlyMessage(lastMessage)) break;
-
-    const candidateKeys = allKeys[endIndex - 1];
-    if (candidateKeys.length === 0) break;
-
-    // A key is duplicated if it appears more than once across all remaining messages.
-    if (!candidateKeys.every((key) => (keyCounts.get(key) ?? 0) > 1)) {
-      break;
-    }
-
-    // Decrement counts for the removed message's keys.
-    for (const key of candidateKeys) {
-      const count = keyCounts.get(key) ?? 0;
-      if (count <= 1) {
-        keyCounts.delete(key);
-      } else {
-        keyCounts.set(key, count - 1);
-      }
-    }
-
-    endIndex--;
+    for (const key of scoped) seen.add(key);
   }
 
   return endIndex === nextList.length ? nextList : nextList.slice(0, endIndex);

@@ -1,7 +1,7 @@
 import type { UseWindowCallbacksOptions } from '../../useWindowCallbacks';
 import type { ClaudeMessage } from '../../../types';
 import { isRecord } from '../../../../../vscode-webview/pageState';
-import { assistantRaw } from '../../../utils/rawMessage';
+import { assistantRaw, isToolReceipt, parseRawMessage } from '../../../utils/rawMessage';
 import { clearPendingStreamStart, pendingSendPreflightId } from '../../../utils/streamLifecycle';
 import { findStreamingAssistantIndex } from '../../../utils/turnScope';
 import { ensureStreamingAssistantInList, stripDuplicateTrailingToolMessages } from '../messageSync';
@@ -32,12 +32,53 @@ export function createSnapshotContext(
 
 export type SnapshotContext = ReturnType<typeof createSnapshotContext>;
 
+const optionalString = (value: unknown) => value === undefined || typeof value === 'string';
+const optionalTimestamp = (value: unknown) => optionalString(value) || Number.isFinite(value);
+
+function isSnapshotBlock(block: unknown): boolean {
+  if (!isRecord(block) || typeof block.type !== 'string' || !block.type) return false;
+  switch (block.type) {
+    case 'text':
+    case 'input_text':
+    case 'output_text':
+      return optionalString(block.text);
+    case 'thinking':
+      return optionalString(block.thinking) && optionalString(block.text);
+    case 'tool_use':
+      return optionalString(block.id) && optionalString(block.name) && optionalTimestamp(block.timestamp)
+        && (block.input === undefined || isRecord(block.input));
+    case 'tool_result':
+      return isToolReceipt(block) && (!Array.isArray(block.content)
+        || block.content.every(part => optionalString(part.type) && optionalString(part.text)));
+    case 'image':
+      return optionalString(block.src) && optionalString(block.mediaType) && optionalString(block.alt);
+    case 'attachment':
+      return optionalString(block.fileName) && optionalString(block.mediaType);
+    default:
+      // Provider extensions may add their own blocks and metadata.
+      return true;
+  }
+}
+
+function isSnapshotContent(content: unknown): boolean {
+  return optionalString(content) || (Array.isArray(content) && content.every(isSnapshotBlock));
+}
+
 // Reject the entire batch before committing its sequence. Both the regular
 // render and stream end check each row during their existing pass.
 export function isSnapshotRow(row: unknown): row is ClaudeMessage {
-  return isRecord(row) && typeof row.type === 'string' && row.type.length > 0
-    && (row.content === undefined || typeof row.content === 'string')
-    && (row.raw === undefined || typeof row.raw === 'string' || isRecord(row.raw));
+  if (!isRecord(row) || typeof row.type !== 'string' || !row.type
+      || !optionalString(row.content) || !optionalTimestamp(row.timestamp)
+      || (row.isStreaming !== undefined && typeof row.isStreaming !== 'boolean')) return false;
+  let raw = row.raw;
+  if (raw === undefined) return true;
+  if (typeof raw === 'string') {
+    if (raw === row.content || !raw.trimStart().startsWith('{')) return true;
+    raw = parseRawMessage(raw);
+    if (!raw) return true; // Legacy raw text may simply start with a brace.
+  }
+  return isRecord(raw) && isSnapshotContent(raw.content)
+    && (raw.message === undefined || (isRecord(raw.message) && isSnapshotContent(raw.message.content)));
 }
 
 export function parseMessageSnapshot(json: string): ClaudeMessage[] | null {

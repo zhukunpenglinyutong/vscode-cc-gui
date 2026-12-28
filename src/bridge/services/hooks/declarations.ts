@@ -125,10 +125,17 @@ function endOfValue(text: string, start: number) {
 
 const sensitiveName = /api[_-]?key|token|secret|password|authorization|credential/i;
 
+// Regex separators and CLI flags have no reliable end-of-value delimiter.
+// Never display the remainder of an unrecognized credential expression.
+function unsafeFragment(fragment: string) {
+  return sensitiveName.test(fragment) || /\bBearer(?!\s+<redacted>(?:$|[\s,;]))/i.test(fragment);
+}
+
 export function matcher(group: Fields) {
-  const matcher = group.matcher;
-  check(matcher === undefined || typeof matcher === 'string', 'CODEX_MATCHER_INVALID');
-  if (!matcher) return matcher;
+  const original = group.matcher;
+  check(original === undefined || typeof original === 'string', 'CODEX_MATCHER_INVALID');
+  if (!original) return original;
+  const matcher = original.replace(/(\bBearer\s+)[A-Za-z0-9._~+/=-]+(?=$|[\s,;])/gi, '$1<redacted>');
   // Match each complete name once, even for a long prefix. Identity uses
   // the original slot, so the catalog and toggle can share this masked text.
   const assignment = /(?<![\w-])([\w-]+)["']?\s*(?::|=|\\u003d)\s*/gi;
@@ -136,9 +143,11 @@ export function matcher(group: Fields) {
   let offset = 0;
   for (let match; (match = assignment.exec(matcher));) {
     if (!sensitiveName.test(match[1])) continue;
+    if (unsafeFragment(matcher.slice(offset, match.index))) return '<redacted>';
     masked += matcher.slice(offset, assignment.lastIndex) + '<redacted>';
     offset = endOfValue(matcher, assignment.lastIndex);
     assignment.lastIndex = offset;
   }
-  return (masked + matcher.slice(offset)).replace(/(\bBearer\s+)[A-Za-z0-9._~+/=-]+/gi, '$1<redacted>');
+  const remaining = matcher.slice(offset);
+  return unsafeFragment(remaining) ? '<redacted>' : masked + remaining;
 }

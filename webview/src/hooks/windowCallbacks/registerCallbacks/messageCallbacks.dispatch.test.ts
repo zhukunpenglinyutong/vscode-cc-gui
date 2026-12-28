@@ -91,6 +91,21 @@ it('keeps the first timer deadline while accepting a same-sequence correction an
   expect(window.__pendingUpdateTimer).toBeNull();
 });
 
+it.each(['stream', 'transition', 'clear'])('a corrupt buffered snapshot cannot veto a valid %s update', path => {
+  const state = register([prompt('retained')]);
+  state.streaming.current = path !== 'transition';
+  window.__sessionTransitioning = path === 'transition';
+  const raw = { content: [{ type: 'text', text: {} }] };
+  window.updateMessages!(JSON.stringify([{ ...answer('invalid'), raw }]), 4);
+  if (path === 'clear') window.clearMessages!(3);
+  else window.updateMessages!(JSON.stringify([prompt('corrected')]), 3);
+  window.__sessionTransitioning = false;
+  window.__flushDeferredTransitionUpdateMessages!();
+  vi.advanceTimersByTime(16);
+  expect(window.__minAcceptedUpdateSequence).toBe(3);
+  expect(state.rows()).toEqual(path === 'clear' ? [] : [prompt('corrected')]);
+});
+
 it('cancels the old timer and consumes the pending startup payload in registration order', () => {
   const old = register();
   old.streaming.current = true;
@@ -248,6 +263,36 @@ it.each(['full', 'tail'])('uses the captured Claude segment for a %s even after 
   expect(state.rows()).toMatchObject([prompt('base'), { content: 'first segment', __turnId: 7 }]);
   expect(state.streamingIndex.current).toBe(1);
   expect(state.patch).not.toHaveBeenCalled();
+});
+
+it.each(['full', 'tail'])('rejects the entire %s snapshot when a nested block or message field is malformed', transport => {
+  const state = register([prompt('retained')]);
+  window.__lastAcceptedMessageCount = 1;
+  window.__pendingHistoryRefreshMessageCount = 2;
+  const invalid = [
+    { timestamp: {} }, { isStreaming: 'false' },
+    { raw: { content: [null] } },
+    { raw: { message: { content: {} } } },
+    { raw: { message: { content: [{ type: 'thinking', thinking: 1 }] } } },
+    { raw: { content: [{ type: 'tool_use', id: [], name: 'Read' }] } },
+    { raw: { content: [{ type: 'tool_use', id: 'read', input: [] }] } },
+    { raw: JSON.stringify({ content: [{ type: 'text', text: {} }] }) },
+    { type: 'user', raw: JSON.stringify({ content: [{ type: 'tool_result', tool_use_id: 1 }] }) },
+    { type: 'user', raw: { content: [{ type: 'tool_result', tool_use_id: 'read', is_error: 'false' }] } },
+  ];
+  for (const fields of invalid) {
+    const json = JSON.stringify([answer('partial'), { ...answer('invalid'), ...fields }]);
+    if (transport === 'full') window.updateMessages!(json, 20);
+    else window.updateMessageTail!(json, 1, 20);
+    expect(window.__minAcceptedUpdateSequence).toBe(0);
+    expect(window.__lastAcceptedMessageCount).toBe(1);
+    expect(window.__pendingHistoryRefreshMessageCount).toBe(2);
+    expect(state.rows()).toEqual([prompt('retained')]);
+  }
+  const literal = JSON.stringify({ content: [{ type: 'text', text: {} }] });
+  window.updateMessages!(JSON.stringify([{ ...answer(literal), raw: literal }]), 1);
+  expect(window.__minAcceptedUpdateSequence).toBe(1);
+  expect(state.rows()[0]?.content).toBe(literal);
 });
 
 it('rejects malformed snapshots before advancing the sequence and keeps message text out of diagnostics', () => {

@@ -374,9 +374,9 @@ export class CodexRuntime {
     if (!this.reserve(binding)) return false;
     const state = this.state(binding);
     const id = randomUUID();
-    const request = this.sessions.track(id, 'send_message', binding, params, true);
+    this.sessions.track(id, 'send_message', binding, params, true);
     binding.status = 'Running';
-    const result = new Promise<Outcome>(complete => {
+    return new Promise<Outcome>(complete => {
       const op: Operation = {
         id, method, accepted, complete, prompt: method === 'codex.send' ? { ...params } : undefined,
         preflight: { reservation: heldWriter ? undefined : binding.sessionId },
@@ -385,15 +385,20 @@ export class CodexRuntime {
       op.timeout = setTimeout(() => {
         if (state.active === op) this.dispose(binding);
       }, 25000);
+      // Stop or disposal can settle the operation while the shared CLI probe is pending.
+      void this.startOperation(binding, state, op, params);
     });
-    const operation = state.active;
+  }
+
+  private async startOperation(binding: ChatBinding, state: Runtime, op: Operation, params: Data) {
     try {
-      const launch = await this.launch(binding, state, operation);
-      if (!operation || state.active !== operation) return false;
+      const launch = await this.launch(binding, state, op);
+      if (state.active !== op) return;
+      const request = this.sessions.request(op.id);
       // The probe may outlive a catalog refresh or a change to the physical cwd.
-      if (!launch || launch === 'codex_cli_unavailable' || request.phase === 'stopping'
-          || (operation.prompt && !this.checkedSkills(binding, params.skills, launch.cwd))) {
-        if (!launch && request.phase !== 'stopping' && this.sessions.get(binding.webview) === binding
+      if (!launch || launch === 'codex_cli_unavailable' || !request || request.phase === 'stopping'
+          || (op.prompt && !this.checkedSkills(binding, params.skills, launch.cwd))) {
+        if (!launch && request && request.phase !== 'stopping' && this.sessions.get(binding.webview) === binding
             && this.runtimes.get(binding) === state) {
           warn(binding, vscode.env.language.startsWith('zh')
             ? 'Codex 工作目录不可用。请检查目录和工作区信任状态后重试。'
@@ -401,15 +406,15 @@ export class CodexRuntime {
         }
         this.finish(binding, state, launch === 'codex_cli_unavailable' ? launch : 'cancelled');
       } else {
-        if (operation.prompt) this.prepare(params, operation);
+        if (op.prompt) this.prepare(params, op);
         const payload = { ...params, ...launch, threadId: binding.sessionId || undefined };
-        operation.preflight = undefined;
-        if (!this.pool.write(binding, { id, method, params: payload })) this.finish(binding, state, false);
+        // Keep this attempt's reservation refundable until a child takes the write.
+        if (this.pool.write(binding, { id: op.id, method: op.method, params: payload })) op.preflight = undefined;
+        else if (state.active === op) this.finish(binding, state, false);
       }
     } catch {
-      if (operation && state.active === operation) this.finish(binding, state, false);
+      if (state.active === op) this.finish(binding, state, false);
     }
-    return result;
   }
 
   private prepare(params: Data, op: Operation) {

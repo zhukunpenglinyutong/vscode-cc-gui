@@ -122,6 +122,18 @@ describe('Codex native snapshots at stream end', () => {
     }
   });
 
+  it.each(['prompt', 'native turn'])('scopes reused tool ids by %s even with a partial history', boundary => {
+    const state = harness();
+    const tool = (id: string, turn: string): ClaudeMessage => ({ type: 'assistant', content: '', raw: {
+      uuid: id, codexSnapshot: true, ...(boundary === 'native turn' ? { codexTurnId: turn } : {}),
+      message: { content: [{ type: 'tool_use', id: 'same-call', name: 'Read' }] },
+    } });
+    const rows = [tool('first', 'a'), ...(boundary === 'prompt' ? [user] : []), tool('second', 'b')];
+    window.updateMessages!(JSON.stringify([...rows, tool('duplicate', 'b')]));
+    vi.advanceTimersByTime(16);
+    expect(state.getMessages()).toMatchObject([...rows, { isStreaming: true }]);
+  });
+
   it('still removes a duplicate tool-only tail after streaming text revisions', () => {
     const state = harness();
     const tool = (id: string): ClaudeMessage => ({ type: 'assistant', content: '', raw: {

@@ -344,3 +344,26 @@ test('matcher redaction covers prefixed names, escaped separators and incomplete
   }
   assert.doesNotMatch(JSON.stringify(catalog), /private-/);
 });
+
+test('catalog masks credential patterns while toggle identity stays bound to the original hook', async t => {
+  const f = fixture(t);
+  const examples = ['API_KEY\\s*=\\s*PRIVATE_C', 'TOKEN\\=PRIVATE_D', '"Authorization"\\s*:\\s*"Basic PRIVATE_F"',
+    'Bash(.*--token PRIVATE_B.*)', 'Bash(.*Bearer\\s+PRIVATE_G.*)', 'password=masked; TOKEN\\=PRIVATE_H',
+    'Bearer part\\.PRIVATE_SUFFIX; label=green'];
+  const source = JSON.stringify({ hooks: { PreToolUse: examples.map(matcher => ({ matcher, hooks: [command('run')] })) } });
+  write(f.claude, source);
+  write(f.json, source);
+  const catalog = await f.catalog();
+  assert.doesNotMatch(JSON.stringify(catalog), /PRIVATE_/);
+  assert.equal(read(f.claude), source);
+  assert.equal(read(f.json), source);
+  for (const file of [f.claude, f.json]) {
+    const rows = (await f.catalog()).items.filter(row => row.rawLocation === file);
+    assert.equal(rows.length, examples.length);
+    assert.equal((await f.toggle(rows[1])).success, true);
+    const after = (await f.catalog()).items.filter(row => row.rawLocation === file);
+    assert.deepEqual(after.map(row => row.enabled), rows.map((_, i) => i !== 1));
+    assert.equal((await f.toggle(after[1])).success, true);
+    assert.deepEqual(JSON.parse(read(file)), JSON.parse(source));
+  }
+});

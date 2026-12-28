@@ -496,3 +496,70 @@ it('reconciles tool results only after the VS Code page is complete, preserving 
   }]));
   expect(window.__deniedToolIds.size).toBe(0);
 });
+
+it.each([false, true])('keeps new input behind a rejected Claude /plan, reload=%s', async reload => {
+  let page = mount();
+  await act(async () => {});
+  await act(async () => window.applyBackendTabState?.(JSON.stringify({ provider: 'claude', permissionMode: 'bypassPermissions' })));
+  sent.mockClear();
+  sent.mockResolvedValueOnce(false);
+  await act(async () => page.result.current.controller.handleSubmit('/plan'));
+  if (reload) {
+    page.unmount();
+    page = mount();
+    await act(async () => {});
+  }
+  const [row] = page.result.current.controller.messageQueue;
+  expect(row).toMatchObject({ manual: true, content: '/plan' });
+  await act(async () => page.result.current.controller.handleSubmit('query'));
+  expect(sent).toHaveBeenCalledExactlyOnceWith('set_mode:plan');
+  expect(page.result.current.controller.messageQueue).toMatchObject([{ content: '/plan', manual: true }, { content: 'query' }]);
+  await act(async () => page.result.current.controller.handleSendQueuedMessage?.(row.id));
+  expect(sent).toHaveBeenCalledTimes(3);
+  expect(sent.mock.calls[1][0]).toBe('set_mode:plan');
+  expect(sent.mock.calls.at(-1)?.[0]).toContain('"permissionMode":"plan"');
+  expect(page.result.current.controller.messageQueue).toHaveLength(0);
+});
+
+it('rejects a malformed nested text block before advancing the message sequence', async () => {
+  window.__minAcceptedUpdateSequence = 0;
+  window.__previousTurnSequence = undefined;
+  const page = mount();
+  await act(async () => {});
+  const initial = [{ type: 'assistant', content: 'retained' }];
+  act(() => window.updateMessages?.(JSON.stringify(initial), 2));
+  const blocks = [{ type: 'text', text: 'test' }, { type: 'text', text: {} }];
+  const incoming = [{ type: 'assistant', content: 'test', raw: { message: { content: blocks } } }];
+  act(() => window.updateMessages?.(JSON.stringify(incoming), 4));
+  const afterBad = [window.__minAcceptedUpdateSequence, page.result.current.messages.messages[0]?.content];
+  act(() => window.updateMessages?.(JSON.stringify([{ type: 'assistant', content: 'corrected' }]), 3));
+  expect([afterBad, window.__minAcceptedUpdateSequence, page.result.current.messages.messages[0]?.content])
+    .toEqual([[2, 'retained'], 3, 'corrected']);
+});
+
+it('keeps a second native Codex call when its item id is reused in a different turn', async () => {
+  window.__INITIAL_TAB_PROVIDER__ = 'codex';
+  window.__deniedToolIds = new Set();
+  const page = mount();
+  await act(async () => {});
+  act(() => window.setSessionId?.('thread'));
+  const native = (turn: string, command: string) => ({
+    type: 'assistant', content: '', raw: {
+      type: 'assistant', codexThreadId: 'thread', codexTurnId: turn, codexItemId: 'same',
+      uuid: 'codex:thread:' + turn + ':same', codexItemType: 'commandExecution',
+      codexAuthoritative: true, codexSnapshot: true, historySource: 'native',
+      message: { role: 'assistant', content: [{ type: 'tool_use', id: 'same', name: 'Bash', input: { command } }] },
+    },
+  });
+  const receipt = { type: 'user', content: '', raw: {
+    codexTurnId: 't1', codexItemId: 'same:result', uuid: 'codex:thread:t1:same:result', codexSnapshot: true,
+    message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'same', content: 'done' }] },
+  } };
+  const rows = [{ type: 'user', content: 'first' }, native('t1', 'pwd'), receipt,
+    { type: 'user', content: 'new' }, native('t2', 'ls')];
+  act(() => {
+    window.updateMessages?.(JSON.stringify(rows), 17);
+    window.historyLoadComplete?.(rows.length);
+  });
+  expect([page.result.current.messages.messages.length, [...window.__deniedToolIds]]).toEqual([5, ['same']]);
+});

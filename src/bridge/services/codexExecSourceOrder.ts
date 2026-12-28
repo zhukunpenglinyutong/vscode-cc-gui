@@ -83,6 +83,26 @@ function closesIntoBinding(frame: Frame, source: string, end: number): boolean {
   return source[next] === '=' && source[next + 1] !== '=';
 }
 
+// A bare reference, destructuring key or object property is not a call.
+// Allow parentheses around the callee and the native optional-call form.
+function callsExit(source: string, end: number, frame: Frame, previous: string): boolean {
+  if (frame.deferred || frame.arrow || previous === 'function') return false;
+  if (frame.close === '}' && !frame.block && ['{', ',', 'get', 'set', 'async', 'static', '*'].includes(previous)) return false;
+  let next = skipTrivia(source, end);
+  while (source[next] === ')') next = skipTrivia(source, next + 1);
+  if (source[next] === '(') return true;
+  if (source.startsWith('?.', next)) {
+    next = skipTrivia(source, next + 2);
+    if (source[next] === '(') return true;
+  } else if (source[next] === '.') {
+    next = skipTrivia(source, next + 1);
+  } else return false;
+  for (const method of ['call', 'apply']) {
+    if (source.startsWith(method, next) && source[skipTrivia(source, next + method.length)] === '(') return true;
+  }
+  return false;
+}
+
 /**
  * Like JetBrains CodexExecSourceOrder, require positive evidence from lexical
  * ordering. Propagate only the latest candidate when closing each frame, so an
@@ -124,7 +144,8 @@ export function lastReachablePlanArgument(source: string): number {
     } else if (token === '=>') {
       frame.arrow = true;
     } else if (previous !== '.') {
-      if (token === 'exit' && !frame.deferred && !frame.arrow) break;
+      if (token === 'exit' && callsExit(source, end, frame, previous)) break;
+      if (token === 'throw' && frame === root && !frame.conditional && !frame.arrow) break;
       if (token === 'const' || token === 'let') frame.conditional = false;
       if (CONDITIONAL.has(token)) frame.conditional = true;
     }

@@ -29,10 +29,22 @@ const isStaleUpdate = (sequence: number | null) => sequence != null
   && (sequence < (window.__minAcceptedUpdateSequence ?? 0)
     || (sequence > 0 && sequence <= (window.__previousTurnSequence ?? 0)));
 
+// Preserve coalescing on ordered delivery. Only an out-of-order update needs
+// to know whether the buffered sequence actually belongs to a valid batch.
+function bufferedSnapshotIsNewer(incoming: number | null, sequence: number | null, json: string | null) {
+  if (!json || !isOlderSequence(incoming, sequence)) return false;
+  try {
+    return parseMessageSnapshot(json) !== null;
+  } catch {
+    return false;
+  }
+}
+
 const stashDeferredTransitionUpdate = (json: string, sequence: number | null = null) => {
   if (!json || isStaleUpdate(sequence)) return;
   // A newer snapshot may already be waiting for clear and history completion.
-  if (isOlderSequence(sequence, window.__deferredTransitionUpdateMessages?.sequence)) return;
+  const deferred = window.__deferredTransitionUpdateMessages;
+  if (deferred && bufferedSnapshotIsNewer(sequence, deferred.sequence, deferred.json)) return;
   window.__deferredTransitionUpdateMessages = { json, sequence };
 };
 
@@ -114,7 +126,7 @@ function createPendingSnapshot(ctx: SnapshotContext) {
     queue,
     flush: flushPendingUpdateMessages,
     clear: clearPendingSnapshot,
-    get sequence() { return pendingUpdateSequence; },
+    isNewerThan: (incoming: number | null) => bufferedSnapshotIsNewer(incoming, pendingUpdateSequence, pendingUpdateJson),
   };
 }
 
@@ -166,7 +178,7 @@ export function registerSnapshotCallbacks(ctx: SnapshotContext): PendingSnapshot
       stashDeferredTransitionUpdate(json, sequence);
       return;
     }
-    if (isStaleUpdate(sequence) || isOlderSequence(sequence, pending.sequence)) return;
+    if (isStaleUpdate(sequence) || pending.isNewerThan(sequence)) return;
 
     // FIX: Bump stream stall watchdog — receiving updateMessages proves the
     // backend→frontend bridge is alive even between content deltas (e.g.,
